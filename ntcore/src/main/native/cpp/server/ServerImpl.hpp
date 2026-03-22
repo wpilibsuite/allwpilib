@@ -91,9 +91,6 @@ class ServerImpl final {
   // client or topic)
   ServerTopic* m_metaClients;
 
-  // Global (per NT server) TSP server
-  tsp::TimeSyncServer m_tspServer;
-
   size_t GetEmptyClientSlot();
   auto DeferClientChanges();
   void SendAnnounce(ServerTopic* topic, ServerClient* client);
