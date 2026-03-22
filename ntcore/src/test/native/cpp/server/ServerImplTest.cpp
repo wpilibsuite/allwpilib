@@ -26,6 +26,7 @@
 #include "../net/MockMessageHandler.hpp"
 #include "../net/MockWireConnection.hpp"
 #include "Handle.hpp"
+#include "ProtocolVersions.hpp"
 #include "net/Message.hpp"
 #include "net/WireDecoder.hpp"
 #include "net/WireEncoder.hpp"
@@ -263,6 +264,7 @@ TEST_CASE_METHOD(ServerImplTest, "ServerImplTest PublishLocal",
   // client connect; it should get already-published topic as soon as it
   // subscribes
   net::MockWireConnection wire;
+  wire.version = NT_4_1;
   SetPeriodicRecorder setPeriodic;
   auto [name, id] = server.AddClient("test", "connInfo", false, wire,
                                      setPeriodic.AsStdFunction());
@@ -345,6 +347,7 @@ TEST_CASE_METHOD(ServerImplTest, "ServerImplTest ClientSubTopicOnlyThenValue",
   }
 
   net::MockWireConnection wire;
+  wire.version = NT_4_1;
   SetPeriodicRecorder setPeriodic;
 
   // connect client
@@ -423,6 +426,7 @@ TEST_CASE_METHOD(ServerImplTest, "ServerImplTest ClientDisconnectUnpublish",
   }
 
   net::MockWireConnection wire;
+  wire.version = NT_4_1;
   SetPeriodicRecorder setPeriodic;
 
   // connect client

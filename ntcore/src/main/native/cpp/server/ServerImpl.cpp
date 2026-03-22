@@ -38,6 +38,9 @@ ServerImpl::ServerImpl(wpi::util::Logger& logger, unsigned int port)
 
   // create server meta topics
   m_metaClients = m_storage.CreateMetaTopic("$clients");
+
+  // always start TSP
+  m_tspServer.Start();
 }
 
 // A wire write can synchronously close a connection. Finish the outermost

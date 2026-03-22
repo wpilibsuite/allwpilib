@@ -7,6 +7,7 @@
 #include <string>
 
 #include "Log.hpp"
+#include "ProtocolVersions.hpp"
 #include "net/WireDecoder.hpp"
 #include "server/ServerStorage.hpp"
 #include "server/ServerTopic.hpp"
@@ -26,7 +27,7 @@ ServerClient4::ServerClient4(std::string_view name, std::string_view connInfo,
       m_incoming{logger},
       m_outgoing{wire, local} {
   // Publish replies and NT 4.1 pings don't require a subscription.
-  if (!m_local || m_wire.GetVersion() >= 0x0401) {
+  if (!m_local || m_wire.GetVersion() >= NT_4_1) {
     m_setPeriodic(m_periodMs);
   }
 

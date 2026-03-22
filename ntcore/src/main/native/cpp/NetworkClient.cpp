@@ -367,7 +367,8 @@ void NetworkClient::TcpConnected(uv::Tcp& tcp) {
   options.handshakeTimeout = WEBSOCKET_HANDSHAKE_TIMEOUT;
   auto ws = wpi::net::WebSocket::CreateClient(
       tcp, std::format("/nt/{}", wpi::net::EscapeURI(m_id)), "",
-      {"v4.1.networktables.first.wpi.edu", "networktables.first.wpi.edu"},
+      {"v4.2.networktables.first.wpi.edu", "v4.1.networktables.first.wpi.edu",
+       "networktables.first.wpi.edu"},
       options);
   ws->SetMaxMessageSize(MAX_MESSAGE_SIZE);
   ws->open.connect([this, &tcp, ws = ws.get()](std::string_view protocol) {
