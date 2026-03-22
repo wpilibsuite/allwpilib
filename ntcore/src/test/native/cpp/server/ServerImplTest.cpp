@@ -93,7 +93,7 @@ class ServerImplTest {
   net::MockServerMessageHandler local;
   net::MockClientMessageQueue queue;
   wpi::MockLogger logger;
-  server::ServerImpl server{logger};
+  server::ServerImpl server{logger, NT_DEFAULT_PORT};
 };
 
 TEST_CASE_METHOD(ServerImplTest, "ServerImplTest AddClient",

@@ -17,6 +17,7 @@
 #include "IConnectionList.hpp"
 #include "InstanceImpl.hpp"
 #include "Log.hpp"
+#include "ProtocolVersions.hpp"
 #include "net/WebSocketConnection.hpp"
 #include "net/WireDecoder.hpp"
 #include "net/WireEncoder.hpp"
@@ -80,7 +81,7 @@ class NetworkServer::ServerConnection4 final
             {"v4.1.networktables.first.wpi.edu", "networktables.first.wpi.edu",
              "rtt.networktables.first.wpi.edu"},
             HANDSHAKE_TIMEOUT) {
-    m_info.protocol_version = 0x0400;
+    m_info.protocol_version = NT_4_0;
   }
 
  private:
@@ -181,7 +182,7 @@ void NetworkServer::ServerConnection4::ProcessWsUpgrade() {
   m_websocket->open.connect([this, name = std::string{name}](
                                 std::string_view protocol) {
     m_info.protocol_version =
-        protocol == "v4.1.networktables.first.wpi.edu" ? 0x0401 : 0x0400;
+        protocol == "v4.1.networktables.first.wpi.edu" ? NT_4_1 : NT_4_0;
     m_wire = std::make_shared<net::WebSocketConnection>(
         *m_websocket, m_info.protocol_version, m_logger);
 
@@ -258,7 +259,7 @@ NetworkServer::NetworkServer(const ServerOptions& options,
       m_listenAddress{wpi::util::trim(options.listenAddress)},
       m_mdnsService{wpi::util::trim(options.mdnsService)},
       m_port{options.port},
-      m_serverImpl{logger},
+      m_serverImpl{logger, m_port},
       m_localQueue{logger},
       m_loop(*m_loopRunner.GetLoop()) {
   m_loopRunner.ExecAsync([=, this](uv::Loop& loop) {

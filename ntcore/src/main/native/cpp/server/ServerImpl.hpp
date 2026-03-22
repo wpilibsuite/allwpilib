@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "net/TimeSyncServer.h"
 #include "server/Functions.hpp"
 #include "server/ServerClient.hpp"
 #include "server/ServerStorage.hpp"
@@ -41,7 +42,7 @@ struct ServerTopic;
 
 class ServerImpl final {
  public:
-  explicit ServerImpl(wpi::util::Logger& logger);
+  ServerImpl(wpi::util::Logger& logger, unsigned int port);
 
   void SendAllOutgoing(uint64_t curTimeMs, bool flush);
   void SendOutgoing(int clientId, uint64_t curTimeMs);
@@ -89,6 +90,9 @@ class ServerImpl final {
   // global meta topics (other meta topics are linked to from the specific
   // client or topic)
   ServerTopic* m_metaClients;
+
+  // Global (per NT server) TSP server
+  tsp::TimeSyncServer m_tspServer;
 
   size_t GetEmptyClientSlot();
   auto DeferClientChanges();
