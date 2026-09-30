@@ -4,7 +4,7 @@
 
 /**
  * Hardware APIs for controlling the XRP robot, including {@link org.wpilib.xrp.XRPMotor}, {@link
- * org.wpilib.xrp.XRPServo}, {@link org.wpilib.xrp.XRPGyro}, and its onboard I/O and sensors. These
- * adapters make XRP-specific devices available to WPILib robot programs.
+ * org.wpilib.xrp.XRPServo}, and its onboard I/O and sensors. These adapters make XRP-specific
+ * devices available to WPILib robot programs.
  */
 package org.wpilib.xrp;
