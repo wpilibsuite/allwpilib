@@ -10,7 +10,7 @@ def test_server_client_protocol_version(tmp_path):
         server.start_server(
             ServerOptions(
                 persist_filename=str(tmp_path / "nt.json"),
-                listen_address="127.0.0.1",
+                listen_address=" 127.0.0.1 ",
                 port=10033,
             )
         )
@@ -27,6 +27,10 @@ def test_server_client_protocol_version(tmp_path):
         assert len(client_connections) == 1
         assert server_connections[0].protocol_version == 0x0402
         assert client_connections[0].protocol_version == 0x0402
+        deadline = time.monotonic() + 5
+        while client.get_server_time_offset() is None and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert client.get_server_time_offset() is not None
     finally:
         NetworkTableInstance.destroy(client)
         NetworkTableInstance.destroy(server)

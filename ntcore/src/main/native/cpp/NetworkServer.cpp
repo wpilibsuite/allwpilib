@@ -262,7 +262,7 @@ NetworkServer::NetworkServer(const ServerOptions& options,
       m_serverImpl{logger, m_port},
       m_localQueue{logger},
       m_loop(*m_loopRunner.GetLoop()),
-      m_tspServer{logger, options.listenAddress, m_port} {
+      m_tspServer{logger, m_listenAddress, m_port} {
   m_loopRunner.ExecAsync([=, this](uv::Loop& loop) {
     // connect local storage to server
     m_serverImpl.SetLocal(&m_localStorage, &m_localQueue);
