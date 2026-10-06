@@ -59,6 +59,34 @@ class DataLogBackgroundWriterTest {
   }
 
   @Test
+  void queuedRestartsPreserveRecords(@TempDir Path root) throws IOException {
+    int entry;
+    try (var log = new DataLogBackgroundWriter(root.toString(), "0.wpilog", 30.0)) {
+      entry = log.start("value", "int64");
+      for (int i = 0; i < 3; i++) {
+        if (i > 0) {
+          log.setFilename(i + ".wpilog");
+          log.resume();
+        }
+        log.appendInteger(entry, i, 1000);
+        log.stop();
+      }
+    }
+    var values = new ArrayList<Long>();
+    for (int i = 0; i < 3; i++) {
+      var reader =
+          new DataLogReader(ByteBuffer.wrap(Files.readAllBytes(root.resolve(i + ".wpilog"))));
+      assertTrue(reader.isValid());
+      for (var record : reader) {
+        if (record.getEntry() == entry) {
+          values.add(record.getInteger());
+        }
+      }
+    }
+    assertEquals(List.of(0L, 1L, 2L), values);
+  }
+
+  @Test
   void transferSizeLimit(@TempDir Path root) throws IOException {
     Path dest = Files.createDirectory(root.resolve("dest"));
     try (var log = new DataLogBackgroundWriter(root.toString(), "test.wpilog", 30.0)) {

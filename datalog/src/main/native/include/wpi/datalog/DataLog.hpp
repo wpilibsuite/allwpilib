@@ -501,6 +501,28 @@ class DataLog {
    */
   virtual bool BufferFull() = 0;
 
+  /**
+   * Prepends a new file header, entry definitions, and schema data to the
+   * pending records. The caller must hold m_mutex.
+   */
+  void StartNewFileLocked();
+
+  /**
+   * Takes the outgoing buffers as in FlushBufs(). The caller must hold
+   * m_mutex.
+   *
+   * @param writeBufs buffers to be written (output)
+   */
+  void FlushBufsLocked(std::vector<Buffer>* writeBufs);
+
+  wpi::util::Logger& m_msglog;
+  mutable wpi::util::mutex m_mutex;
+
+  // Writer state guarded by m_mutex.
+  bool m_stopped = false;  // stop requested, writer may still be draining
+  bool m_paused = false;
+  bool m_blocked = false;
+
  private:
   static constexpr size_t MAX_BUFFER_COUNT = 1024 * 1024 / BLOCK_SIZE;
   static constexpr size_t MAX_FREE_COUNT = 256 * 1024 / BLOCK_SIZE;
@@ -517,15 +539,8 @@ class DataLog {
                          std::string_view metadata, int64_t timestamp);
   void DoReleaseBufs(std::vector<Buffer>* bufs);
 
- protected:
-  wpi::util::Logger& m_msglog;
-
- private:
-  mutable wpi::util::mutex m_mutex;
   bool m_active = false;
-  bool m_paused = false;
   bool m_bufferFull = false;
-  bool m_blocked = false;
   std::string m_extraHeader;
   std::vector<Buffer> m_free;
   std::vector<Buffer> m_outgoing;

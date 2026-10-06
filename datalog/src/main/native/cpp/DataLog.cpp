@@ -69,11 +69,14 @@ static unsigned int WriteRecordHeader(uint8_t* buf, uint32_t entry,
 
 void DataLog::StartFile() {
   std::scoped_lock lock{m_mutex};
-  if (m_active) {
-    return;
+  if (!m_active) {
+    StartNewFileLocked();
   }
+}
 
+void DataLog::StartNewFileLocked() {
   if (m_extraHeader.size() > UINT32_MAX) {
+    m_active = false;
     WPI_ERROR(m_msglog, "extra header is too large for the data log format");
     return;
   }
@@ -117,6 +120,10 @@ void DataLog::StartFile() {
 
 void DataLog::FlushBufs(std::vector<Buffer>* writeBufs) {
   std::scoped_lock lock{m_mutex};
+  FlushBufsLocked(writeBufs);
+}
+
+void DataLog::FlushBufsLocked(std::vector<Buffer>* writeBufs) {
   writeBufs->swap(m_outgoing);
   DoReleaseBufs(&m_outgoing);
   m_bufferFull = false;
@@ -149,7 +156,7 @@ void DataLog::SetBlocked(bool blocked) {
 
 size_t DataLog::GetBufferFreeSpace() const {
   std::scoped_lock lock{m_mutex};
-  if (!m_active || m_paused || m_bufferFull || m_blocked ||
+  if (!m_active || m_stopped || m_paused || m_bufferFull || m_blocked ||
       m_outgoing.size() > MAX_BUFFER_COUNT) {
     return 0;
   }

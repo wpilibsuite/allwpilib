@@ -119,10 +119,11 @@ void WPI_DataLog_Flush(struct WPI_DataLog* datalog);
 void WPI_DataLog_Pause(struct WPI_DataLog* datalog);
 
 /**
- * Resumes appending of data records to the log.  If called after Stop(),
- * opens a new file (with random name if SetFilename was not called after
- * Stop()) and appends Start records and schema data values for all previously
- * started entries and schemas.
+ * Resumes appending data records. After a stop, a background writer drains and
+ * closes the previous file before opening the next one. It chooses a random
+ * name unless a filename was set after the stop. Each file starts with entry
+ * definitions and schema data. Records appended around a restart can appear
+ * in either file.
  *
  * @param datalog data log
  */

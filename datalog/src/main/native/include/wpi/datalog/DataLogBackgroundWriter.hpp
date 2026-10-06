@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include <functional>
+#include <queue>
 #include <span>
 #include <string>
 #include <string_view>
@@ -14,7 +15,6 @@
 
 #include "wpi/datalog/DataLog.hpp"
 #include "wpi/util/condition_variable.hpp"
-#include "wpi/util/mutex.hpp"
 
 namespace wpi::util {
 class Logger;
@@ -24,9 +24,8 @@ namespace wpi::log {
 
 /**
  * A data log background writer that periodically flushes the data log on a
- * background thread.  The data log file is created immediately upon
- * construction with a temporary filename.  The file may be renamed at any time
- * using the SetFilename() function.
+ * background thread. Construction starts the worker, which opens the file
+ * asynchronously. The file may be renamed using SetFilename().
  *
  * The lifetime of this object must be longer than any data log entry objects
  * that refer to it.
@@ -154,39 +153,42 @@ class DataLogBackgroundWriter final : public DataLog {
    * Resumes appending of data records to the log.  If called after Stop(),
    * opens a new file (with random name if SetFilename was not called after
    * Stop()) and appends Start records and schema data values for all previously
-   * started entries and schemas.
+   * started entries and schemas. Returns without waiting for I/O. The worker
+   * drains and closes each file before opening the next one. Records appended
+   * around a restart can appear in either file.
    */
   void Resume() final;
 
   /**
-   * Stops appending all records to the log, and closes the log file.
+   * Requests that the background thread drain queued records and close the
+   * file. Returns without waiting for file initialization or I/O. Destruction
+   * joins the worker and waits for pending writes to finish.
    */
   void Stop() final;
 
  private:
-  struct WriterThreadState;
+  struct FileRequest {
+    enum Action { OPEN, CLOSE };
+    Action action;
+    std::string filename = {};  // An empty name on open selects a random one.
+  };
 
+  struct WriterThreadState;
   void BufferHalfFull() final;
   bool BufferFull() final;
 
   void StartLogFile(WriterThreadState& state);
   bool TransferLogFile(WriterThreadState& state, std::string_view dir,
                        uint64_t maxSize);
-  void WriterThreadMain(std::string_view dir);
   void WriterThreadMain(
-      std::function<void(std::span<const uint8_t> data)> write);
+      WriterThreadState* file,
+      const std::function<void(std::span<const uint8_t>)>& write);
+  void WriteBuffers(WriterThreadState& file, std::span<const Buffer> buffers);
 
-  mutable wpi::util::mutex m_mutex;
   wpi::util::condition_variable m_cond;
-  bool m_wakeup{false};
+  std::queue<FileRequest> m_requests;
   bool m_doFlush{false};
   bool m_shutdown{false};
-  enum State {
-    START,
-    ACTIVE,
-    PAUSED,
-    STOPPED,
-  } m_state = ACTIVE;
   double m_period;
   std::string m_dir;
   std::string m_newDir;

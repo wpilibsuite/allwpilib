@@ -5,6 +5,7 @@
 #include "wpi/datalog/DataLogBackgroundWriter.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <future>
 #include <memory>
@@ -416,3 +417,216 @@ TEST_CASE("DataLogBackgroundWriterTest FlushWakesAfterBlockedDrain",
   writer.reset();
   REQUIRE(secondDrainWasPrompt);
 }
+
+TEST_CASE("DataLogBackgroundWriterTest ImmediateStopAndResume",
+          "[datalog][background-writer]") {
+  TransferDirectories dirs;
+  std::promise<void> opening;
+  std::promise<void> release;
+  auto resumeOpening = release.get_future().share();
+  std::vector<std::string> openedFiles;
+  wpi::util::Logger logger{
+      [&](unsigned int, const char*, unsigned int, const char* message) {
+        if (std::string_view{message}.starts_with("Logging to")) {
+          openedFiles.emplace_back(message);
+          if (openedFiles.size() == 1) {
+            opening.set_value();
+            resumeOpening.wait();
+          }
+        }
+      }};
+
+  auto producer = std::async(std::launch::async, [&] {
+    auto writer = std::make_unique<wpi::log::DataLogBackgroundWriter>(
+        logger, dirs.source.string(), "first.wpilog", 30.0);
+    int entry = writer->Start("values", "int64", "first");
+    writer->AppendInteger(entry, 42, 0);
+    writer->Stop();
+    writer->SetFilename("second.wpilog");
+    writer->SetMetadata(entry, "second");
+    writer->Resume();
+    writer->Resume();
+    writer->SetMetadata(entry, "during second");
+    writer->AppendInteger(entry, 84, 0);
+    writer->Stop();
+    writer->SetFilename("third.wpilog");
+    writer->SetMetadata(entry, "third");
+    writer->Resume();
+    writer->AppendInteger(entry, 126, 0);
+    writer->Stop();
+    return std::pair{std::move(writer), entry};
+  });
+  // All three files are queued while the worker is still opening the first.
+  auto opened = opening.get_future().wait_for(std::chrono::seconds{2});
+  auto queued = producer.wait_for(std::chrono::seconds{2});
+  release.set_value();
+  REQUIRE(opened == std::future_status::ready);
+  REQUIRE(queued == std::future_status::ready);
+
+  auto [writer, entry] = producer.get();
+  REQUIRE(WaitFor([&] {
+    std::error_code ec;
+    return fs::file_size(dirs.source / "third.wpilog", ec) > 0 && !ec;
+  }));
+  writer.reset();  // join before reading the completed files
+
+  REQUIRE(openedFiles.size() == 3);
+  std::vector<int64_t> values;
+  size_t index = 0;
+  for (auto name : {"first.wpilog", "second.wpilog", "third.wpilog"}) {
+    CHECK(openedFiles[index].find(name) != std::string::npos);
+    ++index;
+    auto buffer =
+        wpi::util::MemoryBuffer::GetFile((dirs.source / name).string());
+    REQUIRE(buffer);
+    wpi::log::DataLogReader reader{std::move(*buffer)};
+    REQUIRE(reader.IsValid());
+    bool started = false;
+    std::string_view metadata;
+    for (const auto& record : reader) {
+      wpi::log::StartRecordData start;
+      wpi::log::MetadataRecordData change;
+      if (record.GetStartData(&start)) {
+        CHECK_FALSE(started);
+        CHECK(start.entry == entry);
+        CHECK(start.name == "values");
+        CHECK(start.type == "int64");
+        metadata = start.metadata;
+        started = true;
+      } else if (record.GetSetMetadataData(&change)) {
+        REQUIRE(started);
+        CHECK(change.entry == entry);
+        metadata = change.metadata;
+      } else {
+        REQUIRE(started);
+        REQUIRE(record.GetEntry() == entry);
+        int64_t value;
+        REQUIRE(record.GetInteger(&value));
+        if (value == 42) {
+          CHECK(metadata == "first");
+        } else if (value == 84) {
+          CHECK(metadata == "during second");
+        } else if (value == 126) {
+          CHECK(metadata == "third");
+        }
+        values.push_back(value);
+      }
+    }
+    CHECK(started);
+  }
+  CHECK(values == std::vector<int64_t>{42, 84, 126});
+}
+
+TEST_CASE("DataLogBackgroundWriterTest CallbackCanStopAndResume",
+          "[datalog][background-writer]") {
+  std::atomic<wpi::log::DataLogBackgroundWriter*> target{nullptr};
+  std::vector<uint8_t> restarted;
+  std::promise<void> stopped;
+  auto complete = stopped.get_future();
+  {
+    wpi::log::DataLogBackgroundWriter writer{
+        [&](std::span<const uint8_t> data) {
+          if (data.empty()) {
+            return;
+          }
+          if (auto* current = target.exchange(nullptr)) {
+            // The first stream fits in one buffer. Restart and reuse an entry
+            // name with a new type while its final write is still in flight.
+            current->Resume();
+            int id = current->Start("changing", "int64");
+            current->AppendInteger(id, 84, 0);
+            current->Finish(id);
+            id = current->Start("changing", "string");
+            current->AppendString(id, "done", 0);
+            current->Stop();
+            stopped.set_value();
+          } else {
+            restarted.insert(restarted.end(), data.begin(), data.end());
+          }
+        },
+        30.0};
+    target = &writer;
+    writer.Stop();
+    REQUIRE(complete.wait_for(std::chrono::seconds{2}) ==
+            std::future_status::ready);
+  }
+  wpi::log::DataLogReader reader{
+      wpi::util::MemoryBuffer::GetMemBufferCopy(restarted, "restarted")};
+  REQUIRE(reader.IsValid());
+  std::vector<std::string_view> types;
+  std::vector<int64_t> integers;
+  std::vector<std::string_view> strings;
+  for (const auto& record : reader) {
+    wpi::log::StartRecordData start;
+    if (record.GetStartData(&start)) {
+      CHECK(start.name == "changing");
+      types.push_back(start.type);
+    } else if (!record.IsControl()) {
+      REQUIRE_FALSE(types.empty());
+      if (types.back() == "int64") {
+        int64_t value;
+        REQUIRE(record.GetInteger(&value));
+        integers.push_back(value);
+      } else {
+        std::string_view value;
+        REQUIRE(record.GetString(&value));
+        strings.push_back(value);
+      }
+    }
+  }
+  CHECK(types == std::vector<std::string_view>{"int64", "string"});
+  CHECK(integers == std::vector<int64_t>{84});
+  CHECK(strings == std::vector<std::string_view>{"done"});
+}
+
+TEST_CASE("DataLogBackgroundWriterTest ResumeAfterFailedOpen",
+          "[datalog][background-writer]") {
+  TransferDirectories dirs;
+  auto missingDir = dirs.root / "missing";
+  int entry;
+  {
+    std::promise<void> failedOpen;
+    auto failed = failedOpen.get_future();
+    wpi::util::Logger logger{
+        [&](unsigned int, const char*, unsigned int, const char* message) {
+          if (std::string_view{message} ==
+              "Could not open log file, no log being saved") {
+            failedOpen.set_value();
+          }
+        }};
+    wpi::log::DataLogBackgroundWriter writer{logger, missingDir.string(),
+                                             "first.wpilog", 30.0};
+    entry = writer.Start("value", "int64");
+    REQUIRE(failed.wait_for(std::chrono::seconds{2}) ==
+            std::future_status::ready);
+    REQUIRE(WaitFor([&] { return writer.GetBufferFreeSpace() == 0; }));
+
+    fs::create_directory(missingDir);
+    writer.SetFilename("retry.wpilog");
+    writer.Resume();
+    writer.AppendInteger(entry, 42, 0);
+  }
+
+  auto buffer =
+      wpi::util::MemoryBuffer::GetFile((missingDir / "retry.wpilog").string());
+  REQUIRE(buffer);
+  wpi::log::DataLogReader reader{std::move(*buffer)};
+  REQUIRE(reader.IsValid());
+  std::vector<int64_t> values;
+  for (const auto& record : reader) {
+    int64_t value;
+    if (record.GetEntry() == entry && record.GetInteger(&value)) {
+      values.push_back(value);
+    }
+  }
+  CHECK(values == std::vector<int64_t>{42});
+}
+#ifdef __linux__
+TEST_CASE("DataLogBackgroundWriterTest LowSpaceResume",
+          "[datalog][background-writer]") {
+  // procfs reports zero available bytes without consuming disk space.
+  wpi::log::DataLogBackgroundWriter writer{"/proc", "unused.wpilog", 30.0};
+  writer.Resume();
+  writer.Stop();
+}
+#endif

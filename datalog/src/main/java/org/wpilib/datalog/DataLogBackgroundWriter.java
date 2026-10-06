@@ -5,12 +5,15 @@
 package org.wpilib.datalog;
 
 /**
- * A data log background writer that periodically flushes the data log on a background thread. The
- * data log file is created immediately upon construction with a temporary filename. The file may be
- * renamed at any time using the setFilename() function.
+ * A data log background writer that opens the file and periodically flushes records on a background
+ * thread. Construction returns without waiting for the file to open. The file may be renamed using
+ * {@link #setFilename(String)}.
  *
  * <p>The data log is periodically flushed to disk. It can also be explicitly flushed to disk by
  * using the flush() function. This operation is, however, non-blocking.
+ *
+ * <p>{@link #stop()} requests a final drain and file close on the worker and returns without
+ * waiting for I/O. {@link #close()} waits for pending writes to finish.
  */
 public final class DataLogBackgroundWriter extends DataLog {
   /**
@@ -105,8 +108,10 @@ public final class DataLogBackgroundWriter extends DataLog {
 
   /**
    * Resumes appending of data records to the log. If called after stop(), opens a new file (with
-   * random name if SetFilename was not called after stop()) and appends Start records and schema
-   * data values for all previously started entries and schemas.
+   * random name if setFilename() was not called after stop()) and appends Start records and schema
+   * data values for all previously started entries and schemas. Returns without waiting for I/O.
+   * The worker drains and closes each file before opening the next one. Records appended around a
+   * restart can appear in either file.
    */
   @Override
   public void resume() {
