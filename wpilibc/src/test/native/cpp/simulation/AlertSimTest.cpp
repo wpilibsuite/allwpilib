@@ -69,6 +69,7 @@ const WPI_AlertBackend growingBackend{nullptr,
                                       nullptr,
                                       nullptr,
                                       nullptr,
+                                      nullptr,
                                       nullptr};
 
 class ScopedAlertBackend {
