@@ -294,6 +294,7 @@ enum NetworkTablesFlags_ {
   NetworkTablesFlags_ShowTimestamp = 1 << 5,
   NetworkTablesFlags_ShowServerTimestamp = 1 << 6,
   NetworkTablesFlags_CreateNoncanonicalKeys = 1 << 7,
+  NetworkTablesFlags_ShowPubSub = 1 << 8,
   NetworkTablesFlags_Precision = 0xff
       << NETWORK_TABLES_FLAGS_PRECISION_BIT_SHIFT,
   NetworkTablesFlags_Default = NetworkTablesFlags_TreeView |
@@ -326,6 +327,7 @@ class NetworkTablesFlagsSettings {
   bool* m_pCombinedView = nullptr;
   bool* m_pShowSpecial = nullptr;
   bool* m_pShowProperties = nullptr;
+  bool* m_pShowPubSub = nullptr;
   bool* m_pShowTimestamp = nullptr;
   bool* m_pShowServerTimestamp = nullptr;
   bool* m_pCreateNoncanonicalKeys = nullptr;

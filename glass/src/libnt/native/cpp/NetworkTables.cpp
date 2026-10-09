@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include <IconsFontAwesome6.h>
 #include <imgui.h>
 #include <imgui_stdlib.h>
 #include <upb/message/message.h>
@@ -2250,6 +2251,104 @@ static void EmitNTTopicDragDropPayload(const std::string& dragDropType,
   ImGui::EndDragDropSource();
 }
 
+static const char* GetMetadataClientName(const std::string& client) {
+  return client.empty() ? "<server>" : client.c_str();
+}
+
+static bool EmitTopicMetadataCount(const char* icon, size_t count) {
+  if (count == 0) {
+    ImGui::PushStyleColor(ImGuiCol_Text,
+                          ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+  }
+  ImGui::Text("%s %u", icon, static_cast<unsigned int>(count));
+  bool hovered = ImGui::IsItemHovered();
+  if (count == 0) {
+    ImGui::PopStyleColor();
+  }
+  return hovered;
+}
+
+static void EmitTopicPublishersTooltip(
+    std::span<const wpi::nt::meta::TopicPublisher> publishers) {
+  ImGui::Text("Publishers: %u", static_cast<unsigned int>(publishers.size()));
+  if (publishers.empty()) {
+    return;
+  }
+  ImGui::Separator();
+  if (ImGui::BeginTable("topic_publishers", 2,
+                        ImGuiTableFlags_SizingFixedFit |
+                            ImGuiTableFlags_BordersInnerV |
+                            ImGuiTableFlags_RowBg)) {
+    ImGui::TableSetupColumn("Client");
+    ImGui::TableSetupColumn("UID");
+    ImGui::TableHeadersRow();
+    for (auto&& pub : publishers) {
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::TextUnformatted(GetMetadataClientName(pub.client));
+      ImGui::TableNextColumn();
+      ImGui::Text("%" PRId64, pub.pubuid);
+    }
+    ImGui::EndTable();
+  }
+}
+
+static void EmitTopicSubscribersTooltip(
+    std::span<const wpi::nt::meta::TopicSubscriber> subscribers) {
+  ImGui::Text("Subscribers: %u", static_cast<unsigned int>(subscribers.size()));
+  if (subscribers.empty()) {
+    return;
+  }
+  ImGui::Separator();
+  if (ImGui::BeginTable("topic_subscribers", 6,
+                        ImGuiTableFlags_SizingFixedFit |
+                            ImGuiTableFlags_BordersInnerV |
+                            ImGuiTableFlags_RowBg)) {
+    ImGui::TableSetupColumn("Client");
+    ImGui::TableSetupColumn("UID");
+    ImGui::TableSetupColumn("Period");
+    ImGui::TableSetupColumn("Topics Only");
+    ImGui::TableSetupColumn("Send All");
+    ImGui::TableSetupColumn("Prefix");
+    ImGui::TableHeadersRow();
+    for (auto&& sub : subscribers) {
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::TextUnformatted(GetMetadataClientName(sub.client));
+      ImGui::TableNextColumn();
+      ImGui::Text("%" PRId64, sub.subuid);
+      ImGui::TableNextColumn();
+      ImGui::Text("%.3f", sub.options.periodic);
+      ImGui::TableNextColumn();
+      ImGui::TextUnformatted(sub.options.topicsOnly ? "Yes" : "No");
+      ImGui::TableNextColumn();
+      ImGui::TextUnformatted(sub.options.sendAll ? "Yes" : "No");
+      ImGui::TableNextColumn();
+      ImGui::TextUnformatted(sub.options.prefixMatch ? "Yes" : "No");
+    }
+    ImGui::EndTable();
+  }
+}
+
+static void EmitTopicMetadataCounts(const NetworkTablesModel::Entry& entry) {
+  auto publishers = entry.GetTopicPublishers().value_or(
+      std::span<const wpi::nt::meta::TopicPublisher>{});
+  auto subscribers =
+      entry.GetTopicSubscribers().value_or(entry.derivedSubscribers);
+  float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+  if (EmitTopicMetadataCount(ICON_FA_UPLOAD, publishers.size())) {
+    ImGui::BeginTooltip();
+    EmitTopicPublishersTooltip(publishers);
+    ImGui::EndTooltip();
+  }
+  ImGui::SameLine(0.0f, spacing);
+  if (EmitTopicMetadataCount(ICON_FA_DOWNLOAD, subscribers.size())) {
+    ImGui::BeginTooltip();
+    EmitTopicSubscribersTooltip(subscribers);
+    ImGui::EndTooltip();
+  }
+}
+
 static const char* GetJsonTreeSummary(const wpi::util::json& value) {
   if (value.is_object()) {
     return value.empty() ? "{}" : "{...}";
@@ -2313,12 +2412,19 @@ static void EmitTopicProperties(const NetworkTablesModel::Entry& entry) {
   }
 }
 
+static void EmitBoldTextOverlay(const char* text, ImVec2 pos) {
+  pos.x += 1.0f;
+  ImGui::GetWindowDrawList()->AddText(pos, ImGui::GetColorU32(ImGuiCol_Text),
+                                      text);
+}
+
 static void EmitValueName(DataSource* source, const char* name,
                           const char* path, NT_Type type,
                           std::string_view typeStr,
                           NetworkTablesModel* model = nullptr,
                           NetworkTablesFlags flags = NetworkTablesFlags_Default,
                           NetworkTablesModel::Entry* entry = nullptr) {
+  ImVec2 textPos = ImGui::GetCursorScreenPos();
   if (source) {
     ImGui::Selectable(name);
     source->EmitDrag();
@@ -2334,25 +2440,44 @@ static void EmitValueName(DataSource* source, const char* name,
     if (model && entry) {
       bool canPublish =
           !entry->value && IsInitialPublishSupported(entry->info.type);
+      bool canUnpublish = entry->publisher != 0;
       bool enabled = (flags & NetworkTablesFlags_ReadOnly) == 0;
-      if (canPublish) {
+      if (canPublish || canUnpublish) {
         ImGui::Separator();
+      }
+      if (canPublish) {
         DisplayNetworkTablesPublishMenu(model, *entry, enabled, flags);
+      }
+      if (canUnpublish) {
+        ImGui::BeginDisabled(!enabled);
+        if (ImGui::Button("Unpublish")) {
+          wpi::nt::Unpublish(entry->publisher);
+          entry->publisher = 0;
+          ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndDisabled();
       }
     }
     ImGui::EndPopup();
+  }
+  if (entry && entry->publisher != 0) {
+    EmitBoldTextOverlay(name, textPos);
   }
 }
 
 static void EmitValueTree(
     const std::vector<NetworkTablesModel::EntryValueTreeNode>& children,
     NetworkTablesFlags flags) {
+  const bool showPubSub = flags & NetworkTablesFlags_ShowPubSub;
   for (auto&& child : children) {
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
     EmitValueName(child.source.get(), child.name.c_str(), child.path.c_str(),
                   NT_UNASSIGNED, {});
 
+    if (showPubSub) {
+      ImGui::TableNextColumn();
+    }
     ImGui::TableNextColumn();
     if (!child.valueChildren.empty()) {
       auto pos = ImGui::GetCursorPos();
@@ -2396,6 +2521,11 @@ static void EmitEntry(NetworkTablesModel* model,
   ImGui::TableNextColumn();
   EmitValueName(entry.source.get(), name, entry.info.name.c_str(),
                 entry.info.type, entry.info.type_str, model, flags, &entry);
+
+  if (flags & NetworkTablesFlags_ShowPubSub) {
+    ImGui::TableNextColumn();
+    EmitTopicMetadataCounts(entry);
+  }
 
   ImGui::TableNextColumn();
   if (!entry.valueChildren.empty()) {
@@ -2556,17 +2686,22 @@ static void DisplayTable(NetworkTablesModel* model,
   }
 
   const bool showProperties = (flags & NetworkTablesFlags_ShowProperties);
+  const bool showPubSub = (flags & NetworkTablesFlags_ShowPubSub);
   const bool showTimestamp = (flags & NetworkTablesFlags_ShowTimestamp);
   const bool showServerTimestamp =
       (flags & NetworkTablesFlags_ShowServerTimestamp);
 
   ImGui::BeginTable("values",
-                    2 + (showProperties ? 1 : 0) + (showTimestamp ? 1 : 0) +
-                        (showServerTimestamp ? 1 : 0),
+                    2 + (showPubSub ? 1 : 0) + (showProperties ? 1 : 0) +
+                        (showTimestamp ? 1 : 0) + (showServerTimestamp ? 1 : 0),
                     ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingFixedFit |
                         ImGuiTableFlags_BordersInner);
   ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed,
                           0.35f * ImGui::GetWindowWidth());
+  if (showPubSub) {
+    ImGui::TableSetupColumn("Pub/Sub", ImGuiTableColumnFlags_WidthFixed,
+                            8 * ImGui::GetFontSize());
+  }
   ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthFixed,
                           12 * ImGui::GetFontSize());
   if (showProperties) {
@@ -2767,6 +2902,8 @@ void NetworkTablesFlagsSettings::Update() {
         "special", m_defaultFlags & NetworkTablesFlags_ShowSpecial);
     m_pShowProperties = &storage.GetBool(
         "properties", m_defaultFlags & NetworkTablesFlags_ShowProperties);
+    m_pShowPubSub = &storage.GetBool(
+        "pubSub", m_defaultFlags & NetworkTablesFlags_ShowPubSub);
     m_pShowTimestamp = &storage.GetBool(
         "timestamp", m_defaultFlags & NetworkTablesFlags_ShowTimestamp);
     m_pShowServerTimestamp = &storage.GetBool(
@@ -2783,7 +2920,7 @@ void NetworkTablesFlagsSettings::Update() {
   m_flags &= ~(
       NetworkTablesFlags_TreeView | NetworkTablesFlags_CombinedView |
       NetworkTablesFlags_ShowSpecial | NetworkTablesFlags_ShowProperties |
-      NetworkTablesFlags_ShowTimestamp |
+      NetworkTablesFlags_ShowPubSub | NetworkTablesFlags_ShowTimestamp |
       NetworkTablesFlags_ShowServerTimestamp |
       NetworkTablesFlags_CreateNoncanonicalKeys | NetworkTablesFlags_Precision);
   m_flags |=
@@ -2791,6 +2928,7 @@ void NetworkTablesFlagsSettings::Update() {
       (*m_pCombinedView ? NetworkTablesFlags_CombinedView : 0) |
       (*m_pShowSpecial ? NetworkTablesFlags_ShowSpecial : 0) |
       (*m_pShowProperties ? NetworkTablesFlags_ShowProperties : 0) |
+      (*m_pShowPubSub ? NetworkTablesFlags_ShowPubSub : 0) |
       (*m_pShowTimestamp ? NetworkTablesFlags_ShowTimestamp : 0) |
       (*m_pShowServerTimestamp ? NetworkTablesFlags_ShowServerTimestamp : 0) |
       (*m_pCreateNoncanonicalKeys ? NetworkTablesFlags_CreateNoncanonicalKeys
@@ -2806,6 +2944,7 @@ void NetworkTablesFlagsSettings::DisplayMenu() {
   ImGui::MenuItem("Combined View", "", m_pCombinedView);
   ImGui::MenuItem("Show Special", "", m_pShowSpecial);
   ImGui::MenuItem("Show Properties", "", m_pShowProperties);
+  ImGui::MenuItem("Show Pub/Sub", "", m_pShowPubSub);
   ImGui::MenuItem("Show Timestamp", "", m_pShowTimestamp);
   ImGui::MenuItem("Show Server Timestamp", "", m_pShowServerTimestamp);
   if (ImGui::BeginMenu("Decimal Precision")) {
