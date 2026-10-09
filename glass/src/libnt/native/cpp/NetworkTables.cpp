@@ -110,7 +110,14 @@ NetworkTablesModel::Entry::~Entry() {
 
 void NetworkTablesModel::Entry::UpdateInfo(wpi::nt::TopicInfo&& info_) {
   info = std::move(info_);
-  properties = info.GetProperties();
+  auto propertiesJson = wpi::util::json::parse(info.properties);
+  if (propertiesJson) {
+    properties = std::move(*propertiesJson);
+    propertiesValidJson = true;
+  } else {
+    properties = wpi::util::json::object();
+    propertiesValidJson = false;
+  }
 
   persistent = false;
   if (auto prop = properties.lookup("persistent")) {
@@ -2243,6 +2250,69 @@ static void EmitNTTopicDragDropPayload(const std::string& dragDropType,
   ImGui::EndDragDropSource();
 }
 
+static const char* GetJsonTreeSummary(const wpi::util::json& value) {
+  if (value.is_object()) {
+    return value.empty() ? "{}" : "{...}";
+  }
+  if (value.is_array()) {
+    return value.empty() ? "[]" : "[...]";
+  }
+  return "";
+}
+
+static void EmitJsonValueTree(std::string_view name,
+                              const wpi::util::json& value) {
+  if (value.is_object() || value.is_array()) {
+    const char* summary = GetJsonTreeSummary(value);
+    if (value.empty()) {
+      if (name.empty()) {
+        ImGui::TextUnformatted(summary);
+      } else {
+        ImGui::Text("%.*s: %s", static_cast<int>(name.size()), name.data(),
+                    summary);
+      }
+      return;
+    }
+
+    std::string label = name.empty() ? std::string{summary}
+                                     : std::format("{}: {}", name, summary);
+    if (TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_SpanFullWidth)) {
+      if (value.is_object()) {
+        for (auto&& [key, child] : value.get_object()) {
+          PushID(key.c_str());
+          EmitJsonValueTree(key, child);
+          PopID();
+        }
+      } else {
+        auto&& array = value.get_array();
+        for (size_t i = 0; i < array.size(); ++i) {
+          PushID(static_cast<int>(i));
+          EmitJsonValueTree(std::format("[{}]", i), array[i]);
+          PopID();
+        }
+      }
+      TreePop();
+    }
+    return;
+  }
+
+  std::string valueText = value.to_string();
+  if (name.empty()) {
+    ImGui::TextUnformatted(valueText.c_str());
+  } else {
+    ImGui::Text("%.*s: %s", static_cast<int>(name.size()), name.data(),
+                valueText.c_str());
+  }
+}
+
+static void EmitTopicProperties(const NetworkTablesModel::Entry& entry) {
+  if (entry.propertiesValidJson) {
+    EmitJsonValueTree({}, entry.properties);
+  } else {
+    ImGui::Text("%s", entry.info.properties.c_str());
+  }
+}
+
 static void EmitValueName(DataSource* source, const char* name,
                           const char* path, NT_Type type,
                           std::string_view typeStr,
@@ -2321,6 +2391,7 @@ static void EmitEntry(NetworkTablesModel* model,
   }
 
   bool valueChildrenOpen = false;
+  char valueChildrenLabel[128] = "";
   ImGui::TableNextRow();
   ImGui::TableNextColumn();
   EmitValueName(entry.source.get(), name, entry.info.name.c_str(),
@@ -2329,13 +2400,18 @@ static void EmitEntry(NetworkTablesModel* model,
   ImGui::TableNextColumn();
   if (!entry.valueChildren.empty()) {
     auto pos = ImGui::GetCursorPos();
-    char label[128];
     std::string_view ts = entry.info.type_str;
     bool havePopup = GetHeadingTypeString(&ts);
-    wpi::util::format_to_n_c_str(label, sizeof(label), "{}##v_{}", ts.data(),
+    wpi::util::format_to_n_c_str(valueChildrenLabel, sizeof(valueChildrenLabel),
+                                 "{}##v_{}", ts.data(),
                                  entry.info.name.c_str());
-    valueChildrenOpen = TreeNodeEx(label, ImGuiTreeNodeFlags_SpanFullWidth |
-                                              ImGuiTreeNodeFlags_AllowOverlap);
+    valueChildrenOpen =
+        TreeNodeEx(valueChildrenLabel, ImGuiTreeNodeFlags_SpanFullWidth |
+                                           ImGuiTreeNodeFlags_AllowOverlap);
+    if (valueChildrenOpen) {
+      // Sibling columns should not inherit the value tree's storage scope.
+      PopStorageStack();
+    }
     if (havePopup) {
       if (ImGui::IsItemHovered()) {
         ImGui::BeginTooltip();
@@ -2354,7 +2430,7 @@ static void EmitEntry(NetworkTablesModel* model,
     if ((entry.value.IsBooleanArray() || entry.value.IsFloatArray() ||
          entry.value.IsDoubleArray() || entry.value.IsIntegerArray() ||
          entry.value.IsStringArray()) &&
-        ImGui::BeginPopupContextItem(label)) {
+        ImGui::BeginPopupContextItem(valueChildrenLabel)) {
       if (ImGui::Selectable("Edit Array")) {
         if (entry.value.IsBooleanArray()) {
           gArrayEditor =
@@ -2394,8 +2470,11 @@ static void EmitEntry(NetworkTablesModel* model,
 
   if (flags & NetworkTablesFlags_ShowProperties) {
     ImGui::TableNextColumn();
-    ImGui::Text("%s", entry.info.properties.c_str());
-    if (ImGui::BeginPopupContextItem(entry.info.name.c_str())) {
+    PushID(entry.info.name.c_str());
+    ImGui::BeginGroup();
+    EmitTopicProperties(entry);
+    ImGui::EndGroup();
+    if (ImGui::BeginPopupContextItem("properties")) {
       if (ImGui::Checkbox("persistent", &entry.persistent)) {
         wpi::nt::SetTopicPersistent(entry.info.topic, entry.persistent);
       }
@@ -2408,6 +2487,7 @@ static void EmitEntry(NetworkTablesModel* model,
       }
       ImGui::EndPopup();
     }
+    PopID();
   }
 
   if (flags & NetworkTablesFlags_ShowTimestamp) {
@@ -2434,6 +2514,8 @@ static void EmitEntry(NetworkTablesModel* model,
   }
 
   if (valueChildrenOpen) {
+    // Restore value tree storage for child rows; TreePop() pops it.
+    PushStorageStack(valueChildrenLabel);
     EmitValueTree(entry.valueChildren, flags);
     TreePop();
   }

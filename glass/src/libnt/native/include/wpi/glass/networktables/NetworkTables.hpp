@@ -153,6 +153,9 @@ class NetworkTablesModel : public Model {
     /** JSON representation of the topic properties. */
     wpi::util::json properties;
 
+    /** Whether the topic properties are valid JSON. */
+    bool propertiesValidJson{true};
+
     /** Specific common property flags. */
     bool persistent{false};
     bool retained{false};
