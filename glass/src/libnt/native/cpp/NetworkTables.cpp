@@ -135,6 +135,37 @@ void NetworkTablesModel::Entry::UpdateInfo(wpi::nt::TopicInfo&& info_) {
   }
 }
 
+static void CollectExactSubscriberTopics(
+    std::vector<std::string>* topics,
+    std::span<const NetworkTablesModel::Client::Subscriber> subscribers) {
+  for (auto&& sub : subscribers) {
+    if (sub.options.prefixMatch) {
+      continue;
+    }
+    for (auto&& topic : sub.topics) {
+      if (!topic.empty()) {
+        topics->emplace_back(topic);
+      }
+    }
+  }
+}
+
+static bool HasExactSubscriberTopic(
+    std::span<const NetworkTablesModel::Client::Subscriber> subscribers,
+    std::string_view name) {
+  for (auto&& sub : subscribers) {
+    if (sub.options.prefixMatch) {
+      continue;
+    }
+    if (std::find_if(sub.topics.begin(), sub.topics.end(), [&](auto&& topic) {
+          return topic == name;
+        }) != sub.topics.end()) {
+      return true;
+    }
+  }
+  return false;
+}
+
 static bool IsSubscriberApplicableToTopic(
     const NetworkTablesModel::Client::Subscriber& subscriber,
     std::string_view name) {
@@ -165,6 +196,71 @@ static void AddApplicableTopicSubscribers(
   }
 }
 
+static void ClearValueSource(NetworkTablesModel::ValueSource* valueSource) {
+  valueSource->value = {};
+  valueSource->valueStr.clear();
+  valueSource->typeStr.clear();
+  valueSource->source.reset();
+  valueSource->valueChildren.clear();
+  valueSource->valueChildrenMap = false;
+}
+
+bool NetworkTablesModel::UpdateSubscriberOnlyEntries() {
+  std::vector<std::string> exactSubscriberTopics;
+  CollectExactSubscriberTopics(&exactSubscriberTopics, m_server.subscribers);
+  for (auto&& client : m_clients) {
+    CollectExactSubscriberTopics(&exactSubscriberTopics,
+                                 client.second.subscribers);
+  }
+  std::sort(exactSubscriberTopics.begin(), exactSubscriberTopics.end());
+  exactSubscriberTopics.erase(
+      std::unique(exactSubscriberTopics.begin(), exactSubscriberTopics.end()),
+      exactSubscriberTopics.end());
+
+  bool changed = false;
+  std::vector<NT_Topic> topicsToRemove;
+  for (auto& entry : m_sortedEntries) {
+    if (!entry || !entry->subscriberOnly) {
+      continue;
+    }
+
+    bool stillSubscribed =
+        std::binary_search(exactSubscriberTopics.begin(),
+                           exactSubscriberTopics.end(), entry->info.name);
+    if (stillSubscribed && entry->info.type == NT_UNASSIGNED &&
+        entry->publisher == 0) {
+      continue;
+    }
+
+    if (!stillSubscribed && entry->info.type == NT_UNASSIGNED &&
+        entry->publisher == 0) {
+      topicsToRemove.emplace_back(entry->info.topic);
+      entry = nullptr;
+      changed = true;
+    } else {
+      entry->subscriberOnly = false;
+    }
+  }
+
+  for (auto topic : topicsToRemove) {
+    m_entries.erase(topic);
+  }
+  if (!topicsToRemove.empty()) {
+    std::erase(m_sortedEntries, nullptr);
+  }
+
+  for (auto&& topicName : exactSubscriberTopics) {
+    if (!FindEntry(topicName)) {
+      auto* entry =
+          AddEntryForUpdate(wpi::nt::GetTopic(m_inst.GetHandle(), topicName));
+      entry->subscriberOnly = entry->info.type == NT_UNASSIGNED;
+      changed = true;
+    }
+  }
+
+  return changed;
+}
+
 void NetworkTablesModel::UpdateDerivedTopicSubscribers() {
   for (auto* entry : m_sortedEntries) {
     if (!entry || entry->GetTopicSubscribers()) {
@@ -172,14 +268,15 @@ void NetworkTablesModel::UpdateDerivedTopicSubscribers() {
     }
 
     entry->derivedSubscribers.clear();
-    AddApplicableTopicSubscribers(&entry->derivedSubscribers, entry->info.name, {},
-                                  m_server.subscribers);
+    AddApplicableTopicSubscribers(&entry->derivedSubscribers, entry->info.name,
+                                  {}, m_server.subscribers);
     for (auto&& client : m_clients) {
       std::string_view clientName = client.second.id.empty()
                                         ? std::string_view{client.first}
                                         : std::string_view{client.second.id};
-      AddApplicableTopicSubscribers(&entry->derivedSubscribers, entry->info.name,
-                                    clientName, client.second.subscribers);
+      AddApplicableTopicSubscribers(&entry->derivedSubscribers,
+                                    entry->info.name, clientName,
+                                    client.second.subscribers);
     }
   }
 }
@@ -1046,7 +1143,16 @@ void NetworkTablesModel::ValueSource::UpdateFromValue(
 
 void NetworkTablesModel::Update() {
   bool updateTree = false;
+  bool updateSubscriberOnlyEntries = false;
   bool updateDerivedTopicSubscribers = false;
+  auto hasExactSubscriberForTopic = [&](std::string_view name) {
+    if (HasExactSubscriberTopic(m_server.subscribers, name)) {
+      return true;
+    }
+    return std::any_of(m_clients.begin(), m_clients.end(), [&](auto&& client) {
+      return HasExactSubscriberTopic(client.second.subscribers, name);
+    });
+  };
   for (auto&& event : m_poller.ReadQueue()) {
     if (auto info = event.GetTopicInfo()) {
       auto& entry = m_entries[info->topic];
@@ -1058,6 +1164,7 @@ void NetworkTablesModel::Update() {
           created = true;
           updateDerivedTopicSubscribers = true;
         }
+        entry->subscriberOnly = false;
         updateTree = true;
       }
       if (event.flags & wpi::nt::EventFlags::UNPUBLISH) {
@@ -1065,16 +1172,29 @@ void NetworkTablesModel::Update() {
           m_serverProgramStartTime.reset();
           ApplyServerTime();
         }
+        if (entry && !wpi::util::starts_with(info->name, '$') &&
+            hasExactSubscriberForTopic(info->name)) {
+          entry->UpdateInfo(std::move(*info));
+          ClearValueSource(entry.get());
+          entry->publisher = 0;
+          entry->m_publishers.reset();
+          entry->subscriberOnly = true;
+          updateTree = true;
+          updateDerivedTopicSubscribers = true;
+          continue;
+        }
         // meta topic handling
         if (wpi::util::starts_with(info->name, '$')) {
           // meta topic handling
           if (info->name == "$clients") {
             m_clients.clear();
+            updateSubscriberOnlyEntries = true;
             updateDerivedTopicSubscribers = true;
           } else if (info->name == "$serverpub") {
             m_server.publishers.clear();
           } else if (info->name == "$serversub") {
             m_server.subscribers.clear();
+            updateSubscriberOnlyEntries = true;
             updateDerivedTopicSubscribers = true;
           } else if (auto client =
                          wpi::util::remove_prefix(info->name, "$clientpub$")) {
@@ -1087,6 +1207,7 @@ void NetworkTablesModel::Update() {
             auto it = m_clients.find(*client);
             if (it != m_clients.end()) {
               it->second.subscribers.clear();
+              updateSubscriberOnlyEntries = true;
               updateDerivedTopicSubscribers = true;
             }
           } else if (auto topicName =
@@ -1110,6 +1231,7 @@ void NetworkTablesModel::Update() {
         }
         m_entries.erase(info->topic);
         updateTree = true;
+        updateSubscriberOnlyEntries = true;
         continue;
       }
       if (event.flags & wpi::nt::EventFlags::PROPERTIES) {
@@ -1138,11 +1260,13 @@ void NetworkTablesModel::Update() {
               std::erase(m_sortedEntries, nullptr);
             }
             UpdateClients(entry->value.GetRaw());
+            updateSubscriberOnlyEntries = true;
             updateDerivedTopicSubscribers = true;
           } else if (entry->info.name == "$serverpub") {
             m_server.UpdatePublishers(entry->value.GetRaw());
           } else if (entry->info.name == "$serversub") {
             m_server.UpdateSubscribers(entry->value.GetRaw());
+            updateSubscriberOnlyEntries = true;
             updateDerivedTopicSubscribers = true;
           } else if (auto client = wpi::util::remove_prefix(entry->info.name,
                                                             "$clientpub$")) {
@@ -1155,6 +1279,7 @@ void NetworkTablesModel::Update() {
             auto it = m_clients.find(*client);
             if (it != m_clients.end()) {
               it->second.UpdateSubscribers(entry->value.GetRaw());
+              updateSubscriberOnlyEntries = true;
               updateDerivedTopicSubscribers = true;
             }
           } else if (auto topicName =
@@ -1240,7 +1365,12 @@ void NetworkTablesModel::Update() {
     }
   }
 
-  if (updateDerivedTopicSubscribers) {
+  if (updateSubscriberOnlyEntries && UpdateSubscriberOnlyEntries()) {
+    updateTree = true;
+    updateDerivedTopicSubscribers = true;
+  }
+
+  if (updateDerivedTopicSubscribers || updateSubscriberOnlyEntries) {
     UpdateDerivedTopicSubscribers();
   }
 
