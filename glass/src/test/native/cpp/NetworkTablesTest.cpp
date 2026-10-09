@@ -211,6 +211,11 @@ TEST_CASE("NetworkTablesModel TopicSubscribersUnavailableWithoutMetadata",
     REQUIRE(model.GetServer().subscribers.size() == 1);
     REQUIRE(model.GetClients().size() == 1);
     REQUIRE(model.GetClients().at("client").subscribers.size() == 1);
+    REQUIRE(entry->derivedSubscribers.size() == 2);
+    CHECK(entry->derivedSubscribers[0].client.empty());
+    CHECK(entry->derivedSubscribers[1].client == "client");
+    CHECK(entry->derivedSubscribers[1].subuid == 1);
+    CHECK(entry->derivedSubscribers[1].options.prefixMatch);
     // Matching subscriptions do not provide per-topic metadata, including
     // subscriber lists for the meta-topics themselves.
     for (auto* topicEntry : model.GetEntries()) {

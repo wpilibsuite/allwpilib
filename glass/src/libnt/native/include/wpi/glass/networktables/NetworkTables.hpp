@@ -157,6 +157,9 @@ class NetworkTablesModel : public Model {
     bool persistent{false};
     bool retained{false};
 
+    /** Matching client and server subscriptions when topic metadata is unavailable. */
+    std::vector<wpi::nt::meta::TopicSubscriber> derivedSubscribers;
+
     /** Publisher (created when the value changes). */
     NT_Publisher publisher{0};
 
@@ -247,6 +250,7 @@ class NetworkTablesModel : public Model {
   Entry* AddEntryForUpdate(NT_Topic topic);
   Entry* FindEntry(std::string_view name);
   void UpdateTopicMetadata(Entry& entry);
+  void UpdateDerivedTopicSubscribers();
   void RebuildTree();
   void RebuildTreeImpl(std::vector<TreeNode>* tree, int category);
   void UpdateClients(std::span<const uint8_t> data);

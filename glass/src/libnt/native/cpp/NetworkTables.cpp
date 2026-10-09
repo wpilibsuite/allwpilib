@@ -127,6 +127,55 @@ void NetworkTablesModel::Entry::UpdateInfo(wpi::nt::TopicInfo&& info_) {
   }
 }
 
+static bool IsSubscriberApplicableToTopic(
+    const NetworkTablesModel::Client::Subscriber& subscriber,
+    std::string_view name) {
+  bool special = wpi::util::starts_with(name, '$');
+  for (auto&& topicName : subscriber.topics) {
+    if ((!subscriber.options.prefixMatch && name == topicName) ||
+        (subscriber.options.prefixMatch && (!special || !topicName.empty()) &&
+         wpi::util::starts_with(name, topicName))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static void AddApplicableTopicSubscribers(
+    std::vector<wpi::nt::meta::TopicSubscriber>* subscribers,
+    std::string_view topicName, std::string_view clientName,
+    std::span<const NetworkTablesModel::Client::Subscriber> clientSubscribers) {
+  for (auto&& clientSubscriber : clientSubscribers) {
+    if (!IsSubscriberApplicableToTopic(clientSubscriber, topicName)) {
+      continue;
+    }
+
+    auto& subscriber = subscribers->emplace_back();
+    subscriber.client = clientName;
+    subscriber.subuid = clientSubscriber.uid;
+    subscriber.options = clientSubscriber.options;
+  }
+}
+
+void NetworkTablesModel::UpdateDerivedTopicSubscribers() {
+  for (auto* entry : m_sortedEntries) {
+    if (!entry || entry->GetTopicSubscribers()) {
+      continue;
+    }
+
+    entry->derivedSubscribers.clear();
+    AddApplicableTopicSubscribers(&entry->derivedSubscribers, entry->info.name, {},
+                                  m_server.subscribers);
+    for (auto&& client : m_clients) {
+      std::string_view clientName = client.second.id.empty()
+                                        ? std::string_view{client.first}
+                                        : std::string_view{client.second.id};
+      AddApplicableTopicSubscribers(&entry->derivedSubscribers, entry->info.name,
+                                    clientName, client.second.subscribers);
+    }
+  }
+}
+
 static void UpdateMsgpackValueSource(NetworkTablesModel& model,
                                      NetworkTablesModel::ValueSource* out,
                                      mpack_reader_t& r, std::string_view name,
@@ -989,6 +1038,7 @@ void NetworkTablesModel::ValueSource::UpdateFromValue(
 
 void NetworkTablesModel::Update() {
   bool updateTree = false;
+  bool updateDerivedTopicSubscribers = false;
   for (auto&& event : m_poller.ReadQueue()) {
     if (auto info = event.GetTopicInfo()) {
       auto& entry = m_entries[info->topic];
@@ -998,6 +1048,7 @@ void NetworkTablesModel::Update() {
           entry = std::make_unique<Entry>();
           m_sortedEntries.emplace_back(entry.get());
           created = true;
+          updateDerivedTopicSubscribers = true;
         }
         updateTree = true;
       }
@@ -1011,10 +1062,12 @@ void NetworkTablesModel::Update() {
           // meta topic handling
           if (info->name == "$clients") {
             m_clients.clear();
+            updateDerivedTopicSubscribers = true;
           } else if (info->name == "$serverpub") {
             m_server.publishers.clear();
           } else if (info->name == "$serversub") {
             m_server.subscribers.clear();
+            updateDerivedTopicSubscribers = true;
           } else if (auto client =
                          wpi::util::remove_prefix(info->name, "$clientpub$")) {
             auto it = m_clients.find(*client);
@@ -1026,6 +1079,7 @@ void NetworkTablesModel::Update() {
             auto it = m_clients.find(*client);
             if (it != m_clients.end()) {
               it->second.subscribers.clear();
+              updateDerivedTopicSubscribers = true;
             }
           } else if (auto topicName =
                          wpi::util::remove_prefix(info->name, "$pub$")) {
@@ -1036,6 +1090,7 @@ void NetworkTablesModel::Update() {
                          wpi::util::remove_prefix(info->name, "$sub$")) {
             if (auto* topicEntry = FindEntry(*topicName)) {
               topicEntry->m_subscribers.reset();
+              updateDerivedTopicSubscribers = true;
             }
           }
         }
@@ -1075,10 +1130,12 @@ void NetworkTablesModel::Update() {
               std::erase(m_sortedEntries, nullptr);
             }
             UpdateClients(entry->value.GetRaw());
+            updateDerivedTopicSubscribers = true;
           } else if (entry->info.name == "$serverpub") {
             m_server.UpdatePublishers(entry->value.GetRaw());
           } else if (entry->info.name == "$serversub") {
             m_server.UpdateSubscribers(entry->value.GetRaw());
+            updateDerivedTopicSubscribers = true;
           } else if (auto client = wpi::util::remove_prefix(entry->info.name,
                                                             "$clientpub$")) {
             auto it = m_clients.find(*client);
@@ -1090,6 +1147,7 @@ void NetworkTablesModel::Update() {
             auto it = m_clients.find(*client);
             if (it != m_clients.end()) {
               it->second.UpdateSubscribers(entry->value.GetRaw());
+              updateDerivedTopicSubscribers = true;
             }
           } else if (auto topicName =
                          wpi::util::remove_prefix(entry->info.name, "$pub$")) {
@@ -1172,6 +1230,10 @@ void NetworkTablesModel::Update() {
       }
       ApplyServerTime();
     }
+  }
+
+  if (updateDerivedTopicSubscribers) {
+    UpdateDerivedTopicSubscribers();
   }
 
   // shortcut common case (updates)
