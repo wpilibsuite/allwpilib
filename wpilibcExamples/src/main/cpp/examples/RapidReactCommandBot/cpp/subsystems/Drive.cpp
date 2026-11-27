@@ -4,9 +4,11 @@
 
 #include "subsystems/Drive.hpp"
 
+#include <numbers>
 #include <utility>
 
 #include "wpi/commands2/Commands.hpp"
+#include "wpi/framework/TimedRobot.hpp"
 #include "wpi/system/RobotController.hpp"
 
 Drive::Drive() {
@@ -23,12 +25,14 @@ Drive::Drive() {
   rightEncoder.SetDistancePerPulse(DriveConstants::ENCODER_DISTANCE_PER_PULSE);
 
   // Set the controller to be continuous (because it is an angle controller)
-  controller.EnableContinuousInput(-180_deg, 180_deg);
+  controller.EnableContinuousInput(-std::numbers::pi, std::numbers::pi);
   // Set the controller tolerance - the delta tolerance ensures the robot is
   // stationary at the setpoint before it is considered as having reached the
   // reference
-  controller.SetTolerance(DriveConstants::TURN_TOLERANCE,
-                          DriveConstants::TURN_RATE_TOLERANCE);
+  controller.SetTolerance(
+      wpi::units::radian_t{DriveConstants::TURN_TOLERANCE}.value(),
+      wpi::units::radians_per_second_t{DriveConstants::TURN_RATE_TOLERANCE}
+          .value());
 }
 
 wpi::cmd::CommandPtr Drive::ArcadeDriveCommand(std::function<double()> fwd,
@@ -58,17 +62,36 @@ wpi::cmd::CommandPtr Drive::DriveDistanceCommand(wpi::units::meter_t distance,
 }
 
 wpi::cmd::CommandPtr Drive::TurnToAngleCommand(wpi::units::degree_t angle) {
-  return StartRun([this] { controller.Reset(imu.GetRotation2d().Degrees()); },
-                  [this, angle] {
-                    drive.ArcadeDrive(
-                        0, controller.Calculate(imu.GetRotation2d().Degrees(),
-                                                angle) +
-                               // Divide feedforward voltage by battery voltage
-                               // to normalize it to [-1, 1]
-                               feedforward.Calculate(
-                                   controller.GetSetpoint().velocity) /
-                                   wpi::RobotController::GetBatteryVoltage());
-                  })
-      .Until([this] { return controller.AtGoal(); })
+  const wpi::math::Rotation2dTrapezoidProfile::State goal{angle, 0_rad_per_s};
+
+  return StartRun(
+             [this] {
+               // Start the motion profile from the robot's current heading
+               controller.Reset();
+               turnSetpoint = {imu.GetRotation2d(), 0_rad_per_s};
+             },
+             [this, goal] {
+               // Advance the setpoint one step along a motion profile toward
+               // the goal. The profile turns whichever way around reaches the
+               // goal soonest.
+               auto sample = wpi::math::Rotation2dTrapezoidProfile::Generate(
+                                 turnConstraints, turnSetpoint, goal)
+                                 .SampleAt(wpi::TimedRobot::DEFAULT_PERIOD);
+               turnSetpoint = {sample.position, sample.velocity};
+
+               drive.ArcadeDrive(
+                   0, controller.Calculate(
+                          imu.GetRotation2d().Radians().value(),
+                          turnSetpoint.position.Radians().value()) +
+                          // Divide feedforward voltage by battery voltage to
+                          // normalize it to [-1, 1]
+                          feedforward.Calculate(turnSetpoint.velocity) /
+                              wpi::RobotController::GetBatteryVoltage());
+             })
+      // The turn is done once the profile has reached the goal and the robot
+      // has settled there
+      .Until([this, goal] {
+        return turnSetpoint == goal && controller.AtSetpoint();
+      })
       .FinallyDo([this] { drive.ArcadeDrive(0, 0); });
 }
