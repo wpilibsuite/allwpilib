@@ -1242,6 +1242,27 @@ def wpimath_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
             ],
         ),
         struct(
+            class_name = "Rotation2dTrapezoidProfile",
+            yml_file = "semiwrap/Rotation2dTrapezoidProfile.yml",
+            header_root = "$(execpath //wpimath:robotpy-native-wpimath.copy_headers)",
+            header_file = "$(execpath //wpimath:robotpy-native-wpimath.copy_headers)/wpi/math/trajectory/Rotation2dTrapezoidProfile.hpp",
+            tmpl_class_names = [],
+            trampolines = [
+                ("wpi::math::Rotation2dTrapezoidProfile", "wpi__math__Rotation2dTrapezoidProfile.hpp"),
+                ("wpi::math::Rotation2dTrapezoidProfile::State", "wpi__math__Rotation2dTrapezoidProfile__State.hpp"),
+            ],
+        ),
+        struct(
+            class_name = "Rotation2dTrapezoidProfileSample",
+            yml_file = "semiwrap/Rotation2dTrapezoidProfileSample.yml",
+            header_root = "$(execpath //wpimath:robotpy-native-wpimath.copy_headers)",
+            header_file = "$(execpath //wpimath:robotpy-native-wpimath.copy_headers)/wpi/math/trajectory/Rotation2dTrapezoidProfileSample.hpp",
+            tmpl_class_names = [],
+            trampolines = [
+                ("wpi::math::Rotation2dTrapezoidProfileSample", "wpi__math__Rotation2dTrapezoidProfileSample.hpp"),
+            ],
+        ),
+        struct(
             class_name = "Trajectory",
             yml_file = "semiwrap/Trajectory.yml",
             header_root = "$(execpath //wpimath:robotpy-native-wpimath.copy_headers)",
@@ -1253,6 +1274,7 @@ def wpimath_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
                 ("Trajectory_tmpl4", "ExponentialProfileTrajectoryBase"),
                 ("Trajectory_tmpl5", "TrapezoidProfileTrajectoryBase"),
                 ("Trajectory_tmpl6", "TrapezoidProfileRadiansTrajectoryBase"),
+                ("Trajectory_tmpl7", "Rotation2dTrapezoidProfileTrajectoryBase"),
             ],
             trampolines = [
                 ("wpi::math::Trajectory", "wpi__math__Trajectory.hpp"),

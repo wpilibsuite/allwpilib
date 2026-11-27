@@ -58,6 +58,9 @@ template <class Distance, class Input>
 class ExponentialProfile
     : public Trajectory<ExponentialProfileSample<Distance, Input>> {
  public:
+  // The derivation of this profile's closed-form solution and input direction
+  // heuristic is in wpimath/docs/ExponentialProfile/ExponentialProfile.md.
+
   using Sample = ExponentialProfileSample<Distance, Input>;
   using Distance_t = wpi::units::unit_t<Distance>;
   using Velocity =
