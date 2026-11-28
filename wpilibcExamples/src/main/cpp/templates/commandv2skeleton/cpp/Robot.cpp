@@ -5,8 +5,11 @@
 #include "Robot.hpp"
 
 #include "wpi/commands2/CommandScheduler.hpp"
+#include "wpi/commands2/Commands.hpp"
 
 Robot::Robot() {}
+
+void Robot::ConfigureBindings() {}
 
 void Robot::RobotPeriodic() {
   wpi::cmd::CommandScheduler::GetInstance().Run();
@@ -19,7 +22,7 @@ void Robot::DisabledPeriodic() {}
 void Robot::DisabledEnd() {}
 
 void Robot::AutonomousStart() {
-  autonomousCommand = container.GetAutonomousCommand();
+  autonomousCommand = wpi::cmd::Print("No autonomous command configured");
 
   if (autonomousCommand) {
     wpi::cmd::CommandScheduler::GetInstance().Schedule(
