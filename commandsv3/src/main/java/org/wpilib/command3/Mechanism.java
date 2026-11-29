@@ -5,6 +5,7 @@
 package org.wpilib.command3;
 
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import org.wpilib.annotation.NoDiscard;
 import org.wpilib.units.measure.Time;
@@ -17,6 +18,8 @@ import org.wpilib.units.measure.Time;
  * <p>Even though this interface is named "Mechanism", it may be used to represent other physical
  * hardware on a robot that should be controlled with commands - for example, an LED strip or a
  * vision processor that can switch between different pipelines could be represented as mechanisms.
+ *
+ * <p>This class is provided by the Commands v3 VendorDep
  */
 public interface Mechanism {
   /**
@@ -129,6 +132,16 @@ public interface Mechanism {
    */
   default Command idleFor(Time duration) {
     return idle().withTimeout(duration);
+  }
+
+  /**
+   * Returns a command that idles this mechanism until the given condition becomes true.
+   *
+   * @param condition What condition the mechanism should wait for.
+   * @return A new idle command.
+   */
+  public Command idleUntil(BooleanSupplier condition) {
+    return idle().until(condition).withAutomaticName();
   }
 
   /**

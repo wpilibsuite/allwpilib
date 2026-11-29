@@ -5,7 +5,7 @@ module(
 
 include("//docs:doxygen.MODULE.bazel")
 include("//shared/bazel/thirdparty/ceres:ceres.MODULE.bazel")
-include("//shared/bazel/thirdparty/imgui_test_engine:imgui_test_engine.MODULE.bazel")
+include("//thirdparty/imgui_suite/imgui_test_engine:imgui_test_engine.MODULE.bazel")
 include("//shared/bazel/thirdparty/libssh:libssh.MODULE.bazel")
 include("//shared/bazel/thirdparty/libsdlgpu:libsdlgpu.MODULE.bazel")
 include("//shared/bazel/thirdparty/mrclib:mrclib.MODULE.bazel")
@@ -26,6 +26,17 @@ bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "buildifier_prebuilt", version = "8.5.1.2")
 bazel_dep(name = "rules_java", version = "9.9.0")
 bazel_dep(name = "rules_python", version = "2.4.6")
+
+# rules_python 2.x symlinks each py_binary's venv into place when it runs, which
+# fails on Windows without Developer Mode or admin rights:
+# https://github.com/bazel-contrib/rules_python/issues/3792
+single_version_override(
+    module_name = "rules_python",
+    patch_strip = 1,
+    patches = ["shared/bazel/patches/rules_python/0001-Fall-back-when-Windows-denies-symlinks.patch"],
+    version = "2.4.6",
+)
+
 bazel_dep(name = "rules_pycross", version = "2.0.0")
 bazel_dep(name = "pybind11_bazel", version = "3.0.1")
 single_version_override(
@@ -60,31 +71,42 @@ pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
 pip.parse(
     hub_name = "allwpilib_pip_deps",
     python_version = "3.13",
+    # Stub generation imports target-built extensions on the executor, which
+    # may be a different architecture from the machine invoking Bazel.
+    target_platforms = [
+        "linux_aarch64",
+        "linux_x86_64",
+        "osx_aarch64",
+        "osx_x86_64",
+        "windows_aarch64",
+        "windows_x86_64",
+    ],
     uv_lock = "//:uv.lock",
 )
 use_repo(pip, "allwpilib_pip_deps")
 
-bazel_dep(name = "rules_jvm_external", version = "6.8")
+bazel_dep(name = "rules_jvm_external", version = "7.2")
 
 register_toolchains("//:java_toolchain_definition")
 
+register_toolchains(
+    "//shared/bazel/rules/robotpy:stubgen_linux_aarch64",
+    "//shared/bazel/rules/robotpy:stubgen_linux_x86_64",
+    "//shared/bazel/rules/robotpy:stubgen_osx_aarch64",
+    "//shared/bazel/rules/robotpy:stubgen_osx_x86_64",
+)
+
 maven = use_extension("@rules_jvm_external//:extensions.bzl", "maven")
+maven.from_toml(
+    name = "maven",
+    libs_versions_toml = "//:gradle/libs.versions.toml",
+)
 maven.install(
     name = "maven",
+    # Everything else comes from gradle/libs.versions.toml above. These are
+    # only used by Bazel, so they aren't in the Gradle version catalog.
     artifacts = [
-        "org.ejml:ejml-java9module:0.46.0",
-        "io.avaje:avaje-jsonb:3.14",
-        "io.avaje:avaje-jsonb-generator:3.14",
-        "us.hebi.quickbuf:quickbuf-runtime:1.4",
-        "com.google.code.gson:gson:2.13.1",
-        "org.wpilib.thirdparty.opencv:opencv-java:2027-4.13.0-4",
-        "org.openjdk.jmh:jmh-generator-annprocess:1.37",
-        "org.openjdk.jmh:jmh-core:1.37",
-        "org.junit.jupiter:junit-jupiter:5.13.4",
         "org.junit.platform:junit-platform-console:1.13.4",
-        "org.junit.platform:junit-platform-launcher:1.13.4",
-        "org.mockito:mockito-core:4.1.0",
-        "com.google.testing.compile:compile-testing:0.23.0",
         "com.google.errorprone:error_prone_annotations:2.41.0",
     ],
     excluded_artifacts = [
@@ -107,7 +129,7 @@ maven.install(
 )
 use_repo(maven, "maven")
 
-bazel_dep(name = "google_benchmark", version = "1.9.5", dev_dependency = True)
+bazel_dep(name = "google_benchmark", version = "1.10.0", dev_dependency = True)
 
 bazel_dep(name = "caseyduquettesc_rules_python_pytest", version = "1.1.1", repo_name = "rules_python_pytest")
 bazel_dep(name = "eigen", version = "5.0.1")
@@ -165,11 +187,20 @@ archive_override(
 bazel_dep(name = "bzlmodrio-opencv", version = "")
 archive_override(
     module_name = "bzlmodrio-opencv",
-    integrity = "sha256-WPeLraGmt9Fv8tYXvyzxDAGTZ1BW5qb6g95bXIk6otw=",
-    urls = ["https://github.com/wpilibsuite/bzlmodRio-opencv/releases/download/2027.4.13.0-3.bcr1/bzlmodRio-opencv-2027.4.13.0-3.bcr1.tar.gz"],
+    integrity = "sha256-BG0kkai/sJuLFJ4wDWdz/IxKTpeR5DM0WcYlUvOJSk8=",
+    urls = ["https://github.com/wpilibsuite/bzlmodRio-opencv/releases/download/2027.4.13.0-4/bzlmodRio-opencv-2027.4.13.0-4.tar.gz"],
 )
 
-bazel_dep(name = "protobuf", version = "34.0.bcr.1")
+bazel_dep(name = "protobuf", version = "35.1")
+
+# protobuf's crate extension has no lockfile, which rules_rust 0.71 (from AOS)
+# rejects in a non-root module. Fixed in protobuf 37.
+single_version_override(
+    module_name = "protobuf",
+    patch_strip = 1,
+    patches = ["shared/bazel/patches/protobuf/0001-Make-the-crate-extension-a-dev-dependency.patch"],
+    version = "35.1",
+)
 
 http_jar = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_jar")
 
@@ -179,13 +210,7 @@ http_jar(
     urls = ["https://github.com/google/copybara/releases/download/v20251027/copybara_deploy.jar"],
 )
 
-bazel_dep(name = "aos")
-archive_override(
-    module_name = "aos",
-    integrity = "sha256-xc4s+K3WMYXWsQM4A5UdxiQ1yBBwA8gdws1pVWLW7yg=",
-    strip_prefix = "aos-86726cddc274d56d3d1d1dc33527a552f16f3897",
-    urls = ["https://github.com/AustinSchuh/aos/archive/86726cddc274d56d3d1d1dc33527a552f16f3897.tar.gz"],
-)
+bazel_dep(name = "aos", version = "1.0.0")
 
 # The flatbuffers AOS is built against, which aosnt reads reflection schemas
 # with. AOS patches it, so it is not the registry's flatbuffers.

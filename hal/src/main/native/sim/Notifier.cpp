@@ -260,6 +260,8 @@ void HAL_SetNotifierAlarm(HAL_NotifierHandle notifierHandle, int64_t alarmTime,
   if (ack) {
     notifier->handlerSignaled.clear();
     wpi::util::ResetSignalObject(notifierHandle);
+    // Wake a StepTiming waiting in DoWaitNotifiers for this acknowledgement.
+    thr->m_cond.notify_all();
   }
 
   if (!absolute) {
@@ -294,6 +296,8 @@ void HAL_CancelNotifierAlarm(HAL_NotifierHandle notifierHandle, HAL_Bool ack,
   if (ack) {
     notifier->handlerSignaled.clear();
     wpi::util::ResetSignalObject(notifierHandle);
+    // Wake a StepTiming waiting in DoWaitNotifiers for this acknowledgement.
+    thr->m_cond.notify_all();
   }
 
   thr->m_alarmQueue.remove({notifierHandle, notifier});
@@ -309,6 +313,8 @@ void HAL_AcknowledgeNotifierAlarm(HAL_NotifierHandle notifierHandle,
   }
   notifier->handlerSignaled.clear();
   wpi::util::ResetSignalObject(notifierHandle);
+  // Wake a StepTiming waiting in DoWaitNotifiers for this acknowledgement.
+  thr->m_cond.notify_all();
 }
 
 int32_t HAL_GetNotifierOverrun(HAL_NotifierHandle notifierHandle,

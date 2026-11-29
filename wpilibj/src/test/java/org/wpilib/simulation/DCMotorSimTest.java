@@ -21,9 +21,9 @@ class DCMotorSimTest {
   void testVoltageSteadyState() {
     RoboRioSim.resetData();
 
-    DCMotor gearbox = DCMotor.getNEO(1);
+    DCMotor gearbox = DCMotor.getNeo(1);
     LinearSystem<N2, N1, N2> plant =
-        Models.singleJointedArmFromPhysicalConstants(gearbox, 0.0005, 1);
+        Models.angularPositionFromPhysicalConstants(gearbox, 0.0005, 1);
     DCMotorSim sim = new DCMotorSim(plant, gearbox);
 
     try (var motor = new TestPWMMotorController(0);
@@ -63,9 +63,9 @@ class DCMotorSimTest {
   void testPositionFeedbackControl() {
     RoboRioSim.resetData();
 
-    DCMotor gearbox = DCMotor.getNEO(1);
+    DCMotor gearbox = DCMotor.getNeo(1);
     LinearSystem<N2, N1, N2> plant =
-        Models.singleJointedArmFromPhysicalConstants(gearbox, 0.0005, 1);
+        Models.angularPositionFromPhysicalConstants(gearbox, 0.0005, 1);
     DCMotorSim sim = new DCMotorSim(plant, gearbox);
 
     try (var motor = new TestPWMMotorController(0);
