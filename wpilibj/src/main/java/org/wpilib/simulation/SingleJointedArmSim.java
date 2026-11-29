@@ -204,7 +204,11 @@ public class SingleJointedArmSim extends LinearSystemSim<N2, N1, N2> {
    */
   public double getSupplyCurrent() {
     // I_supply = I_stator * duty cycle
-    return getMotorCurrent() * (m_u.get(0, 0) / RobotController.getBatteryVoltage());
+    double supplyVoltage = RobotController.getBatteryVoltage();
+    if (supplyVoltage < 1e-6) {
+      return 0.0;
+    }
+    return getMotorCurrent() * (m_u.get(0, 0) / supplyVoltage);
   }
 
   /**

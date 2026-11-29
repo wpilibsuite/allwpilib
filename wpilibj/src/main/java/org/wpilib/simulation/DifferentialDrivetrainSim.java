@@ -265,6 +265,10 @@ public class DifferentialDrivetrainSim {
   public double getSupplyCurrent() {
     // I_supply = I_stator * duty cycle
     double supplyVoltage = RobotController.getBatteryVoltage();
+    if (supplyVoltage < 1e-6) {
+      return 0.0;
+    }
+
     double leftDutyCycle = m_u.get(0, 0) / supplyVoltage;
     double rightDutyCycle = m_u.get(1, 0) / supplyVoltage;
     return getLeftMotorCurrent() * leftDutyCycle + getRightMotorCurrent() * rightDutyCycle;
