@@ -723,7 +723,8 @@ public final class Scheduler implements ProtobufSerializable {
         var stateAncestors = state.ancestors();
 
         for (int i = 1; i <= minDepth; i++) {
-          CommandState incoming = (i < incomingState.depth()) ? incomingAncestors[i] : incomingState;
+          CommandState incoming =
+              (i < incomingState.depth()) ? incomingAncestors[i] : incomingState;
           CommandState stCmd = (i < state.depth()) ? stateAncestors[i] : state;
           if (incoming == stCmd) {
             commonDepth = i;
@@ -1322,11 +1323,12 @@ public final class Scheduler implements ProtobufSerializable {
    */
   public List<Command> getRunningCommandsFor(Mechanism mechanism) {
     List<Command> runningCommands = new ArrayList<>();
-    m_runningCommands.forEach((command, state) -> {
-      if (command.requires(mechanism)) {
-        runningCommands.add(command);
-      }
-    });
+    m_runningCommands.forEach(
+        (command, state) -> {
+          if (command.requires(mechanism)) {
+            runningCommands.add(command);
+          }
+        });
     return runningCommands;
   }
 

@@ -26,12 +26,13 @@ final class CommandState {
   private final Command m_command;
   private final CommandState m_parent;
   private final CommandState m_root;
+
   /** How deep the command is within its composition; or, how many ancestors it has. */
   private final int m_depth;
-  /**
-   * The ancestors of the command, in order from root to direct parent.
-   */
+
+  /** The ancestors of the command, in order from root to direct parent. */
   private final CommandState[] m_ancestors;
+
   private final List<CommandState> m_children = new ArrayList<>();
 
   private final Coroutine m_coroutine;
@@ -118,8 +119,8 @@ final class CommandState {
   }
 
   /**
-   * Gets the effective priority of the command, which is equal to {@code
-   * max(command().priority(), parent().effectivePriority())}.
+   * Gets the effective priority of the command, which is equal to {@code max(command().priority(),
+   * parent().effectivePriority())}.
    *
    * @return The effective priority of the command.
    */
