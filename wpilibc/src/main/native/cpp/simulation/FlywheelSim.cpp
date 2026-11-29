@@ -55,13 +55,18 @@ wpi::units::newton_meter_t FlywheelSim::GetTorque() const {
                                     m_j.value()};
 }
 
-wpi::units::ampere_t FlywheelSim::GetCurrentDraw() const {
+wpi::units::ampere_t FlywheelSim::GetMotorCurrent() const {
   // I = V / R - omega / (Kv * R)
   // Reductions are greater than 1, so a reduction of 10:1 would mean the motor
   // is spinning 10x faster than the output.
   return m_gearbox.Current(wpi::units::radians_per_second_t{m_x(0)} * m_gearing,
-                           wpi::units::volt_t{m_u(0)}) *
-         wpi::util::sgn(m_u(0));
+                           wpi::units::volt_t{m_u(0)});
+}
+
+wpi::units::ampere_t FlywheelSim::GetSupplyCurrent() const {
+  // I_supply = I_stator * duty cycle
+  return GetMotorCurrent() * (wpi::units::volt_t{m_u(0)} /
+                              wpi::RobotController::GetBatteryVoltage());
 }
 
 wpi::units::volt_t FlywheelSim::GetInputVoltage() const {

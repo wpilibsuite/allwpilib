@@ -95,26 +95,28 @@ wpi::math::Pose2d DifferentialDrivetrainSim::GetPose() const {
                            GetHeading()};
 }
 
-wpi::units::ampere_t DifferentialDrivetrainSim::GetLeftCurrentDraw() const {
+wpi::units::ampere_t DifferentialDrivetrainSim::GetLeftMotorCurrent() const {
   return m_motor.Current(
-             wpi::units::radians_per_second_t{m_x(State::LEFT_VELOCITY) *
-                                              m_currentGearing /
-                                              m_wheelRadius.value()},
-             wpi::units::volt_t{m_u(0)}) *
-         wpi::util::sgn(m_u(0));
+      wpi::units::radians_per_second_t{
+          m_x(State::LEFT_VELOCITY) * m_currentGearing / m_wheelRadius.value()},
+      wpi::units::volt_t{m_u(0)});
 }
 
-wpi::units::ampere_t DifferentialDrivetrainSim::GetRightCurrentDraw() const {
+wpi::units::ampere_t DifferentialDrivetrainSim::GetRightMotorCurrent() const {
   return m_motor.Current(
-             wpi::units::radians_per_second_t{m_x(State::RIGHT_VELOCITY) *
-                                              m_currentGearing /
-                                              m_wheelRadius.value()},
-             wpi::units::volt_t{m_u(1)}) *
-         wpi::util::sgn(m_u(1));
+      wpi::units::radians_per_second_t{m_x(State::RIGHT_VELOCITY) *
+                                       m_currentGearing /
+                                       m_wheelRadius.value()},
+      wpi::units::volt_t{m_u(1)});
 }
 
-wpi::units::ampere_t DifferentialDrivetrainSim::GetCurrentDraw() const {
-  return GetLeftCurrentDraw() + GetRightCurrentDraw();
+wpi::units::ampere_t DifferentialDrivetrainSim::GetSupplyCurrent() const {
+  // I_supply = I_stator * duty cycle
+  auto const supplyVoltage = wpi::RobotController::GetBatteryVoltage();
+  auto const leftDutyCycle = wpi::units::volt_t{m_u(0)} / supplyVoltage;
+  auto const rightDutyCycle = wpi::units::volt_t{m_u(1)} / supplyVoltage;
+  return GetLeftMotorCurrent() * leftDutyCycle +
+         GetRightMotorCurrent() * rightDutyCycle;
 }
 
 void DifferentialDrivetrainSim::SetState(const wpi::math::Vectord<7>& state) {

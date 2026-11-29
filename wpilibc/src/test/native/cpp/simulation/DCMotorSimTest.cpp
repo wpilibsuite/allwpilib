@@ -37,7 +37,7 @@ TEST_CASE("DCMotorSimTest VoltageSteadyState", "[wpilibc][simulation]") {
 
     // Then, SimulationPeriodic runs
     wpi::sim::RoboRioSim::SetVInVoltage(
-        wpi::sim::BatterySim::Calculate({sim.GetCurrentDraw()}));
+        wpi::sim::BatterySim::Calculate({sim.GetSupplyCurrent()}));
     sim.SetInputVoltage(motor.GetThrottle() *
                         wpi::RobotController::GetBatteryVoltage());
     sim.Update(20_ms);
@@ -54,7 +54,7 @@ TEST_CASE("DCMotorSimTest VoltageSteadyState", "[wpilibc][simulation]") {
 
     // Then, SimulationPeriodic runs
     wpi::sim::RoboRioSim::SetVInVoltage(
-        wpi::sim::BatterySim::Calculate({sim.GetCurrentDraw()}));
+        wpi::sim::BatterySim::Calculate({sim.GetSupplyCurrent()}));
     sim.SetInputVoltage(motor.GetThrottle() *
                         wpi::RobotController::GetBatteryVoltage());
     sim.Update(20_ms);
@@ -86,7 +86,7 @@ TEST_CASE("DCMotorSimTest PositionFeedbackControl", "[wpilibc][simulation]") {
 
     // Then, SimulationPeriodic runs
     wpi::sim::RoboRioSim::SetVInVoltage(
-        wpi::sim::BatterySim::Calculate({sim.GetCurrentDraw()}));
+        wpi::sim::BatterySim::Calculate({sim.GetSupplyCurrent()}));
     sim.SetInputVoltage(motor.GetThrottle() *
                         wpi::RobotController::GetBatteryVoltage());
     sim.Update(20_ms);

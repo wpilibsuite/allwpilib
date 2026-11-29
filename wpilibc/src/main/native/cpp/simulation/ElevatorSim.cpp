@@ -82,7 +82,7 @@ wpi::units::meters_per_second_t ElevatorSim::GetVelocity() const {
   return wpi::units::meters_per_second_t{m_x(1)};
 }
 
-wpi::units::ampere_t ElevatorSim::GetCurrentDraw() const {
+wpi::units::ampere_t ElevatorSim::GetMotorCurrent() const {
   // I = V / R - omega / (Kv * R)
   // Reductions are greater than 1, so a reduction of 10:1 would mean the motor
   // is spinning 10x faster than the output.
@@ -95,8 +95,13 @@ wpi::units::ampere_t ElevatorSim::GetCurrentDraw() const {
   wpi::units::radians_per_second_t motorVelocity = velocity * Kv * m_gearbox.Kv;
 
   // Perform calculation and return.
-  return m_gearbox.Current(motorVelocity, wpi::units::volt_t{m_u(0)}) *
-         wpi::util::sgn(m_u(0));
+  return m_gearbox.Current(motorVelocity, wpi::units::volt_t{m_u(0)});
+}
+
+wpi::units::ampere_t ElevatorSim::GetSupplyCurrent() const {
+  // I_supply = I_stator * duty cycle
+  return GetMotorCurrent() * (wpi::units::volt_t{m_u(0)} /
+                              wpi::RobotController::GetBatteryVoltage());
 }
 
 void ElevatorSim::SetInputVoltage(wpi::units::volt_t voltage) {

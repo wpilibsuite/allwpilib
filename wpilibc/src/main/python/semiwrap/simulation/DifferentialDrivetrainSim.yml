@@ -25,9 +25,9 @@ classes:
       GetRightVelocity:
       GetLeftPosition:
       GetLeftVelocity:
-      GetRightCurrentDraw:
-      GetLeftCurrentDraw:
-      GetCurrentDraw:
+      GetRightMotorCurrent:
+      GetLeftMotorCurrent:
+      GetSupplyCurrent:
       SetState:
       SetPose:
       Dynamics:
