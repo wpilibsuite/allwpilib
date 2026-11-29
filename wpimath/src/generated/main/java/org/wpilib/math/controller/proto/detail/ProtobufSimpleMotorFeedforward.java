@@ -38,11 +38,6 @@ public final class ProtobufSimpleMotorFeedforward extends ProtoMessage<ProtobufS
    */
   private double ka;
 
-  /**
-   * <code>optional double dt = 4;</code>
-   */
-  private double dt;
-
   private ProtobufSimpleMotorFeedforward() {
   }
 
@@ -164,43 +159,6 @@ public final class ProtobufSimpleMotorFeedforward extends ProtoMessage<ProtobufS
     return this;
   }
 
-  /**
-   * <code>optional double dt = 4;</code>
-   * @return whether the dt field is set
-   */
-  public boolean hasDt() {
-    return (bitField0_ & 0x00000008) != 0;
-  }
-
-  /**
-   * <code>optional double dt = 4;</code>
-   * @return this
-   */
-  public ProtobufSimpleMotorFeedforward clearDt() {
-    bitField0_ &= ~0x00000008;
-    dt = 0D;
-    return this;
-  }
-
-  /**
-   * <code>optional double dt = 4;</code>
-   * @return the dt
-   */
-  public double getDt() {
-    return dt;
-  }
-
-  /**
-   * <code>optional double dt = 4;</code>
-   * @param value the dt to set
-   * @return this
-   */
-  public ProtobufSimpleMotorFeedforward setDt(final double value) {
-    bitField0_ |= 0x00000008;
-    dt = value;
-    return this;
-  }
-
   @Override
   public ProtobufSimpleMotorFeedforward copyFrom(final ProtobufSimpleMotorFeedforward other) {
     cachedSize = other.cachedSize;
@@ -209,7 +167,6 @@ public final class ProtobufSimpleMotorFeedforward extends ProtoMessage<ProtobufS
       ks = other.ks;
       kv = other.kv;
       ka = other.ka;
-      dt = other.dt;
     }
     return this;
   }
@@ -229,9 +186,6 @@ public final class ProtobufSimpleMotorFeedforward extends ProtoMessage<ProtobufS
     if (other.hasKa()) {
       setKa(other.ka);
     }
-    if (other.hasDt()) {
-      setDt(other.dt);
-    }
     return this;
   }
 
@@ -245,7 +199,6 @@ public final class ProtobufSimpleMotorFeedforward extends ProtoMessage<ProtobufS
     ks = 0D;
     kv = 0D;
     ka = 0D;
-    dt = 0D;
     return this;
   }
 
@@ -271,8 +224,7 @@ public final class ProtobufSimpleMotorFeedforward extends ProtoMessage<ProtobufS
     return bitField0_ == other.bitField0_
       && (!hasKs() || ProtoUtil.isEqual(ks, other.ks))
       && (!hasKv() || ProtoUtil.isEqual(kv, other.kv))
-      && (!hasKa() || ProtoUtil.isEqual(ka, other.ka))
-      && (!hasDt() || ProtoUtil.isEqual(dt, other.dt));
+      && (!hasKa() || ProtoUtil.isEqual(ka, other.ka));
   }
 
   @Override
@@ -289,10 +241,6 @@ public final class ProtobufSimpleMotorFeedforward extends ProtoMessage<ProtobufS
       output.writeRawByte((byte) 25);
       output.writeDoubleNoTag(ka);
     }
-    if ((bitField0_ & 0x00000008) != 0) {
-      output.writeRawByte((byte) 33);
-      output.writeDoubleNoTag(dt);
-    }
   }
 
   @Override
@@ -305,9 +253,6 @@ public final class ProtobufSimpleMotorFeedforward extends ProtoMessage<ProtobufS
       size += 9;
     }
     if ((bitField0_ & 0x00000004) != 0) {
-      size += 9;
-    }
-    if ((bitField0_ & 0x00000008) != 0) {
       size += 9;
     }
     return size;
@@ -343,15 +288,6 @@ public final class ProtobufSimpleMotorFeedforward extends ProtoMessage<ProtobufS
           ka = input.readDouble();
           bitField0_ |= 0x00000004;
           tag = input.readTag();
-          if (tag != 33) {
-            break;
-          }
-        }
-        case 33: {
-          // dt
-          dt = input.readDouble();
-          bitField0_ |= 0x00000008;
-          tag = input.readTag();
           if (tag != 0) {
             break;
           }
@@ -381,9 +317,6 @@ public final class ProtobufSimpleMotorFeedforward extends ProtoMessage<ProtobufS
     }
     if ((bitField0_ & 0x00000004) != 0) {
       output.writeDouble(FieldNames.ka, ka);
-    }
-    if ((bitField0_ & 0x00000008) != 0) {
-      output.writeDouble(FieldNames.dt, dt);
     }
     output.endObject();
   }
@@ -422,17 +355,6 @@ public final class ProtobufSimpleMotorFeedforward extends ProtoMessage<ProtobufS
             if (!input.trySkipNullValue()) {
               ka = input.readDouble();
               bitField0_ |= 0x00000004;
-            }
-          } else {
-            input.skipUnknownField();
-          }
-          break;
-        }
-        case 3216: {
-          if (input.isAtField(FieldNames.dt)) {
-            if (!input.trySkipNullValue()) {
-              dt = input.readDouble();
-              bitField0_ |= 0x00000008;
             }
           } else {
             input.skipUnknownField();
@@ -506,7 +428,5 @@ public final class ProtobufSimpleMotorFeedforward extends ProtoMessage<ProtobufS
     static final FieldName kv = FieldName.forField("kv");
 
     static final FieldName ka = FieldName.forField("ka");
-
-    static final FieldName dt = FieldName.forField("dt");
   }
 }
