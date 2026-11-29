@@ -254,13 +254,6 @@ class ElevatorFeedforward {
    */
   constexpr wpi::units::unit_t<ka_unit> GetKa() const { return kA; }
 
-  /**
-   * Returns the period.
-   *
-   * @return The period.
-   */
-  constexpr wpi::units::second_t GetDt() const { return m_dt; }
-
  private:
   /// The static gain.
   wpi::units::volt_t kS;

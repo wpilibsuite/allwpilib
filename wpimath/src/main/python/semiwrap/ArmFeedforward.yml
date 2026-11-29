@@ -23,7 +23,6 @@ classes:
       GetKg:
       GetKv:
       GetKa:
-      GetDt:
       SetKs:
       SetKg:
       SetKv:
