@@ -112,13 +112,13 @@ wpi::units::ampere_t DifferentialDrivetrainSim::GetRightMotorCurrent() const {
 
 wpi::units::ampere_t DifferentialDrivetrainSim::GetSupplyCurrent() const {
   // I_supply = I_stator * duty cycle
-  auto const supplyVoltage = wpi::RobotController::GetBatteryVoltage();
+  const auto supplyVoltage = wpi::RobotController::GetBatteryVoltage();
   if (supplyVoltage < 1e-6_V) {
     return 0_A;
   }
 
-  auto const leftDutyCycle = wpi::units::volt_t{m_u(0)} / supplyVoltage;
-  auto const rightDutyCycle = wpi::units::volt_t{m_u(1)} / supplyVoltage;
+  const auto leftDutyCycle = wpi::units::volt_t{m_u(0)} / supplyVoltage;
+  const auto rightDutyCycle = wpi::units::volt_t{m_u(1)} / supplyVoltage;
   return GetLeftMotorCurrent() * leftDutyCycle +
          GetRightMotorCurrent() * rightDutyCycle;
 }

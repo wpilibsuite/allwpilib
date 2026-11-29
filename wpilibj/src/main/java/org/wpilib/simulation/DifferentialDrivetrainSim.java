@@ -248,7 +248,7 @@ public class DifferentialDrivetrainSim {
    * positive value corresponds to torque output in the positive (forward) direction, while a
    * negative value corresponds to torque output in the negative (reverse) direction.
    *
-   * @return The drivetrain motor controllers current draw, in amps.
+   * @return The right drivetrain motors current draw, in amps.
    */
   public double getRightMotorCurrent() {
     return m_motor.getCurrent(

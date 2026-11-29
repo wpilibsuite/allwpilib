@@ -100,7 +100,7 @@ wpi::units::ampere_t ElevatorSim::GetMotorCurrent() const {
 
 wpi::units::ampere_t ElevatorSim::GetSupplyCurrent() const {
   // I_supply = I_stator * duty cycle
-  auto const supplyVoltage = wpi::RobotController::GetBatteryVoltage();
+  const auto supplyVoltage = wpi::RobotController::GetBatteryVoltage();
   if (supplyVoltage < 1e-6_V) {
     return 0_A;
   }
