@@ -629,13 +629,21 @@ public final class Scheduler implements ProtobufSerializable {
 
     emitScheduledEvent(command);
 
-    if (currentState() != null) {
+    var current = currentState();
+    if (current != null) {
       // Scheduling a child command while running. Start it immediately instead of waiting a full
       // cycle. This prevents issues with deeply nested command groups taking many scheduler cycles
       // to start running the commands that actually _do_ things
       evictConflictingRunningCommands(state);
       m_runningCommands.put(command, state);
       runCommand(state);
+
+      // The command may have had a descendant fail to fork or have been manually canceled by
+      // a descendant. That cancellation will have removed this one from the running set, but
+      // we need to manually halt it to ensure it doesn't continue running.
+      if (!m_runningCommands.containsKey(current.command()) && current.coroutine().isMounted()) {
+        current.coroutine().requestCancellation();
+      }
     } else {
       // Scheduling outside a command, add it to the pending set. If it's not overridden by another
       // conflicting command being scheduled in the same scheduler loop, it'll be promoted and
@@ -710,59 +718,47 @@ public final class Scheduler implements ProtobufSerializable {
    * Cancels all running commands with which an incoming state conflicts. Ancestor commands of the
    * incoming state will not be canceled.
    */
-  @SuppressWarnings("PMD.CompareObjectsWithEquals")
   private void evictConflictingRunningCommands(CommandState incomingState) {
+    // The ancestry of the incoming state
+    Set<Command> incomingAncestors = new HashSet<>();
+    Command parent = incomingState.parent();
+    while (parent != null) {
+      incomingAncestors.add(parent);
+      CommandState parentState = m_runningCommands.get(parent);
+      parent = (parentState != null) ? parentState.parent() : null;
+    }
+
     // The set of root states with which the incoming state conflicts but does not inherit from
-    Set<CommandState> conflictingRootStates =
-        m_runningCommands.values().stream()
-            .filter(state -> incomingState.command().conflictsWith(state.command()))
-            .filter(state -> !isAncestorOf(state.command(), incomingState))
-            .map(
-                state -> {
-                  // Find the highest level ancestor of the conflicting command from which the
-                  // incoming state does _not_ inherit. If they're totally unrelated, this will
-                  // get the very root ancestor; otherwise, it'll return a direct sibling of the
-                  // incoming command
-                  CommandState root = state;
-                  while (root.parent() != null && root.parent() != incomingState.parent()) {
-                    root = m_runningCommands.get(root.parent());
-                  }
-                  return root;
-                })
-            .collect(Collectors.toSet());
+    Set<CommandState> conflictingRootStates = new HashSet<>();
+    for (CommandState state : m_runningCommands.values()) {
+      if (!incomingState.command().conflictsWith(state.command())) {
+        continue;
+      }
+      if (incomingAncestors.contains(state.command())) {
+        // Ancestors of the incoming state will not be canceled
+        continue;
+      }
+
+      // Find the highest level ancestor of the conflicting command from which the
+      // incoming state does _not_ inherit. If they're totally unrelated, this will
+      // get the very root ancestor; otherwise, it'll return a direct sibling of the
+      // incoming command
+      CommandState root = state;
+      while (root.parent() != null && !incomingAncestors.contains(root.parent())) {
+        CommandState parentState = m_runningCommands.get(root.parent());
+        if (parentState == null) {
+          break;
+        }
+        root = parentState;
+      }
+      conflictingRootStates.add(root);
+    }
 
     // Cancel the root commands
     for (var conflictingState : conflictingRootStates) {
       emitInterruptedEvent(conflictingState.command(), incomingState.command());
       cancel(conflictingState.command());
     }
-  }
-
-  /**
-   * Checks if a particular command is an ancestor of another.
-   *
-   * @param ancestor the potential ancestor for which to search
-   * @param state the state to check
-   * @return true if {@code ancestor} is the direct parent or indirect ancestor, false if not
-   */
-  @SuppressWarnings({"PMD.CompareObjectsWithEquals", "PMD.SimplifyBooleanReturns"})
-  private boolean isAncestorOf(Command ancestor, CommandState state) {
-    if (state.parent() == null) {
-      // No parent, cannot inherit
-      return false;
-    }
-    if (!m_runningCommands.containsKey(ancestor)) {
-      // The given ancestor isn't running
-      return false;
-    }
-    if (state.parent() == ancestor) {
-      // Direct child
-      return true;
-    }
-    // Check if the command's parent inherits from the given ancestor
-    return m_runningCommands.values().stream()
-        .filter(s -> state.parent() == s.command())
-        .anyMatch(s -> isAncestorOf(ancestor, s));
   }
 
   /**
@@ -1082,10 +1078,8 @@ public final class Scheduler implements ProtobufSerializable {
 
   private void handleCoroutineIRQ(Coroutine.ForkResult failure, Command command) {
     Command root = getRoot(command); // capture the root command before modifying scheduler state
-    m_currentCommandAncestry.clear();
     emitForkFailureEvent(command, failure.getFailedCommands());
     cancel(root);
-    Continuation.mountContinuation(null);
   }
 
   /**
@@ -1220,10 +1214,38 @@ public final class Scheduler implements ProtobufSerializable {
    */
   @SuppressWarnings("PMD.CompareObjectsWithEquals")
   private void removeOrphanedChildren(Command parent) {
-    m_runningCommands.entrySet().stream()
-        .filter(e -> e.getValue().parent() == parent)
-        .toList() // copy to an intermediate list to avoid concurrent modification
-        .forEach(e -> cancel(e.getKey()));
+    var currentState = currentState();
+    Command childContainingCurrentCommand = null;
+
+    var children =
+        m_runningCommands.entrySet().stream()
+            .filter(e -> e.getValue().parent() == parent)
+            .map(Map.Entry::getKey)
+            .toList(); // copy to an intermediate list to avoid concurrent modification
+
+    // Defer cancellation of the child containing the currently mounted command.
+    // This avoids issues where a mounted command canceling its parent (or further ancestor)
+    // would get cleaned up, but not its siblings.
+    for (Command child : children) {
+      if (childContainingCurrentCommand == null && containsCurrentCommand(child, currentState)) {
+        childContainingCurrentCommand = child;
+      } else {
+        cancel(child);
+      }
+    }
+
+    if (childContainingCurrentCommand != null) {
+      cancel(childContainingCurrentCommand);
+    }
+  }
+
+  @SuppressWarnings("PMD.CompareObjectsWithEquals")
+  private boolean containsCurrentCommand(Command command, CommandState currentState) {
+    if (currentState == null) {
+      return false;
+    }
+
+    return command == currentState.command() || isAncestorOf(command, currentState);
   }
 
   /**
