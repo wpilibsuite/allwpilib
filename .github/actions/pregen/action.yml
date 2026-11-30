@@ -67,3 +67,9 @@ runs:
     - name: Regenerate wpiutil nanopb
       run: ./wpiutil/generate_nanopb.py
       shell: bash
+
+    - name: Regenerate CameraServer and AprilTag vendordeps
+      run: |
+        python ./cameraserver/generate_camera_server_json.py
+        python ./apriltag/generate_apriltag_json.py
+      shell: bash
