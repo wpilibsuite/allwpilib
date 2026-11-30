@@ -205,7 +205,10 @@ TEST_CASE("WebServerIntegrationTest DriverStation OpMode",
 
   using namespace std::chrono_literals;
   std::this_thread::sleep_for(500ms);
-  REQUIRE(test.IsConnectedClientWS());
+  bool connected = false;
+  test.m_server.runner.ExecSync(
+      [&](auto&) { connected = test.IsConnectedClientWS(); });
+  REQUIRE(connected);
 
   // Register an OpMode
   const int64_t EXPECTED_ID =
@@ -227,8 +230,10 @@ TEST_CASE("WebServerIntegrationTest DriverStation OpMode",
   std::string test_group;
   std::string test_description;
   int test_robot_mode = HAL_ROBOT_MODE_UNKNOWN;
+  wpi::util::json msg;
+  test.m_server.runner.ExecSync(
+      [&](auto&) { msg = test.m_webserverClient->GetLastMessage(); });
   try {
-    auto& msg = test.m_webserverClient->GetLastMessage();
     test_type = msg.at("type").get_string();
     auto& options = msg.at("data").at("<opModes").get_array();
     REQUIRE(options.size() == 1u);
