@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\"wpi/math/protobuf/controller.proto\x12\twpi.proto\"T\n\x16ProtobufArmFeedforward\x12\n\n\x02ks\x18\x01 \x01(\x01\x12\n\n\x02kg\x18\x02 \x01(\x01\x12\n\n\x02kv\x18\x03 \x01(\x01\x12\n\n\x02ka\x18\x04 \x01(\x01\x12\n\n\x02\x64t\x18\x05 \x01(\x01\"p\n$ProtobufDifferentialDriveFeedforward\x12\x10\n\x08kvLinear\x18\x01 \x01(\x01\x12\x10\n\x08kaLinear\x18\x02 \x01(\x01\x12\x11\n\tkvAngular\x18\x03 \x01(\x01\x12\x11\n\tkaAngular\x18\x04 \x01(\x01\"Y\n\x1bProtobufElevatorFeedforward\x12\n\n\x02ks\x18\x01 \x01(\x01\x12\n\n\x02kg\x18\x02 \x01(\x01\x12\n\n\x02kv\x18\x03 \x01(\x01\x12\n\n\x02ka\x18\x04 \x01(\x01\x12\n\n\x02\x64t\x18\x05 \x01(\x01\"P\n\x1eProtobufSimpleMotorFeedforward\x12\n\n\x02ks\x18\x01 \x01(\x01\x12\n\n\x02kv\x18\x02 \x01(\x01\x12\n\n\x02ka\x18\x03 \x01(\x01\x12\n\n\x02\x64t\x18\x04 \x01(\x01\"E\n&ProtobufDifferentialDriveWheelVoltages\x12\x0c\n\x04left\x18\x01 \x01(\x01\x12\r\n\x05right\x18\x02 \x01(\x01\x42I\n\'org.wpilib.math.controller.proto.detailB\x1cProtobufControllerDescriptorP\x01\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\"wpi/math/protobuf/controller.proto\x12\twpi.proto\"R\n\x16ProtobufArmFeedforward\x12\n\n\x02ks\x18\x01 \x01(\x01\x12\n\n\x02kg\x18\x02 \x01(\x01\x12\n\n\x02kv\x18\x03 \x01(\x01\x12\n\n\x02ka\x18\x04 \x01(\x01J\x04\x08\x05\x10\x06R\x02\x64t\"p\n$ProtobufDifferentialDriveFeedforward\x12\x10\n\x08kvLinear\x18\x01 \x01(\x01\x12\x10\n\x08kaLinear\x18\x02 \x01(\x01\x12\x11\n\tkvAngular\x18\x03 \x01(\x01\x12\x11\n\tkaAngular\x18\x04 \x01(\x01\"W\n\x1bProtobufElevatorFeedforward\x12\n\n\x02ks\x18\x01 \x01(\x01\x12\n\n\x02kg\x18\x02 \x01(\x01\x12\n\n\x02kv\x18\x03 \x01(\x01\x12\n\n\x02ka\x18\x04 \x01(\x01J\x04\x08\x05\x10\x06R\x02\x64t\"N\n\x1eProtobufSimpleMotorFeedforward\x12\n\n\x02ks\x18\x01 \x01(\x01\x12\n\n\x02kv\x18\x02 \x01(\x01\x12\n\n\x02ka\x18\x03 \x01(\x01J\x04\x08\x04\x10\x05R\x02\x64t\"E\n&ProtobufDifferentialDriveWheelVoltages\x12\x0c\n\x04left\x18\x01 \x01(\x01\x12\r\n\x05right\x18\x02 \x01(\x01\x42I\n\'org.wpilib.math.controller.proto.detailB\x1cProtobufControllerDescriptorP\x01\x62\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -33,13 +33,13 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
   _globals['DESCRIPTOR']._serialized_options = b'\n\'org.wpilib.math.controller.proto.detailB\034ProtobufControllerDescriptorP\001'
   _globals['_PROTOBUFARMFEEDFORWARD']._serialized_start=49
-  _globals['_PROTOBUFARMFEEDFORWARD']._serialized_end=133
-  _globals['_PROTOBUFDIFFERENTIALDRIVEFEEDFORWARD']._serialized_start=135
-  _globals['_PROTOBUFDIFFERENTIALDRIVEFEEDFORWARD']._serialized_end=247
-  _globals['_PROTOBUFELEVATORFEEDFORWARD']._serialized_start=249
-  _globals['_PROTOBUFELEVATORFEEDFORWARD']._serialized_end=338
-  _globals['_PROTOBUFSIMPLEMOTORFEEDFORWARD']._serialized_start=340
-  _globals['_PROTOBUFSIMPLEMOTORFEEDFORWARD']._serialized_end=420
-  _globals['_PROTOBUFDIFFERENTIALDRIVEWHEELVOLTAGES']._serialized_start=422
-  _globals['_PROTOBUFDIFFERENTIALDRIVEWHEELVOLTAGES']._serialized_end=491
+  _globals['_PROTOBUFARMFEEDFORWARD']._serialized_end=131
+  _globals['_PROTOBUFDIFFERENTIALDRIVEFEEDFORWARD']._serialized_start=133
+  _globals['_PROTOBUFDIFFERENTIALDRIVEFEEDFORWARD']._serialized_end=245
+  _globals['_PROTOBUFELEVATORFEEDFORWARD']._serialized_start=247
+  _globals['_PROTOBUFELEVATORFEEDFORWARD']._serialized_end=334
+  _globals['_PROTOBUFSIMPLEMOTORFEEDFORWARD']._serialized_start=336
+  _globals['_PROTOBUFSIMPLEMOTORFEEDFORWARD']._serialized_end=414
+  _globals['_PROTOBUFDIFFERENTIALDRIVEWHEELVOLTAGES']._serialized_start=416
+  _globals['_PROTOBUFDIFFERENTIALDRIVEWHEELVOLTAGES']._serialized_end=485
 # @@protoc_insertion_point(module_scope)

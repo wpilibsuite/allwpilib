@@ -155,7 +155,7 @@ def _values():
             1.0, 2.0, 3.0, 4.0
         ),
         SimpleMotorFeedforwardProto: lambda: wpimath.SimpleMotorFeedforward(
-            1.0, 2.0, 3.0, 0.05
+            1.0, 2.0, 3.0
         ),
         DifferentialDriveFeedforwardProto: lambda: wpimath.DifferentialDriveFeedforward(
             1.0, 2.0, 3.0, 4.0
@@ -242,19 +242,6 @@ def test_pose2d_values_and_wire_bytes():
         "0a12" "09000000000000f83f" "11" "00000000000000c0" "1209" "09000000000000d03f"
     )
     assert Pose2dProto.deserialize(data) == pose
-
-
-def test_dt_zero_falls_back_to_default_period():
-    msg = protobuf.controller_pb2.ProtobufArmFeedforward(ks=1, kg=2, kv=3, ka=4)
-    ArmFeedforwardProto.unpack(msg)  # must not raise
-
-
-@pytest.mark.parametrize("serializer", [ArmFeedforwardProto, ElevatorFeedforwardProto])
-def test_feedforward_writes_a_positive_period(serializer):
-    # Java rejects a non-positive period when decoding.
-    msg = serializer.message_type()
-    serializer.pack(msg, _values()[serializer]())
-    assert msg.dt == pytest.approx(0.020)
 
 
 def test_subclassing_a_serializer_keeps_the_registration():

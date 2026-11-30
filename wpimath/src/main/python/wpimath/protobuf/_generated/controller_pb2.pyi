@@ -5,18 +5,16 @@ from typing import ClassVar as _ClassVar, Optional as _Optional
 DESCRIPTOR: _descriptor.FileDescriptor
 
 class ProtobufArmFeedforward(_message.Message):
-    __slots__ = ("ks", "kg", "kv", "ka", "dt")
+    __slots__ = ("ks", "kg", "kv", "ka")
     KS_FIELD_NUMBER: _ClassVar[int]
     KG_FIELD_NUMBER: _ClassVar[int]
     KV_FIELD_NUMBER: _ClassVar[int]
     KA_FIELD_NUMBER: _ClassVar[int]
-    DT_FIELD_NUMBER: _ClassVar[int]
     ks: float
     kg: float
     kv: float
     ka: float
-    dt: float
-    def __init__(self, ks: _Optional[float] = ..., kg: _Optional[float] = ..., kv: _Optional[float] = ..., ka: _Optional[float] = ..., dt: _Optional[float] = ...) -> None: ...
+    def __init__(self, ks: _Optional[float] = ..., kg: _Optional[float] = ..., kv: _Optional[float] = ..., ka: _Optional[float] = ...) -> None: ...
 
 class ProtobufDifferentialDriveFeedforward(_message.Message):
     __slots__ = ("kvLinear", "kaLinear", "kvAngular", "kaAngular")
@@ -31,30 +29,26 @@ class ProtobufDifferentialDriveFeedforward(_message.Message):
     def __init__(self, kvLinear: _Optional[float] = ..., kaLinear: _Optional[float] = ..., kvAngular: _Optional[float] = ..., kaAngular: _Optional[float] = ...) -> None: ...
 
 class ProtobufElevatorFeedforward(_message.Message):
-    __slots__ = ("ks", "kg", "kv", "ka", "dt")
+    __slots__ = ("ks", "kg", "kv", "ka")
     KS_FIELD_NUMBER: _ClassVar[int]
     KG_FIELD_NUMBER: _ClassVar[int]
     KV_FIELD_NUMBER: _ClassVar[int]
     KA_FIELD_NUMBER: _ClassVar[int]
-    DT_FIELD_NUMBER: _ClassVar[int]
     ks: float
     kg: float
     kv: float
     ka: float
-    dt: float
-    def __init__(self, ks: _Optional[float] = ..., kg: _Optional[float] = ..., kv: _Optional[float] = ..., ka: _Optional[float] = ..., dt: _Optional[float] = ...) -> None: ...
+    def __init__(self, ks: _Optional[float] = ..., kg: _Optional[float] = ..., kv: _Optional[float] = ..., ka: _Optional[float] = ...) -> None: ...
 
 class ProtobufSimpleMotorFeedforward(_message.Message):
-    __slots__ = ("ks", "kv", "ka", "dt")
+    __slots__ = ("ks", "kv", "ka")
     KS_FIELD_NUMBER: _ClassVar[int]
     KV_FIELD_NUMBER: _ClassVar[int]
     KA_FIELD_NUMBER: _ClassVar[int]
-    DT_FIELD_NUMBER: _ClassVar[int]
     ks: float
     kv: float
     ka: float
-    dt: float
-    def __init__(self, ks: _Optional[float] = ..., kv: _Optional[float] = ..., ka: _Optional[float] = ..., dt: _Optional[float] = ...) -> None: ...
+    def __init__(self, ks: _Optional[float] = ..., kv: _Optional[float] = ..., ka: _Optional[float] = ...) -> None: ...
 
 class ProtobufDifferentialDriveWheelVoltages(_message.Message):
     __slots__ = ("left", "right")

@@ -18,17 +18,6 @@ __all__ = [
 ]
 
 
-#: The constructors' default period, in seconds. The Arm/Elevator feedforward bindings don't
-#: expose the period they were built with, so it is written in place of the real one.
-_DEFAULT_DT = 0.020
-
-
-def _dt_kwargs(dt: float) -> dict[str, float]:
-    # The feedforward constructors report an error for a non-positive period. A message with
-    # no period (dt == 0) should just get the constructor's default.
-    return {"dt": dt} if dt > 0 else {}
-
-
 class ArmFeedforwardProto(
     ProtobufDescriptor[ArmFeedforward, controller_pb2.ProtobufArmFeedforward]
 ):
@@ -40,12 +29,10 @@ class ArmFeedforwardProto(
         msg.kg = value.get_kg()
         msg.kv = value.get_kv()
         msg.ka = value.get_ka()
-        # The period isn't exposed by the bindings; see _DEFAULT_DT.
-        msg.dt = _DEFAULT_DT
 
     @classmethod
     def unpack(cls, msg):
-        return ArmFeedforward(msg.ks, msg.kg, msg.kv, msg.ka, **_dt_kwargs(msg.dt))
+        return ArmFeedforward(msg.ks, msg.kg, msg.kv, msg.ka)
 
 
 class ElevatorFeedforwardProto(
@@ -59,12 +46,10 @@ class ElevatorFeedforwardProto(
         msg.kg = value.get_kg()
         msg.kv = value.get_kv()
         msg.ka = value.get_ka()
-        # See ArmFeedforwardProto.pack
-        msg.dt = _DEFAULT_DT
 
     @classmethod
     def unpack(cls, msg):
-        return ElevatorFeedforward(msg.ks, msg.kg, msg.kv, msg.ka, **_dt_kwargs(msg.dt))
+        return ElevatorFeedforward(msg.ks, msg.kg, msg.kv, msg.ka)
 
 
 class SimpleMotorFeedforwardProto(
@@ -79,11 +64,10 @@ class SimpleMotorFeedforwardProto(
         msg.ks = value.get_ks()
         msg.kv = value.get_kv()
         msg.ka = value.get_ka()
-        msg.dt = value.get_dt()
 
     @classmethod
     def unpack(cls, msg):
-        return SimpleMotorFeedforward(msg.ks, msg.kv, msg.ka, **_dt_kwargs(msg.dt))
+        return SimpleMotorFeedforward(msg.ks, msg.kv, msg.ka)
 
 
 class DifferentialDriveFeedforwardProto(
