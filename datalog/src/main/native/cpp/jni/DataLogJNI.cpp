@@ -315,6 +315,23 @@ Java_org_wpilib_datalog_DataLogJNI_stop
 
 /*
  * Class:     org_wpilib_datalog_DataLogJNI
+ * Method:    getBufferFreeSpace
+ * Signature: (J)I
+ */
+JNIEXPORT jint JNICALL
+Java_org_wpilib_datalog_DataLogJNI_getBufferFreeSpace
+  (JNIEnv* env, jclass, jlong impl)
+{
+  if (impl == 0) {
+    nullPointerEx.Throw(env, "impl is null");
+    return 0;
+  }
+  return static_cast<jint>(
+      reinterpret_cast<DataLog*>(impl)->GetBufferFreeSpace());
+}
+
+/*
+ * Class:     org_wpilib_datalog_DataLogJNI
  * Method:    addSchema
  * Signature: (JLjava/lang/String;Ljava/lang/String;[BJ)V
  */
@@ -624,7 +641,7 @@ Java_org_wpilib_datalog_DataLogJNI_appendIntegerArray
         entry, {reinterpret_cast<const int64_t*>(jarr.data()), jarr.size()},
         timestamp);
   } else {
-    wpi::util::SmallVector<int64_t, 16> arr;
+    std::vector<int64_t> arr;
     arr.reserve(jarr.size());
     for (auto v : jarr) {
       arr.push_back(v);

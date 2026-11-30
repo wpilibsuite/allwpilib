@@ -4,14 +4,18 @@
 
 #pragma once
 
+#include <array>
+
 #include "wpi/math/system/DCMotor.hpp"
 #include "wpi/math/system/LinearSystem.hpp"
 #include "wpi/simulation/LinearSystemSim.hpp"
 #include "wpi/units/angle.hpp"
 #include "wpi/units/angular_acceleration.hpp"
 #include "wpi/units/angular_velocity.hpp"
+#include "wpi/units/current.hpp"
 #include "wpi/units/moment_of_inertia.hpp"
 #include "wpi/units/torque.hpp"
+#include "wpi/units/voltage.hpp"
 
 namespace wpi::sim {
 /**
@@ -24,8 +28,8 @@ class DCMotorSim : public LinearSystemSim<2, 1, 2> {
    *
    * @param plant The linear system representing the DC motor. This system can
    *     be created with
-   *     wpi::math::Models::SingleJointedArmFromPhysicalConstants() or
-   *     wpi::math::Models::SingleJointedArmFromSysId().
+   *     wpi::math::Models::AngularPositionFromPhysicalConstants() or
+   *     wpi::math::Models::AngularPositionFromSysId().
    * @param gearbox The type of and number of motors in the DC motor gearbox.
    * @param measurementStdDevs The standard deviation of the measurement noise.
    */
@@ -87,11 +91,24 @@ class DCMotorSim : public LinearSystemSim<2, 1, 2> {
   wpi::units::newton_meter_t GetTorque() const;
 
   /**
-   * Returns the DC motor current draw.
+   * Returns the current drawn by the DC motor from its motor controller. A
+   * positive value corresponds to torque output in the positive (forward)
+   * direction, while a negative value corresponds to torque output in the
+   * negative (reverse) direction.
    *
    * @return The DC motor current draw.
    */
-  wpi::units::ampere_t GetCurrentDraw() const;
+  wpi::units::ampere_t GetMotorCurrent() const;
+
+  /**
+   * Returns the current drawn by the DC motor controller from the battery. A
+   * positive value corresponds to current being drawn from the battery, while
+   * a negative value corresponds to current being regenerated into the
+   * battery.
+   *
+   * @return The DC motor controller current draw.
+   */
+  wpi::units::ampere_t GetSupplyCurrent() const;
 
   /**
    * Gets the input voltage for the DC motor.

@@ -13,6 +13,8 @@ import org.wpilib.hardware.motor.MotorController;
  * RomiMotor.
  *
  * <p>A SimDevice based motor controller representing the motors on a Romi robot
+ *
+ * <p>This class is provided by the Romi VendorDep
  */
 public class RomiMotor implements MotorController {
   private final SimDouble m_simSpeed;
@@ -63,10 +65,5 @@ public class RomiMotor implements MotorController {
   @Override
   public boolean getInverted() {
     return m_inverted;
-  }
-
-  @Override
-  public void disable() {
-    setThrottle(0.0);
   }
 }

@@ -10,19 +10,24 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.wpilib.hardware.hal.RobotMode;
 import org.wpilib.networktables.NetworkTableInstance;
+import org.wpilib.simulation.AlertSim;
 import org.wpilib.simulation.DriverStationSim;
 import org.wpilib.simulation.SimHooks;
 import org.wpilib.system.WPILibVersion;
 import org.wpilib.telemetry.Telemetry;
 import org.wpilib.telemetry.TelemetryRegistry;
 import org.wpilib.tunable.Tunable;
+import org.wpilib.tunable.TunableConfig;
 import org.wpilib.tunable.TunableRegistry;
 import org.wpilib.tunable.Tunables;
 import org.wpilib.units.Units;
@@ -35,11 +40,11 @@ class TimedRobotTest {
 
   @SuppressWarnings("PMD.PublicFieldNamingConvention")
   static class MockRobot extends TimedRobot {
-    public final AtomicInteger m_simulationInitCount = new AtomicInteger(0);
-    public final AtomicInteger m_disabledInitCount = new AtomicInteger(0);
-    public final AtomicInteger m_autonomousInitCount = new AtomicInteger(0);
-    public final AtomicInteger m_teleopInitCount = new AtomicInteger(0);
-    public final AtomicInteger m_utilityInitCount = new AtomicInteger(0);
+    public final AtomicInteger m_simulationStartCount = new AtomicInteger(0);
+    public final AtomicInteger m_disabledStartCount = new AtomicInteger(0);
+    public final AtomicInteger m_autonomousStartCount = new AtomicInteger(0);
+    public final AtomicInteger m_teleopStartCount = new AtomicInteger(0);
+    public final AtomicInteger m_utilityStartCount = new AtomicInteger(0);
 
     public final AtomicInteger m_robotPeriodicCount = new AtomicInteger(0);
     public final AtomicInteger m_simulationPeriodicCount = new AtomicInteger(0);
@@ -48,38 +53,38 @@ class TimedRobotTest {
     public final AtomicInteger m_teleopPeriodicCount = new AtomicInteger(0);
     public final AtomicInteger m_utilityPeriodicCount = new AtomicInteger(0);
 
-    public final AtomicInteger m_disabledExitCount = new AtomicInteger(0);
-    public final AtomicInteger m_autonomousExitCount = new AtomicInteger(0);
-    public final AtomicInteger m_teleopExitCount = new AtomicInteger(0);
-    public final AtomicInteger m_utilityExitCount = new AtomicInteger(0);
+    public final AtomicInteger m_disabledEndCount = new AtomicInteger(0);
+    public final AtomicInteger m_autonomousEndCount = new AtomicInteger(0);
+    public final AtomicInteger m_teleopEndCount = new AtomicInteger(0);
+    public final AtomicInteger m_utilityEndCount = new AtomicInteger(0);
 
     MockRobot() {
       super(PERIOD);
     }
 
     @Override
-    public void simulationInit() {
-      m_simulationInitCount.addAndGet(1);
+    public void simulationStart() {
+      m_simulationStartCount.addAndGet(1);
     }
 
     @Override
-    public void disabledInit() {
-      m_disabledInitCount.addAndGet(1);
+    public void disabledStart() {
+      m_disabledStartCount.addAndGet(1);
     }
 
     @Override
-    public void autonomousInit() {
-      m_autonomousInitCount.addAndGet(1);
+    public void autonomousStart() {
+      m_autonomousStartCount.addAndGet(1);
     }
 
     @Override
-    public void teleopInit() {
-      m_teleopInitCount.addAndGet(1);
+    public void teleopStart() {
+      m_teleopStartCount.addAndGet(1);
     }
 
     @Override
-    public void utilityInit() {
-      m_utilityInitCount.addAndGet(1);
+    public void utilityStart() {
+      m_utilityStartCount.addAndGet(1);
     }
 
     @Override
@@ -113,23 +118,23 @@ class TimedRobotTest {
     }
 
     @Override
-    public void disabledExit() {
-      m_disabledExitCount.addAndGet(1);
+    public void disabledEnd() {
+      m_disabledEndCount.addAndGet(1);
     }
 
     @Override
-    public void autonomousExit() {
-      m_autonomousExitCount.addAndGet(1);
+    public void autonomousEnd() {
+      m_autonomousEndCount.addAndGet(1);
     }
 
     @Override
-    public void teleopExit() {
-      m_teleopExitCount.addAndGet(1);
+    public void teleopEnd() {
+      m_teleopEndCount.addAndGet(1);
     }
 
     @Override
-    public void utilityExit() {
-      m_utilityExitCount.addAndGet(1);
+    public void utilityEnd() {
+      m_utilityEndCount.addAndGet(1);
     }
   }
 
@@ -275,6 +280,94 @@ class TimedRobotTest {
 
   @Test
   @ResourceLock("timing")
+  void measureGetterSetterTunablesPublishAndTuneInBaseUnits() {
+    TelemetryRegistry.reset();
+    TunableRegistry.reset();
+    var inst = NetworkTableInstance.getDefault();
+
+    try (var robot = new MockRobot();
+        var valueEntry = inst.getDoubleTopic("/Tunables/getterDistance/value").getEntry(-1);
+        var tuneEntry = inst.getDoubleTopic("/Tunables/getterDistance/tune").getEntry(-1)) {
+      AtomicReference<Distance> value = new AtomicReference<>(Units.Inches.of(5));
+      AtomicInteger calls = new AtomicInteger();
+      final Tunable<Distance> tunable =
+          Tunables.publishValue(
+              "getterDistance",
+              value::get,
+              value::set,
+              Distance.class,
+              new TunableConfig().withRobust(true).withOnTune(calls::incrementAndGet));
+
+      assertEquals(0.127, valueEntry.get(), 1e-9);
+      assertEquals("\"m\"", valueEntry.getTopic().getProperty("unit"));
+
+      value.set(Units.Feet.of(2));
+      TunableRegistry.update();
+      assertEquals(0.6096, valueEntry.get(), 1e-9);
+      assertEquals(value.get(), tunable.get());
+      assertEquals(0, calls.get());
+
+      tunable.set(Units.Feet.of(3));
+      assertTrue(tunable.hasChanged());
+      assertEquals(36, value.get().in(Units.Inches), 1e-9);
+      TunableRegistry.update();
+      assertEquals(0.9144, valueEntry.get(), 1e-9);
+      assertFalse(tunable.hasChanged());
+      assertEquals(0, calls.get());
+
+      tuneEntry.set(1.0);
+      inst.flush();
+      TunableRegistry.update();
+
+      assertEquals(1.0, value.get().in(Units.Meters), 1e-9);
+      assertEquals(Units.Inches, value.get().unit());
+      assertEquals(1.0, valueEntry.get(), 1e-9);
+      assertEquals(1, calls.get());
+      assertEquals(1, TunableRegistry.getTuneRevision(tunable));
+      assertFalse(tunable.hasChanged());
+    } finally {
+      TelemetryRegistry.reset();
+      TunableRegistry.reset();
+    }
+  }
+
+  @Test
+  @ResourceLock("timing")
+  void measureGetterTunableSupportsNullSetter() {
+    TelemetryRegistry.reset();
+    TunableRegistry.reset();
+    var inst = NetworkTableInstance.getDefault();
+
+    try (var robot = new MockRobot();
+        var entry = inst.getDoubleTopic("/Tunables/readOnlyDistance").getEntry(-1)) {
+      AtomicReference<Distance> value = new AtomicReference<>(Units.Feet.of(2));
+      final Tunable<Distance> tunable =
+          Tunables.publishValue("readOnlyDistance", value::get, null, Distance.class);
+
+      assertEquals(0.6096, entry.get(), 1e-9);
+      assertEquals("\"m\"", entry.getTopic().getProperty("unit"));
+
+      value.set(Units.Feet.of(3));
+      TunableRegistry.update();
+      assertEquals(0.9144, entry.get(), 1e-9);
+
+      tunable.set(Units.Meters.of(1));
+      assertEquals(3, value.get().in(Units.Feet), 1e-9);
+
+      entry.set(2.0);
+      inst.flush();
+      TunableRegistry.update();
+      assertEquals(3, value.get().in(Units.Feet), 1e-9);
+      assertEquals(value.get(), tunable.get());
+      assertEquals(0.9144, entry.get(), 1e-9);
+    } finally {
+      TelemetryRegistry.reset();
+      TunableRegistry.reset();
+    }
+  }
+
+  @Test
+  @ResourceLock("timing")
   void constructorMapsWarningsToAlerts() {
     TelemetryRegistry.reset();
     TunableRegistry.reset();
@@ -284,12 +377,12 @@ class TimedRobotTest {
       TelemetryRegistry.reportWarning("/bad", "telemetry test warning");
       TunableRegistry.reportWarning("tunable test warning");
 
-      AlertDataJNI.AlertInfo[] alerts = AlertDataJNI.getAlerts();
+      AlertSim.AlertInfo[] alerts = AlertSim.getActive();
       assertEquals(2, alerts.length);
 
       boolean sawTelemetry = false;
       boolean sawTunable = false;
-      for (AlertDataJNI.AlertInfo alert : alerts) {
+      for (AlertSim.AlertInfo alert : alerts) {
         assertNotEquals(0, alert.activeStartTime);
         if ("Telemetry".equals(alert.group) && alert.text.contains("telemetry test warning")) {
           sawTelemetry = true;
@@ -318,11 +411,11 @@ class TimedRobotTest {
     DriverStationSim.setEnabled(false);
     DriverStationSim.notifyNewData();
 
-    assertEquals(1, robot.m_simulationInitCount.get());
-    assertEquals(0, robot.m_disabledInitCount.get());
-    assertEquals(0, robot.m_autonomousInitCount.get());
-    assertEquals(0, robot.m_teleopInitCount.get());
-    assertEquals(0, robot.m_utilityInitCount.get());
+    assertEquals(1, robot.m_simulationStartCount.get());
+    assertEquals(0, robot.m_disabledStartCount.get());
+    assertEquals(0, robot.m_autonomousStartCount.get());
+    assertEquals(0, robot.m_teleopStartCount.get());
+    assertEquals(0, robot.m_utilityStartCount.get());
 
     assertEquals(0, robot.m_robotPeriodicCount.get());
     assertEquals(0, robot.m_simulationPeriodicCount.get());
@@ -331,18 +424,18 @@ class TimedRobotTest {
     assertEquals(0, robot.m_teleopPeriodicCount.get());
     assertEquals(0, robot.m_utilityPeriodicCount.get());
 
-    assertEquals(0, robot.m_disabledExitCount.get());
-    assertEquals(0, robot.m_autonomousExitCount.get());
-    assertEquals(0, robot.m_teleopExitCount.get());
-    assertEquals(0, robot.m_utilityExitCount.get());
+    assertEquals(0, robot.m_disabledEndCount.get());
+    assertEquals(0, robot.m_autonomousEndCount.get());
+    assertEquals(0, robot.m_teleopEndCount.get());
+    assertEquals(0, robot.m_utilityEndCount.get());
 
     SimHooks.stepTiming(PERIOD);
 
-    assertEquals(1, robot.m_simulationInitCount.get());
-    assertEquals(1, robot.m_disabledInitCount.get());
-    assertEquals(0, robot.m_autonomousInitCount.get());
-    assertEquals(0, robot.m_teleopInitCount.get());
-    assertEquals(0, robot.m_utilityInitCount.get());
+    assertEquals(1, robot.m_simulationStartCount.get());
+    assertEquals(1, robot.m_disabledStartCount.get());
+    assertEquals(0, robot.m_autonomousStartCount.get());
+    assertEquals(0, robot.m_teleopStartCount.get());
+    assertEquals(0, robot.m_utilityStartCount.get());
 
     assertEquals(1, robot.m_robotPeriodicCount.get());
     assertEquals(1, robot.m_simulationPeriodicCount.get());
@@ -351,18 +444,18 @@ class TimedRobotTest {
     assertEquals(0, robot.m_teleopPeriodicCount.get());
     assertEquals(0, robot.m_utilityPeriodicCount.get());
 
-    assertEquals(0, robot.m_disabledExitCount.get());
-    assertEquals(0, robot.m_autonomousExitCount.get());
-    assertEquals(0, robot.m_teleopExitCount.get());
-    assertEquals(0, robot.m_utilityExitCount.get());
+    assertEquals(0, robot.m_disabledEndCount.get());
+    assertEquals(0, robot.m_autonomousEndCount.get());
+    assertEquals(0, robot.m_teleopEndCount.get());
+    assertEquals(0, robot.m_utilityEndCount.get());
 
     SimHooks.stepTiming(PERIOD);
 
-    assertEquals(1, robot.m_simulationInitCount.get());
-    assertEquals(1, robot.m_disabledInitCount.get());
-    assertEquals(0, robot.m_autonomousInitCount.get());
-    assertEquals(0, robot.m_teleopInitCount.get());
-    assertEquals(0, robot.m_utilityInitCount.get());
+    assertEquals(1, robot.m_simulationStartCount.get());
+    assertEquals(1, robot.m_disabledStartCount.get());
+    assertEquals(0, robot.m_autonomousStartCount.get());
+    assertEquals(0, robot.m_teleopStartCount.get());
+    assertEquals(0, robot.m_utilityStartCount.get());
 
     assertEquals(2, robot.m_robotPeriodicCount.get());
     assertEquals(2, robot.m_simulationPeriodicCount.get());
@@ -371,10 +464,10 @@ class TimedRobotTest {
     assertEquals(0, robot.m_teleopPeriodicCount.get());
     assertEquals(0, robot.m_utilityPeriodicCount.get());
 
-    assertEquals(0, robot.m_disabledExitCount.get());
-    assertEquals(0, robot.m_autonomousExitCount.get());
-    assertEquals(0, robot.m_teleopExitCount.get());
-    assertEquals(0, robot.m_utilityExitCount.get());
+    assertEquals(0, robot.m_disabledEndCount.get());
+    assertEquals(0, robot.m_autonomousEndCount.get());
+    assertEquals(0, robot.m_teleopEndCount.get());
+    assertEquals(0, robot.m_utilityEndCount.get());
 
     robot.endCompetition();
     try {
@@ -399,11 +492,11 @@ class TimedRobotTest {
     DriverStationSim.setRobotMode(RobotMode.AUTONOMOUS);
     DriverStationSim.notifyNewData();
 
-    assertEquals(1, robot.m_simulationInitCount.get());
-    assertEquals(0, robot.m_disabledInitCount.get());
-    assertEquals(0, robot.m_autonomousInitCount.get());
-    assertEquals(0, robot.m_teleopInitCount.get());
-    assertEquals(0, robot.m_utilityInitCount.get());
+    assertEquals(1, robot.m_simulationStartCount.get());
+    assertEquals(0, robot.m_disabledStartCount.get());
+    assertEquals(0, robot.m_autonomousStartCount.get());
+    assertEquals(0, robot.m_teleopStartCount.get());
+    assertEquals(0, robot.m_utilityStartCount.get());
 
     assertEquals(0, robot.m_robotPeriodicCount.get());
     assertEquals(0, robot.m_simulationPeriodicCount.get());
@@ -412,18 +505,18 @@ class TimedRobotTest {
     assertEquals(0, robot.m_teleopPeriodicCount.get());
     assertEquals(0, robot.m_utilityPeriodicCount.get());
 
-    assertEquals(0, robot.m_disabledExitCount.get());
-    assertEquals(0, robot.m_autonomousExitCount.get());
-    assertEquals(0, robot.m_teleopExitCount.get());
-    assertEquals(0, robot.m_utilityExitCount.get());
+    assertEquals(0, robot.m_disabledEndCount.get());
+    assertEquals(0, robot.m_autonomousEndCount.get());
+    assertEquals(0, robot.m_teleopEndCount.get());
+    assertEquals(0, robot.m_utilityEndCount.get());
 
     SimHooks.stepTiming(PERIOD);
 
-    assertEquals(1, robot.m_simulationInitCount.get());
-    assertEquals(0, robot.m_disabledInitCount.get());
-    assertEquals(1, robot.m_autonomousInitCount.get());
-    assertEquals(0, robot.m_teleopInitCount.get());
-    assertEquals(0, robot.m_utilityInitCount.get());
+    assertEquals(1, robot.m_simulationStartCount.get());
+    assertEquals(0, robot.m_disabledStartCount.get());
+    assertEquals(1, robot.m_autonomousStartCount.get());
+    assertEquals(0, robot.m_teleopStartCount.get());
+    assertEquals(0, robot.m_utilityStartCount.get());
 
     assertEquals(1, robot.m_robotPeriodicCount.get());
     assertEquals(1, robot.m_simulationPeriodicCount.get());
@@ -432,18 +525,18 @@ class TimedRobotTest {
     assertEquals(0, robot.m_teleopPeriodicCount.get());
     assertEquals(0, robot.m_utilityPeriodicCount.get());
 
-    assertEquals(0, robot.m_disabledExitCount.get());
-    assertEquals(0, robot.m_autonomousExitCount.get());
-    assertEquals(0, robot.m_teleopExitCount.get());
-    assertEquals(0, robot.m_utilityExitCount.get());
+    assertEquals(0, robot.m_disabledEndCount.get());
+    assertEquals(0, robot.m_autonomousEndCount.get());
+    assertEquals(0, robot.m_teleopEndCount.get());
+    assertEquals(0, robot.m_utilityEndCount.get());
 
     SimHooks.stepTiming(PERIOD);
 
-    assertEquals(1, robot.m_simulationInitCount.get());
-    assertEquals(0, robot.m_disabledInitCount.get());
-    assertEquals(1, robot.m_autonomousInitCount.get());
-    assertEquals(0, robot.m_teleopInitCount.get());
-    assertEquals(0, robot.m_utilityInitCount.get());
+    assertEquals(1, robot.m_simulationStartCount.get());
+    assertEquals(0, robot.m_disabledStartCount.get());
+    assertEquals(1, robot.m_autonomousStartCount.get());
+    assertEquals(0, robot.m_teleopStartCount.get());
+    assertEquals(0, robot.m_utilityStartCount.get());
 
     assertEquals(2, robot.m_robotPeriodicCount.get());
     assertEquals(2, robot.m_simulationPeriodicCount.get());
@@ -452,10 +545,10 @@ class TimedRobotTest {
     assertEquals(0, robot.m_teleopPeriodicCount.get());
     assertEquals(0, robot.m_utilityPeriodicCount.get());
 
-    assertEquals(0, robot.m_disabledExitCount.get());
-    assertEquals(0, robot.m_autonomousExitCount.get());
-    assertEquals(0, robot.m_teleopExitCount.get());
-    assertEquals(0, robot.m_utilityExitCount.get());
+    assertEquals(0, robot.m_disabledEndCount.get());
+    assertEquals(0, robot.m_autonomousEndCount.get());
+    assertEquals(0, robot.m_teleopEndCount.get());
+    assertEquals(0, robot.m_utilityEndCount.get());
 
     robot.endCompetition();
     try {
@@ -480,11 +573,11 @@ class TimedRobotTest {
     DriverStationSim.setRobotMode(RobotMode.TELEOPERATED);
     DriverStationSim.notifyNewData();
 
-    assertEquals(1, robot.m_simulationInitCount.get());
-    assertEquals(0, robot.m_disabledInitCount.get());
-    assertEquals(0, robot.m_autonomousInitCount.get());
-    assertEquals(0, robot.m_teleopInitCount.get());
-    assertEquals(0, robot.m_utilityInitCount.get());
+    assertEquals(1, robot.m_simulationStartCount.get());
+    assertEquals(0, robot.m_disabledStartCount.get());
+    assertEquals(0, robot.m_autonomousStartCount.get());
+    assertEquals(0, robot.m_teleopStartCount.get());
+    assertEquals(0, robot.m_utilityStartCount.get());
 
     assertEquals(0, robot.m_robotPeriodicCount.get());
     assertEquals(0, robot.m_simulationPeriodicCount.get());
@@ -493,18 +586,18 @@ class TimedRobotTest {
     assertEquals(0, robot.m_teleopPeriodicCount.get());
     assertEquals(0, robot.m_utilityPeriodicCount.get());
 
-    assertEquals(0, robot.m_disabledExitCount.get());
-    assertEquals(0, robot.m_autonomousExitCount.get());
-    assertEquals(0, robot.m_teleopExitCount.get());
-    assertEquals(0, robot.m_utilityExitCount.get());
+    assertEquals(0, robot.m_disabledEndCount.get());
+    assertEquals(0, robot.m_autonomousEndCount.get());
+    assertEquals(0, robot.m_teleopEndCount.get());
+    assertEquals(0, robot.m_utilityEndCount.get());
 
     SimHooks.stepTiming(PERIOD);
 
-    assertEquals(1, robot.m_simulationInitCount.get());
-    assertEquals(0, robot.m_disabledInitCount.get());
-    assertEquals(0, robot.m_autonomousInitCount.get());
-    assertEquals(1, robot.m_teleopInitCount.get());
-    assertEquals(0, robot.m_utilityInitCount.get());
+    assertEquals(1, robot.m_simulationStartCount.get());
+    assertEquals(0, robot.m_disabledStartCount.get());
+    assertEquals(0, robot.m_autonomousStartCount.get());
+    assertEquals(1, robot.m_teleopStartCount.get());
+    assertEquals(0, robot.m_utilityStartCount.get());
 
     assertEquals(1, robot.m_robotPeriodicCount.get());
     assertEquals(1, robot.m_simulationPeriodicCount.get());
@@ -513,18 +606,18 @@ class TimedRobotTest {
     assertEquals(1, robot.m_teleopPeriodicCount.get());
     assertEquals(0, robot.m_utilityPeriodicCount.get());
 
-    assertEquals(0, robot.m_disabledExitCount.get());
-    assertEquals(0, robot.m_autonomousExitCount.get());
-    assertEquals(0, robot.m_teleopExitCount.get());
-    assertEquals(0, robot.m_utilityExitCount.get());
+    assertEquals(0, robot.m_disabledEndCount.get());
+    assertEquals(0, robot.m_autonomousEndCount.get());
+    assertEquals(0, robot.m_teleopEndCount.get());
+    assertEquals(0, robot.m_utilityEndCount.get());
 
     SimHooks.stepTiming(PERIOD);
 
-    assertEquals(1, robot.m_simulationInitCount.get());
-    assertEquals(0, robot.m_disabledInitCount.get());
-    assertEquals(0, robot.m_autonomousInitCount.get());
-    assertEquals(1, robot.m_teleopInitCount.get());
-    assertEquals(0, robot.m_utilityInitCount.get());
+    assertEquals(1, robot.m_simulationStartCount.get());
+    assertEquals(0, robot.m_disabledStartCount.get());
+    assertEquals(0, robot.m_autonomousStartCount.get());
+    assertEquals(1, robot.m_teleopStartCount.get());
+    assertEquals(0, robot.m_utilityStartCount.get());
 
     assertEquals(2, robot.m_robotPeriodicCount.get());
     assertEquals(2, robot.m_simulationPeriodicCount.get());
@@ -533,10 +626,10 @@ class TimedRobotTest {
     assertEquals(2, robot.m_teleopPeriodicCount.get());
     assertEquals(0, robot.m_utilityPeriodicCount.get());
 
-    assertEquals(0, robot.m_disabledExitCount.get());
-    assertEquals(0, robot.m_autonomousExitCount.get());
-    assertEquals(0, robot.m_teleopExitCount.get());
-    assertEquals(0, robot.m_utilityExitCount.get());
+    assertEquals(0, robot.m_disabledEndCount.get());
+    assertEquals(0, robot.m_autonomousEndCount.get());
+    assertEquals(0, robot.m_teleopEndCount.get());
+    assertEquals(0, robot.m_utilityEndCount.get());
 
     robot.endCompetition();
     try {
@@ -561,11 +654,11 @@ class TimedRobotTest {
     DriverStationSim.setRobotMode(RobotMode.UTILITY);
     DriverStationSim.notifyNewData();
 
-    assertEquals(1, robot.m_simulationInitCount.get());
-    assertEquals(0, robot.m_disabledInitCount.get());
-    assertEquals(0, robot.m_autonomousInitCount.get());
-    assertEquals(0, robot.m_teleopInitCount.get());
-    assertEquals(0, robot.m_utilityInitCount.get());
+    assertEquals(1, robot.m_simulationStartCount.get());
+    assertEquals(0, robot.m_disabledStartCount.get());
+    assertEquals(0, robot.m_autonomousStartCount.get());
+    assertEquals(0, robot.m_teleopStartCount.get());
+    assertEquals(0, robot.m_utilityStartCount.get());
 
     assertEquals(0, robot.m_robotPeriodicCount.get());
     assertEquals(0, robot.m_simulationPeriodicCount.get());
@@ -574,18 +667,18 @@ class TimedRobotTest {
     assertEquals(0, robot.m_teleopPeriodicCount.get());
     assertEquals(0, robot.m_utilityPeriodicCount.get());
 
-    assertEquals(0, robot.m_disabledExitCount.get());
-    assertEquals(0, robot.m_autonomousExitCount.get());
-    assertEquals(0, robot.m_teleopExitCount.get());
-    assertEquals(0, robot.m_utilityExitCount.get());
+    assertEquals(0, robot.m_disabledEndCount.get());
+    assertEquals(0, robot.m_autonomousEndCount.get());
+    assertEquals(0, robot.m_teleopEndCount.get());
+    assertEquals(0, robot.m_utilityEndCount.get());
 
     SimHooks.stepTiming(PERIOD);
 
-    assertEquals(1, robot.m_simulationInitCount.get());
-    assertEquals(0, robot.m_disabledInitCount.get());
-    assertEquals(0, robot.m_autonomousInitCount.get());
-    assertEquals(0, robot.m_teleopInitCount.get());
-    assertEquals(1, robot.m_utilityInitCount.get());
+    assertEquals(1, robot.m_simulationStartCount.get());
+    assertEquals(0, robot.m_disabledStartCount.get());
+    assertEquals(0, robot.m_autonomousStartCount.get());
+    assertEquals(0, robot.m_teleopStartCount.get());
+    assertEquals(1, robot.m_utilityStartCount.get());
 
     assertEquals(1, robot.m_robotPeriodicCount.get());
     assertEquals(1, robot.m_simulationPeriodicCount.get());
@@ -594,18 +687,18 @@ class TimedRobotTest {
     assertEquals(0, robot.m_teleopPeriodicCount.get());
     assertEquals(1, robot.m_utilityPeriodicCount.get());
 
-    assertEquals(0, robot.m_disabledExitCount.get());
-    assertEquals(0, robot.m_autonomousExitCount.get());
-    assertEquals(0, robot.m_teleopExitCount.get());
-    assertEquals(0, robot.m_utilityExitCount.get());
+    assertEquals(0, robot.m_disabledEndCount.get());
+    assertEquals(0, robot.m_autonomousEndCount.get());
+    assertEquals(0, robot.m_teleopEndCount.get());
+    assertEquals(0, robot.m_utilityEndCount.get());
 
     SimHooks.stepTiming(PERIOD);
 
-    assertEquals(1, robot.m_simulationInitCount.get());
-    assertEquals(0, robot.m_disabledInitCount.get());
-    assertEquals(0, robot.m_autonomousInitCount.get());
-    assertEquals(0, robot.m_teleopInitCount.get());
-    assertEquals(1, robot.m_utilityInitCount.get());
+    assertEquals(1, robot.m_simulationStartCount.get());
+    assertEquals(0, robot.m_disabledStartCount.get());
+    assertEquals(0, robot.m_autonomousStartCount.get());
+    assertEquals(0, robot.m_teleopStartCount.get());
+    assertEquals(1, robot.m_utilityStartCount.get());
 
     assertEquals(2, robot.m_robotPeriodicCount.get());
     assertEquals(2, robot.m_simulationPeriodicCount.get());
@@ -614,21 +707,21 @@ class TimedRobotTest {
     assertEquals(0, robot.m_teleopPeriodicCount.get());
     assertEquals(2, robot.m_utilityPeriodicCount.get());
 
-    assertEquals(0, robot.m_disabledExitCount.get());
-    assertEquals(0, robot.m_autonomousExitCount.get());
-    assertEquals(0, robot.m_teleopExitCount.get());
-    assertEquals(0, robot.m_utilityExitCount.get());
+    assertEquals(0, robot.m_disabledEndCount.get());
+    assertEquals(0, robot.m_autonomousEndCount.get());
+    assertEquals(0, robot.m_teleopEndCount.get());
+    assertEquals(0, robot.m_utilityEndCount.get());
 
     DriverStationSim.setEnabled(false);
     DriverStationSim.notifyNewData();
 
     SimHooks.stepTiming(0.02);
 
-    assertEquals(1, robot.m_simulationInitCount.get());
-    assertEquals(1, robot.m_disabledInitCount.get());
-    assertEquals(0, robot.m_autonomousInitCount.get());
-    assertEquals(0, robot.m_teleopInitCount.get());
-    assertEquals(1, robot.m_utilityInitCount.get());
+    assertEquals(1, robot.m_simulationStartCount.get());
+    assertEquals(1, robot.m_disabledStartCount.get());
+    assertEquals(0, robot.m_autonomousStartCount.get());
+    assertEquals(0, robot.m_teleopStartCount.get());
+    assertEquals(1, robot.m_utilityStartCount.get());
 
     assertEquals(3, robot.m_robotPeriodicCount.get());
     assertEquals(3, robot.m_simulationPeriodicCount.get());
@@ -637,10 +730,10 @@ class TimedRobotTest {
     assertEquals(0, robot.m_teleopPeriodicCount.get());
     assertEquals(2, robot.m_utilityPeriodicCount.get());
 
-    assertEquals(0, robot.m_disabledExitCount.get());
-    assertEquals(0, robot.m_autonomousExitCount.get());
-    assertEquals(0, robot.m_teleopExitCount.get());
-    assertEquals(1, robot.m_utilityExitCount.get());
+    assertEquals(0, robot.m_disabledEndCount.get());
+    assertEquals(0, robot.m_autonomousEndCount.get());
+    assertEquals(0, robot.m_teleopEndCount.get());
+    assertEquals(1, robot.m_utilityEndCount.get());
 
     robot.endCompetition();
     try {
@@ -650,6 +743,72 @@ class TimedRobotTest {
       Thread.currentThread().interrupt();
     }
     robot.close();
+  }
+
+  @Test
+  @ResourceLock("timing")
+  void enabledPeriodicTest() {
+    var calls = new ArrayList<String>();
+    try (var robot =
+        new MockRobot() {
+          @Override
+          public void disabledPeriodic() {
+            calls.add("disabled");
+          }
+
+          @Override
+          public void autonomousPeriodic() {
+            calls.add("autonomous");
+          }
+
+          @Override
+          public void teleopPeriodic() {
+            calls.add("teleop");
+          }
+
+          @Override
+          public void utilityPeriodic() {
+            calls.add("utility");
+          }
+
+          @Override
+          public void enabledPeriodic() {
+            calls.add("enabled");
+          }
+
+          @Override
+          public void robotPeriodic() {
+            calls.add("robot");
+          }
+
+          @Override
+          public void simulationPeriodic() {
+            calls.add("simulation");
+          }
+        }) {
+      DriverStationSim.notifyNewData();
+      robot.loopFunc();
+      assertEquals(List.of("disabled", "robot", "simulation"), calls);
+
+      RobotMode[] modes = {RobotMode.AUTONOMOUS, RobotMode.TELEOPERATED, RobotMode.UTILITY};
+      String[] modeNames = {"autonomous", "teleop", "utility"};
+      for (int i = 0; i < modes.length; i++) {
+        DriverStationSim.setRobotMode(modes[i]);
+        DriverStationSim.setEnabled(true);
+        DriverStationSim.notifyNewData();
+        for (int j = 0; j < 2; j++) {
+          calls.clear();
+          robot.loopFunc();
+          assertEquals(List.of("enabled", modeNames[i], "robot", "simulation"), calls);
+        }
+
+        DriverStationSim.setEnabled(false);
+        DriverStationSim.notifyNewData();
+        calls.clear();
+        robot.loopFunc();
+        assertEquals(List.of("disabled", "robot", "simulation"), calls);
+      }
+    }
   }
 
   @Test
@@ -665,27 +824,27 @@ class TimedRobotTest {
     DriverStationSim.setEnabled(false);
     DriverStationSim.notifyNewData();
 
-    assertEquals(0, robot.m_disabledInitCount.get());
-    assertEquals(0, robot.m_autonomousInitCount.get());
-    assertEquals(0, robot.m_teleopInitCount.get());
-    assertEquals(0, robot.m_utilityInitCount.get());
+    assertEquals(0, robot.m_disabledStartCount.get());
+    assertEquals(0, robot.m_autonomousStartCount.get());
+    assertEquals(0, robot.m_teleopStartCount.get());
+    assertEquals(0, robot.m_utilityStartCount.get());
 
-    assertEquals(0, robot.m_disabledExitCount.get());
-    assertEquals(0, robot.m_autonomousExitCount.get());
-    assertEquals(0, robot.m_teleopExitCount.get());
-    assertEquals(0, robot.m_utilityExitCount.get());
+    assertEquals(0, robot.m_disabledEndCount.get());
+    assertEquals(0, robot.m_autonomousEndCount.get());
+    assertEquals(0, robot.m_teleopEndCount.get());
+    assertEquals(0, robot.m_utilityEndCount.get());
 
     SimHooks.stepTiming(PERIOD);
 
-    assertEquals(1, robot.m_disabledInitCount.get());
-    assertEquals(0, robot.m_autonomousInitCount.get());
-    assertEquals(0, robot.m_teleopInitCount.get());
-    assertEquals(0, robot.m_utilityInitCount.get());
+    assertEquals(1, robot.m_disabledStartCount.get());
+    assertEquals(0, robot.m_autonomousStartCount.get());
+    assertEquals(0, robot.m_teleopStartCount.get());
+    assertEquals(0, robot.m_utilityStartCount.get());
 
-    assertEquals(0, robot.m_disabledExitCount.get());
-    assertEquals(0, robot.m_autonomousExitCount.get());
-    assertEquals(0, robot.m_teleopExitCount.get());
-    assertEquals(0, robot.m_utilityExitCount.get());
+    assertEquals(0, robot.m_disabledEndCount.get());
+    assertEquals(0, robot.m_autonomousEndCount.get());
+    assertEquals(0, robot.m_teleopEndCount.get());
+    assertEquals(0, robot.m_utilityEndCount.get());
 
     // Transition to autonomous
     DriverStationSim.setEnabled(true);
@@ -694,15 +853,15 @@ class TimedRobotTest {
 
     SimHooks.stepTiming(PERIOD);
 
-    assertEquals(1, robot.m_disabledInitCount.get());
-    assertEquals(1, robot.m_autonomousInitCount.get());
-    assertEquals(0, robot.m_teleopInitCount.get());
-    assertEquals(0, robot.m_utilityInitCount.get());
+    assertEquals(1, robot.m_disabledStartCount.get());
+    assertEquals(1, robot.m_autonomousStartCount.get());
+    assertEquals(0, robot.m_teleopStartCount.get());
+    assertEquals(0, robot.m_utilityStartCount.get());
 
-    assertEquals(1, robot.m_disabledExitCount.get());
-    assertEquals(0, robot.m_autonomousExitCount.get());
-    assertEquals(0, robot.m_teleopExitCount.get());
-    assertEquals(0, robot.m_utilityExitCount.get());
+    assertEquals(1, robot.m_disabledEndCount.get());
+    assertEquals(0, robot.m_autonomousEndCount.get());
+    assertEquals(0, robot.m_teleopEndCount.get());
+    assertEquals(0, robot.m_utilityEndCount.get());
 
     // Transition to teleop
     DriverStationSim.setEnabled(true);
@@ -711,15 +870,15 @@ class TimedRobotTest {
 
     SimHooks.stepTiming(PERIOD);
 
-    assertEquals(1, robot.m_disabledInitCount.get());
-    assertEquals(1, robot.m_autonomousInitCount.get());
-    assertEquals(1, robot.m_teleopInitCount.get());
-    assertEquals(0, robot.m_utilityInitCount.get());
+    assertEquals(1, robot.m_disabledStartCount.get());
+    assertEquals(1, robot.m_autonomousStartCount.get());
+    assertEquals(1, robot.m_teleopStartCount.get());
+    assertEquals(0, robot.m_utilityStartCount.get());
 
-    assertEquals(1, robot.m_disabledExitCount.get());
-    assertEquals(1, robot.m_autonomousExitCount.get());
-    assertEquals(0, robot.m_teleopExitCount.get());
-    assertEquals(0, robot.m_utilityExitCount.get());
+    assertEquals(1, robot.m_disabledEndCount.get());
+    assertEquals(1, robot.m_autonomousEndCount.get());
+    assertEquals(0, robot.m_teleopEndCount.get());
+    assertEquals(0, robot.m_utilityEndCount.get());
 
     // Transition to utility
     DriverStationSim.setEnabled(true);
@@ -728,15 +887,15 @@ class TimedRobotTest {
 
     SimHooks.stepTiming(PERIOD);
 
-    assertEquals(1, robot.m_disabledInitCount.get());
-    assertEquals(1, robot.m_autonomousInitCount.get());
-    assertEquals(1, robot.m_teleopInitCount.get());
-    assertEquals(1, robot.m_utilityInitCount.get());
+    assertEquals(1, robot.m_disabledStartCount.get());
+    assertEquals(1, robot.m_autonomousStartCount.get());
+    assertEquals(1, robot.m_teleopStartCount.get());
+    assertEquals(1, robot.m_utilityStartCount.get());
 
-    assertEquals(1, robot.m_disabledExitCount.get());
-    assertEquals(1, robot.m_autonomousExitCount.get());
-    assertEquals(1, robot.m_teleopExitCount.get());
-    assertEquals(0, robot.m_utilityExitCount.get());
+    assertEquals(1, robot.m_disabledEndCount.get());
+    assertEquals(1, robot.m_autonomousEndCount.get());
+    assertEquals(1, robot.m_teleopEndCount.get());
+    assertEquals(0, robot.m_utilityEndCount.get());
 
     // Transition to disabled
     DriverStationSim.setEnabled(false);
@@ -744,15 +903,15 @@ class TimedRobotTest {
 
     SimHooks.stepTiming(PERIOD);
 
-    assertEquals(2, robot.m_disabledInitCount.get());
-    assertEquals(1, robot.m_autonomousInitCount.get());
-    assertEquals(1, robot.m_teleopInitCount.get());
-    assertEquals(1, robot.m_utilityInitCount.get());
+    assertEquals(2, robot.m_disabledStartCount.get());
+    assertEquals(1, robot.m_autonomousStartCount.get());
+    assertEquals(1, robot.m_teleopStartCount.get());
+    assertEquals(1, robot.m_utilityStartCount.get());
 
-    assertEquals(1, robot.m_disabledExitCount.get());
-    assertEquals(1, robot.m_autonomousExitCount.get());
-    assertEquals(1, robot.m_teleopExitCount.get());
-    assertEquals(1, robot.m_utilityExitCount.get());
+    assertEquals(1, robot.m_disabledEndCount.get());
+    assertEquals(1, robot.m_autonomousEndCount.get());
+    assertEquals(1, robot.m_teleopEndCount.get());
+    assertEquals(1, robot.m_utilityEndCount.get());
 
     robot.endCompetition();
     try {
@@ -779,19 +938,19 @@ class TimedRobotTest {
     DriverStationSim.setEnabled(false);
     DriverStationSim.notifyNewData();
 
-    assertEquals(0, robot.m_disabledInitCount.get());
+    assertEquals(0, robot.m_disabledStartCount.get());
     assertEquals(0, robot.m_disabledPeriodicCount.get());
     assertEquals(0, callbackCount.get());
 
     SimHooks.stepTiming(PERIOD / 2.0);
 
-    assertEquals(0, robot.m_disabledInitCount.get());
+    assertEquals(0, robot.m_disabledStartCount.get());
     assertEquals(0, robot.m_disabledPeriodicCount.get());
     assertEquals(1, callbackCount.get());
 
     SimHooks.stepTiming(PERIOD / 2.0);
 
-    assertEquals(1, robot.m_disabledInitCount.get());
+    assertEquals(1, robot.m_disabledStartCount.get());
     assertEquals(1, robot.m_disabledPeriodicCount.get());
     assertEquals(2, callbackCount.get());
 
@@ -829,31 +988,31 @@ class TimedRobotTest {
     DriverStationSim.setEnabled(false);
     DriverStationSim.notifyNewData();
 
-    assertEquals(0, robot.m_disabledInitCount.get());
+    assertEquals(0, robot.m_disabledStartCount.get());
     assertEquals(0, robot.m_disabledPeriodicCount.get());
     assertEquals(0, callbackCount.get());
 
     SimHooks.stepTiming(PERIOD * 3.0 / 8.0);
 
-    assertEquals(0, robot.m_disabledInitCount.get());
+    assertEquals(0, robot.m_disabledStartCount.get());
     assertEquals(0, robot.m_disabledPeriodicCount.get());
     assertEquals(0, callbackCount.get());
 
     SimHooks.stepTiming(PERIOD * 3.0 / 8.0);
 
-    assertEquals(0, robot.m_disabledInitCount.get());
+    assertEquals(0, robot.m_disabledStartCount.get());
     assertEquals(0, robot.m_disabledPeriodicCount.get());
     assertEquals(1, callbackCount.get());
 
     SimHooks.stepTiming(PERIOD / 4.0);
 
-    assertEquals(1, robot.m_disabledInitCount.get());
+    assertEquals(1, robot.m_disabledStartCount.get());
     assertEquals(1, robot.m_disabledPeriodicCount.get());
     assertEquals(1, callbackCount.get());
 
     SimHooks.stepTiming(PERIOD / 4.0);
 
-    assertEquals(1, robot.m_disabledInitCount.get());
+    assertEquals(1, robot.m_disabledStartCount.get());
     assertEquals(1, robot.m_disabledPeriodicCount.get());
     assertEquals(2, callbackCount.get());
 
