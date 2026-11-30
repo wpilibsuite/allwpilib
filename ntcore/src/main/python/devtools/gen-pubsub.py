@@ -42,16 +42,11 @@ if __name__ == "__main__":
                 f"{t.format()} {n}" for t, n, _, _, _ in params
             )
             args = ",\n        ".join(
-                f'py::arg("{snake_case_transform(n, "attribute")}") = {v}'
-                for _, _, n, _, v in params
+                f'py::arg("{n}") = {v}' for _, _, n, _, v in params
             )
             options = ",\n          ".join(f".{fn} = {n}" for _, fn, _, n, _ in params)
 
-            repr_fields = ", ".join(f"{n}={{!r}}" for _, _, n, _, _ in params)
-            repr_accessors = ",\n          ".join(
-                f'self.attr("{snake_case_transform(n, "attribute")}")'
-                for _, _, n, _, _ in params
-            )
+            repr_fields = ", ".join(f'"{n}"' for _, _, n, _, _ in params)
 
             doc = "\n            ".join(
                 sphinxify.process_raw("\n".join(docs)).lstrip().splitlines()
@@ -73,8 +68,17 @@ if __name__ == "__main__":
         )"
       )
       .def("__repr__", [](py::object self) {{
-        return py::str("PubSubOptions({repr_fields})").format(
-          {repr_accessors}
+        py::object defaults = py::cast(DEFAULT_PUB_SUB_OPTIONS);
+        std::vector<py::str> repr_fields;
+        for (const char* field : {{{repr_fields}}}) {{
+          py::object value = self.attr(field);
+          py::object default_value = defaults.attr(field);
+          if (!value.equal(default_value)) {{
+            repr_fields.push_back(py::str("{{}}={{!r}}").format(field, value));
+          }}
+        }}
+        return py::str("PubSubOptions({{}})").format(
+          py::str(", ").attr("join")(repr_fields)
         );
       }})
             """.removeprefix("\n").rstrip())
