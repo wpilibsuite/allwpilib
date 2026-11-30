@@ -221,7 +221,7 @@ def wpilog_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], includ
         tags = ["manual", "robotpy"],
     )
 
-def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_deps = []):
+def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_deps = [], extra_pyi_srcs = []):
     # Helper used to generate all files with one target.
     native.filegroup(
         name = "{}.generated_files".format(name),
@@ -261,6 +261,7 @@ def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_
         package_name = "wpilog._wpilog",
         output_files = [["wpilog/_wpilog.pyi", "wpilog/_wpilog.pyi"]],
         module_files = [["wpilog", "wpilog/__init__.py"], ["wpilog._init__wpilog", "wpilog/_init__wpilog.py"], ["wpilog._wpilog", "wpilog/_wpilog"]],
+        package_srcs = extra_pyi_srcs,
         runner = ":{}.make_pyi_runner".format(name),
     )
 

@@ -492,7 +492,7 @@ def wpihal_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], includ
         tags = ["manual", "robotpy"],
     )
 
-def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_deps = []):
+def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_deps = [], extra_pyi_srcs = []):
     # Helper used to generate all files with one target.
     native.filegroup(
         name = "{}.generated_files".format(name),
@@ -534,6 +534,7 @@ def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_
         package_name = "hal.simulation._simulation",
         output_files = [["hal/simulation/_simulation.pyi", "hal/simulation/_simulation.pyi"]],
         module_files = [["hal.simulation", "hal/simulation/__init__.py"], ["hal.simulation._init__simulation", "hal/simulation/_init__simulation.py"], ["hal.simulation._simulation", "hal/simulation/_simulation"], ["hal", "hal/__init__.py"], ["hal._init__wpi_hal", "hal/_init__wpi_hal.py"], ["hal._wpi_hal", "hal/_wpi_hal"]],
+        package_srcs = extra_pyi_srcs,
         runner = ":{}.make_pyi_runner".format(name),
     )
 
@@ -542,6 +543,7 @@ def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_
         package_name = "hal._wpi_hal",
         output_files = [["hal/_wpi_hal.pyi", "hal/_wpi_hal.pyi"]],
         module_files = [["hal.simulation", "hal/simulation/__init__.py"], ["hal.simulation._init__simulation", "hal/simulation/_init__simulation.py"], ["hal.simulation._simulation", "hal/simulation/_simulation"], ["hal", "hal/__init__.py"], ["hal._init__wpi_hal", "hal/_init__wpi_hal.py"], ["hal._wpi_hal", "hal/_wpi_hal"]],
+        package_srcs = extra_pyi_srcs,
         runner = ":{}.make_pyi_runner".format(name),
     )
 

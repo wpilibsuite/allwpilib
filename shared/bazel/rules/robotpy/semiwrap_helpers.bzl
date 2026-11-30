@@ -37,7 +37,7 @@ def _make_pyi_impl(ctx):
         arguments = [args],
         executable = ctx.attr.runner[DefaultInfo].files_to_run,
         exec_group = "stubgen",
-        inputs = module_inputs,
+        inputs = module_inputs + ctx.files.package_srcs,
         mnemonic = "MakePyi",
         outputs = outputs,
         progress_message = "Generating Python stubs for {}".format(ctx.attr.package_name),
@@ -51,6 +51,7 @@ _make_pyi = rule(
         "module_names": attr.string_list(),
         "output_paths": attr.string_list(mandatory = True),
         "package_name": attr.string(mandatory = True),
+        "package_srcs": attr.label_list(allow_files = True),
         "runner": attr.label(executable = True, cfg = "target", mandatory = True),
         "stub_paths": attr.string_list(),
     },
@@ -59,7 +60,7 @@ _make_pyi = rule(
     },
 )
 
-def make_pyi(name, package_name, output_files, module_files, runner):
+def make_pyi(name, package_name, output_files, module_files, runner, package_srcs = []):
     """Runs semiwrap's pybind11-stubgen wrapper for a compiled extension."""
     _make_pyi(
         name = name,
@@ -67,6 +68,7 @@ def make_pyi(name, package_name, output_files, module_files, runner):
         module_names = [module_name for module_name, _ in module_files],
         output_paths = [output_file for _, output_file in output_files],
         package_name = package_name,
+        package_srcs = package_srcs,
         runner = runner,
         stub_paths = [stub_path for stub_path, _ in output_files],
         # Keep the runner and extension in the target configuration so the
