@@ -12,6 +12,7 @@ classes:
           "":
       DriverStationConnected:
       NonePeriodic:
+      EnabledPeriodic:
       AddOpModeFactory:
         overloads:
           RobotMode, std::string_view, OpModeFactory:
@@ -23,11 +24,11 @@ classes:
       ClearOpModes:
       EndCompetition:
       RobotPeriodic:
-      SimulationInit:
+      SimulationStart:
       SimulationPeriodic:
-      DisabledInit:
+      DisabledStart:
       DisabledPeriodic:
-      DisabledExit:
+      DisabledEnd:
       AddPeriodic:
         param_override:
           offset:
