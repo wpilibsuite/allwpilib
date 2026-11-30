@@ -52,7 +52,6 @@ TEST_CASE("SimpleMotorFeedforwardTest NegativeGains", "[wpimath]") {
                                                                    dt};
   CHECK(simpleMotor.GetKv().value() == 0);
   CHECK(simpleMotor.GetKa().value() == 0);
-  CHECK(simpleMotor.GetDt().value() == 0.02);
 }
 
 }  // namespace wpi::math
