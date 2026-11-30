@@ -36,7 +36,7 @@ class DCMotorSimTest {
 
         // ------ SimulationPeriodic() happens after user code -------
         RoboRioSim.setVInVoltage(
-            BatterySim.calculateDefaultBatteryLoadedVoltage(sim.getCurrentDraw()));
+            BatterySim.calculateDefaultBatteryLoadedVoltage(sim.getSupplyCurrent()));
         sim.setInputVoltage(motor.getThrottle() * RobotController.getBatteryVoltage());
         sim.update(0.020);
         encoderSim.setRate(sim.getAngularVelocity());
@@ -49,7 +49,7 @@ class DCMotorSimTest {
 
         // ------ SimulationPeriodic() happens after user code -------
         RoboRioSim.setVInVoltage(
-            BatterySim.calculateDefaultBatteryLoadedVoltage(sim.getCurrentDraw()));
+            BatterySim.calculateDefaultBatteryLoadedVoltage(sim.getSupplyCurrent()));
         sim.setInputVoltage(motor.getThrottle() * RobotController.getBatteryVoltage());
         sim.update(0.020);
         encoderSim.setRate(sim.getAngularVelocity());
@@ -79,7 +79,7 @@ class DCMotorSimTest {
 
         // ------ SimulationPeriodic() happens after user code -------
         RoboRioSim.setVInVoltage(
-            BatterySim.calculateDefaultBatteryLoadedVoltage(sim.getCurrentDraw()));
+            BatterySim.calculateDefaultBatteryLoadedVoltage(sim.getSupplyCurrent()));
         sim.setInputVoltage(motor.getThrottle() * RobotController.getBatteryVoltage());
         sim.update(0.020);
         encoderSim.setDistance(sim.getAngularPosition());

@@ -25,7 +25,7 @@ void Elevator::SimulationPeriodic() {
   encoderSim.SetDistance(elevatorSim.GetPosition().value());
   // SimBattery estimates loaded battery voltages
   wpi::sim::RoboRioSim::SetVInVoltage(
-      wpi::sim::BatterySim::Calculate({elevatorSim.GetCurrentDraw()}));
+      wpi::sim::BatterySim::Calculate({elevatorSim.GetSupplyCurrent()}));
 }
 
 void Elevator::UpdateTelemetry() {
