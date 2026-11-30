@@ -31,7 +31,6 @@ classes:
       GetKs:
       GetKv:
       GetKa:
-      GetDt:
       SetKs:
       SetKv:
       SetKa:
