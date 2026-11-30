@@ -140,7 +140,7 @@ public interface Mechanism {
    * @param condition What condition the mechanism should wait for.
    * @return A new idle command.
    */
-  public Command idleUntil(BooleanSupplier condition) {
+  default Command idleUntil(BooleanSupplier condition) {
     return idle().until(condition).withAutomaticName();
   }
 
