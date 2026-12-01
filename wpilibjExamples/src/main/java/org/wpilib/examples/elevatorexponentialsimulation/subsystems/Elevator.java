@@ -89,7 +89,7 @@ public class Elevator implements AutoCloseable {
     encoderSim.setDistance(elevatorSim.getPosition());
     // SimBattery estimates loaded battery voltages
     RoboRioSim.setVInVoltage(
-        BatterySim.calculateDefaultBatteryLoadedVoltage(elevatorSim.getCurrentDraw()));
+        BatterySim.calculateDefaultBatteryLoadedVoltage(elevatorSim.getSupplyCurrent()));
   }
 
   /**

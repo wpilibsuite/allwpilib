@@ -261,7 +261,7 @@ def publish_library_casters():
         tags = ["robotpy"],
     )
 
-def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_deps = []):
+def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_deps = [], extra_pyi_srcs = []):
     # Helper used to generate all files with one target.
     native.filegroup(
         name = "{}.generated_files".format(name),
@@ -303,6 +303,7 @@ def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_
         package_name = "wpiutil._wpiutil",
         output_files = [["wpiutil/_wpiutil/__init__.pyi", "wpiutil/_wpiutil/__init__.pyi"], ["wpiutil/_wpiutil/sync.pyi", "wpiutil/_wpiutil/sync.pyi"], ["wpiutil/_wpiutil/wpistruct.pyi", "wpiutil/_wpiutil/wpistruct.pyi"]],
         module_files = [["wpiutil", "wpiutil/__init__.py"], ["wpiutil._init__wpiutil", "wpiutil/_init__wpiutil.py"], ["wpiutil._wpiutil", "wpiutil/_wpiutil"]],
+        package_srcs = extra_pyi_srcs,
         runner = ":{}.make_pyi_runner".format(name),
     )
 

@@ -178,19 +178,34 @@ class DifferentialDrivetrainSim {
   }
 
   /**
-   * Returns the currently drawn current for the right side.
+   * Returns the current drawn by the right side drivetrain motors from their
+   * motor controllers. A positive value corresponds to torque output in the
+   * positive (forward) direction, while a negative value corresponds to torque
+   * output in the negative (reverse) direction.
+   *
+   * @return The right drivetrain motors current draw.
    */
-  wpi::units::ampere_t GetRightCurrentDraw() const;
+  wpi::units::ampere_t GetRightMotorCurrent() const;
 
   /**
-   * Returns the currently drawn current for the left side.
+   * Returns the current drawn by the left side drivetrain motors from their
+   * motor controllers. A positive value corresponds to torque output in the
+   * positive (forward) direction, while a negative value corresponds to torque
+   * output in the negative (reverse) direction.
+   *
+   * @return The left drivetrain motors current draw.
    */
-  wpi::units::ampere_t GetLeftCurrentDraw() const;
+  wpi::units::ampere_t GetLeftMotorCurrent() const;
 
   /**
-   * Returns the currently drawn current.
+   * Returns the current drawn by the drivetrain motor controllers from the
+   * battery. A positive value corresponds to current being drawn from the
+   * battery, while a negative value corresponds to current being regenerated
+   * into the battery.
+   *
+   * @return The drivetrain motor controllers current draw.
    */
-  wpi::units::ampere_t GetCurrentDraw() const;
+  wpi::units::ampere_t GetSupplyCurrent() const;
 
   /**
    * Sets the system state.
