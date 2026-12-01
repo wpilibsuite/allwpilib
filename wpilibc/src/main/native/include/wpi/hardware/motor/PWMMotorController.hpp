@@ -62,16 +62,9 @@ class PWMMotorController : public MotorController,
    *
    * @param leader The motor controller to follow.
    */
-  void Follow(PWMMotorController& leader) & {
-    leader.m_followers.push_back(this);
-    m_leaderFollowers = &leader.m_followers;
-  }
+  void Follow(PWMMotorController& leader) &;
 
-  void Unfollow() {
-    if (m_leaderFollowers) {
-      std::erase(*m_leaderFollowers, this);
-    }
-  }
+  void Unfollow();
 
   void LogTo(wpi::telemetry::TelemetryTable& table) const override;
 
@@ -102,7 +95,7 @@ class PWMMotorController : public MotorController,
                  wpi::units::microsecond_t minPwm);
 
  private:
-  std::vector<PWMMotorController*>* m_leaderFollowers{nullptr};
+  PWMMotorController* m_leader = nullptr;
   bool m_isInverted = false;
   std::vector<PWMMotorController*> m_followers;
 

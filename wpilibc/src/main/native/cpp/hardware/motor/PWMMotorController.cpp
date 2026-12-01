@@ -16,7 +16,7 @@ using namespace wpi;
 PWMMotorController::~PWMMotorController() {
   Unfollow();
   for (auto follower : m_followers) {
-    follower->m_leaderFollowers = nullptr;
+    follower->m_leader = nullptr;
   }
 }
 
@@ -34,9 +34,9 @@ PWMMotorController::PWMMotorController(PWMMotorController&& rhs)
   std::swap(m_simDevice, rhs.m_simDevice);
   std::swap(m_simThrottle, rhs.m_simThrottle);
   rhs.Unfollow();
-  std::swap(m_leaderFollowers, rhs.m_leaderFollowers);
-  if (m_leaderFollowers) {
-    m_leaderFollowers->push_back(this);
+  std::swap(m_leader, rhs.m_leader);
+  if (m_leader) {
+    m_leader->m_followers.push_back(this);
   }
 }
 
@@ -44,9 +44,9 @@ PWMMotorController& PWMMotorController::operator=(PWMMotorController&& rhs) {
   MotorSafety::operator=(std::move(rhs));
   std::swap(m_pwm, rhs.m_pwm);
   rhs.Unfollow();
-  std::swap(m_leaderFollowers, rhs.m_leaderFollowers);
-  if (m_leaderFollowers) {
-    m_leaderFollowers->push_back(this);
+  std::swap(m_leader, rhs.m_leader);
+  if (m_leader) {
+    m_leader->m_followers.push_back(this);
   }
 
   m_isInverted = rhs.m_isInverted;
@@ -61,6 +61,17 @@ PWMMotorController& PWMMotorController::operator=(PWMMotorController&& rhs) {
   m_deadbandMaxPwm = rhs.m_deadbandMaxPwm;
   m_maxPwm = rhs.m_maxPwm;
   return *this;
+}
+
+void PWMMotorController::Follow(PWMMotorController& leader) & {
+  leader.m_followers.push_back(this);
+  m_leader = &leader;
+}
+
+void PWMMotorController::Unfollow() {
+  if (m_leader) {
+    std::erase(m_leader->m_followers, this);
+  }
 }
 
 void PWMMotorController::SetThrottle(double throttle) {
