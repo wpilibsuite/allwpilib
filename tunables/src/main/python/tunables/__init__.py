@@ -112,7 +112,7 @@ class Selectable[T](ComplexTunable):
         if selected and selected in self._values:
             return selected
         default = self._default.get()
-        if default and default in self._values:
+        if default in self._values:
             return default
         return None
 
