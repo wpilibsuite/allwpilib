@@ -4,6 +4,9 @@
 
 #include "wpi/hardware/motor/PWMMotorController.hpp"
 
+#include <optional>
+#include <utility>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include "motorcontrol/TestPWMMotorController.hpp"
@@ -71,5 +74,74 @@ TEST_CASE("PWMMotorControllerTest LeaderDestroyedBeforeFollower",
     motor1.Follow(motor0);
   }
   motor1.Unfollow();
+}
+
+TEST_CASE("PWMMotorControllerTest MoveConstructLeader", "[wpilibc][hardware]") {
+  HAL_Initialize();
+
+  TestPWMMotorController follower{1};
+  std::optional<TestPWMMotorController> leader{std::in_place, 0};
+  follower.Follow(*leader);
+
+  TestPWMMotorController movedLeader{std::move(*leader)};
+  leader.reset();
+
+  movedLeader.SetThrottle(0.5);
+  CHECK(follower.GetThrottle() == movedLeader.GetThrottle());
+
+  follower.Unfollow();
+  movedLeader.SetThrottle(-0.5);
+  CHECK(follower.GetThrottle() != movedLeader.GetThrottle());
+}
+
+TEST_CASE("PWMMotorControllerTest MoveConstructFollower",
+          "[wpilibc][hardware]") {
+  HAL_Initialize();
+
+  TestPWMMotorController leader{0};
+  std::optional<TestPWMMotorController> follower{std::in_place, 1};
+  follower->Follow(leader);
+
+  TestPWMMotorController movedFollower{std::move(*follower)};
+  follower.reset();
+
+  leader.SetThrottle(0.5);
+  CHECK(movedFollower.GetThrottle() == leader.GetThrottle());
+}
+
+TEST_CASE("PWMMotorControllerTest MoveAssign", "[wpilibc][hardware]") {
+  HAL_Initialize();
+
+  TestPWMMotorController oldLeader{0};
+  TestPWMMotorController newLeader{1};
+  TestPWMMotorController oldFollower{2};
+  TestPWMMotorController newFollower{3};
+
+  // x follows oldLeader and leads oldFollower
+  TestPWMMotorController x{4};
+  x.Follow(oldLeader);
+  oldFollower.Follow(x);
+
+  // y follows newLeader and leads newFollower
+  std::optional<TestPWMMotorController> y{std::in_place, 5};
+  y->Follow(newLeader);
+  newFollower.Follow(*y);
+
+  x = std::move(*y);
+  y.reset();
+
+  // x took over y's links
+  newLeader.SetThrottle(0.5);
+  CHECK(x.GetThrottle() == newLeader.GetThrottle());
+  CHECK(newFollower.GetThrottle() == newLeader.GetThrottle());
+
+  // x dropped its old links
+  oldLeader.SetThrottle(-0.25);
+  CHECK(x.GetThrottle() != oldLeader.GetThrottle());
+  x.SetThrottle(0.75);
+  CHECK(oldFollower.GetThrottle() != x.GetThrottle());
+
+  // Old follower can still unfollow safely
+  oldFollower.Unfollow();
 }
 }  // namespace wpi

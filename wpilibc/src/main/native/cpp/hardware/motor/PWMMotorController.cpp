@@ -4,6 +4,7 @@
 
 #include "wpi/hardware/motor/PWMMotorController.hpp"
 
+#include <algorithm>
 #include <format>
 #include <string>
 #include <utility>
@@ -30,27 +31,37 @@ PWMMotorController::PWMMotorController(PWMMotorController&& rhs)
       m_centerPwm{rhs.m_centerPwm},
       m_deadbandMaxPwm{rhs.m_deadbandMaxPwm},
       m_maxPwm{rhs.m_maxPwm} {
-  std::swap(m_followers, rhs.m_followers);
   std::swap(m_simDevice, rhs.m_simDevice);
   std::swap(m_simThrottle, rhs.m_simThrottle);
-  rhs.Unfollow();
-  std::swap(m_leader, rhs.m_leader);
-  if (m_leader) {
-    m_leader->m_followers.push_back(this);
+
+  // Take rhs's place among its leader and followers
+  m_followers = std::move(rhs.m_followers);
+  rhs.m_followers.clear();
+  for (auto follower : m_followers) {
+    follower->m_leader = this;
+  }
+
+  if (rhs.m_leader) {
+    std::ranges::replace(rhs.m_leader->m_followers, &rhs, this);
+    m_leader = std::exchange(rhs.m_leader, nullptr);
   }
 }
 
 PWMMotorController& PWMMotorController::operator=(PWMMotorController&& rhs) {
-  MotorSafety::operator=(std::move(rhs));
-  std::swap(m_pwm, rhs.m_pwm);
-  rhs.Unfollow();
-  std::swap(m_leader, rhs.m_leader);
-  if (m_leader) {
-    m_leader->m_followers.push_back(this);
+  if (this == &rhs) {
+    return *this;
   }
 
+  // Detach from this object's old leader and followers
+  Unfollow();
+  for (auto follower : m_followers) {
+    follower->m_leader = nullptr;
+  }
+  m_followers.clear();
+
+  MotorSafety::operator=(std::move(rhs));
+  std::swap(m_pwm, rhs.m_pwm);
   m_isInverted = rhs.m_isInverted;
-  std::swap(m_followers, rhs.m_followers);
   std::swap(m_simDevice, rhs.m_simDevice);
   std::swap(m_simThrottle, rhs.m_simThrottle);
 
@@ -60,6 +71,19 @@ PWMMotorController& PWMMotorController::operator=(PWMMotorController&& rhs) {
   m_centerPwm = rhs.m_centerPwm;
   m_deadbandMaxPwm = rhs.m_deadbandMaxPwm;
   m_maxPwm = rhs.m_maxPwm;
+
+  // Take rhs's place among its leader and followers
+  m_followers = std::move(rhs.m_followers);
+  rhs.m_followers.clear();
+  for (auto follower : m_followers) {
+    follower->m_leader = this;
+  }
+
+  if (rhs.m_leader) {
+    std::ranges::replace(rhs.m_leader->m_followers, &rhs, this);
+    m_leader = std::exchange(rhs.m_leader, nullptr);
+  }
+
   return *this;
 }
 
