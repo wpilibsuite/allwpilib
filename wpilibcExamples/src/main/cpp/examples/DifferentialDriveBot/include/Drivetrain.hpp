@@ -11,6 +11,7 @@
 #include "wpi/hardware/rotation/Encoder.hpp"
 #include "wpi/math/controller/PIDController.hpp"
 #include "wpi/math/controller/SimpleMotorFeedforward.hpp"
+#include "wpi/math/geometry/Pose2d.hpp"
 #include "wpi/math/kinematics/DifferentialDriveKinematics.hpp"
 #include "wpi/math/kinematics/DifferentialDriveOdometry.hpp"
 #include "wpi/units/angle.hpp"
@@ -24,6 +25,8 @@
 class Drivetrain {
  public:
   Drivetrain() {
+    imu.ResetYaw();
+
     leftLeader.AddFollower(leftFollower);
     rightLeader.AddFollower(rightFollower);
 
@@ -32,7 +35,6 @@ class Drivetrain {
     // gearbox is constructed, you might have to invert the left side instead.
     rightLeader.SetInverted(true);
 
-    imu.ResetYaw();
     // Set the distance per pulse for the drive encoders. We can simply use the
     // distance traveled for one rotation of the wheel divided by the encoder
     // resolution.
@@ -43,12 +45,19 @@ class Drivetrain {
 
     leftEncoder.Reset();
     rightEncoder.Reset();
+
+    // The odometry member was constructed before the gyro and encoders were
+    // reset above, so reset it to match their new readings.
+    odometry.ResetPosition(imu.GetRotation2d(),
+                           wpi::units::meter_t{leftEncoder.GetDistance()},
+                           wpi::units::meter_t{rightEncoder.GetDistance()},
+                           wpi::math::Pose2d{});
   }
 
   static constexpr wpi::units::meters_per_second_t MAX_VELOCITY =
       3.0_mps;  // 3 meters per second
   static constexpr wpi::units::radians_per_second_t MAX_ANGULAR_VELOCITY{
-      std::numbers::pi};  // 1/2 rotation per second
+      2 * std::numbers::pi};  // 1 rotation per second
 
   void SetVelocities(
       const wpi::math::DifferentialDriveWheelVelocities& velocities);
