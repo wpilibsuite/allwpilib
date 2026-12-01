@@ -476,7 +476,7 @@ def ntcore_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], includ
         tags = ["manual", "robotpy"],
     )
 
-def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_deps = []):
+def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_deps = [], extra_pyi_srcs = []):
     # Helper used to generate all files with one target.
     native.filegroup(
         name = "{}.generated_files".format(name),
@@ -516,6 +516,7 @@ def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_
         package_name = "ntcore._ntcore",
         output_files = [["ntcore/_ntcore/__init__.pyi", "ntcore/_ntcore/__init__.pyi"], ["ntcore/_ntcore/meta.pyi", "ntcore/_ntcore/meta.pyi"]],
         module_files = [["ntcore", "ntcore/__init__.py"], ["ntcore._init__ntcore", "ntcore/_init__ntcore.py"], ["ntcore._ntcore", "ntcore/_ntcore"]],
+        package_srcs = extra_pyi_srcs,
         runner = ":{}.make_pyi_runner".format(name),
     )
 

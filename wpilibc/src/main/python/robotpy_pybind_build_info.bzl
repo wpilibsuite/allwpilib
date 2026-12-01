@@ -1854,7 +1854,7 @@ def wpilib_simulation_extension(srcs = [], header_to_dat_deps = [], extra_hdrs =
         tags = ["manual", "robotpy"],
     )
 
-def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_deps = []):
+def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_deps = [], extra_pyi_srcs = []):
     # Helper used to generate all files with one target.
     native.filegroup(
         name = "{}.generated_files".format(name),
@@ -1896,6 +1896,7 @@ def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_
         package_name = "wpilib._wpilib",
         output_files = [["wpilib/_wpilib/__init__.pyi", "wpilib/_wpilib/__init__.pyi"], ["wpilib/_wpilib/sysid.pyi", "wpilib/_wpilib/sysid.pyi"]],
         module_files = [["wpilib", "wpilib/__init__.py"], ["wpilib._init__wpilib", "wpilib/_init__wpilib.py"], ["wpilib._wpilib", "wpilib/_wpilib"], ["wpilib.simulation", "wpilib/simulation/__init__.py"], ["wpilib.simulation._init__simulation", "wpilib/simulation/_init__simulation.py"], ["wpilib.simulation._simulation", "wpilib/simulation/_simulation"]],
+        package_srcs = extra_pyi_srcs,
         runner = ":{}.make_pyi_runner".format(name),
     )
 
@@ -1904,6 +1905,7 @@ def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_
         package_name = "wpilib.simulation._simulation",
         output_files = [["wpilib/simulation/_simulation.pyi", "wpilib/simulation/_simulation.pyi"]],
         module_files = [["wpilib", "wpilib/__init__.py"], ["wpilib._init__wpilib", "wpilib/_init__wpilib.py"], ["wpilib._wpilib", "wpilib/_wpilib"], ["wpilib.simulation", "wpilib/simulation/__init__.py"], ["wpilib.simulation._init__simulation", "wpilib/simulation/_init__simulation.py"], ["wpilib.simulation._simulation", "wpilib/simulation/_simulation"]],
+        package_srcs = extra_pyi_srcs,
         runner = ":{}.make_pyi_runner".format(name),
     )
 

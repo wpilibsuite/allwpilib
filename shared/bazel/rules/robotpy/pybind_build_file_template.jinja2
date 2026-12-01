@@ -157,7 +157,7 @@ def publish_library_casters():
         tags = ["robotpy"],
     )
 {% endfor %}
-def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_deps = []):
+def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_deps = [], extra_pyi_srcs = []):
     # Helper used to generate all files with one target.
     native.filegroup(
         name = "{}.generated_files".format(name),
@@ -206,6 +206,7 @@ def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_
         package_name = "{{pyi_target.package_name}}",
         output_files = {{pyi_target.output_files | jsonify}},
         module_files = {{pyi_target.module_files | jsonify}},
+        package_srcs = extra_pyi_srcs,
         runner = ":{}.make_pyi_runner".format(name),
     )
 {% endfor %}

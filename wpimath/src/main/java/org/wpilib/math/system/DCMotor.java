@@ -74,6 +74,10 @@ public class DCMotor implements ProtobufSerializable, StructSerializable {
   /**
    * Calculate current drawn by motor with given velocity and input voltage.
    *
+   * <p>This function does not give the current drawn from the battery. To get the current drawn
+   * from the battery, multiply the output of this function by the duty cycle applied to the motor
+   * ({@code voltageInput / supplyVoltage}).
+   *
    * @param velocity The current angular velocity of the motor.
    * @param voltageInput The voltage being applied to the motor.
    * @return The estimated current.
@@ -84,6 +88,10 @@ public class DCMotor implements ProtobufSerializable, StructSerializable {
 
   /**
    * Calculate current drawn by motor for a given torque.
+   *
+   * <p>This function does not give the current drawn from the battery. To get the current drawn
+   * from the battery, multiply the output of this function by the duty cycle applied to the motor
+   * ({@code voltageInput / supplyVoltage}).
    *
    * @param torque The torque produced by the motor in Newton-meters.
    * @return The current drawn by the motor.

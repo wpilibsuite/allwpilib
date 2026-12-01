@@ -78,6 +78,10 @@ class WPILIB_DLLEXPORT DCMotor {
   /**
    * Returns current drawn by motor with given velocity and input voltage.
    *
+   * This function does not give the current drawn from the battery. To get the
+   * current drawn from the battery, multiply the output of this function by
+   * the duty cycle applied to the motor (`voltageInput / supplyVoltage`).
+   *
    * @param velocity The current angular velocity of the motor.
    * @param inputVoltage The voltage being applied to the motor.
    */
@@ -89,6 +93,10 @@ class WPILIB_DLLEXPORT DCMotor {
 
   /**
    * Returns current drawn by motor for a given torque.
+   *
+   * This function does not give the current drawn from the battery. To get the
+   * current drawn from the battery, multiply the output of this function by
+   * the duty cycle applied to the motor (`voltageInput / supplyVoltage`).
    *
    * @param torque The torque produced by the motor.
    */

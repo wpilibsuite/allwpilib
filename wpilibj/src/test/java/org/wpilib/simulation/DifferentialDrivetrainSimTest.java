@@ -113,19 +113,19 @@ class DifferentialDrivetrainSimTest {
     for (int i = 0; i < 10; i++) {
       sim.update(0.020);
     }
-    assertTrue(sim.getCurrentDraw() > 0);
+    assertTrue(sim.getSupplyCurrent() > 0);
 
     sim.setInputs(12, 12);
     for (int i = 0; i < 20; i++) {
       sim.update(0.020);
     }
-    assertTrue(sim.getCurrentDraw() > 0);
+    assertTrue(sim.getSupplyCurrent() > 0);
 
     sim.setInputs(-12, 12);
     for (int i = 0; i < 30; i++) {
       sim.update(0.020);
     }
-    assertTrue(sim.getCurrentDraw() > 0);
+    assertTrue(sim.getSupplyCurrent() > 0);
   }
 
   @Test
