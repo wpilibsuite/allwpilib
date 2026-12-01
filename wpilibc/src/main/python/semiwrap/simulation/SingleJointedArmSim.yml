@@ -22,7 +22,8 @@ classes:
       HasHitUpperLimit:
       GetAngle:
       GetVelocity:
-      GetCurrentDraw:
+      GetMotorCurrent:
+      GetSupplyCurrent:
       SetInputVoltage:
       EstimateMOI:
       UpdateX:

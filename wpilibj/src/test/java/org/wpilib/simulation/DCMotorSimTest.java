@@ -21,7 +21,7 @@ class DCMotorSimTest {
   void testVoltageSteadyState() {
     RoboRioSim.resetData();
 
-    DCMotor gearbox = DCMotor.getNEO(1);
+    DCMotor gearbox = DCMotor.getNeo(1);
     LinearSystem<N2, N1, N2> plant =
         Models.angularPositionFromPhysicalConstants(gearbox, 0.0005, 1);
     DCMotorSim sim = new DCMotorSim(plant, gearbox);
@@ -36,7 +36,7 @@ class DCMotorSimTest {
 
         // ------ SimulationPeriodic() happens after user code -------
         RoboRioSim.setVInVoltage(
-            BatterySim.calculateDefaultBatteryLoadedVoltage(sim.getCurrentDraw()));
+            BatterySim.calculateDefaultBatteryLoadedVoltage(sim.getSupplyCurrent()));
         sim.setInputVoltage(motor.getThrottle() * RobotController.getBatteryVoltage());
         sim.update(0.020);
         encoderSim.setRate(sim.getAngularVelocity());
@@ -49,7 +49,7 @@ class DCMotorSimTest {
 
         // ------ SimulationPeriodic() happens after user code -------
         RoboRioSim.setVInVoltage(
-            BatterySim.calculateDefaultBatteryLoadedVoltage(sim.getCurrentDraw()));
+            BatterySim.calculateDefaultBatteryLoadedVoltage(sim.getSupplyCurrent()));
         sim.setInputVoltage(motor.getThrottle() * RobotController.getBatteryVoltage());
         sim.update(0.020);
         encoderSim.setRate(sim.getAngularVelocity());
@@ -63,7 +63,7 @@ class DCMotorSimTest {
   void testPositionFeedbackControl() {
     RoboRioSim.resetData();
 
-    DCMotor gearbox = DCMotor.getNEO(1);
+    DCMotor gearbox = DCMotor.getNeo(1);
     LinearSystem<N2, N1, N2> plant =
         Models.angularPositionFromPhysicalConstants(gearbox, 0.0005, 1);
     DCMotorSim sim = new DCMotorSim(plant, gearbox);
@@ -79,7 +79,7 @@ class DCMotorSimTest {
 
         // ------ SimulationPeriodic() happens after user code -------
         RoboRioSim.setVInVoltage(
-            BatterySim.calculateDefaultBatteryLoadedVoltage(sim.getCurrentDraw()));
+            BatterySim.calculateDefaultBatteryLoadedVoltage(sim.getSupplyCurrent()));
         sim.setInputVoltage(motor.getThrottle() * RobotController.getBatteryVoltage());
         sim.update(0.020);
         encoderSim.setDistance(sim.getAngularPosition());

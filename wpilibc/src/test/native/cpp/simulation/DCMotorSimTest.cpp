@@ -17,9 +17,9 @@
 #include "wpi/system/RobotController.hpp"
 
 TEST_CASE("DCMotorSimTest VoltageSteadyState", "[wpilibc][simulation]") {
-  wpi::math::DCMotor gearbox = wpi::math::DCMotor::NEO(1);
+  wpi::math::DCMotor gearbox = wpi::math::DCMotor::Neo(1);
   auto plant = wpi::math::Models::AngularPositionFromPhysicalConstants(
-      wpi::math::DCMotor::NEO(1), wpi::units::kilogram_square_meter_t{0.0005},
+      wpi::math::DCMotor::Neo(1), wpi::units::kilogram_square_meter_t{0.0005},
       1.0);
   wpi::sim::DCMotorSim sim{plant, gearbox};
 
@@ -37,7 +37,7 @@ TEST_CASE("DCMotorSimTest VoltageSteadyState", "[wpilibc][simulation]") {
 
     // Then, SimulationPeriodic runs
     wpi::sim::RoboRioSim::SetVInVoltage(
-        wpi::sim::BatterySim::Calculate({sim.GetCurrentDraw()}));
+        wpi::sim::BatterySim::Calculate({sim.GetSupplyCurrent()}));
     sim.SetInputVoltage(motor.GetThrottle() *
                         wpi::RobotController::GetBatteryVoltage());
     sim.Update(20_ms);
@@ -54,7 +54,7 @@ TEST_CASE("DCMotorSimTest VoltageSteadyState", "[wpilibc][simulation]") {
 
     // Then, SimulationPeriodic runs
     wpi::sim::RoboRioSim::SetVInVoltage(
-        wpi::sim::BatterySim::Calculate({sim.GetCurrentDraw()}));
+        wpi::sim::BatterySim::Calculate({sim.GetSupplyCurrent()}));
     sim.SetInputVoltage(motor.GetThrottle() *
                         wpi::RobotController::GetBatteryVoltage());
     sim.Update(20_ms);
@@ -65,9 +65,9 @@ TEST_CASE("DCMotorSimTest VoltageSteadyState", "[wpilibc][simulation]") {
 }
 
 TEST_CASE("DCMotorSimTest PositionFeedbackControl", "[wpilibc][simulation]") {
-  wpi::math::DCMotor gearbox = wpi::math::DCMotor::NEO(1);
+  wpi::math::DCMotor gearbox = wpi::math::DCMotor::Neo(1);
   auto plant = wpi::math::Models::AngularPositionFromPhysicalConstants(
-      wpi::math::DCMotor::NEO(1), wpi::units::kilogram_square_meter_t{0.0005},
+      wpi::math::DCMotor::Neo(1), wpi::units::kilogram_square_meter_t{0.0005},
       1.0);
   wpi::sim::DCMotorSim sim{plant, gearbox};
 
@@ -86,7 +86,7 @@ TEST_CASE("DCMotorSimTest PositionFeedbackControl", "[wpilibc][simulation]") {
 
     // Then, SimulationPeriodic runs
     wpi::sim::RoboRioSim::SetVInVoltage(
-        wpi::sim::BatterySim::Calculate({sim.GetCurrentDraw()}));
+        wpi::sim::BatterySim::Calculate({sim.GetSupplyCurrent()}));
     sim.SetInputVoltage(motor.GetThrottle() *
                         wpi::RobotController::GetBatteryVoltage());
     sim.Update(20_ms);
