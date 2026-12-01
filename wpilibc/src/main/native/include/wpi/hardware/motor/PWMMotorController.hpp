@@ -58,7 +58,7 @@ class PWMMotorController : public MotorController,
   void EnableDeadbandElimination(bool eliminateDeadband);
 
   /**
-   * Make the this PWM motor controller follow the output of the given one.
+   * Make this PWM motor controller follow the output of the given one.
    *
    * If this motor controller is already following another one, it stops
    * following that one first.
@@ -67,6 +67,10 @@ class PWMMotorController : public MotorController,
    */
   void Follow(PWMMotorController& leader) &;
 
+  /**
+   * Stop following the current leader. Does nothing if this motor controller
+   * isn't following another one.
+   */
   void Unfollow();
 
   void LogTo(wpi::telemetry::TelemetryTable& table) const override;
