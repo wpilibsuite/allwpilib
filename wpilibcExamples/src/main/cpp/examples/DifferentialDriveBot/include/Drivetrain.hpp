@@ -48,10 +48,9 @@ class Drivetrain {
 
     // The odometry member was constructed before the gyro and encoders were
     // reset above, so reset it to match their new readings.
-    odometry.ResetPosition(imu.GetRotation2d(),
-                           wpi::units::meter_t{leftEncoder.GetDistance()},
-                           wpi::units::meter_t{rightEncoder.GetDistance()},
-                           wpi::math::Pose2d{});
+    odometry.ResetPosition(
+        imu.GetRotation2d(), wpi::units::meter_t{leftEncoder.GetDistance()},
+        wpi::units::meter_t{rightEncoder.GetDistance()}, wpi::math::Pose2d{});
   }
 
   static constexpr wpi::units::meters_per_second_t MAX_VELOCITY =
