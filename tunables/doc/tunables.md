@@ -395,7 +395,10 @@ public final class Selectable<V> implements ComplexTunable {
   public void clear() {...}
 
   // registers a listener that is called when the selection changes
-  public void onChange(Consumer<V> listener) {...}
+  public void onChange(BiConsumer<String, V> listener) {...}
+
+  // returns the currently selected value's name, or the default if no selection has been made
+  public String getSelectedName() {...}
 
   // returns the currently selected value, or the default if no selection has been made
   public V getSelected() {...}
@@ -411,7 +414,7 @@ Example usage for autonomous selection:
 Selectable<Command> autoChooser = new Selectable<>();
 autoChooser.addDefault("Drive Straight", new DriveStraightCommand(robot));
 autoChooser.add("Score Preload", new ScorePreloadCommand(robot));
-autoChooser.onChange(command -> System.out.println("Auto selected: " + command.getName()));
+autoChooser.onChange((_, command) -> System.out.println("Auto selected: " + command.getName()));
 Tunables.publish("auto", autoChooser);
 ```
 
@@ -746,7 +749,7 @@ public final class RobotContainer {
     m_autoChooser.addDefault("Leave Community", new DriveDistance(m_drive, 3.0));
     m_autoChooser.add("Score And Leave", new ScoreAndLeave(m_drive));
     m_autoChooser.add("Do Nothing", Commands.none());
-    m_autoChooser.onChange(command -> m_selectedAutoName = command.getName());
+    m_autoChooser.onChange((_, command) -> m_selectedAutoName = command.getName());
 
     Tunables.publish("Auto", m_autoChooser);
   }
@@ -778,7 +781,7 @@ public final class DriveSubsystem extends SubsystemBase {
     m_driveMode.addDefault("Field Relative", DriveMode.FIELD_RELATIVE);
     m_driveMode.add("Robot Relative", DriveMode.ROBOT_RELATIVE);
     m_driveMode.add("Precision", DriveMode.PRECISION);
-    m_driveMode.onChange(this::setDriveMode);
+    m_driveMode.onChange((_, mode) -> setDriveMode(mode));
 
     Tunables.publish("Drive/mode", m_driveMode);
   }
