@@ -76,9 +76,8 @@ class RobotContainer:
 
     def configure_button_bindings(self):
         """
-        Use this method to define your button->command mappings. Buttons can be created by
-        instantiating a wpilib.GenericHID or one of its subclasses (Joystick or XboxController),
-        and then passing it to a JoystickButton.
+        Use this method to define your button->command mappings. Buttons can be created
+        by using the button factories on commands2.button.CommandDualShock4Controller.
         """
 
         # Grab the hatch when the Circle button is pressed.

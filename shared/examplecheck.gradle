@@ -59,7 +59,10 @@ def tagList = [
         "Digital Output", "Accelerometer", "IMU",
 
         /* --- HID --- */
-        "Gamepad", "Joystick",
+        "Gamepad", "Joystick", "XboxController", "DualSenseController",
+        "DualSenseEdgeController", "DualShock4Controller", "Switch2ProController",
+        "Switch2GCController", "GameCubeController", "SwitchProController",
+        "SwitchN64Controller", "SteamController", "LogitechF310Controller",
 
         /* --- RobotBase --- */
         "Timed", "Timeslice", "RobotBase", "Educational", "OpMode",

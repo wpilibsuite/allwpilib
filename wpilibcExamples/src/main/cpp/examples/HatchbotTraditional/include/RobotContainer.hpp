@@ -11,7 +11,7 @@
 #include "subsystems/DriveSubsystem.hpp"
 #include "subsystems/HatchSubsystem.hpp"
 #include "wpi/commands2/Command.hpp"
-#include "wpi/driverstation/Gamepad.hpp"
+#include "wpi/driverstation/DualShock4Controller.hpp"
 #include "wpi/tunables/Selectable.hpp"
 
 /**
@@ -45,7 +45,8 @@ class RobotContainer {
   wpi::tunables::Selectable<wpi::cmd::Command*> chooser;
 
   // The driver's controller
-  wpi::Gamepad driverController{OIConstants::DRIVER_CONTROLLER_PORT};
+  wpi::DualShock4Controller driverController{
+      OIConstants::DRIVER_CONTROLLER_PORT};
 
   void ConfigureButtonBindings();
 };

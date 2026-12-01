@@ -33,7 +33,7 @@ class RobotContainer:
         )
 
         # The driver's controller
-        self.driver_controller = commands2.button.CommandXboxController(
+        self.driver_controller = commands2.button.CommandGamepad(
             constants.OIConstants.DRIVER_CONTROLLER_PORT
         )
 
@@ -58,7 +58,7 @@ class RobotContainer:
         """
         Use this method to define your button->command mappings. Buttons can be created via the button
         factories on commands2.button.CommandGenericHID or one of its
-        subclasses (commands2.button.CommandJoystick or command2.button.CommandXboxController).
+        subclasses (commands2.button.CommandJoystick or commands2.button.CommandGamepad).
         """
 
         # Configure your button bindings here
@@ -70,13 +70,13 @@ class RobotContainer:
             self.drive_half_velocity
         ).on_false(self.drive_full_velocity)
 
-        # Drive forward by 3 meters when the 'A' button is pressed, with a timeout of 10 seconds
-        self.driver_controller.a().on_true(
+        # Drive forward by 3 meters when the 'Face Down' button is pressed, with a timeout of 10 seconds
+        self.driver_controller.face_down().on_true(
             self.robot_drive.profiled_drive_distance(3).with_timeout(10)
         )
 
-        # Do the same thing as above when the 'B' button is pressed, but defined inline
-        self.driver_controller.b().on_true(
+        # Do the same thing as above when the 'Face Right' button is pressed, but defined inline
+        self.driver_controller.face_right().on_true(
             self.robot_drive.dynamic_profiled_drive_distance(3).with_timeout(10)
         )
 

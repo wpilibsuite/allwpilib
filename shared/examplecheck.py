@@ -68,6 +68,17 @@ TAGS = {
     # --- HID ---
     "Gamepad",
     "Joystick",
+    "XboxController",
+    "DualSenseController",
+    "DualSenseEdgeController",
+    "DualShock4Controller",
+    "Switch2ProController",
+    "Switch2GCController",
+    "GameCubeController",
+    "SwitchProController",
+    "SwitchN64Controller",
+    "SteamController",
+    "LogitechF310Controller",
     # --- RobotBase ---
     "Timed",
     "Timeslice",

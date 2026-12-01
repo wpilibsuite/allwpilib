@@ -8,7 +8,7 @@
 #include "commands/GrabHatch.hpp"
 #include "commands/HalveDriveVelocity.hpp"
 #include "commands/ReleaseHatch.hpp"
-#include "wpi/commands2/button/GamepadButton.hpp"
+#include "wpi/commands2/button/Trigger.hpp"
 #include "wpi/telemetry/Telemetry.hpp"
 #include "wpi/tunables/Tunables.hpp"
 
@@ -37,15 +37,18 @@ void RobotContainer::ConfigureButtonBindings() {
   // NOTE: since we're binding a CommandPtr, command ownership here is moved to
   // the scheduler thus, no memory leaks!
 
-  // Grab the hatch when the 'Face Down' button is pressed.
-  wpi::cmd::GamepadButton(&driverController, wpi::Gamepad::Button::FACE_DOWN)
-      .OnTrue(GrabHatch(&hatch).ToPtr());
-  // Release the hatch when the 'Face Right' button is pressed.
-  wpi::cmd::GamepadButton(&driverController, wpi::Gamepad::Button::FACE_RIGHT)
-      .OnTrue(ReleaseHatch(&hatch).ToPtr());
-  // While holding the bumper button, drive at half velocity
-  wpi::cmd::GamepadButton(&driverController, wpi::Gamepad::Button::RIGHT_BUMPER)
-      .WhileTrue(HalveDriveVelocity(&drive).ToPtr());
+  // Grab the hatch when the Cross button is pressed.
+  wpi::cmd::Trigger([this] {
+    return driverController.GetCrossButton();
+  }).OnTrue(GrabHatch(&hatch).ToPtr());
+  // Release the hatch when the Circle button is pressed.
+  wpi::cmd::Trigger([this] {
+    return driverController.GetCircleButton();
+  }).OnTrue(ReleaseHatch(&hatch).ToPtr());
+  // While holding R1, drive at half velocity
+  wpi::cmd::Trigger([this] {
+    return driverController.GetR1Button();
+  }).WhileTrue(HalveDriveVelocity(&drive).ToPtr());
 }
 
 wpi::cmd::Command* RobotContainer::GetAutonomousCommand() {

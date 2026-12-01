@@ -34,8 +34,9 @@ class RobotContainer:
 
     def __init__(self) -> None:
         # The driver's controller
-        # self.driver_controller = wpilib.XboxController(constants.DRIVER_CONTROLLER_PORT)
-        self.driver_controller = wpilib.Joystick(constants.DRIVER_CONTROLLER_PORT)
+        self.driver_controller = wpilib.DualShock4Controller(
+            constants.DRIVER_CONTROLLER_PORT
+        )
 
         # The robot's subsystems
         self.drive = DriveSubsystem()
@@ -69,29 +70,28 @@ class RobotContainer:
         self.drive.set_default_command(
             DefaultDrive(
                 self.drive,
-                lambda: -self.driver_controller.get_y(),
-                lambda: self.driver_controller.get_x(),
+                lambda: -self.driver_controller.get_left_y(),
+                lambda: self.driver_controller.get_right_x(),
             )
         )
 
     def configure_button_bindings(self):
         """
         Use this method to define your button->command mappings. Buttons can be created by
-        instantiating a wpilib.GenericHID or one of its subclasses (Joystick or XboxController),
-        and then passing it to a JoystickButton.
+        using the button state methods on a wpilib.DualShock4Controller.
         """
 
-        commands2.button.JoystickButton(self.driver_controller, 1).on_true(
-            GrabHatch(self.hatch)
-        )
+        commands2.button.Trigger(
+            lambda: self.driver_controller.get_cross_button()
+        ).on_true(GrabHatch(self.hatch))
 
-        commands2.button.JoystickButton(self.driver_controller, 2).on_true(
-            ReleaseHatch(self.hatch)
-        )
+        commands2.button.Trigger(
+            lambda: self.driver_controller.get_circle_button()
+        ).on_true(ReleaseHatch(self.hatch))
 
-        commands2.button.JoystickButton(self.driver_controller, 3).while_true(
-            HalveDriveVelocity(self.drive)
-        )
+        commands2.button.Trigger(
+            lambda: self.driver_controller.get_r1_button()
+        ).while_true(HalveDriveVelocity(self.drive))
 
     def get_autonomous_command(self) -> commands2.Command:
         return self.chooser.get_selected()

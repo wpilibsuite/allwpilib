@@ -3,7 +3,8 @@
     "name": "Getting Started",
     "description": "A differential-drive robot with split-stick Xbox arcade drive with a simple time-based autonomous.",
     "tags": [
-      "Basic Robot"
+      "Basic Robot",
+      "Gamepad"
     ],
     "foldername": "gettingstarted",
     "gradlebase": "java",
@@ -17,7 +18,7 @@
       "Complete Robot",
       "Commandv3",
       "DataLog",
-      "Joystick",
+      "Gamepad",
       "Swerve Drive",
       "OpMode",
       "FRC"
@@ -156,7 +157,7 @@
       "Telemetry",
       "Tunable",
       "DataLog",
-      "Gamepad",
+      "DualShock4Controller",
       "FRC"
     ],
     "foldername": "hatchbottraditional",
@@ -176,7 +177,7 @@
       "Telemetry",
       "Tunable",
       "DataLog",
-      "Gamepad",
+      "DualShock4Controller",
       "FRC"
     ],
     "foldername": "hatchbotinlined",
@@ -233,7 +234,7 @@
     "tags": [
       "Swerve Drive",
       "Odometry",
-      "Gamepad",
+      "XboxController",
       "Gyro",
       "Encoder"
     ],
@@ -250,7 +251,7 @@
       "Odometry",
       "Encoder",
       "Gyro",
-      "Gamepad"
+      "DualSenseController"
     ],
     "foldername": "mecanumbot",
     "gradlebase": "java",
@@ -265,7 +266,7 @@
       "Odometry",
       "Encoder",
       "Gyro",
-      "Gamepad"
+      "LogitechF310Controller"
     ],
     "foldername": "differentialdrivebot",
     "gradlebase": "java",
@@ -273,7 +274,7 @@
     "commandversion": 2
   },
   {
-    "name": "Arcade Drive Xbox Controller",
+    "name": "Arcade Drive Gamepad",
     "description": "Control a differential drive with split-stick arcade drive in teleop.",
     "tags": [
       "Basic Robot",
@@ -458,7 +459,8 @@
       "Simulation",
       "Mechanism2d",
       "Profiled PID",
-      "UnitTests"
+      "UnitTests",
+      "Joystick"
     ],
     "foldername": "elevatorsimulation",
     "gradlebase": "java",
@@ -476,7 +478,8 @@
       "Simulation",
       "Mechanism2d",
       "PID",
-      "Exponential Profile"
+      "Exponential Profile",
+      "Joystick"
     ],
     "foldername": "elevatorexponentialsimulation",
     "gradlebase": "java",
@@ -493,7 +496,8 @@
       "Simulation",
       "Mechanism2d",
       "Preferences",
-      "UnitTests"
+      "UnitTests",
+      "Joystick"
     ],
     "foldername": "armsimulation",
     "gradlebase": "java",
@@ -507,7 +511,8 @@
     "tags": [
       "Intake",
       "Pneumatics",
-      "UnitTests"
+      "UnitTests",
+      "Joystick"
     ],
     "foldername": "unittest",
     "gradlebase": "java",
@@ -621,7 +626,8 @@
     "tags": [
       "SysId",
       "Commandv2",
-      "DataLog"
+      "DataLog",
+      "Gamepad"
     ],
     "foldername": "sysidroutine",
     "gradlebase": "java",

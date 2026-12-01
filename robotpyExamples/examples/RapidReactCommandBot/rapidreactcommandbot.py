@@ -5,7 +5,7 @@
 #
 
 import commands2
-from commands2.button import CommandXboxController
+from commands2.button import CommandGamepad
 
 from constants import AutoConstants, OIConstants, ShooterConstants
 from subsystems.drive import Drive
@@ -31,9 +31,7 @@ class RapidReactCommandBot:
         self.pneumatics = Pneumatics()
 
         # The driver's controller
-        self.driver_controller = CommandXboxController(
-            OIConstants.DRIVER_CONTROLLER_PORT
-        )
+        self.driver_controller = CommandGamepad(OIConstants.DRIVER_CONTROLLER_PORT)
 
     def configure_bindings(self) -> None:
         """Use this method to define bindings between conditions and commands. These are useful for
@@ -59,13 +57,13 @@ class RapidReactCommandBot:
             )
         )
 
-        # Deploy the intake with the X button
-        self.driver_controller.x().on_true(self.intake.intake_command())
-        # Retract the intake with the Y button
-        self.driver_controller.y().on_true(self.intake.retract_command())
+        # Deploy the intake with the Face Left button
+        self.driver_controller.face_left().on_true(self.intake.intake_command())
+        # Retract the intake with the Face Up button
+        self.driver_controller.face_up().on_true(self.intake.retract_command())
 
-        # Fire the shooter with the A button
-        self.driver_controller.a().on_true(
+        # Fire the shooter with the Face Down button
+        self.driver_controller.face_down().on_true(
             commands2.cmd.parallel(
                 self.shooter.shoot_command(ShooterConstants.SHOOTER_TARGET_RPS),
                 self.storage.run_command(),
@@ -73,7 +71,7 @@ class RapidReactCommandBot:
         )
 
         # Toggle compressor with the Start button
-        self.driver_controller.menu().toggle_on_true(
+        self.driver_controller.start().toggle_on_true(
             self.pneumatics.disable_compressor_command()
         )
 
