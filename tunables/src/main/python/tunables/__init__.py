@@ -72,7 +72,7 @@ class Selectable[T](ComplexTunable):
 
     def __init__(self) -> None:
         self._values: dict[str, T] = {}
-        self._listener: Callable[[T], None] | None = None
+        self._listener: Callable[[str, T], None] | None = None
         self._default = Tunable("", mutable=False)
         self._options = Tunable([], mutable=False, element_type=str)
         self._selected = Tunable("", on_tune=self._changed, robust=True)
@@ -106,6 +106,16 @@ class Selectable[T](ComplexTunable):
         self._options.set([])
         self._default.set("")
 
+    def get_selected_name(self) -> str | None:
+        """Returns the selected option's name, falling back to the default."""
+        selected = self._selected.get()
+        if selected and selected in self._values:
+            return selected
+        default = self._default.get()
+        if default and default in self._values:
+            return default
+        return None
+
     def get_selected(self) -> T | None:
         """Returns the selected option, falling back to the default."""
         selected = self._selected.get()
@@ -113,7 +123,7 @@ class Selectable[T](ComplexTunable):
             return self._values[selected]
         return self._values.get(self._default.get())
 
-    def on_change(self, listener: Callable[[T], None]) -> None:
+    def on_change(self, listener: Callable[[str, T], None]) -> None:
         """Sets the listener called when a valid option is selected."""
         self._listener = listener
 
@@ -127,8 +137,13 @@ class Selectable[T](ComplexTunable):
 
     def _changed(self, _name: str) -> None:
         selected = self.get_selected()
-        if selected is not None and self._listener is not None:
-            self._listener(selected)
+        selected_name = self.get_selected_name()
+        if (
+            selected is not None
+            and selected_name is not None
+            and self._listener is not None
+        ):
+            self._listener(selected_name, selected)
 
 
 __all__ += [
