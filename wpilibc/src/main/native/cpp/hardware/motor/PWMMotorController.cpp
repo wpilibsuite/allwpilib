@@ -71,6 +71,7 @@ void PWMMotorController::Follow(PWMMotorController& leader) & {
 void PWMMotorController::Unfollow() {
   if (m_leader) {
     std::erase(m_leader->m_followers, this);
+    m_leader = nullptr;
   }
 }
 
