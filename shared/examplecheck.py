@@ -32,9 +32,6 @@ TAGS = {
     "Mecanum Drive",
     "Swerve Drive",
     # --- Telemetry ---
-    "SmartDashboard",
-    "Shuffleboard",
-    "Sendable",
     "DataLog",
     "Driver Station",
     "Telemetry",
