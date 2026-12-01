@@ -4,6 +4,8 @@
 
 package org.wpilib.hardware.motor;
 
+import static org.wpilib.util.ErrorMessages.requireNonNullParam;
+
 import java.util.ArrayList;
 import org.wpilib.hardware.discrete.PWM;
 import org.wpilib.hardware.hal.SimDevice;
@@ -253,8 +255,11 @@ public abstract class PWMMotorController extends MotorSafety
    * first.
    *
    * @param leader The motor controller to follow.
+   * @throws NullPointerException if leader is null.
    */
   public void follow(PWMMotorController leader) {
+    requireNonNullParam(leader, "leader", "follow");
+
     unfollow();
     leader.m_followers.add(this);
     m_leader = leader;
