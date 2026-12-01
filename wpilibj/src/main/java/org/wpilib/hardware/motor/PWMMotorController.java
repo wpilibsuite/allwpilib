@@ -249,7 +249,7 @@ public abstract class PWMMotorController extends MotorSafety
   }
 
   /**
-   * Makes this motor controller follow another.
+   * Make this PWM motor controller follow the output of the given one.
    *
    * <p>If this motor controller is already following another one, it stops following that one
    * first.
