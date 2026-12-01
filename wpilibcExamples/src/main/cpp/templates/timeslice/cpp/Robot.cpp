@@ -30,16 +30,14 @@ Robot::Robot() : wpi::TimesliceRobot{5_ms, 10_ms} {
  * autonomous, teleoperated and utility.
  *
  * <p> This runs after the mode specific periodic functions, but before
- * LiveWindow and SmartDashboard integrated updating.
+ * Tunable integrated updating.
  */
 void Robot::RobotPeriodic() {}
 
 /**
  * This autonomous (along with the chooser code above) shows how to select
- * between different autonomous modes using the dashboard. The sendable chooser
- * code works with the Java SmartDashboard. If you prefer the LabVIEW Dashboard,
- * remove all of the chooser code and uncomment the GetString line to get the
- * auto name from the text box below the Gyro.
+ * between different autonomous modes using the dashboard. The Selectable code
+ * works with Elastic.
  *
  * You can add additional auto modes by adding additional comparisons to the
  * if-else structure below with additional strings. If using

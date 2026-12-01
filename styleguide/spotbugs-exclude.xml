@@ -23,10 +23,6 @@
     <Bug pattern="CT_CONSTRUCTOR_THROW" />
   </Match>
   <Match>
-    <Bug pattern="DE_MIGHT_IGNORE" />
-    <Class name="org.wpilib.smartdashboard.SendableBuilderImpl$Property" />
-  </Match>
-  <Match>
     <Bug pattern="DM_DEFAULT_ENCODING" />
     <Or>
       <Class name="org.wpilib.epilogue.processor.EpilogueGenerator" />
