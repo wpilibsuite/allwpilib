@@ -64,6 +64,7 @@ PWMMotorController& PWMMotorController::operator=(PWMMotorController&& rhs) {
 }
 
 void PWMMotorController::Follow(PWMMotorController& leader) & {
+  Unfollow();
   leader.m_followers.push_back(this);
   m_leader = &leader;
 }

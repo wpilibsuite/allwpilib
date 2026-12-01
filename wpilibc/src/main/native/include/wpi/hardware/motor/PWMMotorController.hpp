@@ -60,6 +60,9 @@ class PWMMotorController : public MotorController,
   /**
    * Make the this PWM motor controller follow the output of the given one.
    *
+   * If this motor controller is already following another one, it stops
+   * following that one first.
+   *
    * @param leader The motor controller to follow.
    */
   void Follow(PWMMotorController& leader) &;

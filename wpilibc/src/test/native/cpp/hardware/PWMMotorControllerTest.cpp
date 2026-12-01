@@ -28,6 +28,26 @@ TEST_CASE("PWMMotorControllerTest Follower", "[wpilibc][hardware]") {
   motor1.Unfollow();
 }
 
+TEST_CASE("PWMMotorControllerTest FollowerSwitchesLeaders",
+          "[wpilibc][hardware]") {
+  HAL_Initialize();
+
+  TestPWMMotorController motor0{0};
+  TestPWMMotorController motor1{1};
+  TestPWMMotorController motor2{2};
+
+  motor2.Follow(motor0);
+  motor2.Follow(motor1);
+
+  motor1.SetThrottle(0.5);
+  motor0.SetThrottle(-0.5);
+  CHECK(motor2.GetThrottle() == motor1.GetThrottle());
+
+  // Following the same leader twice only registers once; destroying motor2
+  // must leave no dangling pointer in motor0 or motor1
+  motor2.Follow(motor1);
+}
+
 TEST_CASE("PWMMotorControllerTest UnfollowThenLeaderDestroyed",
           "[wpilibc][hardware]") {
   HAL_Initialize();
