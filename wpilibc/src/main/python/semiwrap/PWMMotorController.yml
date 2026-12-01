@@ -13,12 +13,9 @@ classes:
       GetChannel:
       EnableDeadbandElimination:
       Follow:
-        overloads:
-          PWMMotorController&:
-            keepalive:
-            - [1, 2]
-          T&&:
-            ignore: true
+        # The leader keeps the follower alive
+        keepalive:
+        - [2, 1]
       PWMMotorController:
       SetDutyCycleInternal:
       GetDutyCycleInternal:
