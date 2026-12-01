@@ -17,7 +17,7 @@ Robot::Robot() {
  * autonomous, teleoperated and utility.
  *
  * <p> This runs after the mode specific periodic functions, but before
- * LiveWindow and SmartDashboard integrated updating.
+ * Tunable integrated updating.
  */
 void Robot::RobotPeriodic() {}
 

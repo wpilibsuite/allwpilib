@@ -305,8 +305,8 @@ public final class Scheduler implements ProtobufSerializable {
    * <pre>{@code
    * scheduler.addPeriodic(() -> leds.setData(ledDataBuffer));
    * scheduler.addPeriodic(() -> {
-   *   SmartDashboard.putNumber("X", getX());
-   *   SmartDashboard.putNumber("Y", getY());
+   *   Telemetry.log("X", getX());
+   *   Telemetry.log("Y", getY());
    * });
    * }</pre>
    *
