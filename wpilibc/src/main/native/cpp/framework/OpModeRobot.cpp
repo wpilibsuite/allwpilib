@@ -68,22 +68,30 @@ void OpModeRobotBase::AddPeriodic(std::function<void()> callback,
 }
 
 int OpModeRobotBase::AddOpModeSelectListener(OpModeEventHandler handler) {
-  m_selectListeners.emplace(m_nextListenerId, std::move(handler));
+  m_selectListeners.emplace(
+      m_nextListenerId,
+      std::make_shared<OpModeEventHandler>(std::move(handler)));
   return m_nextListenerId++;
 }
 
 int OpModeRobotBase::AddOpModeStartListener(OpModeEventHandler handler) {
-  m_startListeners.emplace(m_nextListenerId, std::move(handler));
+  m_startListeners.emplace(
+      m_nextListenerId,
+      std::make_shared<OpModeEventHandler>(std::move(handler)));
   return m_nextListenerId++;
 }
 
 int OpModeRobotBase::AddOpModeStopListener(OpModeEventHandler handler) {
-  m_stopListeners.emplace(m_nextListenerId, std::move(handler));
+  m_stopListeners.emplace(
+      m_nextListenerId,
+      std::make_shared<OpModeEventHandler>(std::move(handler)));
   return m_nextListenerId++;
 }
 
 int OpModeRobotBase::AddOpModeCloseListener(OpModeEventHandler handler) {
-  m_closeListeners.emplace(m_nextListenerId, std::move(handler));
+  m_closeListeners.emplace(
+      m_nextListenerId,
+      std::make_shared<OpModeEventHandler>(std::move(handler)));
   return m_nextListenerId++;
 }
 
@@ -95,13 +103,13 @@ void OpModeRobotBase::RemoveListener(int id) {
 }
 
 namespace {
-using ListenerMap = std::map<int, OpModeEventHandler>;
+using ListenerMap = std::map<int, std::shared_ptr<OpModeEventHandler>>;
 
 void Notify(const ListenerMap& listeners, std::string_view name,
             OpMode& opMode) {
   for (auto handlers = listeners;
        auto& handler : handlers | std::views::values) {
-    handler(name, opMode);
+    (*handler)(name, opMode);
   }
 }
 
@@ -109,7 +117,7 @@ void NotifyReverse(const ListenerMap& listeners, std::string_view name,
                    OpMode& opMode) {
   for (auto handlers = listeners;
        auto& handler : std::views::reverse(handlers) | std::views::values) {
-    handler(name, opMode);
+    (*handler)(name, opMode);
   }
 }
 }  // namespace

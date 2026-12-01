@@ -413,10 +413,11 @@ class OpModeRobotBase : public RobotBase {
   // Keyed by listener ID. IDs only increase, so key order is registration
   // order.
   int m_nextListenerId = 1;
-  std::map<int, OpModeEventHandler> m_selectListeners;
-  std::map<int, OpModeEventHandler> m_startListeners;
-  std::map<int, OpModeEventHandler> m_stopListeners;
-  std::map<int, OpModeEventHandler> m_closeListeners;
+
+  std::map<int, std::shared_ptr<OpModeEventHandler>> m_selectListeners;
+  std::map<int, std::shared_ptr<OpModeEventHandler>> m_startListeners;
+  std::map<int, std::shared_ptr<OpModeEventHandler>> m_stopListeners;
+  std::map<int, std::shared_ptr<OpModeEventHandler>> m_closeListeners;
 };
 
 /**
