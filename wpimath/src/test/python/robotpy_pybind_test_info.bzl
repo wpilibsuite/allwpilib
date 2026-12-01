@@ -99,7 +99,7 @@ def wpimath_test_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], 
         tags = ["manual", "robotpy"],
     )
 
-def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_deps = []):
+def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_deps = [], extra_pyi_srcs = []):
     # Helper used to generate all files with one target.
     native.filegroup(
         name = "{}.generated_files".format(name),
@@ -132,6 +132,7 @@ def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_
         package_name = "wpimath_test._wpimath_test",
         output_files = [["wpimath_test/_wpimath_test.pyi", "cpp/wpimath_test/_wpimath_test.pyi"]],
         module_files = [["wpimath_test", "cpp/wpimath_test/__init__.py"], ["wpimath_test._init__wpimath_test", "cpp/wpimath_test/_init__wpimath_test.py"], ["wpimath_test._wpimath_test", "cpp/wpimath_test/_wpimath_test"]],
+        package_srcs = extra_pyi_srcs,
         runner = ":{}.make_pyi_runner".format(name),
     )
 

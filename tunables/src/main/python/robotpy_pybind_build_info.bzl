@@ -236,7 +236,7 @@ def tunables_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], incl
         tags = ["manual", "robotpy"],
     )
 
-def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_deps = []):
+def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_deps = [], extra_pyi_srcs = []):
     # Helper used to generate all files with one target.
     native.filegroup(
         name = "{}.generated_files".format(name),
@@ -276,6 +276,7 @@ def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_
         package_name = "tunables._tunables",
         output_files = [["tunables/_tunables.pyi", "tunables/_tunables.pyi"]],
         module_files = [["tunables", "tunables/__init__.py"], ["tunables._init__tunables", "tunables/_init__tunables.py"], ["tunables._tunables", "tunables/_tunables"]],
+        package_srcs = extra_pyi_srcs,
         runner = ":{}.make_pyi_runner".format(name),
     )
 

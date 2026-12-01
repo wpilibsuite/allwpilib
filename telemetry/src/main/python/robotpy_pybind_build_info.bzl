@@ -247,7 +247,7 @@ def telemetry_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inc
         tags = ["manual", "robotpy"],
     )
 
-def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_deps = []):
+def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_deps = [], extra_pyi_srcs = []):
     # Helper used to generate all files with one target.
     native.filegroup(
         name = "{}.generated_files".format(name),
@@ -287,6 +287,7 @@ def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_
         package_name = "telemetry._telemetry",
         output_files = [["telemetry/_telemetry.pyi", "telemetry/_telemetry.pyi"]],
         module_files = [["telemetry", "telemetry/__init__.py"], ["telemetry._init__telemetry", "telemetry/_init__telemetry.py"], ["telemetry._telemetry", "telemetry/_telemetry"]],
+        package_srcs = extra_pyi_srcs,
         runner = ":{}.make_pyi_runner".format(name),
     )
 
