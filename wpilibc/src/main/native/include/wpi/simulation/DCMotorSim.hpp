@@ -91,11 +91,24 @@ class DCMotorSim : public LinearSystemSim<2, 1, 2> {
   wpi::units::newton_meter_t GetTorque() const;
 
   /**
-   * Returns the DC motor current draw.
+   * Returns the current drawn by the DC motor from its motor controller. A
+   * positive value corresponds to torque output in the positive (forward)
+   * direction, while a negative value corresponds to torque output in the
+   * negative (reverse) direction.
    *
    * @return The DC motor current draw.
    */
-  wpi::units::ampere_t GetCurrentDraw() const;
+  wpi::units::ampere_t GetMotorCurrent() const;
+
+  /**
+   * Returns the current drawn by the DC motor controller from the battery. A
+   * positive value corresponds to current being drawn from the battery, while
+   * a negative value corresponds to current being regenerated into the
+   * battery.
+   *
+   * @return The DC motor controller current draw.
+   */
+  wpi::units::ampere_t GetSupplyCurrent() const;
 
   /**
    * Gets the input voltage for the DC motor.

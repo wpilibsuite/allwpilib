@@ -257,7 +257,7 @@ def drivers_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
         tags = ["manual", "robotpy"],
     )
 
-def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_deps = []):
+def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_deps = [], extra_pyi_srcs = []):
     # Helper used to generate all files with one target.
     native.filegroup(
         name = "{}.generated_files".format(name),
@@ -297,6 +297,7 @@ def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_
         package_name = "wpilib_drivers._drivers",
         output_files = [["wpilib_drivers/_drivers.pyi", "wpilib_drivers/_drivers.pyi"]],
         module_files = [["wpilib_drivers", "wpilib_drivers/__init__.py"], ["wpilib_drivers._init__drivers", "wpilib_drivers/_init__drivers.py"], ["wpilib_drivers._drivers", "wpilib_drivers/_drivers"]],
+        package_srcs = extra_pyi_srcs,
         runner = ":{}.make_pyi_runner".format(name),
     )
 

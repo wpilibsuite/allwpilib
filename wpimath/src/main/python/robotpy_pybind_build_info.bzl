@@ -1480,7 +1480,7 @@ def publish_library_casters():
         tags = ["robotpy"],
     )
 
-def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_deps = []):
+def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_deps = [], extra_pyi_srcs = []):
     # Helper used to generate all files with one target.
     native.filegroup(
         name = "{}.generated_files".format(name),
@@ -1522,6 +1522,7 @@ def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_
         package_name = "wpimath._wpimath",
         output_files = [["wpimath/_wpimath.pyi", "wpimath/_wpimath.pyi"]],
         module_files = [["wpimath", "wpimath/__init__.py"], ["wpimath._init__wpimath", "wpimath/_init__wpimath.py"], ["wpimath._wpimath", "wpimath/_wpimath"]],
+        package_srcs = extra_pyi_srcs,
         runner = ":{}.make_pyi_runner".format(name),
     )
 

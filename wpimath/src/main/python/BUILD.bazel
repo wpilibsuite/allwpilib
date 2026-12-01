@@ -29,5 +29,6 @@ wpimath_extension(
 define_pybind_library(
     name = "python",
     extra_pybind_hdrs = glob(["**/*.h"]),
+    extra_pyi_srcs = ["wpimath/units.py"],
     pkgcfgs = PYBIND_PKGCFG_DEPS,
 )
