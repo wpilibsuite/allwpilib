@@ -13,6 +13,7 @@ base = [
   "I2CCommunication",
   "IntermediateVision",
   "MotorControl",
+  "OnboardIMU",
   "OpMode",
   "QuickVision",
   "SelectCommand",
