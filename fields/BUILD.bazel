@@ -205,7 +205,7 @@ cc_library(
 pkg_files(
     name = "protobuf_hdr_pkg",
     srcs = glob(
-        ["src/generated/main/native/include/**/protobuf/*.h"],
+        ["src/generated/main/native/include/**/protobuf/*.npb.h"],
         allow_empty = True,
     ),
     strip_prefix = "src/generated/main/native/include",
