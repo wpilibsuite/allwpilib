@@ -25,6 +25,7 @@ public class CommandTestBase {
     CommandScheduler.getInstance().clearComposedCommands();
     CommandScheduler.getInstance().unregisterAllSubsystems();
 
+    RobotState.clearUserProgramStarted();
     setDSEnabled(true);
   }
 

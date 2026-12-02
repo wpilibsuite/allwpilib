@@ -6,6 +6,7 @@ package org.wpilib.simulation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.wpilib.math.util.UnitConversions.inchesToMeters;
 
 import org.junit.jupiter.api.Test;
 import org.wpilib.hardware.rotation.Encoder;
@@ -13,7 +14,6 @@ import org.wpilib.math.controller.PIDController;
 import org.wpilib.math.linalg.VecBuilder;
 import org.wpilib.math.system.DCMotor;
 import org.wpilib.math.system.Models;
-import org.wpilib.math.util.Units;
 import org.wpilib.system.RobotController;
 
 class ElevatorSimTest {
@@ -97,8 +97,7 @@ class ElevatorSimTest {
   @Test
   void testStability() {
     var sim =
-        new ElevatorSim(
-            DCMotor.getVex775Pro(4), 100, 4, Units.inchesToMeters(0.5), 0, 10, false, 0.0);
+        new ElevatorSim(DCMotor.getVex775Pro(4), 100, 4, inchesToMeters(0.5), 0, 10, false, 0.0);
 
     sim.setState(VecBuilder.fill(0, 0));
     sim.setInput(12);
@@ -107,8 +106,8 @@ class ElevatorSimTest {
     }
 
     var system =
-        Models.elevatorFromPhysicalConstants(
-            DCMotor.getVex775Pro(4), 4, Units.inchesToMeters(0.5), 100);
+        Models.linearPositionFromPhysicalConstants(
+            DCMotor.getVex775Pro(4), 4, inchesToMeters(0.5), 100);
     assertEquals(
         system.calculateX(VecBuilder.fill(0, 0), VecBuilder.fill(12), 0.02 * 50.0).get(0, 0),
         sim.getPosition(),
@@ -120,10 +119,10 @@ class ElevatorSimTest {
     var motor = DCMotor.getKrakenX60(2);
     var sim = new ElevatorSim(motor, 20, 8.0, 0.1, 0.0, 1.0, true, 0.0, 0.01, 0.0);
 
-    assertEquals(0.0, sim.getCurrentDraw());
+    assertEquals(0.0, sim.getMotorCurrent());
     sim.setInputVoltage(motor.getVoltage(motor.getTorque(60.0), 0.0));
     sim.update(0.100);
     // Current draw should start at 60 A and decrease as the back-EMF catches up
-    assertTrue(0.0 < sim.getCurrentDraw() && sim.getCurrentDraw() < 60.0);
+    assertTrue(0.0 < sim.getMotorCurrent() && sim.getMotorCurrent() < 60.0);
   }
 }

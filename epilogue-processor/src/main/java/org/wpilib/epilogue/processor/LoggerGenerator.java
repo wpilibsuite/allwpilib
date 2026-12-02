@@ -211,8 +211,9 @@ public class LoggerGenerator {
         out.println();
       }
 
-      out.println("import org.wpilib.epilogue.Logged;");
       out.println("import org.wpilib.epilogue.Epilogue;");
+      out.println("import org.wpilib.epilogue.Logged;");
+      out.println("import org.wpilib.epilogue.generated.EpilogueLoggers;");
       out.println("import org.wpilib.epilogue.logging.ClassSpecificLogger;");
       out.println("import org.wpilib.telemetry.TelemetryTable;");
       if (requiresVarHandles) {
@@ -338,9 +339,7 @@ public class LoggerGenerator {
               handler.ifPresent(
                   h -> {
                     // May be null if the handler consumes the element but does not actually want it
-                    // to be logged. For example, the sendable handler consumes all sendable types
-                    // but does not log commands or subsystems, to prevent excessive warnings about
-                    // unloggable commands.
+                    // to be logged.
                     var logInvocation = h.logInvocation(loggableElement, clazz);
                     if (logInvocation != null) {
                       out.println(logInvocation.indent(6).stripTrailing() + ";");

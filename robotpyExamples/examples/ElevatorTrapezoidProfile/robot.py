@@ -5,6 +5,8 @@
 # the WPILib BSD license file in the root directory of this project.
 #
 
+from typing import override
+
 import wpilib
 from wpimath import TrapezoidProfile
 
@@ -24,7 +26,7 @@ class MyRobot(wpilib.TimedRobot):
 
         # Create a motion profile with the given maximum velocity and maximum
         # acceleration constraints for the next setpoint.
-        self.profile = TrapezoidProfile(TrapezoidProfile.Constraints(1.75, 0.75))
+        self.constraints = TrapezoidProfile.Constraints(1.75, 0.75)
 
         self.goal = TrapezoidProfile.State()
         self.setpoint = TrapezoidProfile.State()
@@ -32,6 +34,7 @@ class MyRobot(wpilib.TimedRobot):
         # Note: These gains are fake, and will have to be tuned for your robot.
         self.motor.set_pid(1.3, 0.0, 0.7)
 
+    @override
     def teleop_periodic(self):
         if self.joystick.get_raw_button_pressed(2):
             self.goal = TrapezoidProfile.State(5, 0)
@@ -40,7 +43,10 @@ class MyRobot(wpilib.TimedRobot):
 
         # Retrieve the profiled setpoint for the next timestep. This setpoint moves
         # toward the goal while obeying the constraints.
-        self.setpoint = self.profile.calculate(self.DT, self.setpoint, self.goal)
+        sample = TrapezoidProfile.generate(
+            self.constraints, self.setpoint, self.goal
+        ).sample_at(self.DT)
+        self.setpoint = TrapezoidProfile.State(sample.position, sample.velocity)
 
         # Send setpoint to offboard controller PID
         self.motor.set_setpoint(

@@ -1,4 +1,4 @@
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("//shared/bazel/rules:cc_rules.bzl", "third_party_cc_lib_helper", "wpilib_cc_library", "wpilib_cc_static_library")
 load("//shared/bazel/rules:packaging.bzl", "package_binary_cc_project", "package_static_cc_project")
 load("//shared/bazel/rules:publishing.bzl", "host_architectures")
@@ -15,9 +15,8 @@ third_party_cc_lib_helper(
 wpilib_cc_library(
     name = "glass",
     srcs = glob(["src/lib/native/cpp/**/*.cpp"]),
-    hdrs = glob(["src/lib/native/include/**"]),
+    hdrs = glob(["src/lib/native/include/**/*.hpp"]),
     hdrs_pkg_root = "src/lib/native/include",
-    include_license_files = True,
     srcs_pkg_root = "src/lib/native/cpp",
     strip_include_prefix = "src/lib/native/include",
     tags = [
@@ -51,25 +50,11 @@ wpilib_cc_static_library(
     ],
 )
 
-cc_test(
-    name = "glass-test",
-    size = "small",
-    srcs = glob(["src/test/native/**/*.cpp"]),
-    tags = [
-        "wpi-cpp-gui",
-    ],
-    deps = [
-        ":glass",
-        "//thirdparty/catch2",
-    ],
-)
-
 wpilib_cc_library(
     name = "glassnt",
     srcs = glob(["src/libnt/native/cpp/*.cpp"]),
     hdrs = glob(["src/libnt/native/include/**/*.hpp"]),
     hdrs_pkg_root = "src/libnt/native/include",
-    include_license_files = True,
     srcs_pkg_root = "src/libnt/native/cpp",
     strip_include_prefix = "src/libnt/native/include",
     tags = [
@@ -98,13 +83,24 @@ generate_version_file(
     name = "generate-version",
     output_file = "WPILibVersion.cpp",
     template = "src/app/generate/WPILibVersion.cpp.in",
+    visibility = ["//glass/src/test/native/imgui:__pkg__"],
 )
 
 generate_resources(
     name = "generate-resources",
     namespace = "wpi::glass",
     prefix = "GLASS",
-    resource_files = glob(["src/app/native/resources/*"]),
+    resource_files = glob(["src/app/native/resources/*.png"]),
+    visibility = ["//glass/src/test/native/imgui:__pkg__"],
+)
+
+filegroup(
+    name = "app-native-srcs",
+    srcs = glob([
+        "src/app/native/cpp/*.cpp",
+        "src/app/native/cpp/*.hpp",
+    ]),
+    visibility = ["//glass/src/test/native/imgui:__pkg__"],
 )
 
 cc_binary(
@@ -112,7 +108,10 @@ cc_binary(
     srcs = [
         ":generate-resources",
         ":generate-version",
-    ] + glob(["src/app/native/cpp/**"]),
+    ] + glob([
+        "src/app/native/cpp/*.cpp",
+        "src/app/native/cpp/*.hpp",
+    ]),
     linkopts = select({
         "@platforms//os:windows": ["-SUBSYSTEM:WINDOWS"],
         "//conditions:default": [],

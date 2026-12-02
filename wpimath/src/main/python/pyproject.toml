@@ -16,7 +16,7 @@ requires = [
 name = "robotpy-wpimath"
 version = "0.0.0"
 description = "Binary wrapper for WPILib Math library"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 authors = [
     {name = "RobotPy Development Team", email = "robotpy@googlegroups.com"},
 ]
@@ -62,6 +62,7 @@ scan_headers_ignore = [
     "wpi/math/estimator/KalmanFilterLatencyCompensator.hpp",
     "wpi/math/estimator/MerweScaledSigmaPoints.hpp",
     "wpi/math/estimator/MerweUKF.hpp",
+    "wpi/math/estimator/ParticleFilter.hpp",
     "wpi/math/estimator/S3SigmaPoints.hpp",
     "wpi/math/estimator/S3UKF.hpp",
     "wpi/math/estimator/SigmaPoints.hpp",
@@ -91,7 +92,9 @@ scan_headers_ignore = [
     "type_casters/*",
     "unsupported/*",
     "wpi/units/*",
-    "wpimath/protobuf/*",
+    "wpi/math/protobuf/*",
+
+    "wpi/math/trajectory/TrajectorySample.hpp",
 
     "wpi/math/util/MathShared.hpp",
 
@@ -1488,6 +1491,7 @@ SimpleMotorFeedforward = "wpi/math/controller/SimpleMotorFeedforward.hpp"
 
 # wpi/math/estimator
 # AngleStatistics = "wpi/math/estimator/AngleStatistics.hpp"
+DCMotorBiasEstimator = "wpi/math/estimator/DCMotorBiasEstimator.hpp"
 DifferentialDrivePoseEstimator = "wpi/math/estimator/DifferentialDrivePoseEstimator.hpp"
 DifferentialDrivePoseEstimator3d = "wpi/math/estimator/DifferentialDrivePoseEstimator3d.hpp"
 ExtendedKalmanFilter = "wpi/math/estimator/ExtendedKalmanFilter.hpp"
@@ -1593,12 +1597,13 @@ DrivetrainSplineTrajectory = "wpi/math/trajectory/DrivetrainSplineTrajectory.hpp
 DrivetrainSplineTrajectoryGenerator = "wpi/math/trajectory/DrivetrainSplineTrajectoryGenerator.hpp"
 DrivetrainSplineTrajectoryParameterizer = "wpi/math/trajectory/DrivetrainSplineTrajectoryParameterizer.hpp"
 ExponentialProfile = "wpi/math/trajectory/ExponentialProfile.hpp"
+ExponentialProfileSample = "wpi/math/trajectory/ExponentialProfileSample.hpp"
 HolonomicSample = "wpi/math/trajectory/HolonomicSample.hpp"
 HolonomicTrajectory = "wpi/math/trajectory/HolonomicTrajectory.hpp"
 Trajectory = "wpi/math/trajectory/Trajectory.hpp"
 TrajectoryConfig = "wpi/math/trajectory/TrajectoryConfig.hpp"
-TrajectorySample = "wpi/math/trajectory/TrajectorySample.hpp"
 TrapezoidProfile = "wpi/math/trajectory/TrapezoidProfile.hpp"
+TrapezoidProfileSample = "wpi/math/trajectory/TrapezoidProfileSample.hpp"
 
 # wpi/math/trajectory/constraint
 CentripetalAccelerationConstraint = "wpi/math/trajectory/constraint/CentripetalAccelerationConstraint.hpp"

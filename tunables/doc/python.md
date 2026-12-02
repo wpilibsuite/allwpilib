@@ -67,6 +67,10 @@ points = tunables.Tunable([], element_type=TunablePoint)  # a WPIStruct class
 
 `properties` is converted from normal Python JSON-like values (`None`, bools, numbers, strings, lists, and dicts) into the backend property JSON. `type_string` overrides the backend type string. `mutable=False` prevents remote writes from calling the setter. `robust=True` requests the robust backend publication form. `on_tune`, when supplied, is called with the tuned value after a backend applies a remote write during `TunableRegistry.update()`. Getter, setter, and `on_tune` callables must not raise.
 
+`TunableRegistry.get_tune_revision(value)` returns the native 64-bit tuning revision equality token for a tunable or complex tunable. It starts at zero and advances once for each backend-applied tuning input, including accepted same-value inputs. A complex tunable's revision also advances when a backend applies tuning input to one of its published child tunables. Local `set()`, `mutate()`, getter refreshes, rejected inputs, and writes to immutable tunables do not advance it. Reads are non-consuming; save the value and compare a later value with `!=` to detect tuning without relying on ordering.
+
+For duck-typed complex objects that cannot be weak-referenced (for example, `__slots__` classes without `__weakref__`), revision history is shared across active aliases but resets when the last publication is removed. Add `__weakref__` to the slots to preserve history across full unpublish/republish cycles without retaining the object indefinitely.
+
 Use `mutate()` when changing a mutable value in place, such as a WPIStruct object or a WPIStruct object contained in a struct array. Directly mutating the object returned by `get()` can bypass `set()` and will not mark the tunable changed.
 
 ## Python Tables and Root Facade
@@ -132,7 +136,7 @@ is passed, every root-level publication retained for that object is removed.
 
 ## Python Complex Tunables
 
-Python complex tunables subclass `tunables.ComplexTunable` or provide a `publish_tunables(table)` method. `get_tunable_type()` may return a non-empty string, and `update_tunables()` is optional. `publish_tunables()` and `update_tunables()` must not raise; if they do, registry and backend state is not guaranteed to be restored.
+Python complex tunables subclass `tunables.ComplexTunable` or provide a `publish_tunable(table)` method. `get_tunable_type()` may return a non-empty string, and `update_tunable()` is optional. `publish_tunable()` and `update_tunable()` must not raise; if they do, registry and backend state is not guaranteed to be restored.
 
 ```py
 class TunablePID(tunables.ComplexTunable):
@@ -144,7 +148,7 @@ class TunablePID(tunables.ComplexTunable):
     def get_tunable_type(self) -> str:
         return "PIDController"
 
-    def publish_tunables(self, table: tunables.TunableTable) -> None:
+    def publish_tunable(self, table: tunables.TunableTable) -> None:
         table.publish("kP", self.k_p)
         table.publish("kI", self.k_i)
         table.publish("kD", self.k_d)
@@ -152,19 +156,19 @@ class TunablePID(tunables.ComplexTunable):
 tunables.publish("drive/pid", TunablePID())
 ```
 
-The Python adapter retains child `Tunable` and complex objects published from `publish_tunables()` so they stay alive after publication. Removing a complex parent removes retained child values and descendant backend entries.
+The Python adapter retains child `Tunable` and complex objects published from `publish_tunable()` so they stay alive after publication. Removing a complex parent removes retained child values and descendant backend entries.
 
-`update_tunables()` runs during registry updates and can push local changes into child tunables:
+`update_tunable()` runs during registry updates and can push local changes into child tunables:
 
 ```py
 class UpdatingComplex(tunables.ComplexTunable):
     def __init__(self) -> None:
         self.value = tunables.Tunable(0)
 
-    def publish_tunables(self, table: tunables.TunableTable) -> None:
+    def publish_tunable(self, table: tunables.TunableTable) -> None:
         table.publish("value", self.value)
 
-    def update_tunables(self) -> None:
+    def update_tunable(self) -> None:
         self.value.set(self.value.get() + 1)
 ```
 

@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -24,6 +26,19 @@ import org.wpilib.simulation.testutils.DoubleCallback;
 import org.wpilib.simulation.testutils.EnumCallback;
 
 class DriverStationSimTest {
+  @BeforeEach
+  void setUp() {
+    HAL.initialize();
+    resetDriverStation();
+  }
+
+  @AfterEach
+  void resetDriverStation() {
+    DriverStationSim.resetData();
+    DriverStationSim.notifyNewData();
+    RobotState.clearUserProgramStarted();
+  }
+
   @Test
   void testEnabled() {
     HAL.initialize();
@@ -45,6 +60,7 @@ class DriverStationSimTest {
   void testAutonomous() {
     HAL.initialize();
     DriverStationSim.resetData();
+    RobotState.observeUserProgramStarting();
 
     assertFalse(RobotState.isAutonomous());
     EnumCallback callback = new EnumCallback();
@@ -63,6 +79,7 @@ class DriverStationSimTest {
   void testTest() {
     HAL.initialize();
     DriverStationSim.resetData();
+    RobotState.observeUserProgramStarting();
 
     assertFalse(RobotState.isUtility());
     EnumCallback callback = new EnumCallback();

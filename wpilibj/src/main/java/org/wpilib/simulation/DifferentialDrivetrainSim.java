@@ -4,6 +4,9 @@
 
 package org.wpilib.simulation;
 
+import static org.wpilib.math.util.UnitConversions.inchesToMeters;
+import static org.wpilib.math.util.UnitConversions.lbsToKilograms;
+
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.linalg.Matrix;
@@ -18,7 +21,6 @@ import org.wpilib.math.system.Models;
 import org.wpilib.math.system.NumericalIntegration;
 import org.wpilib.math.util.Nat;
 import org.wpilib.math.util.StateSpaceUtil;
-import org.wpilib.math.util.Units;
 import org.wpilib.system.RobotController;
 
 /**
@@ -230,34 +232,46 @@ public class DifferentialDrivetrainSim {
   }
 
   /**
-   * Get the current draw of the left side of the drivetrain.
+   * Returns the current drawn by the left side drivetrain motors from their motor controllers. A
+   * positive value corresponds to torque output in the positive (forward) direction, while a
+   * negative value corresponds to torque output in the negative (reverse) direction.
    *
-   * @return the drivetrain's left side current draw, in amps
+   * @return The left drivetrain motors current draw, in amps.
    */
-  public double getLeftCurrentDraw() {
+  public double getLeftMotorCurrent() {
     return m_motor.getCurrent(
-            getState(State.LEFT_VELOCITY) * m_currentGearing / m_wheelRadius, m_u.get(0, 0))
-        * Math.signum(m_u.get(0, 0));
+        getState(State.LEFT_VELOCITY) * m_currentGearing / m_wheelRadius, m_u.get(0, 0));
   }
 
   /**
-   * Get the current draw of the right side of the drivetrain.
+   * Returns the current drawn by the right side drivetrain motors from their motor controllers. A
+   * positive value corresponds to torque output in the positive (forward) direction, while a
+   * negative value corresponds to torque output in the negative (reverse) direction.
    *
-   * @return the drivetrain's right side current draw, in amps
+   * @return The right drivetrain motors current draw, in amps.
    */
-  public double getRightCurrentDraw() {
+  public double getRightMotorCurrent() {
     return m_motor.getCurrent(
-            getState(State.RIGHT_VELOCITY) * m_currentGearing / m_wheelRadius, m_u.get(1, 0))
-        * Math.signum(m_u.get(1, 0));
+        getState(State.RIGHT_VELOCITY) * m_currentGearing / m_wheelRadius, m_u.get(1, 0));
   }
 
   /**
-   * Get the current draw of the drivetrain.
+   * Returns the current drawn by the drivetrain motor controllers from the battery. A positive
+   * value corresponds to current being drawn from the battery, while a negative value corresponds
+   * to current being regenerated into the battery.
    *
-   * @return the current draw, in amps
+   * @return The drivetrain motor controllers current draw in amps.
    */
-  public double getCurrentDraw() {
-    return getLeftCurrentDraw() + getRightCurrentDraw();
+  public double getSupplyCurrent() {
+    // I_supply = I_stator * duty cycle
+    double supplyVoltage = RobotController.getBatteryVoltage();
+    if (supplyVoltage < 1e-6) {
+      return 0.0;
+    }
+
+    double leftDutyCycle = m_u.get(0, 0) / supplyVoltage;
+    double rightDutyCycle = m_u.get(1, 0) / supplyVoltage;
+    return getLeftMotorCurrent() * leftDutyCycle + getRightMotorCurrent() * rightDutyCycle;
   }
 
   /**
@@ -417,9 +431,9 @@ public class DifferentialDrivetrainSim {
     /** Two Falcon 500 motors per drive side. */
     DUAL_FALCON_500_PER_SIDE(DCMotor.getFalcon500(2)),
     /** One NEO motor per drive side. */
-    SINGLE_NEO_PER_SIDE(DCMotor.getNEO(1)),
+    SINGLE_NEO_PER_SIDE(DCMotor.getNeo(1)),
     /** Two NEO motors per drive side. */
-    DUAL_NEO_PER_SIDE(DCMotor.getNEO(2));
+    DUAL_NEO_PER_SIDE(DCMotor.getNeo(2));
 
     /** KitbotMotor value. */
     public final DCMotor value;
@@ -432,11 +446,11 @@ public class DifferentialDrivetrainSim {
   /** Represents common wheel sizes of the kit drivetrain. */
   public enum KitbotWheelSize {
     /** Six inch diameter wheels. */
-    SIX_INCH(Units.inchesToMeters(6)),
+    SIX_INCH(inchesToMeters(6)),
     /** Eight inch diameter wheels. */
-    EIGHT_INCH(Units.inchesToMeters(8)),
+    EIGHT_INCH(inchesToMeters(8)),
     /** Ten inch diameter wheels. */
-    TEN_INCH(Units.inchesToMeters(10));
+    TEN_INCH(inchesToMeters(10));
 
     /** KitbotWheelSize value. */
     public final double value;
@@ -465,10 +479,10 @@ public class DifferentialDrivetrainSim {
       KitbotWheelSize wheelSize,
       Matrix<N7, N1> measurementStdDevs) {
     // MOI estimation -- note that I = mr² for point masses
-    var batteryMoi = 12.5 / 2.2 * Math.pow(Units.inchesToMeters(10), 2);
+    var batteryMoi = 12.5 / 2.2 * Math.pow(inchesToMeters(10), 2);
     var gearboxMoi =
         (2.8 /* CIM motor */ * 2 / 2.2 + 2.0 /* Toughbox Mini- ish */)
-            * Math.pow(Units.inchesToMeters(26.0 / 2.0), 2);
+            * Math.pow(inchesToMeters(26.0 / 2.0), 2);
 
     return createKitbotSim(motor, gearing, wheelSize, batteryMoi + gearboxMoi, measurementStdDevs);
   }
@@ -497,9 +511,9 @@ public class DifferentialDrivetrainSim {
         motor.value,
         gearing.value,
         j,
-        Units.lbsToKilograms(60),
+        lbsToKilograms(60),
         wheelSize.value / 2.0,
-        Units.inchesToMeters(26),
+        inchesToMeters(26),
         measurementStdDevs);
   }
 }

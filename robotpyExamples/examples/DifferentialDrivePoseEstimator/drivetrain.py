@@ -50,6 +50,7 @@ class Drivetrain:
         self.default_val = [0.0] * 7
         self.camera_to_object_entry = camera_to_object_topic.get_entry(self.default_val)
 
+        # Built-in tags use the same centered field frame as the pose estimator.
         object_in_field = robotpy_fields.get_field(
             robotpy_fields.FieldId.FRC_2024_CRESCENDO
         ).get_tag_pose(1)
@@ -66,7 +67,7 @@ class Drivetrain:
             self.imu.get_rotation2d(),
             self.left_encoder.get_distance(),
             self.right_encoder.get_distance(),
-            wpimath.Pose2d(),
+            wpimath.Pose2d(),  # Field center, facing the blue alliance wall.
             (0.05, 0.05, wpimath.units.degrees_to_radians(5)),
             (0.5, 0.5, wpimath.units.degrees_to_radians(30)),
         )
@@ -77,6 +78,7 @@ class Drivetrain:
         # Simulation classes
         self.left_encoder_sim = wpilib.simulation.EncoderSim(self.left_encoder)
         self.right_encoder_sim = wpilib.simulation.EncoderSim(self.right_encoder)
+        self.imu_sim = wpilib.simulation.OnboardIMUSim()
         self.drivetrain_system = wpimath.Models.differential_drive_from_sys_id(
             1.98, 0.2, 1.5, 0.3
         )
@@ -140,6 +142,11 @@ class Drivetrain:
             wpimath.ChassisVelocities(x_velocity, 0.0, rot)
         )
         self.set_velocities(wheel_velocities)
+
+    def stop(self) -> None:
+        """Stop the drivetrain motors."""
+        self.left_leader.set_throttle(0.0)
+        self.right_leader.set_throttle(0.0)
 
     def publish_camera_to_object(
         self,
@@ -259,7 +266,7 @@ class Drivetrain:
             self.drivetrain_simulator.get_right_position()
         )
         self.right_encoder_sim.set_rate(self.drivetrain_simulator.get_right_velocity())
-        # self.gyro_sim.set_angle(-self.drivetrain_simulator.get_heading().degrees())
+        self.imu_sim.set_yaw(self.drivetrain_simulator.get_heading().radians())
 
     def periodic(self) -> None:
         """This function is called periodically, no matter the mode."""

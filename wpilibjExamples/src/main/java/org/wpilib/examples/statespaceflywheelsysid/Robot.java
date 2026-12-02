@@ -4,6 +4,8 @@
 
 package org.wpilib.examples.statespaceflywheelsysid;
 
+import static org.wpilib.math.util.UnitConversions.rotationsPerMinuteToRadiansPerSecond;
+
 import org.wpilib.drivers.motor.PWMSparkMax;
 import org.wpilib.driverstation.Joystick;
 import org.wpilib.framework.TimedRobot;
@@ -16,7 +18,6 @@ import org.wpilib.math.system.LinearSystem;
 import org.wpilib.math.system.LinearSystemLoop;
 import org.wpilib.math.system.Models;
 import org.wpilib.math.util.Nat;
-import org.wpilib.math.util.Units;
 
 /**
  * This is a sample program to demonstrate how to use a state-space controller to control a
@@ -27,8 +28,7 @@ public class Robot extends TimedRobot {
   private static final int ENCODER_A_CHANNEL = 0;
   private static final int ENCODER_B_CHANNEL = 1;
   private static final int JOYSTICK_PORT = 0;
-  private static final double SPINUP_RAD_PER_SEC =
-      Units.rotationsPerMinuteToRadiansPerSecond(500.0);
+  private static final double SPINUP_RAD_PER_SEC = rotationsPerMinuteToRadiansPerSecond(500.0);
 
   // Volts per (radian per second)
   private static final double FLYWHEEL_KV = 0.023;
@@ -44,7 +44,7 @@ public class Robot extends TimedRobot {
   //
   // The Kv and Ka constants are found using the FRC Characterization toolsuite.
   private final LinearSystem<N1, N1, N1> flywheelPlant =
-      Models.flywheelFromSysId(FLYWHEEL_KV, FLYWHEEL_KA);
+      Models.angularVelocityFromSysId(FLYWHEEL_KV, FLYWHEEL_KA);
 
   // The observer fuses our encoder data and voltage inputs to reject noise.
   private final KalmanFilter<N1, N1, N1> observer =
@@ -83,7 +83,7 @@ public class Robot extends TimedRobot {
   }
 
   @Override
-  public void teleopInit() {
+  public void teleopStart() {
     // Reset our loop to make sure it's in a known state.
     loop.reset(VecBuilder.fill(encoder.getRate()));
   }

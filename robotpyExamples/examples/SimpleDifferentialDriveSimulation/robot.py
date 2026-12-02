@@ -5,8 +5,11 @@
 # the WPILib BSD license file in the root directory of this project.
 #
 
+from typing import override
+
 import wpilib
 import wpimath
+import wpimath.units
 
 from drivetrain import Drivetrain
 
@@ -23,29 +26,61 @@ class MyRobot(wpilib.TimedRobot):
 
         self.drive = Drivetrain()
         self.feedback = wpimath.LTVUnicycleController(0.020)
+        self.feedback.set_tolerance(
+            wpimath.Pose2d(0.1, 0.1, wpimath.units.degrees_to_radians(5.0))
+        )
         self.timer = wpilib.Timer()
 
         # Called once at the beginning of the robot program.
-        self.trajectory = wpimath.DrivetrainSplineTrajectoryGenerator.generate(
-            wpimath.Pose2d(2, 2, wpimath.Rotation2d()),
-            [],
-            wpimath.Pose2d(6, 4, wpimath.Rotation2d()),
-            wpimath.TrajectoryConfig(2, 2),
+        # Stand-in for a pre-generated path. Replace this with a call to a
+        # trajectory generator. Field poses use field center as the origin,
+        # with zero heading toward the blue wall.
+        self.trajectory = wpimath.HolonomicTrajectory(
+            [
+                wpimath.HolonomicSample(
+                    0.0,
+                    wpimath.Pose2d(0.0, 0.0, 0.0),
+                    wpimath.ChassisVelocities(0.0, 0.0, 0.0),
+                    wpimath.ChassisAccelerations(2.0, 0.0, 0.0),
+                ),
+                wpimath.HolonomicSample(
+                    1.0,
+                    wpimath.Pose2d(1.0, 0.0, 0.0),
+                    wpimath.ChassisVelocities(2.0, 0.0, 0.0),
+                    wpimath.ChassisAccelerations(0.0, 0.0, 0.0),
+                ),
+                wpimath.HolonomicSample(
+                    2.0,
+                    wpimath.Pose2d(3.0, 0.0, 0.0),
+                    wpimath.ChassisVelocities(2.0, 0.0, 0.0),
+                    wpimath.ChassisAccelerations(-2.0, 0.0, 0.0),
+                ),
+                wpimath.HolonomicSample(
+                    3.0,
+                    wpimath.Pose2d(4.0, 0.0, 0.0),
+                    wpimath.ChassisVelocities(0.0, 0.0, 0.0),
+                    wpimath.ChassisAccelerations(0.0, 0.0, 0.0),
+                ),
+            ]
         )
 
+    @override
     def robot_periodic(self) -> None:
         self.drive.periodic()
 
-    def autonomous_init(self) -> None:
+    @override
+    def autonomous_start(self) -> None:
         self.timer.restart()
-        self.drive.reset_odometry(self.trajectory.initial_pose())
+        self.drive.reset_odometry(self.trajectory.start().pose)
 
+    @override
     def autonomous_periodic(self) -> None:
         elapsed = self.timer.get()
         reference = self.trajectory.sample_at(elapsed)
         velocities = self.feedback.calculate(self.drive.get_pose(), reference)
         self.drive.drive(velocities.vx, velocities.omega)
 
+    @override
     def teleop_periodic(self) -> None:
         # Get the x velocity. We are inverting this because Xbox controllers return
         # negative values when we push forward.
@@ -64,5 +99,11 @@ class MyRobot(wpilib.TimedRobot):
         )
         self.drive.drive(x_velocity, rot)
 
+    @override
     def simulation_periodic(self) -> None:
         self.drive.simulation_periodic()
+
+    @override
+    def disabled_start(self) -> None:
+        # This just makes sure that our simulation code knows that the motor's off.
+        self.drive.stop()

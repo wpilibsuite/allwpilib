@@ -38,10 +38,9 @@
 # you can add the --nogui option.
 #
 
-import typing
+from typing import override
 
 import telemetry
-import wpilib
 import commands2
 
 from robotcontainer import RobotContainer
@@ -53,7 +52,7 @@ class MyRobot(commands2.TimedCommandRobot):
     has an implementation of robot_periodic which runs the scheduler for you
     """
 
-    autonomous_command: typing.Optional[commands2.Command] = None
+    autonomous_command: commands2.Command | None = None
 
     def __init__(self) -> None:
         """
@@ -66,27 +65,33 @@ class MyRobot(commands2.TimedCommandRobot):
         # autonomous chooser on the dashboard.
         self.container = RobotContainer()
 
+    @override
     def robot_periodic(self) -> None:
         super().robot_periodic()
         telemetry.log("", self.container)
 
-    def disabled_init(self) -> None:
-        """This function is called once each time the robot enters Disabled mode."""
+    @override
+    def disabled_start(self) -> None:
+        """This function is called each time Disabled mode starts."""
 
+    @override
     def disabled_periodic(self) -> None:
         """This function is called periodically when disabled"""
 
-    def autonomous_init(self) -> None:
+    @override
+    def autonomous_start(self) -> None:
         """This autonomous runs the autonomous command selected by your RobotContainer class."""
         self.autonomous_command = self.container.get_autonomous_command()
 
         if self.autonomous_command:
             self.autonomous_command.schedule()
 
+    @override
     def autonomous_periodic(self) -> None:
         """This function is called periodically during autonomous"""
 
-    def teleop_init(self) -> None:
+    @override
+    def teleop_start(self) -> None:
         # This makes sure that the autonomous stops running when
         # teleop starts running. If you want the autonomous to
         # continue until interrupted by another command, remove
@@ -94,9 +99,11 @@ class MyRobot(commands2.TimedCommandRobot):
         if self.autonomous_command:
             self.autonomous_command.cancel()
 
+    @override
     def teleop_periodic(self) -> None:
-        """This function is called periodically during operator control"""
+        """This function is called periodically during teleoperated mode"""
 
-    def utility_init(self) -> None:
+    @override
+    def utility_start(self) -> None:
         # Cancels all running commands at the start of utility mode
         commands2.CommandScheduler.get_instance().cancel_all()

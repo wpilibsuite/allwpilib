@@ -22,7 +22,6 @@
 #include "wpi/net/uv/Loop.hpp"
 #include "wpi/net/uv/Tcp.hpp"
 #include "wpi/net/uv/util.hpp"
-#include "wpi/util/SmallString.hpp"
 #include "wpi/util/StringExtras.hpp"
 
 using namespace wpi::nt;
@@ -161,16 +160,16 @@ void NetworkClientBase::StartResolvers() {
 
   if (m_serverResolver->kind == ServerResolver::Kind::SYSTEMCORE) {
     if (m_serverResolver->team) {
-      m_systemCoreResolver = wpi::net::SystemCoreResolverClient::Create(
+      m_systemCoreResolver = wpi::net::SystemcoreResolverClient::Create(
           m_loop, m_logger, *m_serverResolver->team, m_serverResolver->port);
     } else {
-      m_systemCoreResolver = wpi::net::SystemCoreResolverClient::Create(
+      m_systemCoreResolver = wpi::net::SystemcoreResolverClient::Create(
           m_loop, m_logger, m_serverResolver->port);
     }
     if (m_systemCoreResolver) {
       m_systemCoreResolver->serverResolved.connect(
-          [this](wpi::net::SystemCoreResolverClient::ServerData data) {
-            ProcessSystemCoreData(std::move(data));
+          [this](wpi::net::SystemcoreResolverClient::ServerData data) {
+            ProcessSystemcoreData(std::move(data));
           });
     }
   } else {
@@ -220,14 +219,14 @@ void NetworkClientBase::ProcessResolverData(
   UpdateConnectorServers();
 }
 
-void NetworkClientBase::ProcessSystemCoreData(
-    wpi::net::SystemCoreResolverClient::ServerData data) {
+void NetworkClientBase::ProcessSystemcoreData(
+    wpi::net::SystemcoreResolverClient::ServerData data) {
   std::pair<std::string, unsigned int> server{std::move(data.host), data.port};
   if (!AddResolvedServer(server)) {
     return;
   }
 
-  INFO("SystemCore resolved service '{}' to {} port {}", data.serviceName,
+  INFO("Systemcore resolved service '{}' to {} port {}", data.serviceName,
        server.first, server.second);
   UpdateConnectorServers();
 }
@@ -365,9 +364,8 @@ void NetworkClient::TcpConnected(uv::Tcp& tcp) {
   }
   wpi::net::WebSocket::ClientOptions options;
   options.handshakeTimeout = WEBSOCKET_HANDSHAKE_TIMEOUT;
-  wpi::util::SmallString<128> idBuf;
   auto ws = wpi::net::WebSocket::CreateClient(
-      tcp, std::format("/nt/{}", wpi::net::EscapeURI(m_id, idBuf)), "",
+      tcp, std::format("/nt/{}", wpi::net::EscapeURI(m_id)), "",
       {"v4.1.networktables.first.wpi.edu", "networktables.first.wpi.edu"},
       options);
   ws->SetMaxMessageSize(MAX_MESSAGE_SIZE);

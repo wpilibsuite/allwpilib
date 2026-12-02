@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -90,6 +91,48 @@ class SchedulerCancellationTests extends CommandTestBase {
   }
 
   @Test
+  void cancelRunningEmitsEvent() {
+    var command = Command.noRequirements(Coroutine::park).named("Command");
+    m_scheduler.schedule(command);
+    m_scheduler.run();
+    m_scheduler.cancel(command);
+    assertSchedulerEvent(
+        SchedulerEvent.Canceled.class,
+        e -> e.command().equals(command),
+        "Cancellation did not emit an event");
+  }
+
+  @Test
+  void cancelQueuedEmitsEvent() {
+    var command = Command.noRequirements(Coroutine::park).named("Command");
+    m_scheduler.schedule(command);
+    m_scheduler.cancel(command);
+    assertSchedulerEvent(
+        SchedulerEvent.Canceled.class,
+        e -> e.command().equals(command),
+        "Cancellation did not emit an event");
+  }
+
+  @Test
+  void cancelUnknownDoesNotEmitEvent() {
+    // Create a command but do not schedule it.
+    // The scheduler won't know about it and should not emit an event.
+    var command = Command.noRequirements(Coroutine::park).named("Command");
+    m_scheduler.cancel(command);
+    assertEquals(
+        List.of(), m_events, "Cancellation of an unknown command should not emit an event");
+  }
+
+  @Test
+  void cancelNullDoesNothing() {
+    m_scheduler.cancel(null);
+    assertEquals(
+        List.of(),
+        m_events,
+        "Cancellation of null should not emit an event and should not throw an exception");
+  }
+
+  @Test
   void commandCancelingSelf() {
     var ranAfterCancel = new AtomicBoolean(false);
     var commandRef = new AtomicReference<Command>(null);
@@ -164,6 +207,416 @@ class SchedulerCancellationTests extends CommandTestBase {
   }
 
   @Test
+  void cancelRootDuringImmediateChildExecutionHaltsRoot() {
+    var ranAfterCancel = new AtomicBoolean(false);
+    var ranAfterFork = new AtomicBoolean(false);
+    var childRan = new AtomicBoolean(false);
+
+    AtomicReference<Command> rootHolder = new AtomicReference<>();
+
+    var child =
+        Command.noRequirements(
+                co -> {
+                  childRan.set(true);
+                  m_scheduler.cancel(rootHolder.get());
+                  ranAfterCancel.set(true); // should never be reached
+                  co.park();
+                })
+            .named("Child");
+
+    var root =
+        Command.noRequirements(
+                co -> {
+                  co.fork(child);
+                  ranAfterFork.set(true);
+                  co.park();
+                })
+            .named("Root");
+
+    rootHolder.set(root);
+
+    m_scheduler.schedule(root);
+    m_scheduler.run();
+
+    assertTrue(childRan.get(), "Child should have run");
+    assertEquals(List.of(), m_scheduler.getRunningCommands(), "All commands should have stopped");
+    assertFalse(
+        ranAfterCancel.get(), "Child should not have continued running after canceling its parent");
+    assertFalse(
+        ranAfterFork.get(),
+        "Root should not have continued running after child immediately canceled it");
+  }
+
+  @Test
+  @SuppressWarnings("PMD.CompareObjectsWithEquals")
+  void cancelRootDuringDeferredChildExecutionHaltsRoot() {
+    var childRan = new AtomicBoolean(false);
+
+    AtomicReference<Command> rootHolder = new AtomicReference<>();
+
+    var child =
+        Command.noRequirements(
+                co -> {
+                  childRan.set(true);
+                  co.yield();
+                  m_scheduler.cancel(rootHolder.get());
+                  co.park();
+                })
+            .named("Child");
+
+    var root =
+        Command.noRequirements(
+                co -> {
+                  co.fork(child);
+                  co.park();
+                })
+            .named("Root");
+
+    rootHolder.set(root);
+
+    m_scheduler.schedule(root);
+    m_scheduler.run();
+    assertTrue(childRan.get(), "Child should have run");
+    assertEquals(List.of(root, child), m_scheduler.getRunningCommands());
+
+    m_scheduler.run();
+    assertEquals(List.of(), m_scheduler.getRunningCommands(), "Root and child should have stopped");
+    assertSchedulerEvent(
+        SchedulerEvent.Canceled.class, e -> e.command() == root, "Root should have been canceled");
+  }
+
+  @Test
+  void cancelRootDuringDeferredChildExecutionCancelsLaterSibling() {
+    List<String> canceled = new ArrayList<>();
+    AtomicReference<Command> rootHolder = new AtomicReference<>();
+
+    var child =
+        Command.noRequirements(
+                co -> {
+                  co.yield();
+                  m_scheduler.cancel(rootHolder.get());
+                  co.park();
+                })
+            .whenCanceled(() -> canceled.add("Child"))
+            .named("Child");
+
+    var laterSibling =
+        Command.noRequirements(Coroutine::park)
+            .whenCanceled(() -> canceled.add("Later sibling"))
+            .named("Later sibling");
+
+    var root =
+        Command.noRequirements(
+                co -> {
+                  co.fork(child, laterSibling);
+                  co.park();
+                })
+            .whenCanceled(() -> canceled.add("Root"))
+            .named("Root");
+
+    rootHolder.set(root);
+
+    m_scheduler.schedule(root);
+    m_scheduler.run();
+    assertEquals(List.of(root, child, laterSibling), m_scheduler.getRunningCommands());
+
+    m_scheduler.run();
+
+    assertEquals(List.of(), m_scheduler.getRunningCommands());
+    assertTrue(canceled.contains("Root"), "Root cancellation hook should have run");
+    assertTrue(canceled.contains("Child"), "Current child cancellation hook should have run");
+    assertTrue(
+        canceled.contains("Later sibling"),
+        "Later sibling should have been canceled during root cleanup");
+  }
+
+  @Test
+  void cancelRootDuringNestedDeferredDescendantExecutionCancelsLaterRootSibling() {
+    List<String> canceled = new ArrayList<>();
+    AtomicReference<Command> rootHolder = new AtomicReference<>();
+
+    var nestedCurrent =
+        Command.noRequirements(
+                co -> {
+                  co.yield();
+                  m_scheduler.cancel(rootHolder.get());
+                  co.park();
+                })
+            .whenCanceled(() -> canceled.add("Nested current"))
+            .named("Nested current");
+
+    var branch =
+        Command.noRequirements(
+                co -> {
+                  co.fork(nestedCurrent);
+                  co.park();
+                })
+            .whenCanceled(() -> canceled.add("Branch"))
+            .named("Branch");
+
+    var laterRootSibling =
+        Command.noRequirements(Coroutine::park)
+            .whenCanceled(() -> canceled.add("Later root sibling"))
+            .named("Later root sibling");
+
+    var root =
+        Command.noRequirements(
+                co -> {
+                  co.fork(branch, laterRootSibling);
+                  co.park();
+                })
+            .whenCanceled(() -> canceled.add("Root"))
+            .named("Root");
+
+    rootHolder.set(root);
+
+    m_scheduler.schedule(root);
+    m_scheduler.run();
+    assertEquals(
+        List.of(root, branch, nestedCurrent, laterRootSibling), m_scheduler.getRunningCommands());
+
+    m_scheduler.run();
+
+    assertEquals(List.of(), m_scheduler.getRunningCommands());
+    assertTrue(canceled.contains("Root"), "Root cancellation hook should have run");
+    assertTrue(canceled.contains("Branch"), "Intermediate branch should have been canceled");
+    assertTrue(
+        canceled.contains("Nested current"), "Current nested descendant should have been canceled");
+    assertTrue(
+        canceled.contains("Later root sibling"),
+        "Later sibling of the current descendant's ancestor should have been canceled");
+  }
+
+  @Test
+  void cancelRootDuringDeferredChildWithChildrenCancelsAllDescendants() {
+    List<String> canceled = new ArrayList<>();
+    AtomicReference<Command> rootHolder = new AtomicReference<>();
+
+    var grandchild =
+        Command.noRequirements(Coroutine::park)
+            .whenCanceled(() -> canceled.add("Grandchild"))
+            .named("Grandchild");
+
+    var activeChild =
+        Command.noRequirements(
+                co -> {
+                  co.fork(grandchild);
+                  co.yield();
+                  m_scheduler.cancel(rootHolder.get());
+                  co.park();
+                })
+            .whenCanceled(() -> canceled.add("ActiveChild"))
+            .named("ActiveChild");
+
+    var sibling =
+        Command.noRequirements(Coroutine::park)
+            .whenCanceled(() -> canceled.add("Sibling"))
+            .named("Sibling");
+
+    var root =
+        Command.noRequirements(
+                co -> {
+                  co.fork(activeChild, sibling);
+                  co.park();
+                })
+            .whenCanceled(() -> canceled.add("Root"))
+            .named("Root");
+
+    rootHolder.set(root);
+
+    m_scheduler.schedule(root);
+    m_scheduler.run();
+    assertEquals(List.of(root, activeChild, grandchild, sibling), m_scheduler.getRunningCommands());
+
+    m_scheduler.run();
+
+    assertEquals(List.of(), m_scheduler.getRunningCommands());
+    assertTrue(canceled.contains("Root"), "Root should have been canceled");
+    assertTrue(canceled.contains("ActiveChild"), "Active child should have been canceled");
+    assertTrue(canceled.contains("Grandchild"), "Grandchild should have been canceled");
+    assertTrue(canceled.contains("Sibling"), "Sibling should have been canceled");
+  }
+
+  @Test
+  void cancelRootDuringDeferredChildExecutionCancelsSiblingSubtree() {
+    List<String> canceled = new ArrayList<>();
+    AtomicReference<Command> rootHolder = new AtomicReference<>();
+
+    var siblingGrandchild =
+        Command.noRequirements(Coroutine::park)
+            .whenCanceled(() -> canceled.add("SiblingGrandchild"))
+            .named("SiblingGrandchild");
+
+    var siblingChild =
+        Command.noRequirements(
+                co -> {
+                  co.fork(siblingGrandchild);
+                  co.park();
+                })
+            .whenCanceled(() -> canceled.add("SiblingChild"))
+            .named("SiblingChild");
+
+    var activeChild =
+        Command.noRequirements(
+                co -> {
+                  co.yield();
+                  m_scheduler.cancel(rootHolder.get());
+                  co.park();
+                })
+            .whenCanceled(() -> canceled.add("ActiveChild"))
+            .named("ActiveChild");
+
+    var root =
+        Command.noRequirements(
+                co -> {
+                  co.fork(activeChild, siblingChild);
+                  co.park();
+                })
+            .whenCanceled(() -> canceled.add("Root"))
+            .named("Root");
+
+    rootHolder.set(root);
+
+    m_scheduler.schedule(root);
+    m_scheduler.run();
+    assertEquals(
+        List.of(root, activeChild, siblingChild, siblingGrandchild),
+        m_scheduler.getRunningCommands());
+
+    m_scheduler.run();
+
+    assertEquals(List.of(), m_scheduler.getRunningCommands());
+    assertTrue(canceled.contains("Root"), "Root should have been canceled");
+    assertTrue(canceled.contains("ActiveChild"), "Active child should have been canceled");
+    assertTrue(canceled.contains("SiblingChild"), "Sibling child should have been canceled");
+    assertTrue(
+        canceled.contains("SiblingGrandchild"), "Sibling grandchild should have been canceled");
+  }
+
+  @Test
+  void requestCancellationCancelsAllChildrenBeforeYieldingSelf() {
+    List<String> canceled = new ArrayList<>();
+
+    var firstChild =
+        Command.noRequirements(Coroutine::park)
+            .whenCanceled(() -> canceled.add("First child"))
+            .named("First child");
+
+    var laterChild =
+        Command.noRequirements(Coroutine::park)
+            .whenCanceled(() -> canceled.add("Later child"))
+            .named("Later child");
+
+    var root =
+        Command.noRequirements(
+                co -> {
+                  co.fork(firstChild, laterChild);
+                  co.requestCancellation();
+                })
+            .whenCanceled(() -> canceled.add("Root"))
+            .named("Root");
+
+    m_scheduler.schedule(root);
+    m_scheduler.run();
+
+    assertEquals(List.of(), m_scheduler.getRunningCommands());
+    assertTrue(canceled.contains("Root"), "Root cancellation hook should have run");
+    assertTrue(canceled.contains("First child"), "First child should have been canceled");
+    assertTrue(canceled.contains("Later child"), "Later child should have been canceled");
+  }
+
+  @Test
+  void cancelAllFromCurrentCommandCancelsLaterIndependentCommand() {
+    List<String> canceled = new ArrayList<>();
+
+    var current =
+        Command.noRequirements(
+                co -> {
+                  co.yield();
+                  m_scheduler.cancelAll();
+                  co.park();
+                })
+            .whenCanceled(() -> canceled.add("Current"))
+            .named("Current");
+
+    var laterIndependent =
+        Command.noRequirements(Coroutine::park)
+            .whenCanceled(() -> canceled.add("Later independent"))
+            .named("Later independent");
+
+    m_scheduler.schedule(current);
+    m_scheduler.schedule(laterIndependent);
+
+    m_scheduler.run();
+    assertEquals(List.of(current, laterIndependent), m_scheduler.getRunningCommands());
+
+    m_scheduler.run();
+
+    assertEquals(List.of(), m_scheduler.getRunningCommands());
+    assertTrue(canceled.contains("Current"), "Current command should have been canceled");
+    assertTrue(
+        canceled.contains("Later independent"),
+        "Later independent command should have been canceled by cancelAll()");
+  }
+
+  @Test
+  @SuppressWarnings("PMD.CompareObjectsWithEquals")
+  void forkFailureInDeferredChildCancelsLaterSiblingInSameComposition() {
+    m_enabled = false;
+
+    List<String> canceled = new ArrayList<>();
+
+    var unsafeMechanism = new DummyMechanism("Unsafe mechanism", m_scheduler);
+    var unsafeCommand = unsafeMechanism.run(Coroutine::park).named("Unsafe command");
+
+    var deferredUnsafeWrapper =
+        Command.noRequirements(
+                co -> {
+                  co.yield();
+                  co.await(unsafeCommand);
+                })
+            .whenCanceled(() -> canceled.add("Deferred unsafe wrapper"))
+            .named("Deferred unsafe wrapper");
+
+    var laterSibling =
+        Command.noRequirements(Coroutine::park)
+            .whenCanceled(() -> canceled.add("Later sibling"))
+            .named("Later sibling");
+
+    var root =
+        Command.noRequirements(
+                co -> {
+                  co.fork(deferredUnsafeWrapper, laterSibling);
+                  co.park();
+                })
+            .whenCanceled(() -> canceled.add("Root"))
+            .named("Root");
+
+    m_scheduler.schedule(root);
+    m_scheduler.run();
+    assertEquals(
+        List.of(root, deferredUnsafeWrapper, laterSibling), m_scheduler.getRunningCommands());
+
+    m_scheduler.run();
+
+    assertEquals(List.of(), m_scheduler.getRunningCommands());
+    assertTrue(canceled.contains("Root"), "Root should have been canceled after fork failure");
+    assertTrue(
+        canceled.contains("Deferred unsafe wrapper"),
+        "Deferred wrapper should have been canceled after fork failure");
+    assertTrue(
+        canceled.contains("Later sibling"),
+        "Later sibling should have been canceled after deferred fork failure");
+    assertSchedulerEvent(
+        SchedulerEvent.ForkFailure.class,
+        e ->
+            e.command() == deferredUnsafeWrapper
+                && e.failures().size() == 1
+                && e.failures().getFirst().command() == unsafeCommand,
+        "Deferred wrapper should have failed to fork the unsafe command");
+  }
+
+  @Test
   void requestCancellationDoesNotBubbleUp() {
     var selfCanceller =
         Command.noRequirements(Coroutine::requestCancellation).named("Self-Canceling Command");
@@ -195,6 +648,18 @@ class SchedulerCancellationTests extends CommandTestBase {
     m_scheduler.schedule(command);
     m_scheduler.run();
     assertTrue(callbackRan.get(), "OnCancel callback should have been called");
+  }
+
+  @Test
+  void requestCancellationCallsOnExit() {
+    AtomicBoolean callbackRan = new AtomicBoolean(false);
+    var command =
+        Command.noRequirements(Coroutine::requestCancellation)
+            .whenExited(() -> callbackRan.set(true))
+            .named("Self-Cancelling Command");
+    m_scheduler.schedule(command);
+    m_scheduler.run();
+    assertTrue(callbackRan.get(), "OnExit callback should have been called");
   }
 
   @Test
@@ -245,6 +710,32 @@ class SchedulerCancellationTests extends CommandTestBase {
     // no call to run before cancelAll()
     m_scheduler.cancelAll();
     assertFalse(ranHook.get(), "onCancel hook was not called");
+  }
+
+  @Test
+  void cancelAllCallsOnExitHookForRunningCommands() {
+    AtomicBoolean ranHook = new AtomicBoolean(false);
+    var command =
+        Command.noRequirements(Coroutine::park)
+            .whenExited(() -> ranHook.set(true))
+            .named("Command");
+    m_scheduler.schedule(command);
+    m_scheduler.run();
+    m_scheduler.cancelAll();
+    assertTrue(ranHook.get(), "onExit hook was not called");
+  }
+
+  @Test
+  void cancelAllDoesNotCallOnExitHookForQueuedCommands() {
+    AtomicBoolean ranHook = new AtomicBoolean(false);
+    var command =
+        Command.noRequirements(Coroutine::park)
+            .whenExited(() -> ranHook.set(true))
+            .named("Command");
+    m_scheduler.schedule(command);
+    // no call to run before cancelAll()
+    m_scheduler.cancelAll();
+    assertFalse(ranHook.get(), "onExit hook was called when it shouldn't have been");
   }
 
   @Test
@@ -368,6 +859,75 @@ class SchedulerCancellationTests extends CommandTestBase {
   }
 
   @Test
+  void compositionsWithSharedCommandsDoNotSelfCancel() {
+    var mech = new DummyMechanism("Mech", m_scheduler);
+
+    var count = new AtomicInteger(0);
+    var cancellationCount = new AtomicInteger(0);
+    var innerCommand =
+        mech.run(
+                coroutine -> {
+                  count.set(0);
+
+                  while (true) {
+                    count.incrementAndGet();
+                    coroutine.yield();
+                  }
+                })
+            .whenCanceled(cancellationCount::incrementAndGet)
+            .named("Inner Command");
+
+    // two compositions with conflicting requirements (mech) running the same command object
+    final var parent1 =
+        Command.requiring(mech).executing(c -> c.await(innerCommand)).named("Parent 1");
+    final var parent2 =
+        Command.requiring(mech).executing(c -> c.await(innerCommand)).named("Parent 2");
+
+    m_scheduler.schedule(parent1);
+    m_scheduler.run();
+    assertEquals(List.of(parent1, innerCommand), m_scheduler.getRunningCommands());
+    assertEquals(1, count.get());
+    m_scheduler.run();
+    assertEquals(2, count.get());
+
+    m_scheduler.schedule(parent2);
+    m_scheduler.run();
+    assertEquals(
+        List.of(parent2, innerCommand),
+        m_scheduler.getRunningCommands(),
+        "parent2 should have started");
+    assertEquals(1, cancellationCount.get(), "Inner command should have been canceled");
+    assertEquals(1, count.get(), "Inner command should have restarted");
+
+    m_scheduler.run();
+    assertEquals(
+        List.of(parent2, innerCommand),
+        m_scheduler.getRunningCommands(),
+        "parent2 and inner command should still be running");
+    assertEquals(1, cancellationCount.get(), "Inner command should not have been canceled again");
+    assertEquals(2, count.get(), "Inner command should have continued running");
+  }
+
+  @Test
+  void compositionsAwaitingSameCommandDoNotInterrupt() {
+    var mech = new DummyMechanism("Mech", m_scheduler);
+    var sharedCommand = mech.run(Coroutine::park).named("Shared Command");
+
+    // Both compositions await the same command instance, so parent2's `await` call just waits
+    // for the already-running process to exit instead of restarting it and interrupting parent1
+    final var parent1 = Command.noRequirements(c -> c.await(sharedCommand)).named("Parent 1");
+    final var parent2 = Command.noRequirements(c -> c.await(sharedCommand)).named("Parent 2");
+
+    m_scheduler.schedule(parent1);
+    m_scheduler.run();
+    assertEquals(List.of(parent1, sharedCommand), m_scheduler.getRunningCommands());
+
+    m_scheduler.schedule(parent2);
+    m_scheduler.run();
+    assertEquals(List.of(parent1, sharedCommand, parent2), m_scheduler.getRunningCommands());
+  }
+
+  @Test
   void doesNotRunOnCancelWhenInterruptingOnDeck() {
     var ran = new AtomicBoolean(false);
 
@@ -450,5 +1010,229 @@ class SchedulerCancellationTests extends CommandTestBase {
     m_scheduler.cancel(group);
 
     assertTrue(ran.get(), "onCancel should have run!");
+  }
+
+  @Test
+  void doesNotRunOnExitWhenInterruptingOnDeck() {
+    var ran = new AtomicBoolean(false);
+
+    var mechanism = new DummyMechanism("The mechanism", m_scheduler);
+    var cmd = mechanism.run(Coroutine::yield).whenExited(() -> ran.set(true)).named("cmd");
+    var interrupter = mechanism.run(Coroutine::yield).named("Interrupter");
+    m_scheduler.schedule(cmd);
+    m_scheduler.schedule(interrupter);
+    m_scheduler.run();
+
+    assertFalse(ran.get(), "onExit ran when it shouldn't have!");
+  }
+
+  @Test
+  void doesNotRunOnExitWhenCancelingOnDeck() {
+    var ran = new AtomicBoolean(false);
+
+    var mechanism = new DummyMechanism("The mechanism", m_scheduler);
+    var cmd = mechanism.run(Coroutine::yield).whenExited(() -> ran.set(true)).named("cmd");
+    m_scheduler.schedule(cmd);
+    // canceling before calling .run()
+    m_scheduler.cancel(cmd);
+    m_scheduler.run();
+
+    assertFalse(ran.get(), "onExit ran when it shouldn't have!");
+  }
+
+  @Test
+  void runsOnExitWhenInterruptingCommand() {
+    var ran = new AtomicBoolean(false);
+
+    var mechanism = new DummyMechanism("The mechanism", m_scheduler);
+    var cmd = mechanism.run(Coroutine::park).whenExited(() -> ran.set(true)).named("cmd");
+    var interrupter = mechanism.run(Coroutine::park).named("Interrupter");
+    m_scheduler.schedule(cmd);
+    m_scheduler.run();
+    m_scheduler.schedule(interrupter);
+    m_scheduler.run();
+
+    assertTrue(ran.get(), "onExit should have run!");
+  }
+
+  @Test
+  void runsOnExitWhenCompleting() {
+    var exitRan = new AtomicBoolean(false);
+    var cancelRan = new AtomicBoolean(false);
+
+    var mechanism = new DummyMechanism("The mechanism", m_scheduler);
+    var cmd =
+        mechanism
+            .run(Coroutine::yield)
+            .whenExited(() -> exitRan.set(true))
+            .whenCanceled(() -> cancelRan.set(true))
+            .named("cmd");
+    m_scheduler.schedule(cmd);
+    m_scheduler.run();
+    m_scheduler.run();
+
+    assertFalse(m_scheduler.isScheduledOrRunning(cmd));
+    assertTrue(exitRan.get(), "onExit should have run on natural completion!");
+    assertFalse(cancelRan.get(), "onCancel should not have run on natural completion!");
+  }
+
+  @Test
+  void runsOnExitWhenCanceling() {
+    var ran = new AtomicBoolean(false);
+
+    var mechanism = new DummyMechanism("The mechanism", m_scheduler);
+    var cmd = mechanism.run(Coroutine::yield).whenExited(() -> ran.set(true)).named("cmd");
+    m_scheduler.schedule(cmd);
+    m_scheduler.run();
+    m_scheduler.cancel(cmd);
+
+    assertTrue(ran.get(), "onExit should have run!");
+  }
+
+  @Test
+  void runsOnExitWhenCancelingParent() {
+    var ran = new AtomicBoolean(false);
+
+    var mechanism = new DummyMechanism("The mechanism", m_scheduler);
+    var cmd = mechanism.run(Coroutine::yield).whenExited(() -> ran.set(true)).named("cmd");
+
+    var group = new SequentialGroup("Seq", Collections.singletonList(cmd));
+    m_scheduler.schedule(group);
+    m_scheduler.run();
+    m_scheduler.cancel(group);
+
+    assertTrue(ran.get(), "onExit should have run!");
+  }
+
+  @Test
+  void onExitInvokedDirectlyBeforeOnCancelWhenCanceling() {
+    List<String> invocations = new ArrayList<>();
+
+    var mechanism = new DummyMechanism("The mechanism", m_scheduler);
+    var cmd =
+        mechanism
+            .run(Coroutine::park)
+            .whenExited(() -> invocations.add("onExit"))
+            .whenCanceled(() -> invocations.add("onCancel"))
+            .named("cmd");
+
+    m_scheduler.schedule(cmd);
+    m_scheduler.run();
+    m_scheduler.cancel(cmd);
+
+    assertEquals(List.of("onExit", "onCancel"), invocations);
+  }
+
+  @Test
+  void onExitInvokedDirectlyBeforeOnCancelWhenRequestingCancellation() {
+    List<String> invocations = new ArrayList<>();
+
+    var cmd =
+        Command.noRequirements(Coroutine::requestCancellation)
+            .whenExited(() -> invocations.add("onExit"))
+            .whenCanceled(() -> invocations.add("onCancel"))
+            .named("cmd");
+
+    m_scheduler.schedule(cmd);
+    m_scheduler.run();
+
+    assertEquals(List.of("onExit", "onCancel"), invocations);
+  }
+
+  @Test
+  void onExitInvokedDirectlyBeforeOnCancelWhenInterrupted() {
+    List<String> invocations = new ArrayList<>();
+
+    var mechanism = new DummyMechanism("The mechanism", m_scheduler);
+    var cmd =
+        mechanism
+            .run(Coroutine::park)
+            .whenExited(() -> invocations.add("onExit"))
+            .whenCanceled(() -> invocations.add("onCancel"))
+            .named("cmd");
+    var interrupter = mechanism.run(Coroutine::park).named("Interrupter");
+
+    m_scheduler.schedule(cmd);
+    m_scheduler.run();
+    m_scheduler.schedule(interrupter);
+    m_scheduler.run();
+
+    assertEquals(List.of("onExit", "onCancel"), invocations);
+  }
+
+  @Test
+  void onExitInvokedDirectlyBeforeOnCancelWhenCancelAll() {
+    List<String> invocations = new ArrayList<>();
+
+    var cmd =
+        Command.noRequirements(Coroutine::park)
+            .whenExited(() -> invocations.add("onExit"))
+            .whenCanceled(() -> invocations.add("onCancel"))
+            .named("cmd");
+
+    m_scheduler.schedule(cmd);
+    m_scheduler.run();
+    m_scheduler.cancelAll();
+
+    assertEquals(List.of("onExit", "onCancel"), invocations);
+  }
+
+  @Test
+  void onExitInvokedDirectlyBeforeOnCancelWhenParentCanceled() {
+    List<String> invocations = new ArrayList<>();
+
+    var mechanism = new DummyMechanism("The mechanism", m_scheduler);
+    var cmd =
+        mechanism
+            .run(Coroutine::park)
+            .whenExited(() -> invocations.add("onExit"))
+            .whenCanceled(() -> invocations.add("onCancel"))
+            .named("cmd");
+
+    var group = new SequentialGroup("Seq", Collections.singletonList(cmd));
+    m_scheduler.schedule(group);
+    m_scheduler.run();
+    m_scheduler.cancel(group);
+
+    assertEquals(List.of("onExit", "onCancel"), invocations);
+  }
+
+  @Test
+  void customCommandOnExitInvokedBeforeOnCancel() {
+    List<String> invocations = new ArrayList<>();
+
+    Command customCmd =
+        new Command() {
+          @Override
+          public void run(Coroutine coroutine) {
+            coroutine.park();
+          }
+
+          @Override
+          public void onExit() {
+            invocations.add("onExit");
+          }
+
+          @Override
+          public void onCancel() {
+            invocations.add("onCancel");
+          }
+
+          @Override
+          public String name() {
+            return "Custom";
+          }
+
+          @Override
+          public Set<Mechanism> requirements() {
+            return Set.of();
+          }
+        };
+
+    m_scheduler.schedule(customCmd);
+    m_scheduler.run();
+    m_scheduler.cancel(customCmd);
+
+    assertEquals(List.of("onExit", "onCancel"), invocations);
   }
 }

@@ -5,6 +5,8 @@
 # the WPILib BSD license file in the root directory of this project.
 #
 
+from typing import override
+
 import ntcore
 import wpilib
 import wpimath
@@ -26,16 +28,20 @@ class MyRobot(wpilib.TimedRobot):
         self.velocity_limiter = wpimath.SlewRateLimiter(3)
         self.rot_limiter = wpimath.SlewRateLimiter(3)
 
+    @override
     def autonomous_periodic(self) -> None:
         self.teleop_periodic()
         self.drive.update_odometry()
 
+    @override
     def simulation_periodic(self) -> None:
         self.drive.simulation_periodic()
 
+    @override
     def robot_periodic(self) -> None:
         self.drive.periodic()
 
+    @override
     def teleop_periodic(self) -> None:
         # Get the x velocity. We are inverting this because Xbox controllers return
         # negative values when we push forward.
@@ -50,3 +56,8 @@ class MyRobot(wpilib.TimedRobot):
         rot *= Drivetrain.MAX_ANGULAR_VELOCITY
 
         self.drive.drive(x_velocity, rot)
+
+    @override
+    def disabled_init(self) -> None:
+        # This just makes sure that our simulation code knows that the motor's off.
+        self.drive.stop()

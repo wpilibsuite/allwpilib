@@ -20,9 +20,9 @@ struct wpi::util::Struct<wpi::math::SimpleMotorFeedforward<Distance>> {
   static constexpr std::string_view GetTypeName() {
     return "SimpleMotorFeedforward";
   }
-  static constexpr size_t GetSize() { return 32; }
+  static constexpr size_t GetSize() { return 24; }
   static constexpr std::string_view GetSchema() {
-    return "double ks;double kv;double ka;double dt";
+    return "double ks;double kv;double ka";
   }
 
   static wpi::math::SimpleMotorFeedforward<Distance> Unpack(
@@ -34,14 +34,11 @@ struct wpi::util::Struct<wpi::math::SimpleMotorFeedforward<Distance>> {
     constexpr size_t KS_OFF = 0;
     constexpr size_t KV_OFF = KS_OFF + 8;
     constexpr size_t KA_OFF = KV_OFF + 8;
-    constexpr size_t DT_OFF = KA_OFF + 8;
-    return {
-        wpi::units::volt_t{wpi::util::UnpackStruct<double, KS_OFF>(data)},
-        wpi::units::unit_t<typename BaseFeedforward::kv_unit>{
-            wpi::util::UnpackStruct<double, KV_OFF>(data)},
-        wpi::units::unit_t<typename BaseFeedforward::ka_unit>{
-            wpi::util::UnpackStruct<double, KA_OFF>(data)},
-        wpi::units::second_t{wpi::util::UnpackStruct<double, DT_OFF>(data)}};
+    return {wpi::units::volt_t{wpi::util::UnpackStruct<double, KS_OFF>(data)},
+            wpi::units::unit_t<typename BaseFeedforward::kv_unit>{
+                wpi::util::UnpackStruct<double, KV_OFF>(data)},
+            wpi::units::unit_t<typename BaseFeedforward::ka_unit>{
+                wpi::util::UnpackStruct<double, KA_OFF>(data)}};
   }
 
   static void Pack(std::span<uint8_t> data,
@@ -53,7 +50,6 @@ struct wpi::util::Struct<wpi::math::SimpleMotorFeedforward<Distance>> {
     constexpr size_t KS_OFF = 0;
     constexpr size_t KV_OFF = KS_OFF + 8;
     constexpr size_t KA_OFF = KV_OFF + 8;
-    constexpr size_t DT_OFF = KA_OFF + 8;
     wpi::util::PackStruct<KS_OFF>(data, value.GetKs().value());
     wpi::util::PackStruct<KV_OFF>(
         data,
@@ -63,8 +59,6 @@ struct wpi::util::Struct<wpi::math::SimpleMotorFeedforward<Distance>> {
         data,
         wpi::units::unit_t<typename BaseFeedforward::ka_unit>{value.GetKa()}
             .value());
-    wpi::util::PackStruct<DT_OFF>(data,
-                                  wpi::units::second_t{value.GetDt()}.value());
   }
 };
 

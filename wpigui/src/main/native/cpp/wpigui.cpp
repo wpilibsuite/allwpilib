@@ -8,13 +8,12 @@
 
 #include <algorithm>
 #include <cctype>
-#include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <string>
-#include <thread>
 #include <utility>
 
 #define SDL_MAIN_HANDLED
@@ -43,6 +42,12 @@
 
 using namespace wpi::gui;
 
+#ifdef __APPLE__
+namespace wpi::gui {
+void ConfigureMetalSwapchain(SDL_Window* window);
+}  // namespace wpi::gui
+#endif
+
 namespace wpi {
 
 Context* gui::gContext;
@@ -55,11 +60,19 @@ struct RendererContext {
   uint32_t textureTransferBufferSize = 0;
   SDL_Renderer* sdlRenderer = nullptr;
   RendererBackend backend = RendererBackend::NONE;
+  SDL_GPUPresentMode presentMode = SDL_GPU_PRESENTMODE_VSYNC;
   bool gpuWindowClaimed = false;
   bool imguiRendererInitialized = false;
 };
 
 RendererContext gRendererContext;
+
+struct GPUFrame {
+  SDL_GPUCommandBuffer* commandBuffer = nullptr;
+  SDL_GPUTexture* swapchainTexture = nullptr;
+  uint32_t swapchainWidth = 0;
+  uint32_t swapchainHeight = 0;
+};
 
 constexpr const char* WPIGUI_FORCE_RENDERER_ENV = "WPIGUI_FORCE_RENDERER";
 constexpr const char* WPIGUI_SDL_GPU_DEBUG_ENV = "WPIGUI_SDL_GPU_DEBUG";
@@ -170,6 +183,25 @@ static void Update2DRendererVSync() {
 static void SetFPSInternal(int fps) {
   gContext->fps = fps;
   Update2DRendererVSync();
+}
+
+static double GetFrameRateLimit() {
+  if (gContext->fps != 0 || gRendererContext.backend != RendererBackend::GPU ||
+      gRendererContext.presentMode != SDL_GPU_PRESENTMODE_MAILBOX) {
+    return gContext->fps;
+  }
+
+  // Mailbox can render faster than the display refreshes. Query each frame to
+  // follow changes to the window's display and its refresh rate.
+  SDL_DisplayID display = SDL_GetDisplayForWindow(gContext->window);
+  const SDL_DisplayMode* mode =
+      display ? SDL_GetCurrentDisplayMode(display) : nullptr;
+  if (mode && mode->refresh_rate > 0.0f && std::isfinite(mode->refresh_rate)) {
+    // Leave some headroom for timer jitter when pacing independently of vblank.
+    return mode->refresh_rate * 1.05;
+  }
+
+  return 60.0 * 1.05;  // fallback
 }
 
 static SDL_GPUTextureFormat SDLGPUTextureFormat(PixelFormat format) {
@@ -484,6 +516,12 @@ static bool TryInitGPURenderer() {
     return false;
   }
 
+  // Try to limit queued frames to reduce input-to-display latency.
+  if (!SDL_SetGPUAllowedFramesInFlight(gContext->gpuDevice, 1)) {
+    std::fprintf(stderr, "SDL_SetGPUAllowedFramesInFlight failed: %s\n",
+                 SDL_GetError());
+  }
+
   if (!SDL_ClaimWindowForGPUDevice(gContext->gpuDevice, gContext->window)) {
     std::fprintf(stderr, "SDL_ClaimWindowForGPUDevice failed: %s\n",
                  SDL_GetError());
@@ -491,9 +529,30 @@ static bool TryInitGPURenderer() {
     return false;
   }
   gRendererContext.gpuWindowClaimed = true;
-  SDL_SetGPUSwapchainParameters(gContext->gpuDevice, gContext->window,
-                                SDL_GPU_SWAPCHAINCOMPOSITION_SDR,
-                                SDL_GPU_PRESENTMODE_VSYNC);
+
+  // Mailbox presents the newest frame without queuing older frames for display.
+  // Claiming the window already creates an SDR VSync swapchain.
+  SDL_GPUPresentMode presentMode = SDL_GPU_PRESENTMODE_VSYNC;
+  if (SDL_WindowSupportsGPUPresentMode(gContext->gpuDevice, gContext->window,
+                                       SDL_GPU_PRESENTMODE_MAILBOX)) {
+    if (SDL_SetGPUSwapchainParameters(gContext->gpuDevice, gContext->window,
+                                      SDL_GPU_SWAPCHAINCOMPOSITION_SDR,
+                                      SDL_GPU_PRESENTMODE_MAILBOX)) {
+      presentMode = SDL_GPU_PRESENTMODE_MAILBOX;
+    } else if (!SDL_SetGPUSwapchainParameters(gContext->gpuDevice,
+                                              gContext->window,
+                                              SDL_GPU_SWAPCHAINCOMPOSITION_SDR,
+                                              SDL_GPU_PRESENTMODE_VSYNC)) {
+      std::fprintf(stderr, "SDL_SetGPUSwapchainParameters failed: %s\n",
+                   SDL_GetError());
+      ShutdownGPURenderer();
+      return false;
+    }
+  }
+
+#ifdef __APPLE__
+  ConfigureMetalSwapchain(gContext->window);
+#endif
 
   if (!ImGui_ImplSDL3_InitForSDLGPU(gContext->window)) {
     ShutdownGPURenderer();
@@ -506,7 +565,7 @@ static bool TryInitGPURenderer() {
       SDL_GetGPUSwapchainTextureFormat(gContext->gpuDevice, gContext->window);
   initInfo.MSAASamples = SDL_GPU_SAMPLECOUNT_1;
   initInfo.SwapchainComposition = SDL_GPU_SWAPCHAINCOMPOSITION_SDR;
-  initInfo.PresentMode = SDL_GPU_PRESENTMODE_VSYNC;
+  initInfo.PresentMode = presentMode;
   if (!ImGui_ImplSDLGPU3_Init(&initInfo)) {
     ImGui_ImplSDL3_Shutdown();
     ShutdownGPURenderer();
@@ -514,6 +573,7 @@ static bool TryInitGPURenderer() {
   }
 
   gRendererContext.imguiRendererInitialized = true;
+  gRendererContext.presentMode = presentMode;
   gRendererContext.backend = RendererBackend::GPU;
   return true;
 }
@@ -587,35 +647,38 @@ static void BuildImGuiFrame() {
   ImGui::Render();
 }
 
-static void RenderGPUFrame(ImDrawData* drawData) {
-  bool isMinimized =
-      drawData->DisplaySize.x <= 0.0f || drawData->DisplaySize.y <= 0.0f;
-  if (isMinimized) {
+static GPUFrame AcquireGPUFrame() {
+  GPUFrame frame;
+  frame.commandBuffer = SDL_AcquireGPUCommandBuffer(gContext->gpuDevice);
+  if (!frame.commandBuffer) {
+    return frame;
+  }
+
+  if (!SDL_WaitAndAcquireGPUSwapchainTexture(
+          frame.commandBuffer, gContext->window, &frame.swapchainTexture,
+          &frame.swapchainWidth, &frame.swapchainHeight)) {
+    SDL_CancelGPUCommandBuffer(frame.commandBuffer);
+    return {};
+  }
+  return frame;
+}
+
+static void RenderGPUFrame(ImDrawData* drawData, const GPUFrame& frame) {
+  if (!frame.commandBuffer) {
     return;
   }
 
-  SDL_GPUCommandBuffer* commandBuffer =
-      SDL_AcquireGPUCommandBuffer(gContext->gpuDevice);
-  if (!commandBuffer) {
-    return;
-  }
-
-  SDL_GPUTexture* swapchainTexture = nullptr;
-  uint32_t swapchainWidth = 0;
-  uint32_t swapchainHeight = 0;
-  if (!SDL_WaitAndAcquireGPUSwapchainTexture(commandBuffer, gContext->window,
-                                             &swapchainTexture, &swapchainWidth,
-                                             &swapchainHeight)) {
-    SDL_CancelGPUCommandBuffer(commandBuffer);
-    return;
-  }
-
-  if (swapchainTexture) {
-    UpdateFramebufferScale(drawData, swapchainWidth, swapchainHeight);
-    ImGui_ImplSDLGPU3_PrepareDrawData(drawData, commandBuffer);
+  // Acquired images must be submitted even if event processing minimized the
+  // window. A null drawData clears and presents the image without drawing UI.
+  if (frame.swapchainTexture) {
+    if (drawData) {
+      UpdateFramebufferScale(drawData, frame.swapchainWidth,
+                             frame.swapchainHeight);
+      ImGui_ImplSDLGPU3_PrepareDrawData(drawData, frame.commandBuffer);
+    }
 
     SDL_GPUColorTargetInfo targetInfo = {};
-    targetInfo.texture = swapchainTexture;
+    targetInfo.texture = frame.swapchainTexture;
     targetInfo.clear_color =
         SDL_FColor{gContext->clearColor.x, gContext->clearColor.y,
                    gContext->clearColor.z, gContext->clearColor.w};
@@ -625,20 +688,33 @@ static void RenderGPUFrame(ImDrawData* drawData) {
     targetInfo.layer_or_depth_plane = 0;
     targetInfo.cycle = false;
     SDL_GPURenderPass* renderPass =
-        SDL_BeginGPURenderPass(commandBuffer, &targetInfo, 1, nullptr);
+        SDL_BeginGPURenderPass(frame.commandBuffer, &targetInfo, 1, nullptr);
 
-    ImGui_ImplSDLGPU3_RenderDrawData(drawData, commandBuffer, renderPass);
+    if (drawData) {
+      ImGui_ImplSDLGPU3_RenderDrawData(drawData, frame.commandBuffer,
+                                       renderPass);
+    }
 
     SDL_EndGPURenderPass(renderPass);
   }
 
   ImGuiIO& io = ImGui::GetIO();
-  if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
+  if (drawData && (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable)) {
     ImGui::UpdatePlatformWindows();
     ImGui::RenderPlatformWindowsDefault();
   }
 
-  SDL_SubmitGPUCommandBuffer(commandBuffer);
+  for (auto&& execute : gContext->preSwapExecutors) {
+    if (execute) {
+      execute();
+    }
+  }
+  SDL_SubmitGPUCommandBuffer(frame.commandBuffer);
+  for (auto&& execute : gContext->postSwapExecutors) {
+    if (execute) {
+      execute();
+    }
+  }
 }
 
 static void Render2DFrame(ImDrawData* drawData) {
@@ -651,7 +727,17 @@ static void Render2DFrame(ImDrawData* drawData) {
                               gContext->clearColor.z, gContext->clearColor.w);
   SDL_RenderClear(gRendererContext.sdlRenderer);
   ImGui_ImplSDLRenderer3_RenderDrawData(drawData, gRendererContext.sdlRenderer);
+  for (auto&& execute : gContext->preSwapExecutors) {
+    if (execute) {
+      execute();
+    }
+  }
   SDL_RenderPresent(gRendererContext.sdlRenderer);
+  for (auto&& execute : gContext->postSwapExecutors) {
+    if (execute) {
+      execute();
+    }
+  }
 }
 
 static bool InitRenderer(SDL_WindowFlags windowFlags,
@@ -681,21 +767,23 @@ static bool InitRenderer(SDL_WindowFlags windowFlags,
   return true;
 }
 
-static void RenderFrame(bool skipRender) {
+static void RenderFrame(bool skipRender, const GPUFrame& gpuFrame) {
   NewRendererFrame();
   BuildImGuiFrame();
 
-  if (skipRender) {
-    return;
-  }
-
   ImDrawData* drawData = ImGui::GetDrawData();
+  if (skipRender || drawData->DisplaySize.x <= 0.0f ||
+      drawData->DisplaySize.y <= 0.0f) {
+    drawData = nullptr;
+  }
   switch (gRendererContext.backend) {
     case RendererBackend::GPU:
-      RenderGPUFrame(drawData);
+      RenderGPUFrame(drawData, gpuFrame);
       break;
     case RendererBackend::SDL_RENDERER:
-      Render2DFrame(drawData);
+      if (drawData) {
+        Render2DFrame(drawData);
+      }
       break;
     default:
       break;
@@ -907,20 +995,30 @@ static void LoadDefaultFont() {
 }
 
 static void UpdateFontScale() {
-  // Scale based on OS window content scaling
+  // Content scale only. ImGui lays out in points and applies the window's
+  // pixel density itself through DisplayFramebufferScale, so folding the
+  // density in here as well would scale fonts twice.
   float windowScale = 1.0;
   if (gContext->window) {
-    windowScale = SDL_GetWindowDisplayScale(gContext->window);
+    windowScale =
+        SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(gContext->window));
     if (windowScale <= 0.0f) {
       windowScale = 1.0f;
     }
   }
-  float fontScale = gContext->userScale / 100.0 * windowScale;
-  if (fontScale < 0.5) {
-    fontScale = 0.5;
+  float uiScale = gContext->userScale / 100.0 * windowScale;
+  if (uiScale < 0.5) {
+    uiScale = 0.5;
   }
-  ImGui::GetStyle().FontSizeBase = 11;
-  ImGui::GetStyle().FontScaleDpi = fontScale;
+  ImGui::GetStyle().FontSizeBase = 13;
+  ImGui::GetStyle().FontScaleDpi = uiScale;
+
+  // ImGui never scales style metrics itself, so rebuild them on a zoom
+  // change; otherwise the text grows inside boxes that stay put.
+  if (uiScale != gContext->styleScale) {
+    gContext->styleScale = uiScale;
+    SetStyle(static_cast<Style>(gContext->style));
+  }
 }
 
 static void ShutdownGuiSystem(bool deleteSettingsFile) {
@@ -1070,9 +1168,9 @@ bool gui::Initialize(const char* title, int width, int height,
   if (!gContext->loadedWidthHeight) {
     // force user scale if window scale is smaller
     if (windowScale <= 0.5) {
-      gContext->userScale = 0;
+      gContext->userScale = 50;
     } else if (windowScale <= 0.75) {
-      gContext->userScale = 1;
+      gContext->userScale = 75;
     }
     if (windowScale != 1.0) {
       for (auto&& func : gContext->windowScalers) {
@@ -1311,12 +1409,22 @@ static void ProcessImGuiSDLEvent(const SDL_Event& event) {
 void gui::Main() {
   // Main loop
   double previousStartTime = 0.0;
+  double nextFrameTime = 0.0;
+  double previousFps = 0.0;
   while (!gContext->exit) {
     double startTime = GetTime();
     double framePeriod = previousStartTime > 0.0
                              ? startTime - previousStartTime
                              : 1.0 / FALLBACK_MOUSE_MOTION_WHEEL_FPS;
     previousStartTime = startTime;
+
+    // Acquire before polling: Vulkan can block on image availability even
+    // after SDL_WaitForGPUSwapchain() has finished waiting for GPU fences.
+    GPUFrame gpuFrame;
+    if (gRendererContext.backend == RendererBackend::GPU &&
+        (SDL_GetWindowFlags(gContext->window) & SDL_WINDOW_MINIMIZED) == 0) {
+      gpuFrame = AcquireGPUFrame();
+    }
 
     // Poll and handle events (inputs, window resize, etc.)
     SDL_Event event;
@@ -1346,7 +1454,7 @@ void gui::Main() {
 
     gContext->isRendering = true;
     UpdateFontScale();
-    RenderFrame(windowMinimized);
+    RenderFrame(windowMinimized, gpuFrame);
     gContext->isRendering = false;
 
     auto& io = ImGui::GetIO();
@@ -1360,14 +1468,27 @@ void gui::Main() {
     }
 
     if (windowMinimized) {
+      previousFps = 0.0;
       SDL_Delay(10);
-    } else if (gContext->fps != 0) {
-      // if FPS limiting, sleep until next frame time
-      double sleepTime = (1.0 / gContext->fps) - (GetTime() - startTime);
-      if (sleepTime > 1e-6) {
-        std::this_thread::sleep_for(
-            std::chrono::microseconds(static_cast<int64_t>(sleepTime * 1e6)));
+    } else if (double fps = GetFrameRateLimit(); fps > 0.0) {
+      if (fps != previousFps) {
+        nextFrameTime = startTime;
+        previousFps = fps;
       }
+      // Advance the deadline so sleep overshoot doesn't accumulate.
+      nextFrameTime += 1.0 / fps;
+      double now = GetTime();
+      if (nextFrameTime < now) {
+        // Drop overdue deadlines to avoid a burst of catch-up frames.
+        nextFrameTime = now;
+      }
+      // Sleep before the next frame's acquisition and input polling.
+      double sleepTime = nextFrameTime - now;
+      if (sleepTime > 1e-6) {
+        SDL_DelayPrecise(static_cast<Uint64>(sleepTime * SDL_NS_PER_SECOND));
+      }
+    } else {
+      previousFps = 0.0;
     }
   }
 
@@ -1494,6 +1615,18 @@ void gui::AddEarlyExecute(std::function<void()> execute) {
 void gui::AddLateExecute(std::function<void()> execute) {
   if (execute) {
     gContext->lateExecutors.emplace_back(std::move(execute));
+  }
+}
+
+void gui::AddPreSwap(std::function<void()> execute) {
+  if (execute) {
+    gContext->preSwapExecutors.emplace_back(std::move(execute));
+  }
+}
+
+void gui::AddPostSwap(std::function<void()> execute) {
+  if (execute) {
+    gContext->postSwapExecutors.emplace_back(std::move(execute));
   }
 }
 
@@ -1763,13 +1896,13 @@ static void ApplyCommonStyle(Style selectedStyle) {
   colors[ImGuiCol_NavWindowingHighlight] = palette.accentStrong;
   colors[ImGuiCol_NavWindowingDimBg] = withAlpha(palette.canvas, 0.55f);
   colors[ImGuiCol_ModalWindowDimBg] = withAlpha(palette.canvas, 0.55f);
-  style.WindowPadding = ImVec2(14.0f, 12.0f);
-  style.FramePadding = ImVec2(9.0f, 6.0f);
-  style.CellPadding = ImVec2(10.0f, 7.0f);
-  style.ItemSpacing = ImVec2(10.0f, 8.0f);
-  style.ItemInnerSpacing = ImVec2(8.0f, 6.0f);
+  style.WindowPadding = ImVec2(8.0f, 7.0f);
+  style.FramePadding = ImVec2(6.0f, 4.0f);
+  style.CellPadding = ImVec2(6.0f, 4.0f);
+  style.ItemSpacing = ImVec2(6.0f, 5.0f);
+  style.ItemInnerSpacing = ImVec2(5.0f, 4.0f);
   style.TouchExtraPadding = ImVec2(1.0f, 1.0f);
-  style.IndentSpacing = 24.0f;
+  style.IndentSpacing = 16.0f;
   style.ScrollbarSize = 14.0f;
   style.GrabMinSize = 13.0f;
   style.WindowBorderSize = 1.0f;
@@ -1828,10 +1961,18 @@ static void ApplyCommonStyle(Style selectedStyle) {
   plotStyle.Colors[ImPlotCol_AxisBgActive] = withAlpha(palette.accent, 0.55f);
   plotStyle.Colors[ImPlotCol_Selection] = withAlpha(palette.accent, 0.45f);
   plotStyle.Colors[ImPlotCol_Crosshairs] = palette.accentStrong;
+  plotStyle.PlotDefaultSize = ImVec2(400.0f, 300.0f);
+  plotStyle.PlotMinSize = ImVec2(200.0f, 150.0f);
   plotStyle.PlotBorderSize = 1.0f;
   plotStyle.MinorAlpha = 0.18f;
   plotStyle.MajorTickLen = ImVec2(6.0f, 6.0f);
   plotStyle.MinorTickLen = ImVec2(3.0f, 3.0f);
+  plotStyle.MajorTickSize = ImVec2(1.0f, 1.0f);
+  plotStyle.MinorTickSize = ImVec2(1.0f, 1.0f);
+  plotStyle.MajorGridSize = ImVec2(1.0f, 1.0f);
+  plotStyle.MinorGridSize = ImVec2(1.0f, 1.0f);
+  plotStyle.DigitalPadding = 20.0f;
+  plotStyle.DigitalSpacing = 4.0f;
   plotStyle.PlotPadding = ImVec2(12.0f, 12.0f);
   plotStyle.LabelPadding = ImVec2(8.0f, 6.0f);
   plotStyle.LegendPadding = ImVec2(10.0f, 10.0f);
@@ -1844,11 +1985,91 @@ static void ApplyCommonStyle(Style selectedStyle) {
   gContext->clearColor = palette.canvas;
 }
 
+static void ScaleStyle(float scale) {
+  ImGuiStyle& style = ImGui::GetStyle();
+  const ImGuiStyle& unscaled = *gContext->unscaledStyle;
+  style.ScaleAllSizes(scale);
+
+  // ScaleAllSizes truncates, so a metric of 1 rounds away to nothing below
+  // 100%. Keep the ones that were non-zero non-zero.
+  auto keepHairline = [](float scaled, float base) {
+    return (base > 0.0f && scaled < 1.0f) ? 1.0f : scaled;
+  };
+  style.WindowBorderSize =
+      keepHairline(style.WindowBorderSize, unscaled.WindowBorderSize);
+  style.ChildBorderSize =
+      keepHairline(style.ChildBorderSize, unscaled.ChildBorderSize);
+  style.PopupBorderSize =
+      keepHairline(style.PopupBorderSize, unscaled.PopupBorderSize);
+  style.FrameBorderSize =
+      keepHairline(style.FrameBorderSize, unscaled.FrameBorderSize);
+  style.TabBorderSize =
+      keepHairline(style.TabBorderSize, unscaled.TabBorderSize);
+  style.TabBarBorderSize =
+      keepHairline(style.TabBarBorderSize, unscaled.TabBarBorderSize);
+  style.SeparatorSize =
+      keepHairline(style.SeparatorSize, unscaled.SeparatorSize);
+  style.TreeLinesSize =
+      keepHairline(style.TreeLinesSize, unscaled.TreeLinesSize);
+  // Zero would draw no software cursor, and ImGui also multiplies the
+  // tooltip offset by it.
+  style.MouseCursorScale =
+      keepHairline(style.MouseCursorScale, unscaled.MouseCursorScale);
+
+  // ImPlot has no ScaleAllSizes of its own, and ApplyCommonStyle rewrites
+  // every one of these from constants on the call above, so the values read
+  // here are unscaled and scaling them cannot compound.
+  ImPlotStyle& plotStyle = ImPlot::GetStyle();
+  const ImPlotStyle plotBase = plotStyle;
+  auto keepHairlineVec = [&keepHairline](ImVec2 scaled, ImVec2 base) {
+    return ImVec2{keepHairline(scaled.x, base.x),
+                  keepHairline(scaled.y, base.y)};
+  };
+  plotStyle.PlotBorderSize = keepHairline(
+      ImTrunc(plotStyle.PlotBorderSize * scale), plotBase.PlotBorderSize);
+  plotStyle.MajorTickSize = keepHairlineVec(
+      ImTrunc(plotStyle.MajorTickSize * scale), plotBase.MajorTickSize);
+  plotStyle.MinorTickSize = keepHairlineVec(
+      ImTrunc(plotStyle.MinorTickSize * scale), plotBase.MinorTickSize);
+  plotStyle.MajorGridSize = keepHairlineVec(
+      ImTrunc(plotStyle.MajorGridSize * scale), plotBase.MajorGridSize);
+  plotStyle.MinorGridSize = keepHairlineVec(
+      ImTrunc(plotStyle.MinorGridSize * scale), plotBase.MinorGridSize);
+  plotStyle.PlotDefaultSize = ImTrunc(plotStyle.PlotDefaultSize * scale);
+  plotStyle.PlotMinSize = ImTrunc(plotStyle.PlotMinSize * scale);
+  plotStyle.DigitalPadding = ImTrunc(plotStyle.DigitalPadding * scale);
+  plotStyle.DigitalSpacing = ImTrunc(plotStyle.DigitalSpacing * scale);
+  plotStyle.MajorTickLen = ImTrunc(plotStyle.MajorTickLen * scale);
+  plotStyle.MinorTickLen = ImTrunc(plotStyle.MinorTickLen * scale);
+  plotStyle.PlotPadding = ImTrunc(plotStyle.PlotPadding * scale);
+  plotStyle.LabelPadding = ImTrunc(plotStyle.LabelPadding * scale);
+  plotStyle.LegendPadding = ImTrunc(plotStyle.LegendPadding * scale);
+  plotStyle.LegendInnerPadding = ImTrunc(plotStyle.LegendInnerPadding * scale);
+  plotStyle.LegendSpacing = ImTrunc(plotStyle.LegendSpacing * scale);
+  plotStyle.MousePosPadding = ImTrunc(plotStyle.MousePosPadding * scale);
+  plotStyle.AnnotationPadding = ImTrunc(plotStyle.AnnotationPadding * scale);
+}
+
 void gui::SetStyle(Style style) {
   gContext->style = static_cast<int>(style);
   if (!ImGui::GetCurrentContext()) {
     return;
   }
+  // From the unscaled baseline each time: ScaleAllSizes multiplies in place,
+  // and ApplyCommonStyle rewrites only some of what it scales, so the rest
+  // would compound across zoom changes. The font fields belong to
+  // UpdateFontScale, which runs before this.
+  ImGuiStyle& current = ImGui::GetStyle();
+  const float fontSizeBase = current.FontSizeBase;
+  const float fontScaleMain = current.FontScaleMain;
+  const float fontScaleDpi = current.FontScaleDpi;
+  if (gContext->unscaledStyle) {
+    current = *gContext->unscaledStyle;
+  }
+  current.FontSizeBase = fontSizeBase;
+  current.FontScaleMain = fontScaleMain;
+  current.FontScaleDpi = fontScaleDpi;
+
   switch (style) {
     case Style::CLASSIC:
       ImGui::StyleColorsClassic();
@@ -1868,6 +2089,11 @@ void gui::SetStyle(Style style) {
       break;
   }
   ApplyCommonStyle(style);
+
+  // Captured before scaling, so the next call rebuilds from it. Anything the
+  // application set on the style rides along rather than being reset.
+  gContext->unscaledStyle = current;
+  ScaleStyle(gContext->styleScale);
 }
 
 void gui::SetFPS(int fps) {
@@ -1907,6 +2133,19 @@ void gui::EmitRendererInfo() {
       const char* rendererName = SDL_GetGPUDeviceDriver(gContext->gpuDevice);
       ImGui::Text("Renderer: 3D (%s)",
                   rendererName && *rendererName ? rendererName : "unknown");
+      const char* presentModeName = "unknown";
+      switch (gRendererContext.presentMode) {
+        case SDL_GPU_PRESENTMODE_VSYNC:
+          presentModeName = "VSync";
+          break;
+        case SDL_GPU_PRESENTMODE_IMMEDIATE:
+          presentModeName = "Immediate";
+          break;
+        case SDL_GPU_PRESENTMODE_MAILBOX:
+          presentModeName = "Mailbox";
+          break;
+      }
+      ImGui::Text("Presentation mode: %s", presentModeName);
       break;
     }
     case RendererBackend::SDL_RENDERER: {

@@ -20,9 +20,9 @@
 
 TEST_CASE("StateSpaceSimTest FlywheelSim", "[wpilibc][simulation]") {
   const wpi::math::LinearSystem<1, 1, 1> plant =
-      wpi::math::Models::FlywheelFromSysId(0.02_V / 1_rad_per_s,
-                                           0.01_V / 1_rad_per_s_sq);
-  wpi::sim::FlywheelSim sim{plant, wpi::math::DCMotor::NEO(2)};
+      wpi::math::Models::AngularVelocityFromSysId(0.02_V / 1_rad_per_s,
+                                                  0.01_V / 1_rad_per_s_sq);
+  wpi::sim::FlywheelSim sim{plant, wpi::math::DCMotor::Neo(2)};
   wpi::math::PIDController controller{0.2, 0.0, 0.0};
   wpi::math::SimpleMotorFeedforward<wpi::units::radian> feedforward{
       0_V, 0.02_V / 1_rad_per_s, 0.01_V / 1_rad_per_s_sq};
@@ -41,7 +41,7 @@ TEST_CASE("StateSpaceSimTest FlywheelSim", "[wpilibc][simulation]") {
 
     // Then, SimulationPeriodic runs
     wpi::sim::RoboRioSim::SetVInVoltage(
-        wpi::sim::BatterySim::Calculate({sim.GetCurrentDraw()}));
+        wpi::sim::BatterySim::Calculate({sim.GetSupplyCurrent()}));
     sim.SetInput(wpi::math::Vectord<1>{
         motor.GetThrottle() * wpi::RobotController::GetInputVoltage()});
     sim.Update(20_ms);

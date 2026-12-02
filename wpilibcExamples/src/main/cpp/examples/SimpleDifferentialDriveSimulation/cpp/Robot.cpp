@@ -2,27 +2,64 @@
 // Open Source Software; you can modify and/or share it under the terms of
 // the WPILib BSD license file in the root directory of this project.
 
+#include <vector>
+
 #include "Drivetrain.hpp"
 #include "wpi/driverstation/Gamepad.hpp"
 #include "wpi/framework/TimedRobot.hpp"
 #include "wpi/math/controller/LTVUnicycleController.hpp"
 #include "wpi/math/filter/SlewRateLimiter.hpp"
-#include "wpi/math/trajectory/DrivetrainSplineTrajectoryGenerator.hpp"
+#include "wpi/math/geometry/Pose2d.hpp"
+#include "wpi/math/kinematics/ChassisAccelerations.hpp"
+#include "wpi/math/kinematics/ChassisVelocities.hpp"
+#include "wpi/math/trajectory/HolonomicSample.hpp"
+#include "wpi/math/trajectory/HolonomicTrajectory.hpp"
 #include "wpi/system/Timer.hpp"
+#include "wpi/units/acceleration.hpp"
+#include "wpi/units/angle.hpp"
+#include "wpi/units/angular_acceleration.hpp"
+#include "wpi/units/angular_velocity.hpp"
+#include "wpi/units/dimensionless.hpp"
+#include "wpi/units/length.hpp"
+#include "wpi/units/time.hpp"
+#include "wpi/units/velocity.hpp"
 
 class Robot : public wpi::TimedRobot {
  public:
   Robot()
-      : trajectory(wpi::math::DrivetrainSplineTrajectoryGenerator::Generate(
-            wpi::math::Pose2d{2_m, 2_m, 0_rad}, {},
-            wpi::math::Pose2d{6_m, 4_m, 0_rad},
-            wpi::math::TrajectoryConfig(2_mps, 2_mps_sq))) {}
+      // Stand-in for a pre-generated path. Replace this with a call to a
+      // trajectory generator. Field poses use field center as the origin,
+      // with zero heading toward the blue wall.
+      : trajectory{wpi::math::HolonomicTrajectory{
+            std::vector<wpi::math::HolonomicSample>{
+                wpi::math::HolonomicSample{
+                    0_s, wpi::math::Pose2d{0_m, 0_m, 0_rad},
+                    wpi::math::ChassisVelocities{0_mps, 0_mps, 0_rad_per_s},
+                    wpi::math::ChassisAccelerations{2_mps_sq, 0_mps_sq,
+                                                    0_rad_per_s_sq}},
+                wpi::math::HolonomicSample{
+                    1_s, wpi::math::Pose2d{1_m, 0_m, 0_rad},
+                    wpi::math::ChassisVelocities{2_mps, 0_mps, 0_rad_per_s},
+                    wpi::math::ChassisAccelerations{0_mps_sq, 0_mps_sq,
+                                                    0_rad_per_s_sq}},
+                wpi::math::HolonomicSample{
+                    2_s, wpi::math::Pose2d{3_m, 0_m, 0_rad},
+                    wpi::math::ChassisVelocities{2_mps, 0_mps, 0_rad_per_s},
+                    wpi::math::ChassisAccelerations{-2_mps_sq, 0_mps_sq,
+                                                    0_rad_per_s_sq}},
+                wpi::math::HolonomicSample{
+                    3_s, wpi::math::Pose2d{4_m, 0_m, 0_rad},
+                    wpi::math::ChassisVelocities{0_mps, 0_mps, 0_rad_per_s},
+                    wpi::math::ChassisAccelerations{0_mps_sq, 0_mps_sq,
+                                                    0_rad_per_s_sq}}}}} {
+    feedback.SetTolerance(wpi::math::Pose2d{0.1_m, 0.1_m, 5_deg});
+  }
 
   void RobotPeriodic() override { drive.Periodic(); }
 
-  void AutonomousInit() override {
+  void AutonomousStart() override {
     timer.Restart();
-    drive.ResetOdometry(trajectory.InitialPose());
+    drive.ResetOdometry(trajectory.Start().pose);
   }
 
   void AutonomousPeriodic() override {
@@ -50,6 +87,11 @@ class Robot : public wpi::TimedRobot {
 
   void SimulationPeriodic() override { drive.SimulationPeriodic(); }
 
+  void DisabledStart() override {
+    // This just makes sure that our simulation code knows that the motor's off.
+    drive.Stop();
+  }
+
  private:
   wpi::Gamepad controller{0};
 
@@ -59,7 +101,7 @@ class Robot : public wpi::TimedRobot {
   wpi::math::SlewRateLimiter<wpi::units::scalar> rotLimiter{3 / 1_s};
 
   Drivetrain drive;
-  wpi::math::DrivetrainSplineTrajectory trajectory;
+  wpi::math::HolonomicTrajectory trajectory;
   wpi::math::LTVUnicycleController feedback{20_ms};
   wpi::Timer timer;
 };
