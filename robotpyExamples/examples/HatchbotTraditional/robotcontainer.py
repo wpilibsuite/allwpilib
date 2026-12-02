@@ -71,7 +71,7 @@ class RobotContainer:
             DefaultDrive(
                 self.drive,
                 lambda: -self.driver_controller.get_left_y(),
-                lambda: self.driver_controller.get_right_x(),
+                lambda: -self.driver_controller.get_right_x(),
             )
         )
 
