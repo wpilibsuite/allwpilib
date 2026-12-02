@@ -75,8 +75,6 @@ scan_headers_ignore = [
 
     "wpi/hardware/motor/MotorControllerGroup.hpp", # wrapped separately
 
-    "wpi/smartdashboard/ListenerExecutor.hpp",    # internal detail
-
     # Internals
     "rpy/ControlWord.h",
 ]

@@ -79,19 +79,19 @@ public class DriveMechanism implements Mechanism, TelemetryLoggable {
           if (distance >= 0) {
             // drive forward
             while (getAverageEncoderDistance() < distance) {
-              drive.tankDrive(speed, 0);
+              drive.arcadeDrive(speed, 0);
               coroutine.yield();
             }
           } else {
             // drive backward
             while (getAverageEncoderDistance() > distance) {
-              drive.tankDrive(-speed, 0);
+              drive.arcadeDrive(-speed, 0);
               coroutine.yield();
             }
           }
 
           // Finally, stop
-          drive.tankDrive(0, 0);
+          drive.arcadeDrive(0, 0);
         })
         .named("Drive Distance[" + distance + "@" + speed + "]");
   }
