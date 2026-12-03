@@ -203,12 +203,11 @@ public class MecanumDrive extends RobotDriveBase implements TelemetryLoggable {
   /**
    * Drive method for Mecanum platform.
    *
-   * <p>Angles are measured counterclockwise from straight ahead. The velocity at which the robot
-   * drives (translation) is independent of its angle or rotation rate.
+   * <p>Angles are measured counterclockwise from the positive X axis. The robot's velocity is
+   * independent of its angle or rotation rate.
    *
    * @param magnitude The robot's velocity at a given angle [-1.0..1.0]. Forward is positive.
-   * @param angle The angle around the Z axis at which the robot drives, measured
-   *     counterclockwise from the robot's forward direction.
+   * @param angle The angle around the Z axis at which the robot drives.
    * @param zRotation The robot's rotation rate around the Z axis [-1.0..1.0]. Counterclockwise is
    *     positive.
    */
