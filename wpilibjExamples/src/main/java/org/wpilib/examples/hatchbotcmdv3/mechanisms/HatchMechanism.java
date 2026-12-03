@@ -42,12 +42,7 @@ public class HatchMechanism implements Mechanism, TelemetryLoggable {
   /** Releases the hatch. */
   public Command releaseHatchCommand() {
     // implicitly require `this`
-    return this.run(
-            coroutine -> {
-              hatchSolenoid.set(REVERSE);
-              coroutine.park();
-            })
-        .named("Release Hatch");
+    return this.run(coroutine -> hatchSolenoid.set(REVERSE)).named("Release Hatch");
   }
 
   @Override

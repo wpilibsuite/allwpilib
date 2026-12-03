@@ -232,34 +232,46 @@ public class DifferentialDrivetrainSim {
   }
 
   /**
-   * Get the current draw of the left side of the drivetrain.
+   * Returns the current drawn by the left side drivetrain motors from their motor controllers. A
+   * positive value corresponds to torque output in the positive (forward) direction, while a
+   * negative value corresponds to torque output in the negative (reverse) direction.
    *
-   * @return the drivetrain's left side current draw, in amps
+   * @return The left drivetrain motors current draw, in amps.
    */
-  public double getLeftCurrentDraw() {
+  public double getLeftMotorCurrent() {
     return m_motor.getCurrent(
-            getState(State.LEFT_VELOCITY) * m_currentGearing / m_wheelRadius, m_u.get(0, 0))
-        * Math.signum(m_u.get(0, 0));
+        getState(State.LEFT_VELOCITY) * m_currentGearing / m_wheelRadius, m_u.get(0, 0));
   }
 
   /**
-   * Get the current draw of the right side of the drivetrain.
+   * Returns the current drawn by the right side drivetrain motors from their motor controllers. A
+   * positive value corresponds to torque output in the positive (forward) direction, while a
+   * negative value corresponds to torque output in the negative (reverse) direction.
    *
-   * @return the drivetrain's right side current draw, in amps
+   * @return The right drivetrain motors current draw, in amps.
    */
-  public double getRightCurrentDraw() {
+  public double getRightMotorCurrent() {
     return m_motor.getCurrent(
-            getState(State.RIGHT_VELOCITY) * m_currentGearing / m_wheelRadius, m_u.get(1, 0))
-        * Math.signum(m_u.get(1, 0));
+        getState(State.RIGHT_VELOCITY) * m_currentGearing / m_wheelRadius, m_u.get(1, 0));
   }
 
   /**
-   * Get the current draw of the drivetrain.
+   * Returns the current drawn by the drivetrain motor controllers from the battery. A positive
+   * value corresponds to current being drawn from the battery, while a negative value corresponds
+   * to current being regenerated into the battery.
    *
-   * @return the current draw, in amps
+   * @return The drivetrain motor controllers current draw in amps.
    */
-  public double getCurrentDraw() {
-    return getLeftCurrentDraw() + getRightCurrentDraw();
+  public double getSupplyCurrent() {
+    // I_supply = I_stator * duty cycle
+    double supplyVoltage = RobotController.getBatteryVoltage();
+    if (supplyVoltage < 1e-6) {
+      return 0.0;
+    }
+
+    double leftDutyCycle = m_u.get(0, 0) / supplyVoltage;
+    double rightDutyCycle = m_u.get(1, 0) / supplyVoltage;
+    return getLeftMotorCurrent() * leftDutyCycle + getRightMotorCurrent() * rightDutyCycle;
   }
 
   /**

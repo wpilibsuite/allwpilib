@@ -194,11 +194,13 @@ public class ElevatorSim extends LinearSystemSim<N2, N1, N2> {
   }
 
   /**
-   * Returns the elevator current draw.
+   * Returns the current drawn by the elevator motor from its motor controller. A positive value
+   * corresponds to torque output in the positive (forward) direction, while a negative value
+   * corresponds to torque output in the negative (reverse) direction.
    *
-   * @return The elevator current draw in amps.
+   * @return The elevator motor current draw in amps.
    */
-  public double getCurrentDraw() {
+  public double getMotorCurrent() {
     // I = V / R - omega / (Kv * R)
     // Reductions are greater than 1, so a reduction of 10:1 would mean the motor is
     // spinning 10x faster than the output
@@ -207,7 +209,23 @@ public class ElevatorSim extends LinearSystemSim<N2, N1, N2> {
     double kV = -m_plant.getA().get(1, 1) * kA;
     double motorVelocity = m_x.get(1, 0) * kV * m_gearbox.Kv;
     var appliedVoltage = m_u.get(0, 0);
-    return m_gearbox.getCurrent(motorVelocity, appliedVoltage) * Math.signum(appliedVoltage);
+    return m_gearbox.getCurrent(motorVelocity, appliedVoltage);
+  }
+
+  /**
+   * Returns the current drawn by the elevator motor controller from the battery. A positive value
+   * corresponds to current being drawn from the battery, while a negative value corresponds to
+   * current being regenerated into the battery.
+   *
+   * @return The elevator motor controller current draw in amps.
+   */
+  public double getSupplyCurrent() {
+    // I_supply = I_stator * duty cycle
+    double supplyVoltage = RobotController.getBatteryVoltage();
+    if (supplyVoltage < 1e-6) {
+      return 0.0;
+    }
+    return getMotorCurrent() * (m_u.get(0, 0) / supplyVoltage);
   }
 
   /**
