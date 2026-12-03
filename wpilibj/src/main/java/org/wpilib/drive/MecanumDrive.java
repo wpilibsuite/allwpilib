@@ -241,8 +241,8 @@ public class MecanumDrive extends RobotDriveBase implements TelemetryLoggable {
   /**
    * Cartesian inverse kinematics for Mecanum platform.
    *
-   * <p>Angles are measured clockwise from the positive X axis. The robot's velocity is independent
-   * of its angle or rotation rate.
+   * <p>Angles are measured counterclockwise from the positive X axis. The robot's velocity is
+   * independent of its angle or rotation rate.
    *
    * @param xVelocity The robot's velocity along the X axis [-1.0..1.0]. Forward is positive.
    * @param yVelocity The robot's velocity along the Y axis [-1.0..1.0]. Left is positive.
@@ -261,10 +261,10 @@ public class MecanumDrive extends RobotDriveBase implements TelemetryLoggable {
     var input = new Translation2d(xVelocity, yVelocity).rotateBy(gyroAngle.unaryMinus());
 
     double[] wheelVelocities = new double[4];
-    wheelVelocities[MotorType.FRONT_LEFT.value] = input.getX() + input.getY() + zRotation;
-    wheelVelocities[MotorType.FRONT_RIGHT.value] = input.getX() - input.getY() - zRotation;
-    wheelVelocities[MotorType.REAR_LEFT.value] = input.getX() - input.getY() + zRotation;
-    wheelVelocities[MotorType.REAR_RIGHT.value] = input.getX() + input.getY() - zRotation;
+    wheelVelocities[MotorType.FRONT_LEFT.value] = input.getX() - input.getY() - zRotation;
+    wheelVelocities[MotorType.FRONT_RIGHT.value] = input.getX() + input.getY() + zRotation;
+    wheelVelocities[MotorType.REAR_LEFT.value] = input.getX() + input.getY() - zRotation;
+    wheelVelocities[MotorType.REAR_RIGHT.value] = input.getX() - input.getY() + zRotation;
 
     normalize(wheelVelocities);
 
