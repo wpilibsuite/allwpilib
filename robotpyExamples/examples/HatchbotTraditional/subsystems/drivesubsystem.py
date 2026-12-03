@@ -15,8 +15,8 @@ import constants
 
 class DriveSubsystem(commands2.Subsystem):
     def __init__(self) -> None:
-        self.left1 = wpilib_drivers.PWMVictorSPX(constants.LEFT_MOTOR1_PORT)
-        self.right1 = wpilib_drivers.PWMVictorSPX(constants.RIGHT_MOTOR1_PORT)
+        self.left1 = wpilib_drivers.PWMSparkMax(constants.LEFT_MOTOR1_PORT)
+        self.right1 = wpilib_drivers.PWMSparkMax(constants.RIGHT_MOTOR1_PORT)
 
         # We need to invert one side of the drivetrain so that positive velocities
         # result in both sides moving forward. Depending on how your robot's
@@ -53,6 +53,8 @@ class DriveSubsystem(commands2.Subsystem):
 
     def reset_encoders(self) -> None:
         """Resets the drive encoders to currently read a position of 0."""
+        self.left_encoder.reset()
+        self.right_encoder.reset()
 
     def get_average_encoder_distance(self) -> float:
         """Gets the average distance of the TWO encoders."""
