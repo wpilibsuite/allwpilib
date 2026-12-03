@@ -6,7 +6,6 @@
 
 import telemetry
 import tunables
-import wpilib
 
 import commands2
 import commands2.button
@@ -34,7 +33,7 @@ class RobotContainer:
 
     def __init__(self) -> None:
         # The driver's controller
-        self.driver_controller = wpilib.DualShock4Controller(
+        self.driver_controller = commands2.button.CommandDualShock4Controller(
             constants.DRIVER_CONTROLLER_PORT
         )
 
@@ -77,21 +76,15 @@ class RobotContainer:
 
     def configure_button_bindings(self):
         """
-        Use this method to define your button->command mappings. Buttons can be created by
-        using the button state methods on a wpilib.DualShock4Controller.
+        Use this method to define your button->command mappings. Buttons can be created
+        by using the button factories on commands2.button.CommandDualShock4Controller.
         """
 
-        commands2.button.Trigger(
-            lambda: self.driver_controller.get_cross_button()
-        ).on_true(GrabHatch(self.hatch))
+        self.driver_controller.cross().on_true(GrabHatch(self.hatch))
 
-        commands2.button.Trigger(
-            lambda: self.driver_controller.get_circle_button()
-        ).on_true(ReleaseHatch(self.hatch))
+        self.driver_controller.circle().on_true(ReleaseHatch(self.hatch))
 
-        commands2.button.Trigger(
-            lambda: self.driver_controller.get_r1_button()
-        ).while_true(HalveDriveVelocity(self.drive))
+        self.driver_controller.r1().while_true(HalveDriveVelocity(self.drive))
 
     def get_autonomous_command(self) -> commands2.Command:
         return self.chooser.get_selected()

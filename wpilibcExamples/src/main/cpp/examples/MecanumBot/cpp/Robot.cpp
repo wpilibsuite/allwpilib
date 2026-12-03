@@ -3,7 +3,7 @@
 // the WPILib BSD license file in the root directory of this project.
 
 #include "Drivetrain.hpp"
-#include "wpi/driverstation/DualSenseController.hpp"
+#include "wpi/driverstation/DualShock4Controller.hpp"
 #include "wpi/framework/TimedRobot.hpp"
 #include "wpi/math/filter/SlewRateLimiter.hpp"
 
@@ -17,7 +17,7 @@ class Robot : public wpi::TimedRobot {
   void TeleopPeriodic() override { DriveWithJoystick(true); }
 
  private:
-  wpi::DualSenseController controller{0};
+  wpi::DualShock4Controller controller{0};
   Drivetrain mecanum;
 
   // Slew rate limiters to make joystick inputs more gentle; 1/3 sec from 0
@@ -27,20 +27,20 @@ class Robot : public wpi::TimedRobot {
   wpi::math::SlewRateLimiter<wpi::units::scalar> rotLimiter{3 / 1_s};
 
   void DriveWithJoystick(bool fieldRelative) {
-    // Get the x velocity. We are inverting this because DualSense controllers
+    // Get the x velocity. We are inverting this because DualShock4 controllers
     // return negative values when we push forward.
     const auto xVelocity = -xVelocityLimiter.Calculate(controller.GetLeftY()) *
                            Drivetrain::MAX_VELOCITY;
 
     // Get the y velocity or sideways/strafe velocity. We are inverting this
-    // because we want a positive value when we pull to the left. DualSense
+    // because we want a positive value when we pull to the left. DualShock4
     // controllers return positive values when you pull to the right by default.
     const auto yVelocity = -yVelocityLimiter.Calculate(controller.GetLeftX()) *
                            Drivetrain::MAX_VELOCITY;
 
     // Get the rate of angular rotation. We are inverting this because we want a
     // positive value when we pull to the left (remember, CCW is positive in
-    // mathematics). DualSense controllers return positive values when you pull
+    // mathematics). DualShock4 controllers return positive values when you pull
     // to the right by default.
     const auto rot = -rotLimiter.Calculate(controller.GetRightX()) *
                      Drivetrain::MAX_ANGULAR_VELOCITY;

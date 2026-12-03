@@ -251,7 +251,7 @@
       "Odometry",
       "Encoder",
       "Gyro",
-      "DualSenseController"
+      "DualShock4Controller"
     ],
     "foldername": "mecanumbot",
     "gradlebase": "java",
@@ -441,7 +441,7 @@
       "Path Following",
       "Trajectory",
       "Encoder",
-      "Gamepad",
+      "DualSenseController",
       "Simulation"
     ],
     "foldername": "simpledifferentialdrivesimulation",

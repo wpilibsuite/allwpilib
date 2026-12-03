@@ -5,8 +5,7 @@
 package org.wpilib.examples.hatchbottraditional;
 
 import org.wpilib.command2.Command;
-import org.wpilib.command2.button.Trigger;
-import org.wpilib.driverstation.DualShock4Controller;
+import org.wpilib.command2.button.CommandDualShock4Controller;
 import org.wpilib.examples.hatchbottraditional.Constants.AutoConstants;
 import org.wpilib.examples.hatchbottraditional.Constants.OIConstants;
 import org.wpilib.examples.hatchbottraditional.commands.ComplexAuto;
@@ -46,8 +45,8 @@ public class RobotContainer {
   private final Selectable<Command> chooser = new Selectable<>();
 
   // The driver's controller
-  DualShock4Controller driverController =
-      new DualShock4Controller(OIConstants.DRIVER_CONTROLLER_PORT);
+  CommandDualShock4Controller driverController =
+      new CommandDualShock4Controller(OIConstants.DRIVER_CONTROLLER_PORT);
 
   /** The container for the robot. Contains subsystems, OI devices, and commands. */
   public RobotContainer() {
@@ -72,15 +71,15 @@ public class RobotContainer {
 
   /**
    * Use this method to define your button->command mappings. Buttons can be created by using the
-   * button state methods on a {@link DualShock4Controller}.
+   * button factories on a {@link CommandDualShock4Controller}.
    */
   private void configureButtonBindings() {
     // Grab the hatch when the Cross button is pressed.
-    new Trigger(() -> driverController.getCrossButton()).onTrue(new GrabHatch(hatchSubsystem));
+    driverController.cross().onTrue(new GrabHatch(hatchSubsystem));
     // Release the hatch when the Circle button is pressed.
-    new Trigger(() -> driverController.getCircleButton()).onTrue(new ReleaseHatch(hatchSubsystem));
+    driverController.circle().onTrue(new ReleaseHatch(hatchSubsystem));
     // While holding R1, drive at half velocity
-    new Trigger(() -> driverController.getR1Button()).whileTrue(new HalveDriveVelocity(robotDrive));
+    driverController.R1().whileTrue(new HalveDriveVelocity(robotDrive));
   }
 
   /**

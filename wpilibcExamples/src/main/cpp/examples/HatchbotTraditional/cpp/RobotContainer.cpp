@@ -8,7 +8,6 @@
 #include "commands/GrabHatch.hpp"
 #include "commands/HalveDriveVelocity.hpp"
 #include "commands/ReleaseHatch.hpp"
-#include "wpi/commands2/button/Trigger.hpp"
 #include "wpi/telemetry/Telemetry.hpp"
 #include "wpi/tunables/Tunables.hpp"
 
@@ -38,17 +37,11 @@ void RobotContainer::ConfigureButtonBindings() {
   // the scheduler thus, no memory leaks!
 
   // Grab the hatch when the Cross button is pressed.
-  wpi::cmd::Trigger([this] {
-    return driverController.GetCrossButton();
-  }).OnTrue(GrabHatch(&hatch).ToPtr());
+  driverController.Cross().OnTrue(GrabHatch(&hatch).ToPtr());
   // Release the hatch when the Circle button is pressed.
-  wpi::cmd::Trigger([this] {
-    return driverController.GetCircleButton();
-  }).OnTrue(ReleaseHatch(&hatch).ToPtr());
+  driverController.Circle().OnTrue(ReleaseHatch(&hatch).ToPtr());
   // While holding R1, drive at half velocity
-  wpi::cmd::Trigger([this] {
-    return driverController.GetR1Button();
-  }).WhileTrue(HalveDriveVelocity(&drive).ToPtr());
+  driverController.R1().WhileTrue(HalveDriveVelocity(&drive).ToPtr());
 }
 
 wpi::cmd::Command* RobotContainer::GetAutonomousCommand() {
