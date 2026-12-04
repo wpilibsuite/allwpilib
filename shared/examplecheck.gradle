@@ -41,6 +41,19 @@ def unitTestsCheck = { entries ->
     }
 }
 
+def completeRobotCheck = { entries ->
+    def errors = []
+    entries.each { entry ->
+        def tags = entry.tags
+        if (tags.contains("Complete Robot") && !tags.contains("FRC") && !tags.contains("FTC")) {
+            errors << "Entry ${entry.foldername}: 'Complete Robot' tag requires an 'FRC' or 'FTC' tag"
+        }
+    }
+    if (!errors.empty) {
+        throw new GradleException(errors.join('\n'))
+    }
+}
+
 def tagList = [
         /* --- Categories --- */
         // On-RIO image processing
@@ -98,6 +111,7 @@ tasks.register('checkTemplates') {
         def parsedJson = new groovy.json.JsonSlurper().parseText(templateFile.text)
         fileCheck(parsedJson, templateDirectory)
         unitTestsCheck(parsedJson)
+        completeRobotCheck(parsedJson)
         parsedJson.each {
             assert it.name != null
             assert it.description != null
@@ -118,6 +132,7 @@ tasks.register('checkExamples') {
         def parsedJson = new groovy.json.JsonSlurper().parseText(exampleFile.text)
         fileCheck(parsedJson, exampleDirectory)
         unitTestsCheck(parsedJson)
+        completeRobotCheck(parsedJson)
         parsedJson.each {
             assert it.name != null
             assert it.description != null
@@ -138,6 +153,7 @@ tasks.register('checkSnippets') {
         def parsedJson = new groovy.json.JsonSlurper().parseText(snippetsFile.text)
         fileCheck(parsedJson, snippetsDirectory)
         unitTestsCheck(parsedJson)
+        completeRobotCheck(parsedJson)
         parsedJson.each {
             assert it.name != null
             assert it.description != null

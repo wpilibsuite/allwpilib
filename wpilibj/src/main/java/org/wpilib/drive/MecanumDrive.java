@@ -20,8 +20,7 @@ import org.wpilib.util.UsageReporting;
  *
  * <p>Mecanum drives are rectangular with one wheel on each corner. Each wheel has rollers toed in
  * 45 degrees toward the front or back. When looking at the wheels from the top, the roller axles
- * should form an X across the robot. Each drive() function provides different inverse kinematic
- * relations for a Mecanum drive robot.
+ * should form an X across the robot.
  *
  * <p>Drive base diagram:
  *
@@ -104,10 +103,10 @@ public class MecanumDrive extends RobotDriveBase implements TelemetryLoggable {
    *
    * <p>If a motor needs to be inverted, do so before passing it in.
    *
-   * @param frontLeftMotor The motor on the front-left corner.
-   * @param rearLeftMotor The motor on the rear-left corner.
-   * @param frontRightMotor The motor on the front-right corner.
-   * @param rearRightMotor The motor on the rear-right corner.
+   * @param frontLeftMotor Front-left motor.
+   * @param rearLeftMotor Rear-left motor.
+   * @param frontRightMotor Front-right motor.
+   * @param rearRightMotor Rear-right motor.
    */
   public MecanumDrive(
       MotorController frontLeftMotor,
@@ -126,10 +125,10 @@ public class MecanumDrive extends RobotDriveBase implements TelemetryLoggable {
    *
    * <p>If a motor needs to be inverted, do so before passing it in.
    *
-   * @param frontLeftMotor The setter for the motor on the front-left corner.
-   * @param rearLeftMotor The setter for the motor on the rear-left corner.
-   * @param frontRightMotor The setter for the motor on the front-right corner.
-   * @param rearRightMotor The setter for the motor on the rear-right corner.
+   * @param frontLeftMotor Front-left motor setter.
+   * @param rearLeftMotor Rear-left motor setter.
+   * @param frontRightMotor Front-right motor setter.
+   * @param rearRightMotor Rear-right motor setter.
    */
   public MecanumDrive(
       DoubleConsumer frontLeftMotor,
@@ -151,7 +150,7 @@ public class MecanumDrive extends RobotDriveBase implements TelemetryLoggable {
    * Drive method for Mecanum platform.
    *
    * <p>Angles are measured counterclockwise from the positive X axis. The robot's velocity is
-   * independent of its angle or rotation rate.
+   * independent from its angle or rotation rate.
    *
    * @param xVelocity The robot's velocity along the X axis [-1.0..1.0]. Forward is positive.
    * @param yVelocity The robot's velocity along the Y axis [-1.0..1.0]. Left is positive.
@@ -166,7 +165,7 @@ public class MecanumDrive extends RobotDriveBase implements TelemetryLoggable {
    * Drive method for Mecanum platform.
    *
    * <p>Angles are measured counterclockwise from the positive X axis. The robot's velocity is
-   * independent of its angle or rotation rate.
+   * independent from its angle or rotation rate.
    *
    * @param xVelocity The robot's velocity along the X axis [-1.0..1.0]. Forward is positive.
    * @param yVelocity The robot's velocity along the Y axis [-1.0..1.0]. Left is positive.
@@ -204,7 +203,7 @@ public class MecanumDrive extends RobotDriveBase implements TelemetryLoggable {
    * Drive method for Mecanum platform.
    *
    * <p>Angles are measured counterclockwise from the positive X axis. The robot's velocity is
-   * independent of its angle or rotation rate.
+   * independent from its angle or rotation rate.
    *
    * @param magnitude The robot's velocity at a given angle [-1.0..1.0]. Forward is positive.
    * @param angle The angle around the Z axis at which the robot drives.
@@ -225,7 +224,7 @@ public class MecanumDrive extends RobotDriveBase implements TelemetryLoggable {
    * Cartesian inverse kinematics for Mecanum platform.
    *
    * <p>Angles are measured counterclockwise from the positive X axis. The robot's velocity is
-   * independent of its angle or rotation rate.
+   * independent from its angle or rotation rate.
    *
    * @param xVelocity The robot's velocity along the X axis [-1.0..1.0]. Forward is positive.
    * @param yVelocity The robot's velocity along the Y axis [-1.0..1.0]. Left is positive.
@@ -242,7 +241,7 @@ public class MecanumDrive extends RobotDriveBase implements TelemetryLoggable {
    * Cartesian inverse kinematics for Mecanum platform.
    *
    * <p>Angles are measured counterclockwise from the positive X axis. The robot's velocity is
-   * independent of its angle or rotation rate.
+   * independent from its angle or rotation rate.
    *
    * @param xVelocity The robot's velocity along the X axis [-1.0..1.0]. Forward is positive.
    * @param yVelocity The robot's velocity along the Y axis [-1.0..1.0]. Left is positive.
