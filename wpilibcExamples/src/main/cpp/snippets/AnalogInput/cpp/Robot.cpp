@@ -12,13 +12,7 @@
 class Robot : public wpi::TimedRobot {
  public:
   Robot() {
-    // Gets the raw instantaneous measured value from the analog input, without
-    // applying any calibration and ignoring oversampling and averaging
-    // settings.
-    analog.GetValue();
-
     // Gets the instantaneous measured voltage from the analog input.
-    // Oversampling and averaging settings are ignored
     analog.GetVoltage();
   }
 
