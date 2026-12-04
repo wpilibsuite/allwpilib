@@ -1,3 +1,7 @@
+functions:
+  IncrementAndGetLinearFilterInstances:
+    ignore: true
+
 classes:
   wpi::math::LinearFilter:
     template_params:

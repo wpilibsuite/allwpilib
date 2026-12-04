@@ -84,6 +84,9 @@ class WPILIB_DLLEXPORT MecanumDrivePoseEstimator3d
       const Pose3d& initialPose,
       const wpi::util::array<double, 4>& stateStdDevs,
       const wpi::util::array<double, 4>& visionMeasurementStdDevs);
+
+ private:
+  inline static int instances = 0;
 };
 
 }  // namespace wpi::math

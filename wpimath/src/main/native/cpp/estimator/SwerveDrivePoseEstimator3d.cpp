@@ -12,3 +12,8 @@ template class EXPORT_TEMPLATE_DEFINE(WPILIB_DLLEXPORT)
     SwerveDrivePoseEstimator3d<4>;
 
 }  // namespace wpi::math
+
+int wpi::math::detail::IncrementAndGetSwerveDrivePoseEstimator3dInstances() {
+  static int instances = 0;
+  return ++instances;
+}

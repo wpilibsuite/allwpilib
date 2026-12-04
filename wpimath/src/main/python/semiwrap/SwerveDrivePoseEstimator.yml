@@ -1,3 +1,7 @@
+functions:
+  IncrementAndGetSwerveDrivePoseEstimatorInstances:
+    ignore: true
+
 extra_includes:
 - wpi/math/kinematics/SwerveModuleVelocity.hpp
 

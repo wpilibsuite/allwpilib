@@ -1,3 +1,7 @@
+functions:
+  IncrementAndGetImplicitModelFollowerInstances:
+    ignore: true
+
 classes:
   wpi::math::ImplicitModelFollower:
     template_params:

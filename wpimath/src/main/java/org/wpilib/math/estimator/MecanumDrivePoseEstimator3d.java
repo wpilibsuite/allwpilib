@@ -17,6 +17,7 @@ import org.wpilib.math.linalg.Matrix;
 import org.wpilib.math.linalg.VecBuilder;
 import org.wpilib.math.numbers.N1;
 import org.wpilib.math.numbers.N4;
+import org.wpilib.util.UsageReporting;
 
 /**
  * This class wraps {@link MecanumDriveOdometry3d Mecanum Drive Odometry} to fuse
@@ -34,6 +35,8 @@ import org.wpilib.math.numbers.N4;
  * want; if you never call it, then this class will behave mostly like regular encoder odometry.
  */
 public class MecanumDrivePoseEstimator3d extends PoseEstimator3d<MecanumDriveWheelPositions> {
+  private static int instances;
+
   /**
    * Constructs a MecanumDrivePoseEstimator3d with default standard deviations for the model and
    * vision measurements.
@@ -88,5 +91,8 @@ public class MecanumDrivePoseEstimator3d extends PoseEstimator3d<MecanumDriveWhe
         new MecanumDriveOdometry3d(kinematics, gyroAngle, wheelPositions, initialPose),
         stateStdDevs,
         visionMeasurementStdDevs);
+
+    instances++;
+    UsageReporting.reportUsage("MecanumDrivePoseEstimator3d", String.valueOf(instances));
   }
 }

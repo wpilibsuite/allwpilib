@@ -12,6 +12,7 @@ import org.wpilib.math.linalg.Matrix;
 import org.wpilib.math.linalg.VecBuilder;
 import org.wpilib.math.numbers.N1;
 import org.wpilib.math.numbers.N3;
+import org.wpilib.util.UsageReporting;
 
 /**
  * This class wraps {@link DifferentialDriveOdometry Differential Drive Odometry} to fuse
@@ -27,6 +28,8 @@ import org.wpilib.math.numbers.N3;
  * you want; if you never call it then this class will behave exactly like regular encoder odometry.
  */
 public class DifferentialDrivePoseEstimator extends PoseEstimator<DifferentialDriveWheelPositions> {
+  private static int instances;
+
   /**
    * Constructs a DifferentialDrivePoseEstimator with default standard deviations for the model and
    * vision measurements.
@@ -78,6 +81,9 @@ public class DifferentialDrivePoseEstimator extends PoseEstimator<DifferentialDr
         new DifferentialDriveOdometry(gyroAngle, leftDistance, rightDistance, initialPose),
         stateStdDevs,
         visionMeasurementStdDevs);
+
+    instances++;
+    UsageReporting.reportUsage("DifferentialDrivePoseEstimator", String.valueOf(instances));
   }
 
   /**

@@ -10,11 +10,14 @@ import org.wpilib.math.linalg.VecBuilder;
 import org.wpilib.math.numbers.N2;
 import org.wpilib.math.system.LinearSystem;
 import org.wpilib.math.system.Models;
+import org.wpilib.util.UsageReporting;
 import org.wpilib.util.protobuf.ProtobufSerializable;
 import org.wpilib.util.struct.StructSerializable;
 
 /** A helper class which computes the feedforward outputs for a differential drive drivetrain. */
 public class DifferentialDriveFeedforward implements ProtobufSerializable, StructSerializable {
+  private static int instances;
+
   private final LinearSystem<N2, N2, N2> m_plant;
 
   /** The linear velocity gain in volts per (meters per second). */
@@ -60,6 +63,9 @@ public class DifferentialDriveFeedforward implements ProtobufSerializable, Struc
     this.kaLinear = kaLinear;
     this.kvAngular = kvAngular;
     this.kaAngular = kaAngular;
+
+    instances++;
+    UsageReporting.reportUsage("DifferentialDriveFeedforward", String.valueOf(instances));
   }
 
   /**

@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import org.wpilib.hardware.hal.DriverStationJNI;
+import org.wpilib.util.UsageReporting;
 import org.wpilib.util.WPIUtilJNI;
 
 /**
@@ -27,6 +28,10 @@ public final class DriverStationDisplay {
   private static final Map<String, Integer> lineMap = new HashMap<>();
   private static final List<String> lines = new ArrayList<>();
   private static long lastDisplayUpdate = WPIUtilJNI.now() - UPDATE_PERIOD_NANOS;
+
+  static {
+    UsageReporting.reportUsage("DriverStationDisplay", "");
+  }
 
   private DriverStationDisplay() {}
 

@@ -1,3 +1,7 @@
+functions:
+  IncrementAndGetSlewRateLimiterInstances:
+    ignore: true
+
 classes:
   wpi::math::SlewRateLimiter:
     template_params:

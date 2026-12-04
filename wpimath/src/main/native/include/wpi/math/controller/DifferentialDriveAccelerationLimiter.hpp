@@ -5,6 +5,7 @@
 #pragma once
 
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #include <Eigen/Core>
@@ -17,6 +18,7 @@
 #include "wpi/units/velocity.hpp"
 #include "wpi/units/voltage.hpp"
 #include "wpi/util/SymbolExports.hpp"
+#include "wpi/util/UsageReporting.hpp"
 
 namespace wpi::math {
 
@@ -71,6 +73,10 @@ class WPILIB_DLLEXPORT DifferentialDriveAccelerationLimiter {
       throw std::invalid_argument(
           "maxLinearAccel must be greater than minLinearAccel");
     }
+
+    ++instances;
+    wpi::util::ReportUsage("DifferentialDriveAccelerationLimiter",
+                           std::to_string(instances));
   }
 
   /**
@@ -88,6 +94,8 @@ class WPILIB_DLLEXPORT DifferentialDriveAccelerationLimiter {
       wpi::units::volt_t leftVoltage, wpi::units::volt_t rightVoltage);
 
  private:
+  inline static int instances = 0;
+
   LinearSystem<2, 2, 2> m_system;
   wpi::units::meter_t m_trackwidth;
   wpi::units::meters_per_second_squared_t m_minLinearAccel;

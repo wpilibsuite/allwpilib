@@ -21,6 +21,7 @@ import org.wpilib.math.linalg.VecBuilder;
 import org.wpilib.math.numbers.N1;
 import org.wpilib.math.numbers.N4;
 import org.wpilib.math.util.MathSharedStore;
+import org.wpilib.util.UsageReporting;
 
 /**
  * This class wraps {@link TwoDeadWheelOdometry3d Two Dead Wheel Odometry} to fuse
@@ -37,6 +38,8 @@ import org.wpilib.math.util.MathSharedStore;
  * want; if you never call it, then this class will behave as regular encoder odometry.
  */
 public class TwoDeadWheelPoseEstimator3d {
+  private static int instances;
+
   /*
    * This class uses logic cloned from PoseEstimator3d.java. It does not extend PoseEstimator3d
    * because the structure of the kinematics and odometry classes assume that the gyro angle is
@@ -137,6 +140,9 @@ public class TwoDeadWheelPoseEstimator3d {
       m_q[i] = stateStdDevs.get(i, 0) * stateStdDevs.get(i, 0);
     }
     setVisionMeasurementStdDevs(visionMeasurementStdDevs);
+
+    instances++;
+    UsageReporting.reportUsage("TwoDeadWheelPoseEstimator3d", String.valueOf(instances));
   }
 
   /**
