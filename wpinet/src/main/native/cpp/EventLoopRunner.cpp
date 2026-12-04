@@ -81,7 +81,7 @@ void EventLoopRunner::ExecSync(LoopFunc func) {
     }
   }
   if (f.valid()) {
-    f.wait();
+    f.get();
   }
 }
 

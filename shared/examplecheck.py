@@ -136,6 +136,18 @@ def unittests_error(entry: dict, index: int) -> str | None:
     return None
 
 
+def complete_robot_error(entry: dict, index: int) -> str | None:
+    tags = entry["tags"]
+    if "Complete Robot" not in tags:
+        return None
+    if "FRC" in tags or "FTC" in tags:
+        return None
+    folder = entry.get("foldername", "<unknown>")
+    return (
+        f"Entry {index} ({folder}): 'Complete Robot' tag requires an 'FRC' or 'FTC' tag"
+    )
+
+
 def file_check(parsed_json: list[dict], folder: Path) -> None:
     folder_names: set[str] = {entry["foldername"] for entry in parsed_json}
     folders = {
@@ -159,6 +171,7 @@ def file_check(parsed_json: list[dict], folder: Path) -> None:
 
 def validate_entries(parsed_json: list[dict], kind: str, is_cpp_commands: bool) -> None:
     unittests_errors: list[str] = []
+    complete_robot_errors: list[str] = []
     for idx, entry in enumerate(parsed_json):
         if not isinstance(entry, dict):
             raise TypeError(f"Entry {idx}: expected object, got {type(entry).__name__}")
@@ -172,6 +185,9 @@ def validate_entries(parsed_json: list[dict], kind: str, is_cpp_commands: bool) 
                 error = unittests_error(entry, idx)
                 if error:
                     unittests_errors.append(error)
+                error = complete_robot_error(entry, idx)
+                if error:
+                    complete_robot_errors.append(error)
                 require_key(entry, "gradlebase", idx, str)
                 require_key(entry, "commandversion", idx, int)
                 if entry["gradlebase"] == "java":
@@ -181,6 +197,9 @@ def validate_entries(parsed_json: list[dict], kind: str, is_cpp_commands: bool) 
                 error = unittests_error(entry, idx)
                 if error:
                     unittests_errors.append(error)
+                error = complete_robot_error(entry, idx)
+                if error:
+                    complete_robot_errors.append(error)
                 require_key(entry, "gradlebase", idx, str)
                 if entry["gradlebase"] == "java":
                     require_key(entry, "robotclass", idx, str)
@@ -201,8 +220,9 @@ def validate_entries(parsed_json: list[dict], kind: str, is_cpp_commands: bool) 
                     "Expected one of: templates, examples, snippets, commands."
                 )
 
-    if unittests_errors:
-        raise ValueError("\n".join(unittests_errors))
+    tag_errors = unittests_errors + complete_robot_errors
+    if tag_errors:
+        raise ValueError("\n".join(tag_errors))
 
 
 def main(args: list[str]) -> None:
