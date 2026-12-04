@@ -112,6 +112,6 @@ Major changes should generally be developed using the following process:
 1.  Proposed via GitHub Discussion, Core Team discussion on Slack or during meetings, or Steering Council discussion during meetings
 2. Tracked via [Github Project board](https://github.com/orgs/wpilibsuite/projects)
 3. Documented as a design doc in the [allwpilib repo](https://github.com/wpilibsuite/allwpilib/tree/main/design-docs) or other appropriate location for development and feedback. This should also include the proposed transition plan (timeline, deprecation vs hard-switch, etc.)
-4. Explicitly publicly approved by at least one member of the Steering Council (who should ensure the other members of the Steering Council also approve) via the design doc or PR for the change. 
+4. Explicitly publicly approved by at least one member of the Steering Council (who should ensure the other members of the Steering Council also approve) via the design doc or PR for the change.
 
 Because of the larger scope and implications on team experience Major Changes may take significantly longer to decide on, develop implementation, and reach readiness for incorporation than the other categories. It is not uncommon for Major Changes to take months or even multiple seasons to be fully implemented.
