@@ -6,8 +6,11 @@
 
 #include <optional>
 
-#include "SysIdRoutineBot.hpp"
+#include "Constants.hpp"
+#include "subsystems/Drive.hpp"
+#include "subsystems/Shooter.hpp"
 #include "wpi/commands2/CommandPtr.hpp"
+#include "wpi/commands2/button/CommandGamepad.hpp"
 #include "wpi/framework/TimedRobot.hpp"
 
 class Robot : public wpi::TimedRobot {
@@ -28,7 +31,11 @@ class Robot : public wpi::TimedRobot {
   void UtilityEnd() override;
 
  private:
+  void ConfigureBindings();
   std::optional<wpi::cmd::CommandPtr> autonomousCommand;
 
-  SysIdRoutineBot container;
+  wpi::cmd::CommandGamepad driverController{
+      constants::oi::DRIVER_CONTROLLER_PORT};
+  Drive drive;
+  Shooter shooter;
 };
