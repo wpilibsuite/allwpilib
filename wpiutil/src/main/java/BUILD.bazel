@@ -4,6 +4,8 @@ load("//shared/bazel/rules:jni_rules.bzl", "wpilib_jni_java_library")
 wpilib_jni_java_library(
     name = "wpiutil-java",
     srcs = glob(["**/*.java"]),
+    # This is only necessary while wpiutil contains @CustomAdapter annotations without any @Json annotations
+    javacopts = ["-Ajsonb.generateComponentFirstRound=true"],
     maven_artifact_name = "wpiutil-java",
     maven_group_id = "org.wpilib.wpiutil",
     native_libs = ["//wpiutil:shared/wpiutiljni"],
