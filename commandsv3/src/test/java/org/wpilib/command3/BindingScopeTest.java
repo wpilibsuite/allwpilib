@@ -5,9 +5,11 @@
 package org.wpilib.command3;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -20,6 +22,23 @@ class BindingScopeTest extends SchedulerTest {
     var scope = BindingScope.createNarrowestScope(m_scheduler);
     assertInstanceOf(BindingScope.ForOpmode.class, scope);
     assertEquals(m_opModeId, ((BindingScope.ForOpmode) scope).opmodeId());
+    assertEquals(m_scheduler.opModeGeneration(), ((BindingScope.ForOpmode) scope).generation());
+  }
+
+  @Test
+  void opmodeScopeInactiveAfterOpModeClose() {
+    m_opModeId = 1;
+    m_opModeName = "Opmode 1";
+
+    var scope = BindingScope.createNarrowestScope(m_scheduler);
+    assertTrue(scope.active());
+
+    // Same opmode remains selected, but the instance was closed
+    m_scheduler.onOpModeClosed();
+    assertFalse(scope.active(), "Scope should be inactive after its opmode instance closed");
+    assertTrue(
+        BindingScope.createNarrowestScope(m_scheduler).active(),
+        "A scope created after the close should be active");
   }
 
   @Test
