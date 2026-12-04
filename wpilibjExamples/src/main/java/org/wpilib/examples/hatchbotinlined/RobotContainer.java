@@ -6,8 +6,7 @@ package org.wpilib.examples.hatchbotinlined;
 
 import org.wpilib.command2.Command;
 import org.wpilib.command2.Commands;
-import org.wpilib.command2.button.CommandGamepad;
-import org.wpilib.driverstation.Gamepad;
+import org.wpilib.command2.button.CommandDualShock4Controller;
 import org.wpilib.examples.hatchbotinlined.Constants.OIConstants;
 import org.wpilib.examples.hatchbotinlined.commands.Autos;
 import org.wpilib.examples.hatchbotinlined.subsystems.DriveSubsystem;
@@ -39,7 +38,8 @@ public class RobotContainer {
   private final Selectable<Command> chooser = new Selectable<>();
 
   // The driver's controller
-  CommandGamepad driverController = new CommandGamepad(OIConstants.DRIVER_CONTROLLER_PORT);
+  CommandDualShock4Controller driverController =
+      new CommandDualShock4Controller(OIConstants.DRIVER_CONTROLLER_PORT);
 
   /** The container for the robot. Contains subsystems, OI devices, and commands. */
   public RobotContainer() {
@@ -72,19 +72,17 @@ public class RobotContainer {
   }
 
   /**
-   * Use this method to define your button->command mappings. Buttons can be created by
-   * instantiating a {@link org.wpilib.driverstation.GenericHID} or one of its subclasses ({@link
-   * org.wpilib.driverstation.Joystick} or {@link Gamepad}), and then passing it to a {@link
-   * org.wpilib.command2.button.JoystickButton}.
+   * Use this method to define your button->command mappings. Buttons can be created by using the
+   * button factories on {@link CommandDualShock4Controller}.
    */
   private void configureButtonBindings() {
-    // Grab the hatch when the right face button is pressed.
-    driverController.faceRight().onTrue(hatchSubsystem.grabHatchCommand());
-    // Release the hatch when the left face button is pressed.
-    driverController.faceLeft().onTrue(hatchSubsystem.releaseHatchCommand());
-    // While holding right bumper, drive at half velocity
+    // Grab the hatch when the Circle button is pressed.
+    driverController.circle().onTrue(hatchSubsystem.grabHatchCommand());
+    // Release the hatch when the Square button is pressed.
+    driverController.square().onTrue(hatchSubsystem.releaseHatchCommand());
+    // While holding R1, drive at half velocity
     driverController
-        .rightBumper()
+        .R1()
         .onTrue(Commands.runOnce(() -> robotDrive.setMaxOutput(0.5)))
         .onFalse(Commands.runOnce(() -> robotDrive.setMaxOutput(1)));
   }

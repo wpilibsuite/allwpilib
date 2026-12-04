@@ -10,7 +10,7 @@
 #include "subsystems/HatchSubsystem.hpp"
 #include "wpi/commands2/Command.hpp"
 #include "wpi/commands2/Commands.hpp"
-#include "wpi/commands2/button/CommandGamepad.hpp"
+#include "wpi/commands2/button/CommandDualShock4Controller.hpp"
 #include "wpi/tunables/Selectable.hpp"
 
 namespace ac = AutoConstants;
@@ -32,7 +32,7 @@ class RobotContainer {
 
  private:
   // The driver's controller
-  wpi::cmd::CommandGamepad driverController{
+  wpi::cmd::CommandDualShock4Controller driverController{
       OIConstants::DRIVER_CONTROLLER_PORT};
 
   // The robot's subsystems and commands are defined here...
