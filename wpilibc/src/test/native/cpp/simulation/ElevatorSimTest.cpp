@@ -13,7 +13,7 @@
 #include "wpi/math/system/DCMotor.hpp"
 #include "wpi/math/system/Models.hpp"
 #include "wpi/simulation/EncoderSim.hpp"
-#include "wpi/simulation/RoboRioSim.hpp"
+#include "wpi/simulation/SystemcoreSim.hpp"
 #include "wpi/system/RobotController.hpp"
 #include "wpi/units/time.hpp"
 
@@ -29,7 +29,7 @@ TEST_CASE("ElevatorSimTest StateSpaceSim", "[wpilibc][simulation]") {
   wpi::Encoder encoder(0, 1);
   wpi::sim::EncoderSim encoderSim(encoder);
 
-  wpi::sim::RoboRioSim::ResetData();
+  wpi::sim::SystemcoreSim::ResetData();
   encoderSim.ResetData();
 
   for (size_t i = 0; i < 100; ++i) {

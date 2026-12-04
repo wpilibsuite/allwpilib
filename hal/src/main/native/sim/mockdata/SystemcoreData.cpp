@@ -4,20 +4,20 @@
 
 #include <string>
 
-#include "RoboRioDataInternal.hpp"
+#include "SystemcoreDataInternal.hpp"
 #include "wpi/util/string.hpp"
 
 using namespace wpi::hal;
 
 namespace wpi::hal::init {
-void InitializeRoboRioData() {
-  static RoboRioData srrd;
-  ::wpi::hal::SimRoboRioData = &srrd;
+void InitializeSystemcoreData() {
+  static SystemcoreData srrd;
+  ::wpi::hal::SimSystemcoreData = &srrd;
 }
 }  // namespace wpi::hal::init
 
-RoboRioData* wpi::hal::SimRoboRioData;
-void RoboRioData::ResetData() {
+SystemcoreData* wpi::hal::SimSystemcoreData;
+void SystemcoreData::ResetData() {
   vInVoltage.Reset(12.0);
   userVoltage3V3.Reset(3.3);
   userCurrent3V3.Reset(0.0);
@@ -31,8 +31,8 @@ void RoboRioData::ResetData() {
   m_comments = "";
 }
 
-int32_t RoboRioData::RegisterSerialNumberCallback(
-    HAL_RoboRioStringCallback callback, void* param, HAL_Bool initialNotify) {
+int32_t SystemcoreData::RegisterSerialNumberCallback(
+    HAL_SystemcoreStringCallback callback, void* param, HAL_Bool initialNotify) {
   std::scoped_lock lock(m_serialNumberMutex);
   int32_t uid = m_serialNumberCallbacks.Register(callback, param);
   if (initialNotify) {
@@ -42,17 +42,17 @@ int32_t RoboRioData::RegisterSerialNumberCallback(
   return uid;
 }
 
-void RoboRioData::CancelSerialNumberCallback(int32_t uid) {
+void SystemcoreData::CancelSerialNumberCallback(int32_t uid) {
   m_serialNumberCallbacks.Cancel(uid);
 }
 
-void RoboRioData::GetSerialNumber(struct WPI_String* serialNumber) {
+void SystemcoreData::GetSerialNumber(struct WPI_String* serialNumber) {
   std::scoped_lock lock(m_serialNumberMutex);
   auto write = WPI_AllocateString(serialNumber, m_serialNumber.size());
   m_serialNumber.copy(write, m_serialNumber.size());
 }
 
-void RoboRioData::SetSerialNumber(std::string_view serialNumber) {
+void SystemcoreData::SetSerialNumber(std::string_view serialNumber) {
   // Limit serial number to 16 characters internally
   // Raspberry Pi serial number should be 16 characters
   if (serialNumber.size() > 16) {
@@ -64,13 +64,13 @@ void RoboRioData::SetSerialNumber(std::string_view serialNumber) {
 }
 
 extern "C" {
-void HALSIM_ResetRoboRioData(void) {
-  SimRoboRioData->ResetData();
+void HALSIM_ResetSystemcoreData(void) {
+  SimSystemcoreData->ResetData();
 }
 
 #define DEFINE_CAPI(TYPE, CAPINAME, LOWERNAME)                          \
-  HAL_SIMDATAVALUE_DEFINE_CAPI_NOINDEX(TYPE, HALSIM, RoboRio##CAPINAME, \
-                                       SimRoboRioData, LOWERNAME)
+  HAL_SIMDATAVALUE_DEFINE_CAPI_NOINDEX(TYPE, HALSIM, Systemcore##CAPINAME, \
+                                       SimSystemcoreData, LOWERNAME)
 
 DEFINE_CAPI(double, VInVoltage, vInVoltage)
 DEFINE_CAPI(double, UserVoltage3V3, userVoltage3V3)
@@ -82,28 +82,28 @@ DEFINE_CAPI(double, BrownoutRecoveryVoltage, brownoutRecoveryVoltage)
 DEFINE_CAPI(double, CPUTemp, cpuTemp)
 DEFINE_CAPI(int32_t, TeamNumber, teamNumber)
 
-int32_t HALSIM_RegisterRoboRioSerialNumberCallback(
-    HAL_RoboRioStringCallback callback, void* param, HAL_Bool initialNotify) {
-  return SimRoboRioData->RegisterSerialNumberCallback(callback, param,
+int32_t HALSIM_RegisterSystemcoreSerialNumberCallback(
+    HAL_SystemcoreStringCallback callback, void* param, HAL_Bool initialNotify) {
+  return SimSystemcoreData->RegisterSerialNumberCallback(callback, param,
                                                       initialNotify);
 }
-void HALSIM_CancelRoboRioSerialNumberCallback(int32_t uid) {
-  return SimRoboRioData->CancelSerialNumberCallback(uid);
+void HALSIM_CancelSystemcoreSerialNumberCallback(int32_t uid) {
+  return SimSystemcoreData->CancelSerialNumberCallback(uid);
 }
-void HALSIM_GetRoboRioSerialNumber(struct WPI_String* serialNumber) {
-  SimRoboRioData->GetSerialNumber(serialNumber);
+void HALSIM_GetSystemcoreSerialNumber(struct WPI_String* serialNumber) {
+  SimSystemcoreData->GetSerialNumber(serialNumber);
 }
-void HALSIM_SetRoboRioSerialNumber(const struct WPI_String* serialNumber) {
-  SimRoboRioData->SetSerialNumber(wpi::util::to_string_view(serialNumber));
+void HALSIM_SetSystemcoreSerialNumber(const struct WPI_String* serialNumber) {
+  SimSystemcoreData->SetSerialNumber(wpi::util::to_string_view(serialNumber));
 }
 
-void HALSIM_RegisterRoboRioAllCallbacks(HAL_NotifyCallback callback,
+void HALSIM_RegisterSystemcoreAllCallbacks(HAL_NotifyCallback callback,
                                         void* param, HAL_Bool initialNotify);
 
 #define REGISTER(NAME) \
-  SimRoboRioData->NAME.RegisterCallback(callback, param, initialNotify)
+  SimSystemcoreData->NAME.RegisterCallback(callback, param, initialNotify)
 
-void HALSIM_RegisterRoboRioAllCallbacks(HAL_NotifyCallback callback,
+void HALSIM_RegisterSystemcoreAllCallbacks(HAL_NotifyCallback callback,
                                         void* param, HAL_Bool initialNotify) {
   REGISTER(vInVoltage);
   REGISTER(userVoltage3V3);

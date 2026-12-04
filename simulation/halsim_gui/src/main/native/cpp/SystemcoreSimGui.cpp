@@ -2,25 +2,25 @@
 // Open Source Software; you can modify and/or share it under the terms of
 // the WPILib BSD license file in the root directory of this project.
 
-#include "RoboRioSimGui.hpp"
+#include "SystemcoreSimGui.hpp"
 
 #include <memory>
 
 #include "wpi/glass/hardware/RoboRio.hpp"
-#include "wpi/hal/simulation/RoboRioData.h"
+#include "wpi/hal/simulation/SystemcoreData.h"
 #include "wpi/halsim/gui/HALDataSource.hpp"
 #include "wpi/halsim/gui/HALSimGui.hpp"
 
 using namespace halsimgui;
 
 namespace {
-HALSIMGUI_DATASOURCE_DOUBLE(RoboRioVInVoltage, "Rio Input Voltage");
-HALSIMGUI_DATASOURCE_DOUBLE(RoboRioUserVoltage3V3, "Rio 3.3V Voltage");
-HALSIMGUI_DATASOURCE_DOUBLE(RoboRioUserCurrent3V3, "Rio 3.3V Current");
-HALSIMGUI_DATASOURCE_BOOLEAN(RoboRioUserActive3V3, "Rio 3.3V Active");
-HALSIMGUI_DATASOURCE_INT(RoboRioUserFaults3V3, "Rio 3.3V Faults");
-HALSIMGUI_DATASOURCE_DOUBLE(RoboRioBrownoutVoltage, "Rio Brownout Voltage");
-HALSIMGUI_DATASOURCE_DOUBLE(RoboRioBrownoutRecoveryVoltage,
+HALSIMGUI_DATASOURCE_DOUBLE(SystemcoreVInVoltage, "Rio Input Voltage");
+HALSIMGUI_DATASOURCE_DOUBLE(SystemcoreUserVoltage3V3, "Rio 3.3V Voltage");
+HALSIMGUI_DATASOURCE_DOUBLE(SystemcoreUserCurrent3V3, "Rio 3.3V Current");
+HALSIMGUI_DATASOURCE_BOOLEAN(SystemcoreUserActive3V3, "Rio 3.3V Active");
+HALSIMGUI_DATASOURCE_INT(SystemcoreUserFaults3V3, "Rio 3.3V Faults");
+HALSIMGUI_DATASOURCE_DOUBLE(SystemcoreBrownoutVoltage, "Rio Brownout Voltage");
+HALSIMGUI_DATASOURCE_DOUBLE(SystemcoreBrownoutRecoveryVoltage,
                             "Rio Brownout Recovery Voltage");
 
 class RoboRioUser3V3RailSimModel : public wpi::glass::RoboRioRailModel {
@@ -32,19 +32,19 @@ class RoboRioUser3V3RailSimModel : public wpi::glass::RoboRioRailModel {
   wpi::glass::BooleanSource* GetActiveData() override { return &m_active; }
   wpi::glass::IntegerSource* GetFaultsData() override { return &m_faults; }
 
-  void SetVoltage(double val) override { HALSIM_SetRoboRioUserVoltage3V3(val); }
-  void SetCurrent(double val) override { HALSIM_SetRoboRioUserCurrent3V3(val); }
-  void SetActive(bool val) override { HALSIM_SetRoboRioUserActive3V3(val); }
-  void SetFaults(int val) override { HALSIM_SetRoboRioUserFaults3V3(val); }
+  void SetVoltage(double val) override { HALSIM_SetSystemcoreUserVoltage3V3(val); }
+  void SetCurrent(double val) override { HALSIM_SetSystemcoreUserCurrent3V3(val); }
+  void SetActive(bool val) override { HALSIM_SetSystemcoreUserActive3V3(val); }
+  void SetFaults(int val) override { HALSIM_SetSystemcoreUserFaults3V3(val); }
 
  private:
-  RoboRioUserVoltage3V3Source m_voltage;
-  RoboRioUserCurrent3V3Source m_current;
-  RoboRioUserActive3V3Source m_active;
-  RoboRioUserFaults3V3Source m_faults;
+  SystemcoreUserVoltage3V3Source m_voltage;
+  SystemcoreUserCurrent3V3Source m_current;
+  SystemcoreUserActive3V3Source m_active;
+  SystemcoreUserFaults3V3Source m_faults;
 };
 
-class RoboRioSimModel : public wpi::glass::RoboRioModel {
+class SystemcoreSimModel : public wpi::glass::RoboRioModel {
  public:
   void Update() override {}
 
@@ -64,30 +64,30 @@ class RoboRioSimModel : public wpi::glass::RoboRioModel {
     return &m_brownoutRecoveryVoltage;
   }
 
-  void SetVInVoltage(double val) override { HALSIM_SetRoboRioVInVoltage(val); }
+  void SetVInVoltage(double val) override { HALSIM_SetSystemcoreVInVoltage(val); }
   void SetBrownoutVoltage(double val) override {
-    HALSIM_SetRoboRioBrownoutVoltage(val);
+    HALSIM_SetSystemcoreBrownoutVoltage(val);
   }
   void SetBrownoutRecoveryVoltage(double val) override {
-    HALSIM_SetRoboRioBrownoutRecoveryVoltage(val);
+    HALSIM_SetSystemcoreBrownoutRecoveryVoltage(val);
   }
 
  private:
-  RoboRioVInVoltageSource m_vInVoltage;
+  SystemcoreVInVoltageSource m_vInVoltage;
   RoboRioUser3V3RailSimModel m_user3V3Rail;
-  RoboRioBrownoutVoltageSource m_brownoutVoltage;
-  RoboRioBrownoutRecoveryVoltageSource m_brownoutRecoveryVoltage;
+  SystemcoreBrownoutVoltageSource m_brownoutVoltage;
+  SystemcoreBrownoutRecoveryVoltageSource m_brownoutRecoveryVoltage;
 };
 }  // namespace
 
-void RoboRioSimGui::Initialize() {
+void SystemcoreSimGui::Initialize() {
   HALSimGui::halProvider->Register(
-      "RoboRIO", [] { return true; },
-      [] { return std::make_unique<RoboRioSimModel>(); },
+      "Systemcore", [] { return true; },
+      [] { return std::make_unique<SystemcoreSimModel>(); },
       [](wpi::glass::Window* win, wpi::glass::Model* model) {
         win->SetFlags(ImGuiWindowFlags_AlwaysAutoResize);
         win->SetDefaultPos(5, 125);
         return wpi::glass::MakeFunctionView(
-            [=] { DisplayRoboRio(static_cast<RoboRioSimModel*>(model)); });
+            [=] { DisplayRoboRio(static_cast<SystemcoreSimModel*>(model)); });
       });
 }

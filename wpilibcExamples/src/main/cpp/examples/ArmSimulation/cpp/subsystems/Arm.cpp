@@ -30,7 +30,7 @@ void Arm::SimulationPeriodic() {
   // voltage
   encoderSim.SetDistance(armSim.GetAngle().value());
   // SimBattery estimates loaded battery voltages
-  wpi::sim::RoboRioSim::SetVInVoltage(
+  wpi::sim::SystemcoreSim::SetVInVoltage(
       wpi::sim::BatterySim::Calculate({armSim.GetSupplyCurrent()}));
 
   // Update the Mechanism Arm angle based on the simulated arm angle
