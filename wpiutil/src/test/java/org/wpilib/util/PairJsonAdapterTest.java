@@ -6,11 +6,10 @@ package org.wpilib.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import java.util.Optional;
-import java.util.OptionalInt;
-
 import io.avaje.jsonb.Jsonb;
 import io.avaje.jsonb.Types;
+import java.util.Optional;
+import java.util.OptionalInt;
 import org.junit.jupiter.api.Test;
 
 class PairJsonAdapterTest {
@@ -49,7 +48,10 @@ class PairJsonAdapterTest {
   void testOptionalJsonRoundtrip() {
     var expected = new Pair<Optional<String>, OptionalInt>(Optional.empty(), OptionalInt.empty());
     var pairJsonb =
-        Jsonb.instance().type(Types.newParameterizedType(Pair.class, Types.optionalOf(String.class), OptionalInt.class));
+        Jsonb.instance()
+            .type(
+                Types.newParameterizedType(
+                    Pair.class, Types.optionalOf(String.class), OptionalInt.class));
 
     var json = pairJsonb.toJson(expected);
 
