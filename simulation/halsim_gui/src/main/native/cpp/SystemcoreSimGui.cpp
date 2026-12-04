@@ -6,7 +6,7 @@
 
 #include <memory>
 
-#include "wpi/glass/hardware/RoboRio.hpp"
+#include "wpi/glass/hardware/Systemcore.hpp"
 #include "wpi/hal/simulation/SystemcoreData.h"
 #include "wpi/halsim/gui/HALDataSource.hpp"
 #include "wpi/halsim/gui/HALSimGui.hpp"
@@ -23,7 +23,7 @@ HALSIMGUI_DATASOURCE_DOUBLE(SystemcoreBrownoutVoltage, "Rio Brownout Voltage");
 HALSIMGUI_DATASOURCE_DOUBLE(SystemcoreBrownoutRecoveryVoltage,
                             "Rio Brownout Recovery Voltage");
 
-class RoboRioUser3V3RailSimModel : public wpi::glass::RoboRioRailModel {
+class SystemcoreUser3V3RailSimModel : public wpi::glass::SystemcoreRailModel {
  public:
   void Update() override {}
   bool Exists() override { return true; }
@@ -44,13 +44,13 @@ class RoboRioUser3V3RailSimModel : public wpi::glass::RoboRioRailModel {
   SystemcoreUserFaults3V3Source m_faults;
 };
 
-class SystemcoreSimModel : public wpi::glass::RoboRioModel {
+class SystemcoreSimModel : public wpi::glass::SystemcoreModel {
  public:
   void Update() override {}
 
   bool Exists() override { return true; }
 
-  wpi::glass::RoboRioRailModel* GetUser3V3Rail() override {
+  wpi::glass::SystemcoreRailModel* GetUser3V3Rail() override {
     return &m_user3V3Rail;
   }
 
@@ -74,7 +74,7 @@ class SystemcoreSimModel : public wpi::glass::RoboRioModel {
 
  private:
   SystemcoreVInVoltageSource m_vInVoltage;
-  RoboRioUser3V3RailSimModel m_user3V3Rail;
+  SystemcoreUser3V3RailSimModel m_user3V3Rail;
   SystemcoreBrownoutVoltageSource m_brownoutVoltage;
   SystemcoreBrownoutRecoveryVoltageSource m_brownoutRecoveryVoltage;
 };
@@ -88,6 +88,6 @@ void SystemcoreSimGui::Initialize() {
         win->SetFlags(ImGuiWindowFlags_AlwaysAutoResize);
         win->SetDefaultPos(5, 125);
         return wpi::glass::MakeFunctionView(
-            [=] { DisplayRoboRio(static_cast<SystemcoreSimModel*>(model)); });
+            [=] { DisplaySystemcore(static_cast<SystemcoreSimModel*>(model)); });
       });
 }

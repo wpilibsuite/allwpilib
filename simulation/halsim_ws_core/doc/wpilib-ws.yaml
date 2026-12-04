@@ -52,7 +52,7 @@ components:
             - $ref: "#/components/schemas/pcmData"
             - $ref: "#/components/schemas/pwmData"
             - $ref: "#/components/schemas/solenoidData"
-            - $ref: "#/components/schemas/roborioData"
+            - $ref: "#/components/schemas/systemcoreData"
             - $ref: "#/components/schemas/canmotorData"
             - $ref: "#/components/schemas/canencoderData"
             - $ref: "#/components/schemas/cangyroData"
@@ -475,7 +475,7 @@ components:
               type: boolean
               description: "The state of the solenoid"
 
-    roborioData:
+    systemcoreData:
       type: object
       required:
       - type

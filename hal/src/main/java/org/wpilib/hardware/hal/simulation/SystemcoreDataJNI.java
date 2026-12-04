@@ -6,7 +6,7 @@ package org.wpilib.hardware.hal.simulation;
 
 import org.wpilib.hardware.hal.JNIWrapper;
 
-/** JNI for roboRIO data. */
+/** JNI for Systemcore data. */
 public class SystemcoreDataJNI extends JNIWrapper {
   public static native int registerVInVoltageCallback(
       NotifyCallback callback, boolean initialNotify);

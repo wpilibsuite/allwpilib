@@ -10,7 +10,7 @@
   - [Hardware Behavior](#hardware-behavior)
   - [Hardware Messages](#hardware-messages)
   - [CAN Messages](#can-messages)
-  - [Systemcore Messages](#roborio-messages)
+  - [Systemcore Messages](#systemcore-messages)
   - [Other Device Messages ("SimDevice")](#other-device-messages-simdevice)
 
 ## Summary
@@ -330,7 +330,7 @@ These messages are specific to the Systemcore and will not likely be found in ot
 
 #### Systemcore
 
-[``"Systemcore"``]:#roborio
+[``"Systemcore"``]:#systemcore
 
 The Systemcore.
 
