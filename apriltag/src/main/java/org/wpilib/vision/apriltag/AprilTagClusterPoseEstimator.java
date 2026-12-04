@@ -23,11 +23,34 @@ import org.wpilib.math.linalg.MatBuilder;
 import org.wpilib.math.linalg.Matrix;
 import org.wpilib.math.numbers.N3;
 
+/**
+ * Pose estimator for clusters of AprilTag tags with known relative poses.
+ *
+ * <p>The corners of every detected tag with a known pose are combined into a single PnP solve,
+ * which is more accurate than estimating each tag's pose individually.
+ */
 public class AprilTagClusterPoseEstimator extends AprilTagPoseEstimator {
+  /**
+   * Creates estimator.
+   *
+   * @param config Configuration
+   */
   public AprilTagClusterPoseEstimator(Config config) {
     super(config);
   }
 
+  /**
+   * Estimates the pose of the tag poses' coordinate frame relative to the camera. This returns one
+   * or two possible poses, along with the reprojection error of each.
+   *
+   * <p>Detections whose IDs are not in tagPoses are ignored. If only one tag is used, IPPE is used
+   * to solve for the pose; otherwise, SQPnP is used.
+   *
+   * @param detections Tag detections
+   * @param tagPoses Map of tag IDs to tag poses
+   * @return Initial and (possibly) second pose estimates, or an estimate with infinite error if no
+   *     detections have a known pose or the solve fails
+   */
   public AprilTagPoseEstimate estimate(
       AprilTagDetection[] detections, Map<Integer, Pose3d> tagPoses) {
     int[] ids = new int[detections.length];
@@ -39,6 +62,21 @@ public class AprilTagClusterPoseEstimator extends AprilTagPoseEstimator {
     return estimate(ids, corners, tagPoses);
   }
 
+  /**
+   * Estimates the pose of the tag poses' coordinate frame relative to the camera. This returns one
+   * or two possible poses, along with the reprojection error of each.
+   *
+   * <p>Tags whose IDs are not in tagPoses are ignored. If only one tag is used, IPPE is used to
+   * solve for the pose; otherwise, SQPnP is used.
+   *
+   * @param ids Tag IDs
+   * @param corners Corner point arrays for each tag (X and Y for each corner in order)
+   * @param tagPoses Map of tag IDs to tag poses
+   * @return Initial and (possibly) second pose estimates, or an estimate with infinite error if no
+   *     tags have a known pose or the solve fails
+   * @throws IllegalArgumentException if ids and corners are not the same length, or if a used
+   *     corner array has fewer than 8 values
+   */
   public AprilTagPoseEstimate estimate(
       int[] ids, double[][] corners, Map<Integer, Pose3d> tagPoses) {
     if (ids.length != corners.length) {
