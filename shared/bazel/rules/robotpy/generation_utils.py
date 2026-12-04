@@ -44,6 +44,13 @@ def fixup_shared_lib_name(name):
     return name
 
 
+def fixup_dynamic_lib_name(name):
+    # The robotpy wheel ships a variant of apriltag with OpenCV linked statically
+    if name == "apriltag":
+        return "apriltagcvstatic"
+    return name
+
+
 def fixup_python_dep_name(name):
     if name == "robotpy-datalog":
         return "robotpy-wpilog"

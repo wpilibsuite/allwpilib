@@ -1,0 +1,23 @@
+extra_includes:
+- pybind11/stl.h
+
+classes:
+  wpi::fields::FieldCluster:
+    force_no_trampoline: true
+    attributes:
+      pose:
+      tags:
+    methods:
+      operator==:
+    inline_code: |
+      .def(py::init([](wpi::math::Pose3d pose, std::vector<FieldClusterTag> tags) {
+        return FieldCluster{pose, std::move(tags)};
+      }), py::arg("pose"), py::arg("tags"))
+      .def("__repr__", [](const FieldCluster &self) {
+        return py::str("FieldCluster(pose={!r}, tags={!r})").format(self.pose, self.tags);
+      })
+functions:
+  to_json:
+    ignore: true
+  from_json:
+    ignore: true

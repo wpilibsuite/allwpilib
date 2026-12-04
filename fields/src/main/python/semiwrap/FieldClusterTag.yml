@@ -1,0 +1,21 @@
+classes:
+  wpi::fields::FieldClusterTag:
+    force_no_trampoline: true
+    attributes:
+      ID:
+      pose:
+    methods:
+      GetTransform:
+      operator==:
+    inline_code: |
+      .def(py::init([](int id, wpi::math::Pose3d pose) {
+        return FieldClusterTag{id, pose};
+      }), py::arg("id"), py::arg("pose"))
+      .def("__repr__", [](const FieldClusterTag &self) {
+        return py::str("FieldClusterTag(ID={}, pose={!r})").format(self.ID, self.pose);
+      })
+functions:
+  to_json:
+    ignore: true
+  from_json:
+    ignore: true

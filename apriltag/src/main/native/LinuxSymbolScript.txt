@@ -1,0 +1,4 @@
+apriltagcvstatic {
+  global: extern "C++" { *wpi::apriltag::*; };  # explicitly list symbols to be exported
+  local: *;                                    # hide everything else (including OpenCV)
+};
