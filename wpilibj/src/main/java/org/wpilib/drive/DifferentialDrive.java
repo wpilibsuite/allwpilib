@@ -125,9 +125,13 @@ public class DifferentialDrive extends RobotDriveBase implements TelemetryLoggab
    * Arcade drive method for differential drive platform. The calculated values will be squared to
    * decrease sensitivity at low velocities.
    *
-   * @param xVelocity The robot's velocity along the X axis [-1.0..1.0]. Forward is positive.
-   * @param zRotation The robot's rotation rate around the Z axis [-1.0..1.0]. Counterclockwise is
-   *     positive.
+   * <p>Note: Some drivers may prefer inverted rotation controls. This can be done by negating the
+   * value passed for rotation.
+   *
+   * @param xVelocity The velocity at which the robot should drive along the X axis [-1.0..1.0].
+   *     Forward is positive.
+   * @param zRotation The rotation rate of the robot around the Z axis [-1.0..1.0]. Counterclockwise
+   *     is positive.
    */
   public void arcadeDrive(double xVelocity, double zRotation) {
     arcadeDrive(xVelocity, zRotation, true);
@@ -136,9 +140,13 @@ public class DifferentialDrive extends RobotDriveBase implements TelemetryLoggab
   /**
    * Arcade drive method for differential drive platform.
    *
-   * @param xVelocity The robot's velocity along the X axis [-1.0..1.0]. Forward is positive.
-   * @param zRotation The robot's rotation rate around the Z axis [-1.0..1.0]. Counterclockwise is
-   *     positive.
+   * <p>Note: Some drivers may prefer inverted rotation controls. This can be done by negating the
+   * value passed for rotation.
+   *
+   * @param xVelocity The velocity at which the robot should drive along the X axis [-1.0..1.0].
+   *     Forward is positive.
+   * @param zRotation The rotation rate of the robot around the Z axis [-1.0..1.0]. Counterclockwise
+   *     is positive.
    * @param squareInputs If set, decreases the input sensitivity at low velocities.
    */
   public void arcadeDrive(double xVelocity, double zRotation, boolean squareInputs) {
@@ -196,9 +204,9 @@ public class DifferentialDrive extends RobotDriveBase implements TelemetryLoggab
    * Tank drive method for differential drive platform. The calculated values will be squared to
    * decrease sensitivity at low velocities.
    *
-   * @param leftVelocity The robot's left side velocity along the X axis [-1.0..1.0]. Forward is
+   * @param leftVelocity The robot left side's velocity along the X axis [-1.0..1.0]. Forward is
    *     positive.
-   * @param rightVelocity The robot's right side velocity along the X axis [-1.0..1.0]. Forward is
+   * @param rightVelocity The robot right side's velocity along the X axis [-1.0..1.0]. Forward is
    *     positive.
    */
   public void tankDrive(double leftVelocity, double rightVelocity) {
@@ -237,9 +245,13 @@ public class DifferentialDrive extends RobotDriveBase implements TelemetryLoggab
   /**
    * Arcade drive inverse kinematics for differential drive platform.
    *
-   * @param xVelocity The robot's velocity along the X axis [-1.0..1.0]. Forward is positive.
-   * @param zRotation The robot's rotation rate around the Z axis [-1.0..1.0]. Counterclockwise is
-   *     positive.
+   * <p>Note: Some drivers may prefer inverted rotation controls. This can be done by negating the
+   * value passed for rotation.
+   *
+   * @param xVelocity The velocity at which the robot should drive along the X axis [-1.0..1.0].
+   *     Forward is positive.
+   * @param zRotation The rotation rate of the robot around the Z axis [-1.0..1.0]. Counterclockwise
+   *     is positive.
    * @param squareInputs If set, decreases the input sensitivity at low velocities.
    * @return Wheel velocities [-1.0..1.0].
    */
@@ -281,7 +293,7 @@ public class DifferentialDrive extends RobotDriveBase implements TelemetryLoggab
    * @param xVelocity The robot's velocity along the X axis [-1.0..1.0]. Forward is positive.
    * @param zRotation The normalized curvature [-1.0..1.0]. Counterclockwise is positive.
    * @param allowTurnInPlace If set, overrides constant-curvature turning for turn-in-place
-   *     maneuvers. zRotation will control rotation rate around the Z axis instead of curvature.
+   *     maneuvers. zRotation will control turning rate instead of curvature.
    * @return Wheel velocities [-1.0..1.0].
    */
   public static WheelVelocities curvatureDriveIK(
