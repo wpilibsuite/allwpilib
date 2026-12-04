@@ -97,9 +97,10 @@
   },
   {
     "name": "Getting Started",
-    "description": "A differential-drive robot with split-stick Xbox arcade drive with a simple time-based autonomous.",
+    "description": "A differential-drive robot with split-stick Gamepad arcade drive with a simple time-based autonomous.",
     "tags": [
-      "Basic Robot"
+      "Basic Robot",
+      "Gamepad"
     ],
     "foldername": "GettingStarted",
     "gradlebase": "cpp",
@@ -128,7 +129,7 @@
       "Tunable",
       "DataLog",
       "Pneumatics",
-      "Gamepad",
+      "DualShock4Controller",
       "FRC"
     ],
     "foldername": "HatchbotTraditional",
@@ -147,7 +148,7 @@
       "Tunable",
       "DataLog",
       "Pneumatics",
-      "Gamepad",
+      "DualShock4Controller",
       "FRC"
     ],
     "foldername": "HatchbotInlined",
@@ -182,7 +183,7 @@
     "tags": [
       "Swerve Drive",
       "Odometry",
-      "Gamepad",
+      "XboxController",
       "Gyro",
       "Encoder"
     ],
@@ -198,7 +199,7 @@
       "Odometry",
       "Encoder",
       "Gyro",
-      "Gamepad"
+      "DualShock4Controller"
     ],
     "foldername": "MecanumBot",
     "gradlebase": "cpp",
@@ -212,14 +213,14 @@
       "Odometry",
       "Encoder",
       "Gyro",
-      "Gamepad"
+      "LogitechF310Controller"
     ],
     "foldername": "DifferentialDriveBot",
     "gradlebase": "cpp",
     "commandversion": 2
   },
   {
-    "name": "Arcade Drive Xbox Controller",
+    "name": "Arcade Drive Gamepad",
     "description": "Control a differential drive with split-stick arcade drive in teleop.",
     "tags": [
       "Basic Robot",
@@ -435,7 +436,8 @@
       "Simulation",
       "Mechanism2d",
       "Profiled PID",
-      "UnitTests"
+      "UnitTests",
+      "Joystick"
     ],
     "foldername": "ElevatorSimulation",
     "gradlebase": "cpp",
@@ -451,7 +453,8 @@
       "State-Space",
       "Simulation",
       "Mechanism2d",
-      "Profiled PID"
+      "Profiled PID",
+      "Joystick"
     ],
     "foldername": "ElevatorExponentialSimulation",
     "gradlebase": "cpp",
@@ -497,7 +500,8 @@
       "Simulation",
       "Mechanism2d",
       "Preferences",
-      "UnitTests"
+      "UnitTests",
+      "Joystick"
     ],
     "foldername": "ArmSimulation",
     "gradlebase": "cpp",
@@ -510,7 +514,8 @@
     "tags": [
       "Intake",
       "Pneumatics",
-      "UnitTests"
+      "UnitTests",
+      "Joystick"
     ],
     "foldername": "UnitTest",
     "gradlebase": "cpp",
@@ -527,7 +532,7 @@
       "Path Following",
       "Trajectory",
       "Encoder",
-      "Gamepad",
+      "DualSenseController",
       "Simulation"
     ],
     "foldername": "SimpleDifferentialDriveSimulation",
@@ -555,7 +560,8 @@
     "tags": [
       "SysId",
       "Commandv2",
-      "DataLog"
+      "DataLog",
+      "Gamepad"
     ],
     "foldername": "SysIdRoutine",
     "gradlebase": "cpp",

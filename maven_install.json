@@ -7,8 +7,8 @@
     "com.google.guava:guava": 1943808618,
     "com.google.j2objc:j2objc-annotations": 2003271689,
     "com.google.testing.compile:compile-testing": -597204552,
-    "io.avaje:avaje-jsonb": -842130015,
-    "io.avaje:avaje-jsonb-generator": -1732833113,
+    "io.avaje:avaje-jsonb": -162071645,
+    "io.avaje:avaje-jsonb-generator": -1052774743,
     "io.avaje:avaje-jsonb-inject-plugin": 1593160635,
     "org.ejml:ejml-java9module": -2011604686,
     "org.junit.jupiter:junit-jupiter": -2009586108,
@@ -33,9 +33,9 @@
     "com.google.j2objc:j2objc-annotations": 248818742,
     "com.google.testing.compile:compile-testing": -1843354822,
     "com.google.truth:truth": 1301785283,
-    "io.avaje:avaje-json-core": -1102369759,
-    "io.avaje:avaje-jsonb": 1562539192,
-    "io.avaje:avaje-jsonb-generator": 1668723312,
+    "io.avaje:avaje-json-core": -600316865,
+    "io.avaje:avaje-jsonb": -2139731510,
+    "io.avaje:avaje-jsonb-generator": 208389853,
     "io.avaje:avaje-spi-core": -237328217,
     "io.avaje:avaje-spi-service": -1227429373,
     "junit:junit": -1256429642,
@@ -136,21 +136,21 @@
     },
     "io.avaje:avaje-json-core": {
       "shasums": {
-        "jar": "2d7420e261f45625e0077c2ac108e0af81e347e76d6c511ca318f6bedf608582"
+        "jar": "4d284ff6b12d5c19596ba68a6d3da1955adc26581f6796a6a9c8ffbd7ebda329"
       },
-      "version": "3.14"
+      "version": "3.16"
     },
     "io.avaje:avaje-jsonb": {
       "shasums": {
-        "jar": "893c40343e9c8420eb5cdda6e0789a450ee020093c5415a5617dc441e2198f77"
+        "jar": "f4c2567cfd501273ac1f1b660132c39b55b0fb0a9f2a10186aed0516f879cbdc"
       },
-      "version": "3.14"
+      "version": "3.16"
     },
     "io.avaje:avaje-jsonb-generator": {
       "shasums": {
-        "jar": "7357d83e0a30f65df1ac7c40265559f540485dabf5d04bdd0687d39220614300"
+        "jar": "a55ad8de2b3e25a647bf0695881e4c391c44369904590f21471d73eea9f8df61"
       },
-      "version": "3.14"
+      "version": "3.16"
     },
     "io.avaje:avaje-spi-core": {
       "shasums": {
