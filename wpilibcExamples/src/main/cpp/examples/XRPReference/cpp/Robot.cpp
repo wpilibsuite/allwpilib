@@ -45,7 +45,7 @@ void Robot::AutonomousPeriodic() {}
 
 void Robot::AutonomousEnd() {
   // This makes sure that the autonomous stops running when
-  // autonomous mode ends If you want the autonomous to
+  // autonomous mode ends. If you want the autonomous to
   // continue until interrupted by another command, remove
   // this line or comment it out.
   if (autonomousCommand != nullptr) {

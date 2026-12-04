@@ -275,8 +275,8 @@ class DriverStationBackend final {
   /**
    * Returns if a joystick is connected to the Driver Station.
    *
-   * This makes a best effort guess by looking at the reported number of axis,
-   * buttons, and POVs attached.
+   * This makes a best effort guess by looking at the reported axes, buttons,
+   * and POVs attached.
    *
    * @param stick The joystick port number
    * @return true if a joystick is connected

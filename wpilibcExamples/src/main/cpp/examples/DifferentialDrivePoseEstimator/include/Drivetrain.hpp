@@ -73,7 +73,7 @@ class Drivetrain {
   void Periodic();
 
   /**
-   * Computes and publishes to a networktables topic the transformation from
+   * Computes and publishes to a NetworkTables topic the transformation from
    * the camera's pose to the object's pose. This function exists solely for the
    * purposes of simulation, and this would normally be handled by computer
    * vision.
@@ -83,9 +83,9 @@ class Drivetrain {
    * @param objectInField The object's field-relative position.
    * @param robotToCamera The transformation from the robot's pose to the
    * camera's pose.
-   * @param cameraToObjectEntry The networktables entry publishing and querying
+   * @param cameraToObjectEntry The NetworkTables entry publishing and querying
    * example computer vision measurements.
-   * @param drivetrainSimulation A DifferentialDrivetrainSim modeling the
+   * @param drivetrainSimulator A DifferentialDrivetrainSim modeling the
    * robot's drivetrain.
    */
   void PublishCameraToObject(
@@ -94,7 +94,7 @@ class Drivetrain {
       wpi::sim::DifferentialDrivetrainSim drivetrainSimulator);
 
   /**
-   * Queries the camera-to-object transformation from networktables to compute
+   * Queries the camera-to-object transformation from NetworkTables to compute
    * the robot's field-relative pose from vision measurements.
    *
    * <p>The object could be a target or a fiducial marker.
@@ -102,7 +102,7 @@ class Drivetrain {
    * @param objectInField The object's field-relative position.
    * @param robotToCamera The transformation from the robot's pose to the
    * camera's pose.
-   * @param cameraToObjectEntry The networktables entry publishing and querying
+   * @param cameraToObjectEntry The NetworkTables entry publishing and querying
    * example computer vision measurements.
    */
   wpi::math::Pose3d ObjectToRobotPose(

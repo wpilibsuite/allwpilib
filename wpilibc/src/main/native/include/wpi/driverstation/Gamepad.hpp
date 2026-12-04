@@ -26,7 +26,7 @@ namespace wpi {
  */
 class Gamepad : public HIDDevice, public wpi::telemetry::TelemetryLoggable {
  public:
-  /** Represents a digital button on an Gamepad. */
+  /** Represents a digital button on a Gamepad. */
   enum class Button {
     /// Face Down button.
     FACE_DOWN = 0,
@@ -82,7 +82,7 @@ class Gamepad : public HIDDevice, public wpi::telemetry::TelemetryLoggable {
     MISC_6 = 25,
   };
 
-  /** Represents an axis on an Gamepad. */
+  /** Represents an axis on a Gamepad. */
   enum class Axis {
     /// Left X axis.
     LEFT_X = 0,
@@ -1181,7 +1181,7 @@ class Gamepad : public HIDDevice, public wpi::telemetry::TelemetryLoggable {
   /**
    * Get the bitmask of axes for the gamepad.
    *
-   * @return the number of axis for the current gamepad
+   * @return the bitmask of available axes for the current gamepad
    */
   int GetAxesAvailable() const;
 

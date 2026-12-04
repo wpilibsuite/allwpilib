@@ -13,7 +13,7 @@ import org.wpilib.telemetry.TelemetryTable;
 /**
  * Defers Command construction to runtime. Runs the command returned by a supplier when this command
  * is initialized, and ends when it ends. Useful for performing runtime tasks before creating a new
- * command. If this command is interrupted, it will cancel the command.
+ * command. If this command is interrupted, it will end the supplied command as interrupted.
  *
  * <p>Note that the supplier <i>must</i> create a new Command each call. For selecting one of a
  * preallocated set of commands, use {@link SelectCommand}.

@@ -12,7 +12,7 @@ import org.wpilib.framework.TimedRobot;
 import org.wpilib.hardware.discrete.DigitalOutput;
 
 /**
- * This is a sample program demonstrating how to communicate to a light controller from the robot
+ * This is a sample program demonstrating how to communicate with a light controller from the robot
  * code using the roboRIO's DIO ports.
  */
 public class Robot extends TimedRobot {

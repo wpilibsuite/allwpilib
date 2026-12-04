@@ -23,10 +23,10 @@ public class DifferentialDriveFeedforward implements ProtobufSerializable, Struc
   /** The linear acceleration gain in volts per (meters per second squared). */
   public final double kaLinear;
 
-  /** The angular velocity gain in volts per (radians per second). */
+  /** The angular velocity gain in volts per (meters per second). */
   public final double kvAngular;
 
-  /** The angular acceleration gain in volts per (radians per second squared). */
+  /** The angular acceleration gain in volts per (meters per second squared). */
   public final double kaAngular;
 
   /**

@@ -69,13 +69,15 @@ import org.wpilib.util.protobuf.ProtobufSerializable;
  *
  * <h2>Lifecycle</h2>
  *
- * <p>The {@link #run()} method runs six steps:
+ * <p>The {@link #run()} method runs eight steps:
  *
  * <ol>
  *   <li>Cancel any commands bound to scopes that have gone inactive, such as having been scheduled
  *       in an opmode that's no longer selected on the driverstation.
- *   <li>Cancel any triggers that were created in scopes that have gone inactive, such as being
+ *   <li>Drop retention for triggers whose creation scopes have gone inactive, such as being
  *       constructed in an opmode that's no longer selected on the driverstation.
+ *   <li>Cancel any commands that require mechanisms that are not controllable while the robot is
+ *       disabled.
  *   <li>Call {@link #sideload(Consumer) periodic sideload functions}.
  *   <li>Poll all registered triggers to queue and cancel commands.
  *   <li>Queue default commands for any mechanisms without a running command. The queued commands
@@ -446,7 +448,7 @@ public final class Scheduler implements ProtobufSerializable {
   }
 
   /**
-   * Checks if a command is able to be scheduled. Returns of the following states:
+   * Checks if a command is able to be scheduled. Returns one of the following states:
    *
    * <ul>
    *   <li>{@link AlreadyRunning} if the command is already scheduled or running.
@@ -806,8 +808,10 @@ public final class Scheduler implements ProtobufSerializable {
    * <ol>
    *   <li>Cancel any commands bound to scopes that have gone inactive, such as having been
    *       scheduled in an opmode that's no longer selected on the driverstation
-   *   <li>Cancel any triggers that were created in scopes that have gone inactive, such as being
+   *   <li>Drop retention for triggers whose creation scopes have gone inactive, such as being
    *       constructed in an opmode that's no longer selected on the driverstation
+   *   <li>Cancel any commands that require mechanisms that are not controllable while the robot is
+   *       disabled
    *   <li>Run sideloaded functions from {@link #sideload(Consumer)} and {@link
    *       #addPeriodic(Runnable)}
    *   <li>Update trigger bindings to queue and cancel bound commands
@@ -1446,7 +1450,7 @@ public final class Scheduler implements ProtobufSerializable {
    * scheduled or running, this function returns {@code 0}.
    *
    * @param command The command to get the run ID for
-   * @return The run of the command
+   * @return The run ID of the command
    */
   @NoDiscard
   @SuppressWarnings("PMD.CompareObjectsWithEquals")

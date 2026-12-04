@@ -53,7 +53,7 @@ public abstract class Command implements TelemetryLoggable, ComplexTunable {
 
   /**
    * The action to take when the command ends. Called when either the command finishes normally, or
-   * when it interrupted/canceled.
+   * when it is interrupted/canceled.
    *
    * <p>Do not schedule commands here that share requirements with this command. Use {@link
    * #andThen(Command...)} instead.

@@ -42,8 +42,8 @@ public class AnalogInput implements TelemetryLoggable, AutoCloseable {
 
   /**
    * Get a sample straight from this channel. The sample is a 12-bit value representing the 0V to
-   * 3.3V range of the A/D converter. The units are in A/D converter codes. Use GetVoltage() to get
-   * the analog value in calibrated units.
+   * 3.3V range of the A/D converter. The units are in A/D converter codes. Use {@link #getVoltage()}
+   * to get the analog value in calibrated units.
    *
    * @return A sample straight from this channel.
    */

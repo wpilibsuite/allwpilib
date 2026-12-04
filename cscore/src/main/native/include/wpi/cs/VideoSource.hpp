@@ -170,8 +170,8 @@ class VideoSource {
   /** Get a property.
    *
    * @param name Property name
-   * @return Property contents (of kind Property::NONE if no property with
-   *         the given name exists)
+   * @return Property contents (of kind VideoProperty::Kind::NONE if no property
+   *         with the given name exists)
    */
   VideoProperty GetProperty(std::string_view name) {
     m_status = 0;

@@ -59,7 +59,7 @@ class Robot : public wpi::TimedRobot {
       // reading.
       20_ms};
 
-  // A LQR uses feedback to create voltage commands.
+  // An LQR uses feedback to create voltage commands.
   wpi::math::LinearQuadraticRegulator<2, 1> controller{
       armPlant,
       // qelms. Velocity error tolerance, in radians and radians per second.

@@ -25,9 +25,9 @@ namespace wpi::math {
 /**
  * The linear time-varying differential drive controller has a similar form to
  * the LQR, but the model used to compute the controller gain is the nonlinear
- * differential drive model linearized around the drivetrain's current state. We
- * precompute gains for important places in our state-space, then interpolate
- * between them with a lookup table to save computational resources.
+ * differential drive model linearized around the drivetrain's current state.
+ * The LQR is solved online at the current linearization point on each
+ * Calculate() call.
  *
  * This controller has a flat hierarchy with pose and wheel velocity references
  * and voltage outputs. This is different from a unicycle controller's nested
@@ -109,8 +109,8 @@ class WPILIB_DLLEXPORT LTVDifferentialDriveController {
   /**
    * Returns the left and right output voltages of the LTV controller.
    *
-   * The reference pose, linear velocity, and angular velocity should come from
-   * a drivetrain trajectory.
+   * The reference pose and left and right wheel velocities should come from a
+   * drivetrain trajectory.
    *
    * @param currentPose      The current pose.
    * @param leftVelocity     The current left velocity.
@@ -128,13 +128,13 @@ class WPILIB_DLLEXPORT LTVDifferentialDriveController {
   /**
    * Returns the left and right output voltages of the LTV controller.
    *
-   * The reference pose, linear velocity, and angular velocity should come from
-   * a drivetrain trajectory.
+   * The reference pose and left and right wheel velocities should come from a
+   * drivetrain trajectory.
    *
    * @param currentPose  The current pose.
    * @param leftVelocity The left velocity.
    * @param rightVelocity The right velocity.
-   * @param desiredState The desired pose, linear velocity, and angular velocity
+   * @param desiredState The desired pose and left and right wheel velocities
    *                     from a trajectory.
    */
   DifferentialDriveWheelVoltages Calculate(

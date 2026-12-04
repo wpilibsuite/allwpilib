@@ -15,7 +15,7 @@ namespace wpi::units {
  *        acceleration values
  * @details The SI unit for angular acceleration is
  *          `radians_per_second_squared`, and the corresponding `base_unit`
- *          category is`angular_acceleration_unit`.
+ *          category is `angular_acceleration_unit`.
  * @anchor angularAccelerationContainers
  * @sa See unit_t for more information on unit type containers.
  */

@@ -286,9 +286,9 @@ public abstract class IterativeRobotBase extends RobotBase {
   public void utilityEnd() {}
 
   /**
-   * Gets time period between calls to Periodic() functions.
+   * Gets time period between calls to periodic functions.
    *
-   * @return The time period between calls to Periodic() functions.
+   * @return The time period between calls to periodic functions.
    */
   public double getPeriod() {
     return m_period;

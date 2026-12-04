@@ -13,12 +13,12 @@ import org.wpilib.util.UsageReporting;
 /**
  * High level class for interfacing with CAN devices conforming to the standard CAN spec.
  *
- * <p>No packets that can be sent gets blocked by the Systemcore, so all methods work identically in
+ * <p>No packets that can be sent get blocked by the Systemcore, so all methods work identically in
  * all robot modes.
  *
- * <p>All methods are thread safe, however the CANData object passed into the read methods and the
- * byte[] passed into the write methods need to not be modified for the duration of their respective
- * calls.
+ * <p>All methods are thread safe, however the {@link CANReceiveMessage} object passed into the read
+ * methods and the byte[] passed into the write methods need to not be modified for the duration of
+ * their respective calls.
  */
 public class CAN implements Closeable {
   /** Team manufacturer. */
@@ -110,7 +110,7 @@ public class CAN implements Closeable {
    * @param data The data to write
    * @param dataLength The data length
    * @param flags The flags
-   * @return TODO
+   * @return HAL status code (0 on success)
    */
   public int writePacketNoThrow(int apiId, byte[] data, int dataLength, int flags) {
     return CANAPIJNI.writeCANPacketNoThrow(m_handle, apiId, data, dataLength, flags);
@@ -125,7 +125,7 @@ public class CAN implements Closeable {
    * @param dataLength The data length
    * @param flags The flags
    * @param repeatMs The period to repeat the packet at.
-   * @return TODO
+   * @return HAL status code (0 on success)
    */
   public int writePacketRepeatingNoThrow(
       int apiId, byte[] data, int dataLength, int flags, int repeatMs) {
@@ -141,7 +141,7 @@ public class CAN implements Closeable {
    * @param data The data to write
    * @param dataLength The data length
    * @param flags The flags
-   * @return TODO
+   * @return HAL status code (0 on success)
    */
   public int writeRTRFrameNoThrow(int apiId, byte[] data, int dataLength, int flags) {
     return CANAPIJNI.writeCANRTRFrameNoThrow(m_handle, apiId, data, dataLength, flags);
@@ -185,8 +185,8 @@ public class CAN implements Closeable {
    * requested timeout. Then it will return false.
    *
    * @param apiId The API ID to read.
-   * @param timeoutMs The timeout time for the packet
    * @param data Storage for the received data.
+   * @param timeoutMs The timeout time for the packet
    * @return True if the data is valid, otherwise false.
    */
   public boolean readPacketTimeout(int apiId, CANReceiveMessage data, int timeoutMs) {

@@ -22,7 +22,7 @@ extern "C" {
 /**
  * Creates a notifier.
  *
- * A notifier is an timer that alarms at an initial and (optionally) repeated
+ * A notifier is a timer that alarms at an initial and (optionally) repeated
  * intervals. This can be used to make precise control loops.
  *
  * @param[out] status Error status variable. 0 on success.

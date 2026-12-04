@@ -9,8 +9,8 @@
 namespace wpi::cmd {
 
 /**
- * A class containing static Trigger factories for running callbacks when robot
- * mode changes.
+ * A class containing static Trigger factories that are true while the robot is
+ * in a given mode.
  */
 class RobotModeTriggers {
  public:

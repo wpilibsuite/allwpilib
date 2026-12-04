@@ -10,7 +10,7 @@ import org.wpilib.hardware.rotation.AnalogPotentiometer;
 
 /**
  * AnalogPotentiometer snippets for wpilib-docs.
- * https://docs.wpilib.org/en/stable/docs/software/hardware-apis/sensors/analog-poteniometers-software.html
+ * https://docs.wpilib.org/en/stable/docs/software/hardware-apis/sensors/analog-potentiometers-software.html
  */
 public class Robot extends TimedRobot {
   // Initializes an AnalogPotentiometer on analog port 0

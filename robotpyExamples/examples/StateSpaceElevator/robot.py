@@ -122,7 +122,7 @@ class MyRobot(wpilib.TimedRobot):
 
     @override
     def teleop_periodic(self) -> None:
-        # Sets the target position of our arm. This is similar to setting the setpoint of a
+        # Sets the target position of our elevator. This is similar to setting the setpoint of a
         # PID controller.
 
         if self.joystick.get_trigger():

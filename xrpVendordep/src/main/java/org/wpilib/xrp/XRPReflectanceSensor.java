@@ -18,7 +18,7 @@ public class XRPReflectanceSensor {
   /**
    * Constructs an XRPReflectanceSensor.
    *
-   * <p>Only one instance of a XRPReflectanceSensor is supported.
+   * <p>Only one instance of an XRPReflectanceSensor is supported.
    */
   public XRPReflectanceSensor() {}
 

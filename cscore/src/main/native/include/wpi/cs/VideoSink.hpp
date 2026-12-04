@@ -106,7 +106,7 @@ class VideoSink {
    * Get a property of the sink.
    *
    * @param name Property name
-   * @return Property (kind Property::NONE if no property with
+   * @return Property (kind VideoProperty::Kind::NONE if no property with
    *         the given name exists)
    */
   VideoProperty GetProperty(std::string_view name) {
@@ -202,7 +202,7 @@ class VideoSink {
    * Get a property of the associated source.
    *
    * @param name Property name
-   * @return Property (kind Property::NONE if no property with
+   * @return Property (kind VideoProperty::Kind::NONE if no property with
    *         the given name exists or no source connected)
    */
   VideoProperty GetSourceProperty(std::string_view name) {

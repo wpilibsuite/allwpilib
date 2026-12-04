@@ -40,8 +40,8 @@ class SelectCommand : public CommandHelper<Command, SelectCommand<Key>> {
   /**
    * Creates a new SelectCommand.
    *
-   * @param commands the map of commands to choose from
    * @param selector the selector to determine which command to run
+   * @param commands the map of commands to choose from
    */
   template <std::derived_from<Command>... Commands>
   explicit SelectCommand(std::function<Key()> selector,

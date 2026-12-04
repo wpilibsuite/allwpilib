@@ -79,7 +79,7 @@ public class Problem implements AutoCloseable {
    *
    * <p>Decision variables have an initial value of zero.
    *
-   * @param rows Number of column vector rows.
+   * @param rows Number of rows.
    * @return A column vector of decision variables in the optimization problem.
    */
   public VariableMatrix decisionVariable(int rows) {

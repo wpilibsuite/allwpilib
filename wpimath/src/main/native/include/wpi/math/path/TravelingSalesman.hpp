@@ -42,7 +42,8 @@ class TravelingSalesman {
    * function.
    *
    * @param cost Function that returns the cost between two poses. The sum of
-   *     the costs for every pair of poses is minimized.
+   *     the costs between consecutive poses on the route (including return to
+   *     the start) is minimized.
    */
   explicit TravelingSalesman(std::function<double(Pose2d, Pose2d)> cost)
       : m_cost{std::move(cost)} {}

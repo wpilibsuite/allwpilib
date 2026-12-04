@@ -24,7 +24,7 @@ import org.wpilib.math.optimization.ocp.TranscriptionMethod;
  * This class allows the user to pose and solve a constrained optimal control problem (OCP) in a
  * variety of ways.
  *
- * <p>The system is transcripted by one of three methods (direct transcription, direct collocation,
+ * <p>The system is transcribed by one of three methods (direct transcription, direct collocation,
  * or single-shooting) and additional constraints can be added.
  *
  * <p>In direct transcription, each state is a decision variable constrained to the integrated

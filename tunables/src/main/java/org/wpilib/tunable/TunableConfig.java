@@ -231,9 +231,9 @@ public final class TunableConfig {
   /**
    * Sets the onTune callback.
    *
-   * @param onTune callback to call when the tunable is modified via tune(); this is called
-   *     immediately after the tunable's tune() function is called. The callback will be called by
-   *     {@link TunableRegistry#update()}. This callback must not throw.
+   * @param onTune callback to call when the tunable is modified by a remote tuning update; this is
+   *     called after the backend applies the update. The callback will be called by {@link
+   *     TunableRegistry#update()}. This callback must not throw.
    * @return new TunableConfig with the onTune callback set
    */
   public TunableConfig withOnTune(Runnable onTune) {
@@ -311,8 +311,8 @@ public final class TunableConfig {
   }
 
   /**
-   * Returns callback to call when the tunable is modified via tune(). This is called immediately
-   * after the tunable's tune() function is called. The callback will be called by {@link
+   * Returns callback to call when the tunable is modified by a remote tuning update. This is called
+   * after the backend applies the update. The callback will be called by {@link
    * TunableRegistry#update()} and must not throw.
    *
    * @return the onTune callback

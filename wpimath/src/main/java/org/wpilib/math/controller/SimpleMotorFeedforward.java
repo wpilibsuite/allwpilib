@@ -150,8 +150,8 @@ public class SimpleMotorFeedforward implements ProtobufSerializable, StructSeria
   }
 
   /**
-   * Calculates the feedforward from the gains and velocity reference assuming continuous control
-   * (acceleration is assumed to be zero).
+   * Calculates the feedforward from the gains and velocity reference assuming discrete control. Use
+   * this method when the velocity reference does not change.
    *
    * @param velocity The velocity reference.
    * @return The computed feedforward.
@@ -209,7 +209,7 @@ public class SimpleMotorFeedforward implements ProtobufSerializable, StructSeria
    *
    * @param maxVoltage The maximum voltage that can be supplied to the motor, in volts.
    * @param acceleration The acceleration of the motor, in (units/s²).
-   * @return The maximum possible velocity in (units/s) at the given acceleration.
+   * @return The minimum possible velocity in (units/s) at the given acceleration.
    */
   public double minAchievableVelocity(double maxVoltage, double acceleration) {
     // Assume min velocity is negative, ks flips sign
@@ -242,7 +242,7 @@ public class SimpleMotorFeedforward implements ProtobufSerializable, StructSeria
    *
    * @param maxVoltage The maximum voltage that can be supplied to the motor, in volts.
    * @param velocity The velocity of the motor, in (units/s).
-   * @return The maximum possible acceleration in (units/s²) at the given velocity.
+   * @return The minimum possible acceleration in (units/s²) at the given velocity.
    */
   public double minAchievableAcceleration(double maxVoltage, double velocity) {
     return maxAchievableAcceleration(-maxVoltage, velocity);

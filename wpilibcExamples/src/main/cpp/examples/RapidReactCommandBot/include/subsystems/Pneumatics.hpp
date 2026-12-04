@@ -37,7 +37,7 @@ class Pneumatics : wpi::cmd::SubsystemBase {
   wpi::AnalogPotentiometer pressureTransducer{/* the AnalogIn port*/ 2, SCALE,
                                               OFFSET};
 
-  // Compressor connected to a PH with a default CAN ID
+  // Compressor connected to a PCM with a default CAN ID
   wpi::Compressor compressor{wpi::CANPort::CAN_S0,
                              wpi::PneumaticsModuleType::CTRE_PCM};
 };

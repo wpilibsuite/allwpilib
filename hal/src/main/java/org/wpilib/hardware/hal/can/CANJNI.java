@@ -68,7 +68,7 @@ public class CANJNI extends JNIWrapper {
    * @param messageId The CAN messageId to match against. The bits of the messageId are bitwise
    *     ANDed with the messageIDMask.
    * @param messageIDMask The CAN messageIDMask is a bit-wise mask of bits in the messageId to match
-   *     against. This allows matching against multiple frames. For example, providing an messageId
+   *     against. This allows matching against multiple frames. For example, providing a messageId
    *     of 0x2050001 and a mask of 0x1FFF003F would match all REV motor controller frames for a
    *     device with CAN ID 1. Providing a mask of 0x1FFFFFFF means that only the exact messageId
    *     will be matched. Providing a mask of 0 would match any frame of any type.

@@ -317,8 +317,9 @@ class WPILIB_DLLEXPORT Models {
 
   /**
    * Creates a differential drive state-space model from SysId constants kᵥ and
-   * kₐ in both linear {(V/(m/s), (V/(m/s²))} and angular {(V/(rad/s),
-   * (V/(rad/s²))} cases.
+   * kₐ in both linear {(V/(m/s), (V/(m/s²))} and angular {(V/(m/s),
+   * (V/(m/s²))} cases, where the angular gains are expressed in terms of wheel
+   * velocity.
    *
    * The states are [left velocity, right velocity], the inputs are [left
    * voltage, right voltage], and the outputs are [left velocity, right

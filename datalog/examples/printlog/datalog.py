@@ -102,7 +102,7 @@ class DataLogRecord:
 
     def getSetMetadataData(self) -> MetadataRecordData:
         if not self.isSetMetadata():
-            raise TypeError("not a finish record")
+            raise TypeError("not a set metadata record")
         entry = int.from_bytes(self.data[1:5], byteorder="little", signed=False)
         metadata = self._readInnerString(5)[0]
         return MetadataRecordData(entry, metadata)

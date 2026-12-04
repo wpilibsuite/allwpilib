@@ -11,7 +11,7 @@ import org.wpilib.telemetry.TelemetryLoggable;
 import org.wpilib.telemetry.TelemetryTable;
 
 /**
- * Use a rate gyro to return the robots heading relative to a starting position.
+ * Use a rate gyro to return the robot's heading relative to a starting position.
  *
  * <p>This class is for the Romi onboard gyro, and will only work in simulation/Romi mode. Only one
  * instance of a RomiGyro is supported.
@@ -106,7 +106,7 @@ public class RomiGyro implements TelemetryLoggable {
   }
 
   /**
-   * Get the currently reported angle around the X-axis.
+   * Get the currently reported angle around the Y-axis.
    *
    * @return current angle around Y-axis in degrees
    */
@@ -143,10 +143,9 @@ public class RomiGyro implements TelemetryLoggable {
   /**
    * Return the actual angle in degrees that the robot is currently facing.
    *
-   * <p>The angle is based on integration of the returned rate form the gyro. The angle is
-   * continuous, that is, it will continue from 360->361 degrees. This allows algorithms that
-   * wouldn't want to see a discontinuity in the gyro output as it sweeps from 360 to 0 on the
-   * second time around.
+   * <p>The angle is based on integration of the returned rate from the gyro. The angle is
+   * continuous, that is, it will continue from 360->361 degrees. This allows algorithms to avoid
+   * seeing a discontinuity in the gyro output as it sweeps from 360 to 0 on the second time around.
    *
    * @return the current heading of the robot in degrees.
    */

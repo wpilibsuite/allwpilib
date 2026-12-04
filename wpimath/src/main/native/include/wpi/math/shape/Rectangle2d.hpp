@@ -18,8 +18,8 @@
 namespace wpi::math {
 
 /**
- * Represents a 2d rectangular space containing translational, rotational, and
- * scaling components.
+ * Represents a 2d rectangular space with a center pose (translation and
+ * rotation) and fixed width and height.
  */
 class WPILIB_DLLEXPORT Rectangle2d final {
  public:

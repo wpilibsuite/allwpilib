@@ -211,8 +211,8 @@ public final class CommandScheduler implements TelemetryLoggable, ComplexTunable
   /**
    * Schedules a command for execution. Does nothing if the command is already scheduled. If a
    * command's requirements are not available, it will only be started if all the commands currently
-   * using those requirements have been scheduled as interruptible. If this is the case, they will
-   * be interrupted and the command will be scheduled.
+   * using those requirements have {@link Command.InterruptionBehavior#CANCEL_SELF}. If this is the
+   * case, they will be interrupted and the command will be scheduled.
    *
    * <p>WARNING: using this function directly can often lead to unexpected behavior and should be
    * avoided. Instead Triggers should be used to schedule Commands.
@@ -290,7 +290,7 @@ public final class CommandScheduler implements TelemetryLoggable, ComplexTunable
    * <p>End conditions are checked on currently-scheduled commands, and commands that are finished
    * have their end methods called and are removed.
    *
-   * <p>Any subsystems not being used as requirements have their default methods started.
+   * <p>Any subsystems not being used as requirements have their default commands started.
    */
   public void run() {
     if (m_disabled) {
@@ -557,12 +557,12 @@ public final class CommandScheduler implements TelemetryLoggable, ComplexTunable
   }
 
   /**
-   * Whether the given commands are running. Note that this only works on commands that are directly
+   * Whether the given command is running. Note that this only works on commands that are directly
    * scheduled by the scheduler; it will not work on commands inside compositions, as the scheduler
    * does not see them.
    *
    * @param command a single command to check
-   * @return whether all of the commands are currently scheduled
+   * @return whether the command is currently scheduled
    */
   public boolean isScheduled(Command command) {
     return m_scheduledCommands.contains(command);

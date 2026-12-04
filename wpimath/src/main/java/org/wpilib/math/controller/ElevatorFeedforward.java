@@ -170,8 +170,8 @@ public class ElevatorFeedforward implements ProtobufSerializable, StructSerializ
   }
 
   /**
-   * Calculates the feedforward from the gains and velocity reference assuming continuous control
-   * (acceleration is assumed to be zero).
+   * Calculates the feedforward from the gains and velocity reference assuming discrete control. Use
+   * this method when the reference does not change.
    *
    * @param velocity The velocity reference in meters per second.
    * @return The computed feedforward.
@@ -230,7 +230,7 @@ public class ElevatorFeedforward implements ProtobufSerializable, StructSerializ
    *
    * @param maxVoltage The maximum voltage that can be supplied to the elevator, in volts.
    * @param acceleration The acceleration of the elevator, in (m/s²).
-   * @return The maximum possible velocity in (m/s) at the given acceleration.
+   * @return The minimum possible velocity in (m/s) at the given acceleration.
    */
   public double minAchievableVelocity(double maxVoltage, double acceleration) {
     // Assume min velocity is negative, ks flips sign
@@ -259,7 +259,7 @@ public class ElevatorFeedforward implements ProtobufSerializable, StructSerializ
    *
    * @param maxVoltage The maximum voltage that can be supplied to the elevator, in volts.
    * @param velocity The velocity of the elevator, in (m/s)
-   * @return The maximum possible acceleration in (m/s²) at the given velocity.
+   * @return The minimum possible acceleration in (m/s²) at the given velocity.
    */
   public double minAchievableAcceleration(double maxVoltage, double velocity) {
     return maxAchievableAcceleration(-maxVoltage, velocity);

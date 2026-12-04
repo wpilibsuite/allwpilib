@@ -8,8 +8,8 @@ import org.wpilib.telemetry.TelemetryLoggable;
 import org.wpilib.telemetry.TelemetryTable;
 
 /**
- * A base for subsystems that handles registration in the constructor, and provides a more intuitive
- * method for setting the default command.
+ * A base for subsystems that handles scheduler registration in the constructor and provides a name
+ * for telemetry and logging.
  *
  * <p>This class is provided by the Commands v2 VendorDep
  */

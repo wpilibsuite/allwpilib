@@ -26,7 +26,7 @@ public class ParallelRaceGroup extends Command {
   private InterruptionBehavior m_interruptBehavior = InterruptionBehavior.CANCEL_INCOMING;
 
   /**
-   * Creates a new ParallelCommandRace. The given commands will be executed simultaneously, and will
+   * Creates a new ParallelRaceGroup. The given commands will be executed simultaneously, and will
    * "race to the finish" - the first command to finish ends the entire command, with all other
    * commands being interrupted.
    *

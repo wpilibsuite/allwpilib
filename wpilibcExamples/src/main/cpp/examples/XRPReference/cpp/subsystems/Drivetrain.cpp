@@ -13,7 +13,7 @@ using namespace DriveConstants;
 // The XRP has the left and right motors set to
 // PWM channels 0 and 1 respectively
 // The XRP has onboard encoders that are hardcoded
-// to use DIO pins 4/5 and 6/7 for the left and right
+// to use DIO pins 4/5 and 6/7 for the left and right encoders
 Drivetrain::Drivetrain() {
   // We need to invert one side of the drivetrain so that positive voltages
   // result in both sides moving forward. Depending on how your robot's

@@ -26,7 +26,7 @@ bool TurnDegrees::IsFinished() {
   // Need to convert distance travelled to degrees. The Standard XRP Chassis
   // found here https://www.sparkfun.com/products/22230, has a
   // wheel placement diameter (163 mm) - width of the wheel (8 mm) = 155 mm
-  // or 6.102 inches. We then take into consideration the width of the tires.
+  // or 6.102 inches.
   static auto inchPerDegree = (6.102_in * std::numbers::pi) / 360_deg;
 
   // Compare distance traveled from start to distance based on degree turn.

@@ -87,7 +87,7 @@ public class XRPServo {
   /**
    * Get the servo angle.
    *
-   * @return Current servo angle
+   * @return Current servo angle in degrees
    */
   public double getAngle() {
     if (m_simPosition != null) {

@@ -86,7 +86,7 @@ public class PerUnit<N extends Unit, D extends Unit> extends Unit {
    * @param <N> the type of the numerator unit
    * @param <D> the type of the denominator unit
    * @param numerator the numerator unit
-   * @param denominator the denominator for unit time
+   * @param denominator the denominator unit
    * @return the combined unit
    */
   @SuppressWarnings("unchecked")

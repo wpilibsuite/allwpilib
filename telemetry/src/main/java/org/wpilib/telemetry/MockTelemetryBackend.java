@@ -24,9 +24,9 @@ public class MockTelemetryBackend implements TelemetryBackend {
   public MockTelemetryBackend() {}
 
   /**
-   * Value for keepDuplicate() action.
+   * Value for keepDuplicates() action.
    *
-   * @param value value passed to keepDuplicate()
+   * @param value value passed to keepDuplicates()
    */
   public record KeepDuplicateValue(boolean value) {}
 

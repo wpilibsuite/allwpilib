@@ -67,7 +67,7 @@ class Pipe final : public NetworkStreamImpl<Pipe, uv_pipe_t> {
    * Accept incoming connection.
    *
    * This call is used in conjunction with `Listen()` to accept incoming
-   * connections. Call this function after receiving a ListenEvent event to
+   * connections. Call this function after receiving a connection signal to
    * accept the connection.
    * An error signal will be emitted in case of errors.
    *

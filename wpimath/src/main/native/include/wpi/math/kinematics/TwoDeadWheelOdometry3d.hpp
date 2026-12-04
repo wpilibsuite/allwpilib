@@ -16,7 +16,7 @@
 namespace wpi::math {
 
 /**
- * Class for double follower wheel odometry. Odometry allows you to track the
+ * Class for two dead-wheel odometry. Odometry allows you to track the
  * robot's position on the field over the course of a match using readings from
  * 2 encoders and a gyroscope.
  *

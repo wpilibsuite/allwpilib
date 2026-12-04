@@ -20,7 +20,8 @@ public final class Autos {
   /** A complex auto routine that drives forward, drops a hatch, and then drives backward. */
   public static Command complexAuto(DriveMechanism driveMechanism, HatchMechanism hatchMechanism) {
     // NOTE: requirement behavior.
-    // To require each mechanism for while it's active, replace `requiring` with `noRequirements`.
+    // To require each mechanism only while its nested command is active, use `noRequirements` on
+    // the outer command so the awaited commands manage their own requirements.
     return Command.requiring(driveMechanism, hatchMechanism)
         .executing(
             coro -> {

@@ -42,9 +42,9 @@ public sealed interface TunableOption {
   record Mutable(boolean isMutable) implements TunableOption {}
 
   /**
-   * Callback to call when the tunable is modified via tune(). This is called immediately after the
-   * tunable's tune() function is called. The callback will be called by {@link
-   * TunableRegistry#update()} and must not throw.
+   * Callback to call when the tunable is modified by a remote tuning update. This is called after
+   * the backend applies the update. The callback will be called by {@link TunableRegistry#update()}
+   * and must not throw.
    *
    * @param callback the callback to call when the tunable is modified
    */
@@ -111,11 +111,11 @@ public sealed interface TunableOption {
   }
 
   /**
-   * Callback to call when the tunable is modified via tune(). This is called immediately after the
-   * tunable's tune() function is called. The callback will be called by TunableRegistry.update()
-   * and must not throw.
+   * Callback to call when the tunable is modified by a remote tuning update. This is called after
+   * the backend applies the update. The callback will be called by TunableRegistry.update() and
+   * must not throw.
    *
-   * @param callback the callback to call when the tunable is modified via tune()
+   * @param callback the callback to call when the tunable is modified
    * @return tunable option
    */
   static TunableOption onTune(Runnable callback) {

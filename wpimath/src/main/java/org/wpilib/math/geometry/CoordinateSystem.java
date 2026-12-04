@@ -88,7 +88,7 @@ public final class CoordinateSystem {
    * Converts the given translation from one coordinate system to another.
    *
    * @param translation The translation to convert.
-   * @param from The coordinate system the pose starts in.
+   * @param from The coordinate system the translation starts in.
    * @param to The coordinate system to which to convert.
    * @return The given translation in the desired coordinate system.
    */

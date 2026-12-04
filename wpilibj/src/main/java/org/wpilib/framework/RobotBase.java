@@ -440,10 +440,10 @@ public abstract class RobotBase implements AutoCloseable {
 
   /**
    * Gets the currently selected operating mode of the driver station. Note this does not mean the
-   * robot is enabled; use isEnabled() for that.
+   * robot is enabled; use {@link #isEnabled()} for that.
    *
-   * @return the unique ID provided by the DriverStation.addOpMode() function; may return 0 or a
-   *     unique ID not added, so callers should be prepared to handle that case
+   * @return the unique ID provided by {@link org.wpilib.driverstation.RobotState#addOpMode}; may
+   *     return 0 or a unique ID not added, so callers should be prepared to handle that case
    */
   public static long getOpModeId() {
     return RobotState.getOpModeId();
@@ -451,7 +451,7 @@ public abstract class RobotBase implements AutoCloseable {
 
   /**
    * Gets the currently selected operating mode of the driver station. Note this does not mean the
-   * robot is enabled; use isEnabled() for that.
+   * robot is enabled; use {@link #isEnabled()} for that.
    *
    * @return Operating mode string; may return a string not in the list of options, so callers
    *     should be prepared to handle that case

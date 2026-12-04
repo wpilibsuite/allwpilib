@@ -16,10 +16,10 @@ namespace wpi {
  * High level class for interfacing with CAN devices conforming to
  * the standard CAN spec.
  *
- * No packets that can be sent gets blocked by the Systemcore, so all methods
+ * No packets that can be sent get blocked by the Systemcore, so all methods
  * work identically in all robot modes.
  *
- * All methods are thread save, however the buffer objects passed in
+ * All methods are thread safe, however the buffer objects passed in
  * by the user need to not be modified for the duration of their calls.
  */
 class CAN {

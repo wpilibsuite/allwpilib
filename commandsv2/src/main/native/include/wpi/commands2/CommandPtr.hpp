@@ -186,7 +186,7 @@ class [[nodiscard]] CommandPtr final {
    * ParallelDeadlineGroup} explicitly.
    *
    * @param parallel the commands to run in parallel. Note the parallel commands
-   * will be interupted when the deadline command ends
+   * will be interrupted when the deadline command ends
    * @return the decorated command
    */
   CommandPtr DeadlineFor(CommandPtr&& parallel) &&;
@@ -285,8 +285,7 @@ class [[nodiscard]] CommandPtr final {
 
   /**
    * Whether the command requires a given subsystem.  Named "HasRequirement"
-   * rather than "requires" to avoid confusion with Command::Requires(Subsystem)
-   * -- this may be able to be changed in a few years.
+   * rather than "Requires" for clarity.
    *
    * @param requirement the subsystem to inquire about
    * @return whether the subsystem is required

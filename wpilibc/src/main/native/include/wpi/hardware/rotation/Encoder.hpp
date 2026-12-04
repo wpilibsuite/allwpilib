@@ -31,7 +31,7 @@ class Encoder : public CounterBase, public wpi::telemetry::TelemetryLoggable {
   /**
    * Encoder constructor.
    *
-   * Construct a Encoder given a and b channels.
+   * Construct an Encoder given a and b channels.
    *
    * The counter will start counting immediately.
    *

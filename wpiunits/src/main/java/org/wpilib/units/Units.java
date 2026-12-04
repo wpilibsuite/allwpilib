@@ -19,7 +19,7 @@ public final class Units {
   public static final DimensionlessUnit Value = BaseUnits.Value;
 
   /**
-   * A dimensionless unit equal to to 1/100th of a {@link #Value}. A measurement of {@code
+   * A dimensionless unit equal to 1/100th of a {@link #Value}. A measurement of {@code
    * Percent.of(42)} would be equivalent to {@code Value.of(0.42)}.
    */
   public static final DimensionlessUnit Percent =
@@ -146,8 +146,8 @@ public final class Units {
   public static final LinearVelocityUnit MetersPerSecond = Meters.per(Second);
 
   /**
-   * A unit of linear velocity equivalent to travelling at a rate one {@link #Feet Foot} per {@link
-   * #Second}.
+   * A unit of linear velocity equivalent to travelling at a rate of one {@link #Feet Foot} per
+   * {@link #Second}.
    */
   public static final LinearVelocityUnit FeetPerSecond = Feet.per(Second);
 
@@ -608,7 +608,7 @@ public final class Units {
 
   /**
    * Creates a unit equal to a millionth of the base unit, eg {@code Microseconds =
-   * Micro(Units.Seconds, "Microseconds", 'us")}.
+   * Micro(Units.Seconds, "Microseconds", "us")}.
    *
    * @param <U> the type of the unit
    * @param baseUnit the unit being derived from. This does not have to be the base unit of measure

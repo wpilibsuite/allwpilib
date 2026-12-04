@@ -168,8 +168,8 @@ public interface Measure<U extends Unit> extends Comparable<Measure<U>> {
    * Measure<Distance>} instead of the naive {@code Measure<Mult<Time, Velocity<Distance>>}. This is
    * not guaranteed to perform perfect dimensional analysis.
    *
-   * @param multiplier the unit to multiply by
-   * @return the multiplicative unit
+   * @param multiplier the measurement to multiply by
+   * @return the resulting measure
    */
   default Measure<?> times(Measure<?> multiplier) {
     final double baseUnitResult = baseUnitMagnitude() * multiplier.baseUnitMagnitude();
@@ -577,7 +577,7 @@ public interface Measure<U extends Unit> extends Comparable<Measure<U>> {
   /**
    * Divides this measure by a unitless scalar and returns the result.
    *
-   * @param divisor the measurement to divide by.
+   * @param divisor the scalar divisor
    * @return the division result
    */
   Measure<U> div(double divisor);
@@ -585,7 +585,7 @@ public interface Measure<U extends Unit> extends Comparable<Measure<U>> {
   /**
    * Divides this measure by a dimensionless scalar and returns the result.
    *
-   * @param divisor the measurement to divide by.
+   * @param divisor the dimensionless scalar divisor
    * @return the division result
    */
   Measure<U> div(Dimensionless divisor);
@@ -594,7 +594,7 @@ public interface Measure<U extends Unit> extends Comparable<Measure<U>> {
    * Divides this measurement by another measure and performs some dimensional analysis to reduce
    * the units.
    *
-   * @param divisor the unit to divide by
+   * @param divisor the measurement to divide by
    * @return the resulting measure
    */
   default Measure<?> div(Measure<?> divisor) {
@@ -1227,7 +1227,7 @@ public interface Measure<U extends Unit> extends Comparable<Measure<U>> {
    * @param varianceThreshold the acceptable variance threshold, in terms of an acceptable +/- error
    *     range multiplier. Checking if a value is within 10% means a value of 0.1 should be passed;
    *     checking if a value is within 1% means a value of 0.01 should be passed, and so on.
-   * @return true if this unit is near the other measure, otherwise false
+   * @return true if this measure is near the other measure, otherwise false
    */
   default boolean isNear(Measure<?> other, double varianceThreshold) {
     if (!this.unit().getBaseUnit().equivalent(other.unit().getBaseUnit())) {
@@ -1252,7 +1252,7 @@ public interface Measure<U extends Unit> extends Comparable<Measure<U>> {
    * @param other the other measure to compare against.
    * @param tolerance the tolerance allowed in which the two measures are defined as near each
    *     other.
-   * @return true if this unit is near the other measure, otherwise false.
+   * @return true if this measure is near the other measure, otherwise false.
    */
   default boolean isNear(Measure<U> other, Measure<U> tolerance) {
     return Math.abs(this.baseUnitMagnitude() - other.baseUnitMagnitude())

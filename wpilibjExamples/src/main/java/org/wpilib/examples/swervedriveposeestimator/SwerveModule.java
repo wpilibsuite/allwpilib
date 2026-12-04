@@ -83,9 +83,9 @@ public class SwerveModule {
   }
 
   /**
-   * Returns the current state of the module.
+   * Returns the current velocity of the module.
    *
-   * @return The current state of the module.
+   * @return The current velocity of the module.
    */
   public SwerveModuleVelocity getState() {
     return new SwerveModuleVelocity(

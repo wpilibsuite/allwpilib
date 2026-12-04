@@ -80,7 +80,8 @@ public class Tachometer implements TelemetryLoggable, AutoCloseable {
   /**
    * Gets the current tachometer revolutions per second.
    *
-   * <p>setEdgesPerRevolution must be set with a non 0 value for this to return valid values.
+   * <p>{@link #setEdgesPerRevolution(int)} must be set with a non-zero value for this to return
+   * valid values.
    *
    * @return Current RPS.
    */
@@ -95,7 +96,8 @@ public class Tachometer implements TelemetryLoggable, AutoCloseable {
   /**
    * Gets the current tachometer revolutions per minute.
    *
-   * <p>setEdgesPerRevolution must be set with a non 0 value for this to return valid values.
+   * <p>{@link #setEdgesPerRevolution(int)} must be set with a non-zero value for this to return
+   * valid values.
    *
    * @return Current RPM.
    */

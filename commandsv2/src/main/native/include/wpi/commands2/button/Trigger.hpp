@@ -186,7 +186,7 @@ class Trigger {
    * it when the condition changes to `true`.
    *
    * <p>Doesn't re-start the command if it ends while the condition is still
-   * `true`. If the command should restart, see RepeatCommand.
+   * `false`. If the command should restart, see RepeatCommand.
    *
    * <p>Takes a raw pointer, and so is non-owning; users are responsible for the
    * lifespan of the command.
@@ -221,10 +221,8 @@ class Trigger {
   Trigger ToggleOnTrue(Command* command);
 
   /**
-   * Toggles a command when the condition changes from `false` to `true`.
-   *
-   * <p>Takes a raw pointer, and so is non-owning; users are responsible for the
-   * lifespan of the command.
+   * Toggles a command when the condition changes from `false` to `true`. Moves
+   * command ownership to the button scheduler.
    *
    * @param command the command to toggle
    * @return this trigger, so calls can be chained
@@ -232,8 +230,7 @@ class Trigger {
   Trigger ToggleOnTrue(CommandPtr&& command);
 
   /**
-   * Toggles a command when the condition changes from `true` to the low
-   * state.
+   * Toggles a command when the condition changes from `true` to `false`.
    *
    * <p>Takes a raw pointer, and so is non-owning; users are responsible for the
    * lifespan of the command.
@@ -244,10 +241,8 @@ class Trigger {
   Trigger ToggleOnFalse(Command* command);
 
   /**
-   * Toggles a command when the condition changes from `true` to `false`.
-   *
-   * <p>Takes a raw pointer, and so is non-owning; users are responsible for the
-   * lifespan of the command.
+   * Toggles a command when the condition changes from `true` to `false`. Moves
+   * command ownership to the button scheduler.
    *
    * @param command the command to toggle
    * @return this trigger, so calls can be chained

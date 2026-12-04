@@ -15,7 +15,7 @@ Robot::Robot() {
 
 /**
  * This function is called every 20 ms, no matter the mode. Use
- * this for items like diagnostics that you want ran during disabled,
+ * this for items like diagnostics that you want to run during disabled,
  * autonomous, teleoperated and utility.
  *
  * <p> This runs after the mode specific periodic functions, but before

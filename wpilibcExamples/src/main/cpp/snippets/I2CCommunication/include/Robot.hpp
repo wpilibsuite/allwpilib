@@ -10,7 +10,7 @@
 #include "wpi/hardware/bus/I2C.hpp"
 
 /**
- * This is a sample program demonstrating how to communicate to a light
+ * This is a sample program demonstrating how to communicate with a light
  * controller from the robot code using the roboRIO's I2C port.
  */
 class Robot : public wpi::TimedRobot {

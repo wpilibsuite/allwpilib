@@ -74,10 +74,9 @@ public class EncoderJNI extends JNIWrapper {
   public static native int getEncodingScaleFactor(int encoderHandle);
 
   /**
-   * Reads the current encoder value.
+   * Resets the encoder count to zero.
    *
-   * <p>Read the value at this instant. It may still be running, so it reflects the current value.
-   * Next time it is read, it might have a different value.
+   * <p>This does not affect the running state of the encoder, just sets the current count to zero.
    *
    * @param encoderHandle the encoder handle
    * @see "HAL_ResetEncoder"

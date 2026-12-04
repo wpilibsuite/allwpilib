@@ -23,8 +23,6 @@ namespace wpi::cmd {
  * subsystems its components require.
  *
  * This class is provided by the Commands v2 VendorDep
- *
- * @see ScheduleCommand
  */
 class ConditionalCommand : public CommandHelper<Command, ConditionalCommand> {
  public:

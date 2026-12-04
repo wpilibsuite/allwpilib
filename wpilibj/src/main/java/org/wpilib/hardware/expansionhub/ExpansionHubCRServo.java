@@ -151,7 +151,7 @@ public class ExpansionHubCRServo implements AutoCloseable {
   /**
    * Sets whether the servo is reversed.
    *
-   * <p>This will reverse setThrottle().
+   * <p>This will reverse the effect of {@link #setThrottle(double)}.
    *
    * @param reversed True to reverse, false for normal
    */

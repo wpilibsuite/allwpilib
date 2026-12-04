@@ -66,7 +66,7 @@ public class Topic {
    * Gets the type string of the topic. This may have more information than the numeric type
    * (especially for raw values).
    *
-   * @return the topic's type
+   * @return the topic's type string
    */
   public String getTypeString() {
     return NetworkTablesJNI.getTopicTypeString(m_handle);
@@ -160,7 +160,7 @@ public class Topic {
    *
    * @param name property name
    * @param value property value (JSON string)
-   * @throws IllegalArgumentException if properties is not parseable as JSON
+   * @throws IllegalArgumentException if value is not parseable as JSON
    */
   public void setProperty(String name, String value) {
     NetworkTablesJNI.setTopicProperty(m_handle, name, value);

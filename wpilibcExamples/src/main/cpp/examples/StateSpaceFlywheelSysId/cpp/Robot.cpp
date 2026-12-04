@@ -48,7 +48,7 @@ class Robot : public wpi::TimedRobot {
       {0.01},  // How accurate we think our encoder data is
       20_ms};
 
-  // A LQR uses feedback to create voltage commands.
+  // An LQR uses feedback to create voltage commands.
   wpi::math::LinearQuadraticRegulator<1, 1> controller{
       flywheelPlant,
       // qelms. Velocity error tolerance, in radians per second. Decrease this

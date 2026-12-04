@@ -11,7 +11,7 @@
 /**
  * An example command that uses an example subsystem.
  *
- * <p>Note that this extends CommandHelper, rather extending Command
+ * <p>Note that this extends CommandHelper, rather than extending Command
  * directly; this is crucially important, or else the decorator functions in
  * Command will *not* work!
  */

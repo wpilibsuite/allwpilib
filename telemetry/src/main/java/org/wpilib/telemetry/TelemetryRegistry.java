@@ -146,12 +146,12 @@ public final class TelemetryRegistry {
   }
 
   /**
-   * Registers a handler for logging objects of a particular type. The handler should populate the
-   * provided TelemetryTable name as appropriate for the object's data.
+   * Registers a handler for logging objects of a particular type. The handler should log the value
+   * under the given name on the provided TelemetryTable.
    *
    * @param <T> class
    * @param cls class object
-   * @param handler handler (accepts TelemetryTable, entry name, and object)
+   * @param handler handler that logs the object to a TelemetryTable under a name
    */
   public static <T> void registerTypeHandler(Class<T> cls, TypeHandler<T> handler) {
     synchronized (s_typeHandlers) {

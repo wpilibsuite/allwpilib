@@ -268,9 +268,9 @@ public final class CommandGenericHID {
   }
 
   /**
-   * Constructs a Trigger instance that is true when the axis value is less than {@code threshold},
-   * attached to {@link CommandScheduler#getDefaultButtonLoop() the default command scheduler button
-   * loop}.
+   * Constructs a Trigger instance that is true when the axis value is greater than {@code
+   * threshold}, attached to {@link CommandScheduler#getDefaultButtonLoop() the default command
+   * scheduler button loop}.
    *
    * @param axis The axis to read, starting at 0
    * @param threshold The value above which this trigger should return true.
@@ -321,7 +321,8 @@ public final class CommandGenericHID {
    *
    * @param axis The axis to read, starting at 0
    * @param threshold The value above which this trigger should return true.
-   * @return a Trigger instance that is true when the deadbanded axis value is active (non-zero).
+   * @return a Trigger instance that is true when the axis magnitude value is greater than the
+   *     provided threshold.
    */
   public Trigger axisMagnitudeGreaterThan(int axis, double threshold) {
     return axisMagnitudeGreaterThan(

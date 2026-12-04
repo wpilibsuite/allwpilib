@@ -52,7 +52,7 @@ public class Robot extends TimedRobot {
         robotDrive.arcadeDrive(
             () -> -driverController.getLeftY(), () -> -driverController.getRightX()));
 
-    // The hatch mechanism does nothing until the driver presses the Circle or Square button to
+    // The hatch mechanism does nothing until the driver presses the right or left face button to
     // actuate it.
     hatchMechanism.setDefaultCommand(hatchMechanism.idle());
 
@@ -73,11 +73,11 @@ public class Robot extends TimedRobot {
 
   /** Use this method to define your button->command mappings. */
   private void configureButtonBindings() {
-    // Grab the hatch when the Circle button is pressed.
+    // Grab the hatch when the right face button is pressed.
     driverController.faceRight().onTrue(hatchMechanism.grabHatchCommand());
-    // Release the hatch when the Square button is pressed.
+    // Release the hatch when the left face button is pressed.
     driverController.faceLeft().onTrue(hatchMechanism.releaseHatchCommand());
-    // While holding R1, drive at half speed
+    // While holding the right bumper, drive at half speed
     driverController
         .rightBumper()
         .onTrue(Command.noRequirements(_ -> robotDrive.setMaxOutput(0.5)).named("Set half speed"))

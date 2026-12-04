@@ -10,10 +10,10 @@ import org.wpilib.hardware.hal.SimDouble;
 import org.wpilib.math.geometry.Rotation2d;
 
 /**
- * Use a rate gyro to return the robots heading relative to a starting position.
+ * Use a rate gyro to return the robot's heading relative to a starting position.
  *
  * <p>This class is for the XRP onboard gyro, and will only work in simulation/XRP mode. Only one
- * instance of a XRPGyro is supported.
+ * instance of an XRPGyro is supported.
  *
  * <p>This class is provided by the XRP VendorDep
  */
@@ -33,7 +33,7 @@ public class XRPGyro {
   /**
    * Constructs an XRPGyro.
    *
-   * <p>Only one instance of a XRPGyro is supported.
+   * <p>Only one instance of an XRPGyro is supported.
    */
   public XRPGyro() {
     m_simDevice = SimDevice.create("Gyro:XRPGyro");
@@ -109,7 +109,7 @@ public class XRPGyro {
   }
 
   /**
-   * Get the currently reported angle around the X-axis.
+   * Get the currently reported angle around the Y-axis.
    *
    * @return current angle around Y-axis in degrees
    */
@@ -146,10 +146,9 @@ public class XRPGyro {
   /**
    * Return the actual angle in degrees that the robot is currently facing.
    *
-   * <p>The angle is based on integration of the returned rate form the gyro. The angle is
-   * continuous, that is, it will continue from 360->361 degrees. This allows algorithms that
-   * wouldn't want to see a discontinuity in the gyro output as it sweeps from 360 to 0 on the
-   * second time around.
+   * <p>The angle is based on integration of the returned rate from the gyro. The angle is
+   * continuous, that is, it will continue from 360->361 degrees. This allows algorithms to avoid
+   * seeing a discontinuity in the gyro output as it sweeps from 360 to 0 on the second time around.
    *
    * @return the current heading of the robot in degrees.
    */

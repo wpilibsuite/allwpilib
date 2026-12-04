@@ -37,7 +37,7 @@ public final class Discretization {
    * @param contA Continuous system matrix.
    * @param contB Continuous input matrix.
    * @param dt Discretization timestep in seconds.
-   * @return a Pair representing discA and diskB.
+   * @return a Pair representing discA and discB.
    */
   public static <States extends Num, Inputs extends Num>
       Pair<Matrix<States, States>, Matrix<States, Inputs>> discretizeAB(

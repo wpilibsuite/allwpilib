@@ -46,11 +46,11 @@ void HAL_FreeAnalogInputPort(HAL_AnalogInputHandle analogPortHandle);
 HAL_Bool HAL_CheckAnalogModule(int32_t module);
 
 /**
- * Checks that the analog output channel number is valid.
+ * Checks that the analog input channel number is valid.
  * Verifies that the analog channel number is one of the legal channel numbers.
  * Channel numbers are 0-based.
  *
- * @param[in] channel The analog output channel number.
+ * @param[in] channel The analog input channel number.
  * @return Analog channel is valid
  */
 HAL_Bool HAL_CheckAnalogInputChannel(int32_t channel);
@@ -69,7 +69,7 @@ void HAL_SetAnalogInputSimDevice(HAL_AnalogInputHandle handle,
  *
  * The sample is a 12-bit value representing the 0V to 3.3V range of the A/D
  * converter in the module. The units are in A/D converter codes.  Use
- * GetVoltage() to get the analog value in calibrated units.
+ * HAL_GetAnalogVoltage() to get the analog value in calibrated units.
  *
  * @param[in] analogPortHandle Handle to the analog port to use.
  * @param[out] status the error code, or 0 for success

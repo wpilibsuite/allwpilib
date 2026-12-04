@@ -129,7 +129,8 @@ void WPI_DataLog_Pause(struct WPI_DataLog* datalog);
 void WPI_DataLog_Resume(struct WPI_DataLog* datalog);
 
 /**
- * Stops appending all records to the log, and closes the log file.
+ * Stops appending all records to the log. Writer implementations may also
+ * close the log file.
  *
  * @param datalog data log
  */

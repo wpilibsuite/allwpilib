@@ -54,7 +54,6 @@ wpi::cmd::CommandPtr autos::ComplexAuto(DriveSubsystem* drive,
       // Release the hatch
       hatch->ReleaseHatchCommand(),
       // Drive backward the specified distance
-      // Drive forward the specified distance
       wpi::cmd::FunctionalCommand(
           // Reset encoders on command start
           [drive] { drive->ResetEncoders(); },
@@ -62,8 +61,8 @@ wpi::cmd::CommandPtr autos::ComplexAuto(DriveSubsystem* drive,
           [drive] { drive->ArcadeDrive(-AUTO_DRIVE_VELOCITY, 0); },
           // Stop driving at the end of the command
           [drive](bool interrupted) { drive->ArcadeDrive(0, 0); },
-          // End the command when the robot's driven distance exceeds the
-          // desired value
+          // End when the robot has driven backward at least the backup
+          // distance
           [drive] {
             return drive->GetAverageEncoderDistance() <=
                    -AUTO_BACKUP_DISTANCE_INCHES;

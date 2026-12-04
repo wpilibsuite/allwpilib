@@ -34,8 +34,8 @@ public class TravelingSalesman {
   /**
    * Constructs a traveling salesman problem solver with a user-provided cost function.
    *
-   * @param cost Function that returns the cost between two poses. The sum of the costs for every
-   *     pair of poses is minimized.
+   * @param cost Function that returns the cost between two poses. The sum of the costs between
+   *     consecutive poses on the route (including return to the start) is minimized.
    */
   public TravelingSalesman(ToDoubleBiFunction<Pose2d, Pose2d> cost) {
     m_cost = cost;

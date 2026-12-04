@@ -117,7 +117,7 @@ public class Drive extends SubsystemBase {
   }
 
   /**
-   * Returns a command that turns to robot to the specified angle using a motion profile and PID
+   * Returns a command that turns the robot to the specified angle using a motion profile and PID
    * controller.
    *
    * @param angleDeg The angle to turn to

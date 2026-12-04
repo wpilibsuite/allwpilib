@@ -15,9 +15,10 @@ import org.wpilib.util.UsageReporting;
 /**
  * Class implements the PWM generation in Smart I/O.
  *
- * <p>The values supplied as arguments for PWM outputs range from -1.0 to 1.0. They are mapped to
- * the microseconds to keep the pulse high, with a range of 0 (off) to 4096. Changes are immediately
- * sent to the Smart I/O, and the update occurs at the next cycle (5.05ms). There is no delay.
+ * <p>The values supplied as arguments for PWM outputs range from -1.0 to 1.0. They are mapped to the
+ * number of microseconds to keep the pulse high, with a range of 0 (off) to 4096. Changes are
+ * immediately sent to the Smart I/O, and the update occurs at the next cycle (5.05ms). There is no
+ * delay.
  */
 public class PWM implements TelemetryLoggable, AutoCloseable {
   private final int m_channel;
@@ -28,7 +29,7 @@ public class PWM implements TelemetryLoggable, AutoCloseable {
    * Allocate a PWM given a channel.
    *
    * <p>Checks channel value range and allocates the appropriate channel. The allocation is only
-   * done to help users ensure that they don't double assign channels.
+   * done to help users ensure that they don't assign channels twice.
    *
    * @param channel The SmartIO channel number.
    */

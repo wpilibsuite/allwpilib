@@ -31,7 +31,7 @@
  *      private double distanceToTote = 0;
  *
  *      public Robot() {
- *          usbCamera = CameraServer.startAutomaticCapture(0);
+ *          usbCamera = org.wpilib.vision.stream.CameraServer.startAutomaticCapture(0);
  *          findTotePipeline = new MyFindTotePipeline();
  *          findToteThread = new VisionThread(usbCamera, findTotePipeline, this);
  *      }

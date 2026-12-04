@@ -149,7 +149,7 @@ class SimpleMotorFeedforward {
   constexpr wpi::units::unit_t<Velocity> MinAchievableVelocity(
       wpi::units::volt_t maxVoltage,
       wpi::units::unit_t<Acceleration> acceleration) const {
-    // Assume min velocity is positive, ks flips sign
+    // Assume min velocity is negative, ks flips sign
     return (-maxVoltage + kS - kA * acceleration) / kV;
   }
 

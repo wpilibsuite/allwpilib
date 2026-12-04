@@ -14,9 +14,10 @@ public class DriveTime extends Command {
   private long startTime;
 
   /**
-   * Creates a new DriveTime. This command will drive your robot for a desired velocity and time.
+   * Creates a new DriveTime. This command will drive your robot at a desired velocity for a desired
+   * time.
    *
-   * @param velocity The velocity which the robot will drive. Negative is in reverse.
+   * @param velocity The velocity at which the robot will drive. Negative is in reverse.
    * @param time How much time to drive in seconds
    * @param drive The drivetrain subsystem on which this command will run
    */

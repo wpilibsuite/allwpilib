@@ -131,7 +131,7 @@ HAL_ENUM(HAL_CANFlags) {
    */
   HAL_CAN_FD_BITRATESWITCH = 0x1,
   /**
-   * Mask for is frame will contain an FD length.
+   * Mask indicating the frame uses CAN FD data length.
    */
   HAL_CAN_FD_DATALENGTH = 0x2,
 };

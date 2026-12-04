@@ -47,7 +47,7 @@ public final class SimulatedAnnealing<State> {
    *
    * @param initialGuess The initial state.
    * @param iterations Number of iterations to run the solver.
-   * @return The optimized stater.
+   * @return The optimized state.
    */
   public State solve(State initialGuess, int iterations) {
     State minState = initialGuess;

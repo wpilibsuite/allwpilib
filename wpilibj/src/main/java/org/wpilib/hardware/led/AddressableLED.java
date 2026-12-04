@@ -15,9 +15,9 @@ import org.wpilib.util.UsageReporting;
  *
  * <p>Up to 1024 LEDs may be controlled in total across all AddressableLED instances. A single
  * global buffer is used for all instances. The start position used for LED data for the output is
- * set via SetStart() and the length of the strip is set via SetLength(). Both of these default to
- * zero, so multiple instances will access the same pixel data unless SetStart() is called to adjust
- * the starting point.
+ * set via {@link #setStart(int)} and the length of the strip is set via {@link #setLength(int)}.
+ * Both of these default to zero, so multiple instances will access the same pixel data unless {@link
+ * #setStart(int)} is called to adjust the starting point.
  */
 public class AddressableLED implements AutoCloseable {
   /** Order that color data is sent over the wire. */
@@ -137,8 +137,8 @@ public class AddressableLED implements AutoCloseable {
   /**
    * Sets the LED output data.
    *
-   * <p>This will write to the global buffer starting at the location set by setStart() and up to
-   * the length set by setLength().
+   * <p>This will write to the global buffer starting at the location set by {@link #setStart(int)}
+   * and up to the length set by {@link #setLength(int)}.
    *
    * @param buffer the buffer to write
    */

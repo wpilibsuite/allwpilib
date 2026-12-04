@@ -17,7 +17,7 @@ public class XRPRangefinder {
   /**
    * Constructs an XRPRangefinder.
    *
-   * <p>Only one instance of a XRPRangefinder is supported.
+   * <p>Only one instance of an XRPRangefinder is supported.
    */
   public XRPRangefinder() {}
 

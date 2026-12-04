@@ -59,7 +59,7 @@ enum class StructFieldType {
 };
 
 /**
- * Raw struct dynamic field descriptor.
+ * Dynamic raw struct field descriptor.
  */
 class StructFieldDescriptor {
   struct private_init {};
@@ -253,7 +253,7 @@ class StructFieldDescriptor {
 };
 
 /**
- * Raw struct dynamic struct descriptor.
+ * Dynamic raw struct descriptor.
  */
 class StructDescriptor {
   struct private_init {};
