@@ -21,7 +21,7 @@ struct WPILIB_DLLEXPORT SwerveModuleAcceleration {
   units::meters_per_second_squared_t acceleration = 0_mps_sq;
 
   /**
-   * Angle of the acceleration vector.
+   * Angle of the module.
    */
   Rotation2d angle;
 

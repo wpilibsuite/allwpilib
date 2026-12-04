@@ -345,8 +345,8 @@ public class Trigger implements BooleanSupplier {
   }
 
   /**
-   * Creates a new debounced trigger from this trigger - it will become active when this trigger has
-   * been active for longer than the specified period.
+   * Creates a new debounced trigger from this trigger - the condition is filtered according to the
+   * given {@link Debouncer.DebounceType} over the specified period.
    *
    * @param duration The debounce period.
    * @param type The debounce type.
@@ -535,7 +535,7 @@ public class Trigger implements BooleanSupplier {
    * Toggles all commands bound to the given binding type. If a command is currently scheduled or
    * running, it will be canceled; otherwise, it will be scheduled.
    *
-   * @param bindingType the binding type to cancel
+   * @param bindingType the binding type to toggle
    */
   private void toggleBindings(BindingType bindingType) {
     m_bindings

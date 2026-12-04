@@ -69,7 +69,7 @@ public class Shooter extends SubsystemBase {
   }
 
   /**
-   * Returns a command that runs the shooter at a specifc velocity.
+   * Returns a command that runs the shooter at a specific velocity.
    *
    * @param shooterVelocity The commanded shooter wheel velocity in rotations per second
    */

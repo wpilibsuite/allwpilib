@@ -24,9 +24,9 @@ Drive::Drive() {
 
   // Set the controller to be continuous (because it is an angle controller)
   controller.EnableContinuousInput(-180_deg, 180_deg);
-  // Set the controller tolerance - the delta tolerance ensures the robot is
-  // stationary at the setpoint before it is considered as having reached the
-  // reference
+  // Set the controller tolerance - the velocity (rate) tolerance ensures the
+  // robot is nearly stationary at the setpoint before it is considered as
+  // having reached the reference
   controller.SetTolerance(DriveConstants::TURN_TOLERANCE,
                           DriveConstants::TURN_RATE_TOLERANCE);
 }

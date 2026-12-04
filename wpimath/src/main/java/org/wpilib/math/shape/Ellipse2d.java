@@ -22,7 +22,7 @@ import org.wpilib.util.Pair;
 import org.wpilib.util.protobuf.ProtobufSerializable;
 import org.wpilib.util.struct.StructSerializable;
 
-/** Represents a 2d ellipse space containing translational, rotational, and scaling components. */
+/** Represents a 2d ellipse with a center pose (translation and rotation) and fixed semi-axes. */
 @Json
 public final class Ellipse2d implements ProtobufSerializable, StructSerializable {
   @Json.Property("center")

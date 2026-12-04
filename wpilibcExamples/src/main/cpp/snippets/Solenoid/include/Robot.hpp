@@ -20,8 +20,8 @@
  * button to control the position of a single solenoid and the other two buttons
  * to control a double solenoid.
  *
- * Single solenoids can either be on or off, such that the air diverted through
- * them goes through either one channel or the other.
+ * Single solenoids can either be on or off: when on, their channel is
+ * pressurized; when off, it is vented to exhaust.
  *
  * Double solenoids have three states: Off, Forward, and Reverse. Forward and
  * Reverse divert the air through the two channels and correspond to the on and

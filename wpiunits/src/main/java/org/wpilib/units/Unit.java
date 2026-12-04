@@ -56,8 +56,8 @@ public abstract class Unit {
    *
    * @param baseUnit the base unit, e.g. Meters for distances
    * @param baseUnitEquivalent the multiplier to convert this unit to the base unit of this type.
-   *     For example, meters has a multiplier of 1, mm has a multiplier of 1e3, and km has
-   *     multiplier of 1e-3.
+   *     For example, meters has a multiplier of 1, mm has a multiplier of 1e-3, and km has a
+   *     multiplier of 1e3.
    * @param name the name of the unit. This should be a singular noun (so "Meter", not "Meters")
    * @param symbol the short symbol for the unit, such as "m" for meters or "lb." for pounds
    */
@@ -121,7 +121,7 @@ public abstract class Unit {
    * the unit will be returned.
    *
    * <p><strong>NOTE:</strong> Subclasses <strong>must</strong> override this method to provide the
-   * correct return type. Failing to do say will make unit combinations that use it break at
+   * correct return type. Failing to do so will make unit combinations that use it break at
    * runtime!
    *
    * <pre><code>

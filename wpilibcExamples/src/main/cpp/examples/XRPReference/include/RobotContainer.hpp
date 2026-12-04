@@ -24,18 +24,6 @@
  * commands, and button mappings) should be declared here.
  */
 class RobotContainer {
-  // NOTE: The I/O pin functionality of the 5 exposed I/O pins depends on the
-  // hardware "overlay"
-  // that is specified when launching the wpilib-ws server on the Romi raspberry
-  // pi. By default, the following are available (listed in order from inside of
-  // the board to outside):
-  // - DIO 8 (mapped to Arduino pin 11, closest to the inside of the board)
-  // - Analog In 0 (mapped to Analog Channel 6 / Arduino Pin 4)
-  // - Analog In 1 (mapped to Analog Channel 2 / Arduino Pin 20)
-  // - PWM 2 (mapped to Arduino Pin 21)
-  // - PWM 3 (mapped to Arduino Pin 22)
-  //
-  // Your subsystem configuration should take the overlays into account
  public:
   RobotContainer();
   wpi::cmd::Command* GetAutonomousCommand();

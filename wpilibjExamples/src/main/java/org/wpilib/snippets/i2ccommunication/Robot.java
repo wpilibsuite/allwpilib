@@ -13,7 +13,7 @@ import org.wpilib.hardware.bus.I2C;
 import org.wpilib.hardware.bus.I2C.Port;
 
 /**
- * This is a sample program demonstrating how to communicate to a light controller from the robot
+ * This is a sample program demonstrating how to communicate with a light controller from the robot
  * code using the roboRIO's I2C port.
  */
 public class Robot extends TimedRobot {

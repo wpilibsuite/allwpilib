@@ -70,8 +70,8 @@ class WPILIB_DLLEXPORT ArmFeedforward {
   }
 
   /**
-   * Calculates the feedforward from the gains and reference assuming discrete
-   * control. Use this method when the velocity does not change.
+   * Calculates the feedforward from the gains and reference assuming continuous
+   * control (acceleration is assumed to be zero).
    *
    * @param currentAngle The current angle. This angle should be measured from
    * the horizontal (i.e. if the provided angle is 0, the arm should be parallel
@@ -281,7 +281,7 @@ class WPILIB_DLLEXPORT ArmFeedforward {
   /// The gravity gain, in volts.
   wpi::units::volt_t kG;
 
-  /// The velocity gain, in V/(rad/s)volt seconds per radian.
+  /// The velocity gain, in volt seconds per radian.
   wpi::units::unit_t<kv_unit> kV;
 
   /// The acceleration gain, in V/(rad/s²).

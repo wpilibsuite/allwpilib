@@ -80,7 +80,7 @@ enum OpenFlags : unsigned {
   /// child process.
   OF_ChildInherit = 8,
 
-  /// Force files Atime to be updated on access. Only makes a difference on
+  /// Force the file's atime to be updated on access. Only makes a difference on
   /// windows.
   OF_UpdateAtime = 16,
 };
@@ -117,27 +117,26 @@ inline FileAccess& operator|=(FileAccess& A, FileAccess B) {
  *               read-write mode.
  * @param Flags Additional flags.
  * @param Mode The access permissions of the file, represented in octal.
- * @returns errc::success if \a Name has been opened, otherwise a
- *          platform-specific error_code.
+ * @returns a valid file_t if \a Path has been opened, otherwise
+ *          WPI_INVALID_FILE. On failure, EC is set to a platform-specific
+ *          error_code.
  */
 file_t OpenFile(const path& Path, std::error_code& EC, CreationDisposition Disp,
                 FileAccess Access, OpenFlags Flags, unsigned Mode = 0666);
 
 /**
- * @brief Opens the file with the given name in a write-only or read-write
- * mode, returning its open file descriptor. If the file does not exist, it
- * is created.
+ * @brief Opens the file with the given name in write-only mode, returning its
+ * open file descriptor. If the file does not exist, it is created.
  *
- * The caller is responsible for closing the freeing the file once they are
+ * The caller is responsible for closing and freeing the file once they are
  * finished with it.
  *
  * @param Path The path of the file to open, relative or absolute.
  * @param EC Error code output, set to non-zero on error
  * @param Disp Value specifying the existing-file behavior
- * @param Flags Additional flags used to determine whether the file should be
- *              opened in, for example, read-write or in write-only mode.
+ * @param Flags Additional open flags.
  * @param Mode The access permissions of the file, represented in octal.
- * @returns a platform-specific file descriptor if \a Name has been opened,
+ * @returns a platform-specific file descriptor if \a Path has been opened,
  *          otherwise WPI_INVALID_FILE.
  */
 inline file_t OpenFileForWrite(const path& Path, std::error_code& EC,
@@ -147,20 +146,18 @@ inline file_t OpenFileForWrite(const path& Path, std::error_code& EC,
 }
 
 /**
- * @brief Opens the file with the given name in a write-only or read-write
- * mode, returning its open file descriptor. If the file does not exist, it
- * is created.
+ * @brief Opens the file with the given name in read-write mode, returning its
+ * open file descriptor. If the file does not exist, it is created.
  *
- * The caller is responsible for closing the freeing the file once they are
+ * The caller is responsible for closing and freeing the file once they are
  * finished with it.
  *
  * @param Path The path of the file to open, relative or absolute.
  * @param EC Error code output, set to non-zero on error
  * @param Disp Value specifying the existing-file behavior
- * @param Flags Additional flags used to determine whether the file should be
- *              opened in, for example, read-write or in write-only mode.
+ * @param Flags Additional open flags.
  * @param Mode The access permissions of the file, represented in octal.
- * @return a platform-specific file descriptor if \a Name has been opened,
+ * @return a platform-specific file descriptor if \a Path has been opened,
  *         otherwise WPI_INVALID_FILE.
  */
 inline file_t OpenFileForReadWrite(const path& Path, std::error_code& EC,
@@ -173,13 +170,13 @@ inline file_t OpenFileForReadWrite(const path& Path, std::error_code& EC,
  * Opens the file with the given name in a read-only mode, returning
  * its open file descriptor.
  *
- * The caller is responsible for closing the freeing the file once they are
+ * The caller is responsible for closing and freeing the file once they are
  * finished with it.
  *
  * @param Path The path of the file to open, relative or absolute.
  * @param EC Error code output, set to non-zero on error
  * @param Flags Additional flags
- * @return a platform-specific file descriptor if \a Name has been opened,
+ * @return a platform-specific file descriptor if \a Path has been opened,
  *         otherwise WPI_INVALID_FILE.
  */
 file_t OpenFileForRead(const path& Path, std::error_code& EC,

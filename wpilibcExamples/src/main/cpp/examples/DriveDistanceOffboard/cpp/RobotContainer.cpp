@@ -41,6 +41,6 @@ void RobotContainer::ConfigureButtonBindings() {
 }
 
 wpi::cmd::CommandPtr RobotContainer::GetAutonomousCommand() {
-  // Runs the chosen command in autonomous
+  // No autonomous command configured
   return wpi::cmd::None();
 }

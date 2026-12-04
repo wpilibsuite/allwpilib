@@ -267,12 +267,11 @@ public final class TunableRegistry {
   }
 
   /**
-   * Registers a handler for tuning objects of a particular type. The handler should populate the
-   * provided TunableTable name as appropriate for the object's data.
+   * Registers a handler for creating tunables for objects of a particular type.
    *
    * @param <T> class
    * @param cls class object
-   * @param handler handler (accepts TunableTable, entry name, and object)
+   * @param handler handler that creates a Tunable for the object
    */
   public static <T> void registerTypeHandler(Class<T> cls, TypeHandler<T> handler) {
     synchronized (s_typeHandlers) {
@@ -413,7 +412,8 @@ public final class TunableRegistry {
   }
 
   /**
-   * Gets the handler for logging an object. Should generally only be used by Tunable.
+   * Gets the handler for creating a tunable for an object. Should generally only be used by
+   * Tunable.
    *
    * @param <T> class
    * @param value value
@@ -433,8 +433,8 @@ public final class TunableRegistry {
   }
 
   /**
-   * Gets the handler for logging an object of a particular class or interface. Should generally
-   * only be used by Tunable.
+   * Gets the handler for creating a tunable for an object of a particular class or interface.
+   * Should generally only be used by Tunable.
    *
    * @param <T> class
    * @param cls class value
@@ -848,8 +848,8 @@ public final class TunableRegistry {
   }
 
   /**
-   * Clear all registered types and backends and closes all entries. Should typically only be used
-   * by unit test code.
+   * Clears all registered types and backends and closes backends. Should typically only be used by
+   * unit test code.
    */
   @SuppressWarnings("PMD.AvoidCatchingGenericException")
   public static void reset() {

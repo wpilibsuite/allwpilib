@@ -40,7 +40,7 @@ class HttpServerConnection {
   /**
    * Build common response headers.
    *
-   * Called by SendHeader() to send headers common to every response.
+   * Called by BuildHeader() to send headers common to every response.
    * Each line must be terminated with "\r\n".
    *
    * The default implementation sends the following:
@@ -105,7 +105,8 @@ class HttpServerConnection {
   /**
    * Send HTTP response from static data, along with other header information
    * like mimetype.  Calls BuildHeader().  Supports gzip pre-compressed data
-   * (it will decompress if the client does not accept gzip encoded data).
+   * (when gzipped is true, a Content-Encoding: gzip header is sent; the content
+   * is not decompressed if the client does not accept gzip).
    * Unlike SendResponse(), content is not copied and its contents must remain
    * valid for an unspecified lifetime.
    *

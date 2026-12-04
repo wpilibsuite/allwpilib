@@ -24,7 +24,7 @@ public class SwerveModuleAcceleration
   /** Acceleration of the wheel of the module in meters per second squared. */
   public double acceleration;
 
-  /** Angle of the acceleration vector. */
+  /** Angle of the module. */
   public Rotation2d angle = new Rotation2d();
 
   /** SwerveModuleAccelerations protobuf for serialization. */

@@ -13,7 +13,7 @@ public class DriverStationJNI extends JNIWrapper {
   /**
    * Sets the program starting flag in the DS.
    *
-   * <p>This is what changes the DS to showing robot code ready.
+   * <p>This is what changes the DS to show robot code ready.
    *
    * @see "HAL_ObserveUserProgramStarting"
    */
@@ -43,7 +43,7 @@ public class DriverStationJNI extends JNIWrapper {
   /**
    * Gets the current control word of the driver station.
    *
-   * <p>The control work contains the robot state.
+   * <p>The control word contains the robot state.
    *
    * @param controlWord the ControlWord to update
    * @see "HAL_GetControlWord"
@@ -68,10 +68,10 @@ public class DriverStationJNI extends JNIWrapper {
    * Gets the current control word of the driver station. Unlike getControlWord, this function gets
    * the latest value rather than using the value cached by refreshDSData().
    *
-   * <p>The control work contains the robot state.
+   * <p>The control word contains the robot state.
    *
    * @param controlWord the ControlWord to update
-   * @see "HAL_GetControlWord"
+   * @see "HAL_GetUncachedControlWord"
    */
   public static void getUncachedControlWord(ControlWord controlWord) {
     controlWord.update(nativeGetUncachedControlWord());
@@ -200,7 +200,7 @@ public class DriverStationJNI extends JNIWrapper {
   public static native int setJoystickLeds(byte joystickNum, int leds);
 
   /**
-   * Gets whether a specific joystick is considered to be an Gamepad.
+   * Gets whether a specific joystick is considered to be a gamepad.
    *
    * @param joystickNum the joystick number
    * @return 1 if gamepad, 0 otherwise
@@ -249,7 +249,8 @@ public class DriverStationJNI extends JNIWrapper {
    * <p>This number only changes in full integer increments and always counts down, both when
    * connected to the real field and when the DS is in match mode.
    *
-   * <p>When the DS is in teleop or autonomous mode, this number returns -1.0.
+   * <p>When the DS is not running a match (for example, practice mode without an FMS), this number
+   * returns -1.0.
    *
    * <p>Simulation matches DS behavior without an FMS connected.
    *

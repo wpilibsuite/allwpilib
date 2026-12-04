@@ -37,7 +37,7 @@ public final class EnergyUnit extends Unit {
   /**
    * Combines this unit of energy with a unit of time to create a unit of power.
    *
-   * @param period the period of the change in energy
+   * @param period the unit of time
    * @return the combined unit of power
    */
   @Override

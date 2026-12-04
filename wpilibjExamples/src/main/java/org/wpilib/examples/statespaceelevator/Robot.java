@@ -121,7 +121,7 @@ public class Robot extends TimedRobot {
 
   @Override
   public void teleopPeriodic() {
-    // Sets the target position of our arm. This is similar to setting the setpoint of a
+    // Sets the target position of our elevator. This is similar to setting the setpoint of a
     // PID controller.
     TrapezoidProfile.State goal;
     if (joystick.getTrigger()) {

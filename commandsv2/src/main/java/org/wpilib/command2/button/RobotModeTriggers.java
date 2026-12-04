@@ -7,8 +7,8 @@ package org.wpilib.command2.button;
 import org.wpilib.driverstation.RobotState;
 
 /**
- * A class containing static {@link Trigger} factories for running callbacks when the robot mode
- * changes.
+ * A class containing static {@link Trigger} factories that are true while the robot is in a given
+ * mode.
  */
 public final class RobotModeTriggers {
   // Utility class

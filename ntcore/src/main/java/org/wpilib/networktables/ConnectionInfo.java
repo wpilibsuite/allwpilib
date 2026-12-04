@@ -25,7 +25,7 @@ public final class ConnectionInfo {
   public final long lastUpdate;
 
   /**
-   * The protocol version being used for this connection. This is in protocol layer format, so
+   * The protocol version being used for this connection. This is in protocol layer format (e.g.
    * 0x0200 = 2.0, 0x0300 = 3.0).
    */
   public final int protocolVersion;

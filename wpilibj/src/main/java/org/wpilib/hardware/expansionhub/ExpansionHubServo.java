@@ -168,7 +168,8 @@ public class ExpansionHubServo implements AutoCloseable {
   /**
    * Sets whether the servo is reversed.
    *
-   * <p>This will reverse both setPosition() and setAngle().
+   * <p>This will reverse the effect of both {@link #setPosition(double)} and {@link
+   * #setAngle(double)}.
    *
    * @param reversed True to reverse, false for normal
    */

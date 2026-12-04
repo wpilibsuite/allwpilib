@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.Stack;
 
-/** Raw struct dynamic struct descriptor. */
+/** Dynamic raw struct descriptor. */
 public class StructDescriptor {
   StructDescriptor(String name) {
     m_name = name;
@@ -47,7 +47,7 @@ public class StructDescriptor {
   }
 
   /**
-   * Returns the struct size, in bytes. Not valid unless IsValid() is true.
+   * Returns the struct size, in bytes. Not valid unless isValid() is true.
    *
    * @return size in bytes
    * @throws IllegalStateException if descriptor is invalid
@@ -63,7 +63,7 @@ public class StructDescriptor {
    * Gets a field descriptor by name. Note the field cannot be accessed until the struct is valid.
    *
    * @param name field name
-   * @return field descriptor, or nullptr if not found
+   * @return field descriptor, or null if not found
    */
   public StructFieldDescriptor findFieldByName(String name) {
     return m_fieldsByName.get(name);

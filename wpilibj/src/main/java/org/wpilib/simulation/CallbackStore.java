@@ -59,9 +59,9 @@ public class CallbackStore implements AutoCloseable {
   /**
    * <b>Note: This constructor is for simulation classes only. It should not be called by teams!</b>
    *
-   * @param index TODO
-   * @param uid TODO
-   * @param ccf TODO
+   * @param index The index of the resource associated with the callback.
+   * @param uid The unique identifier of the callback.
+   * @param ccf The function used to cancel the callback.
    */
   protected CallbackStore(int index, int uid, CancelCallbackFunc ccf) {
     this.m_cancelType = NORMAL_CANCEL;
@@ -73,10 +73,10 @@ public class CallbackStore implements AutoCloseable {
   /**
    * <b>Note: This constructor is for simulation classes only. It should not be called by teams!</b>
    *
-   * @param index TODO
-   * @param channel TODO
-   * @param uid TODO
-   * @param ccf TODO
+   * @param index The index of the digital I/O channel.
+   * @param channel The specific channel associated with the callback.
+   * @param uid The unique identifier of the callback.
+   * @param ccf The function used to cancel the callback.
    */
   protected CallbackStore(int index, int channel, int uid, CancelCallbackChannelFunc ccf) {
     this.m_cancelType = CHANNEL_CANCEL;
@@ -89,8 +89,8 @@ public class CallbackStore implements AutoCloseable {
   /**
    * <b>Note: This constructor is for simulation classes only. It should not be called by teams!</b>
    *
-   * @param uid TODO
-   * @param ccf TODO
+   * @param uid The unique identifier of the callback.
+   * @param ccf The function used to cancel the callback.
    */
   protected CallbackStore(int uid, CancelCallbackNoIndexFunc ccf) {
     this.m_cancelType = NO_INDEX_CANCEL;

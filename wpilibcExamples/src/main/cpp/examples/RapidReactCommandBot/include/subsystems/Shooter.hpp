@@ -25,7 +25,7 @@ class Shooter : public wpi::cmd::SubsystemBase {
    * the shooter flywheel up to the specified setpoint, and then runs the feeder
    * motor.
    *
-   * @param setpointRotationsPerSecond The desired shooter velocity
+   * @param setpoint The desired shooter velocity in rotations per second
    */
   wpi::cmd::CommandPtr ShootCommand(wpi::units::turns_per_second_t setpoint);
 

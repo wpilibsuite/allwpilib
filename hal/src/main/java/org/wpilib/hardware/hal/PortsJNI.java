@@ -21,7 +21,7 @@ public class PortsJNI extends JNIWrapper {
   /**
    * Gets the number of SmartIo ports in the current system.
    *
-   * @return the number of SmartIo
+   * @return the number of SmartIo ports
    * @see "HAL_GetNumSmartIo"
    */
   public static native int getNumSmartIo();

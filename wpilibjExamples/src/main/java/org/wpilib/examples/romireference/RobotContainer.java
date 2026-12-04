@@ -35,7 +35,7 @@ public class RobotContainer implements TelemetryLoggable {
   // Assumes a gamepad plugged into channel 0
   private final Joystick controller = new Joystick(0);
 
-  // Create SmartDashboard chooser for autonomous routines
+  // Create a dashboard chooser for autonomous routines
   private final Selectable<Command> chooser = new Selectable<>();
 
   // NOTE: The I/O pin functionality of the 5 exposed I/O pins depends on the hardware "overlay"
@@ -72,7 +72,7 @@ public class RobotContainer implements TelemetryLoggable {
         .onTrue(new PrintCommand("Button A Pressed"))
         .onFalse(new PrintCommand("Button A Released"));
 
-    // Setup SmartDashboard options
+    // Setup chooser options
     chooser.addDefault("Auto Routine Distance", new AutonomousDistance(drivetrain));
     chooser.add("Auto Routine Time", new AutonomousTime(drivetrain));
     Tunables.publish("Auto Chooser", chooser);
@@ -88,9 +88,9 @@ public class RobotContainer implements TelemetryLoggable {
   }
 
   /**
-   * Use this to pass the teleop command to the main {@link Robot} class.
+   * Returns the arcade-drive command used as the drivetrain default command.
    *
-   * @return the command to run in teleop
+   * @return the arcade-drive command
    */
   public Command getArcadeDriveCommand() {
     return new ArcadeDrive(

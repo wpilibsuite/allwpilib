@@ -118,7 +118,7 @@ void HAL_ReadCANPacketNew(HAL_CANHandle handle, int32_t apiId,
                           int32_t* status);
 
 /**
- * Reads a CAN packet. The will continuously return the last packet received,
+ * Reads a CAN packet. This will continuously return the last packet received,
  * without accounting for packet age.
  *
  * @param[in] handle    the CAN handle
@@ -131,8 +131,8 @@ void HAL_ReadCANPacketLatest(HAL_CANHandle handle, int32_t apiId,
                              int32_t* status);
 
 /**
- * Reads a CAN packet. The will return the last packet received until the
- * packet is older then the requested timeout. Then it will return an error
+ * Reads a CAN packet. This will return the last packet received until the
+ * packet is older than the requested timeout. Then it will return an error
  * code.
  *
  * @param[in] handle        the CAN handle

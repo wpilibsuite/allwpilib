@@ -34,7 +34,7 @@ void RobotContainer::ConfigureButtonBindings() {
   // Configure your button bindings here
 
   // NOTE: since we're binding a CommandPtr, command ownership here is moved to
-  // the scheduler thus, no memory leaks!
+  // the scheduler; thus, no memory leaks!
 
   // Grab the hatch when the Cross button is pressed.
   driverController.Cross().OnTrue(GrabHatch(&hatch).ToPtr());

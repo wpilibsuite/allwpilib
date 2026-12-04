@@ -6,7 +6,7 @@ package org.wpilib.util.struct;
 
 import java.util.Map;
 
-/** Raw struct dynamic field descriptor. */
+/** Dynamic raw struct field descriptor. */
 public class StructFieldDescriptor {
   private static int toBitWidth(int size, int bitWidth) {
     if (bitWidth == 0) {

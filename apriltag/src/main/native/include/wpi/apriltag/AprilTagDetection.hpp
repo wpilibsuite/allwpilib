@@ -96,7 +96,7 @@ class WPILIB_DLLEXPORT AprilTagDetection final {
 
   /**
    * Gets a corner of the tag in image pixel coordinates. These always
-   * wrap counter-clock wise around the tag. Index 0 is the bottom left corner.
+   * wrap counter-clockwise around the tag. Index 0 is the bottom left corner.
    *
    * @param ndx Corner index (range is 0-3, inclusive)
    * @return Corner point
@@ -107,7 +107,7 @@ class WPILIB_DLLEXPORT AprilTagDetection final {
 
   /**
    * Gets the corners of the tag in image pixel coordinates. These always
-   * wrap counter-clock wise around the tag. The first set of corner coordinates
+   * wrap counter-clockwise around the tag. The first set of corner coordinates
    * are the coordinates for the bottom left corner.
    *
    * @param cornersBuf Corner point array (X and Y for each corner in order)
@@ -156,7 +156,7 @@ class WPILIB_DLLEXPORT AprilTagDetection final {
   double c[2];
 
   // The corners of the tag in image pixel coordinates. These always
-  // wrap counter-clock wise around the tag.
+  // wrap counter-clockwise around the tag.
   double p[4][2];
 };
 

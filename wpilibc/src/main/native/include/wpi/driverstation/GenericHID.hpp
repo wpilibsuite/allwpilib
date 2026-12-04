@@ -319,27 +319,27 @@ class GenericHID final : public HIDDevice {
   int GetAxesMaximumIndex() const;
 
   /**
-   * Get the number of axes for the HID.
+   * Get the bitmask of available axes for the HID.
    *
-   * @return the number of axis for the current HID
+   * @return the bitmask of available axes for the current HID
    */
   int GetAxesAvailable() const;
 
   int GetPOVsMaximumIndex() const;
 
   /**
-   * Get the number of POVs for the HID.
+   * Get the bitmask of available POVs for the HID.
    *
-   * @return the number of POVs for the current HID
+   * @return the bitmask of available POVs for the current HID
    */
   int GetPOVsAvailable() const;
 
   int GetButtonsMaximumIndex() const;
 
   /**
-   * Get the number of buttons for the HID.
+   * Get the bitmask of available buttons for the HID.
    *
-   * @return the number of buttons on the current HID
+   * @return the bitmask of available buttons on the current HID
    */
   uint64_t GetButtonsAvailable() const;
 

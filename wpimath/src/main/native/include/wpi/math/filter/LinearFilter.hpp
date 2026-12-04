@@ -31,7 +31,7 @@ namespace wpi::math {
  *
  * Filters are of the form:<br>
  *  y[n] = (b0 x[n] + b1 x[n-1] + … + bP x[n-P]) -
- *         (a0 y[n-1] + a2 y[n-2] + … + aQ y[n-Q])
+ *         (a0 y[n-1] + a1 y[n-2] + … + aQ y[n-Q])
  *
  * Where:<br>
  *  y[n] is the output at time "n"<br>

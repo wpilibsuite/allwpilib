@@ -217,7 +217,7 @@ public class PneumaticsControlModule implements PneumaticsBase {
 
   /**
    * Returns whether the solenoid has reported a voltage fault since sticky faults were last
-   * cleared. This fault is persistent and can be cleared by ClearAllStickyFaults()
+   * cleared. This fault is persistent and can be cleared by {@link #clearAllStickyFaults()}
    *
    * @return True if solenoid is reporting a fault, otherwise false.
    * @see #getSolenoidVoltageFault()

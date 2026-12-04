@@ -30,7 +30,7 @@ public final class LinearVelocityUnit extends PerUnit<DistanceUnit, TimeUnit> {
   }
 
   /**
-   * Combines a distance and time unit for form a combined unit of velocity.
+   * Combines a distance and time unit to form a combined unit of velocity.
    *
    * @param distance the unit of distance
    * @param period the unit of time

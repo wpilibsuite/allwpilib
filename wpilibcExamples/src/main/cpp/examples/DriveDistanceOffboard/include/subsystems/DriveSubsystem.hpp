@@ -57,14 +57,14 @@ class DriveSubsystem : public wpi::cmd::SubsystemBase {
   /**
    * Gets the distance of the left encoder.
    *
-   * @return the average of the TWO encoder readings
+   * @return the left encoder distance
    */
   wpi::units::meter_t GetLeftEncoderDistance();
 
   /**
    * Gets the distance of the right encoder.
    *
-   * @return the average of the TWO encoder readings
+   * @return the right encoder distance
    */
   wpi::units::meter_t GetRightEncoderDistance();
 

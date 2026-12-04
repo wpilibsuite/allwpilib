@@ -6,7 +6,7 @@
 #
 
 #
-# Example that shows how to connect to a XRP from RobotPy
+# Example that shows how to connect to an XRP from RobotPy
 #
 # Requirements
 # ------------

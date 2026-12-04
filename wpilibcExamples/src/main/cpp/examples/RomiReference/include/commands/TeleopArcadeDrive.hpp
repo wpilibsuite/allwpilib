@@ -14,10 +14,10 @@ class TeleopArcadeDrive
     : public wpi::cmd::CommandHelper<wpi::cmd::Command, TeleopArcadeDrive> {
  public:
   /**
-   * Creates a new ArcadeDrive. This command will drive your robot according to
-   * the velocity suppliers. This command does not terminate.
+   * Creates a new TeleopArcadeDrive. This command will drive your robot
+   * according to the velocity suppliers. This command does not terminate.
    *
-   * @param drivetrain The drivetrain subsystem on which this command will run
+   * @param subsystem The drivetrain subsystem on which this command will run
    * @param xaxisVelocitySupplier Supplier of forward/backward velocity
    * @param zaxisRotateSupplier Supplier of rotational velocity
    */

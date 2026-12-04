@@ -16,8 +16,8 @@ public class TurnDegrees extends Command {
    * Creates a new TurnDegrees. This command will turn your robot for a desired rotation (in
    * degrees) and rotational velocity.
    *
-   * @param velocity The velocity which the robot will drive. Negative is in reverse.
-   * @param degrees Degrees to turn. Leverages encoders to compare distance.
+   * @param velocity The rotational velocity at which the robot will turn. Negative is in reverse.
+   * @param degrees Degrees to turn. Uses drivetrain encoders to measure the completed turn.
    * @param drive The drive subsystem on which this command will run
    */
   public TurnDegrees(double velocity, double degrees, Drivetrain drive) {

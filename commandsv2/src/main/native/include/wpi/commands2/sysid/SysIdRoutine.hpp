@@ -43,11 +43,11 @@ class Config {
    * Create a new configuration for a SysId test routine.
    *
    * @param rampRate The voltage ramp rate used for quasistatic test routines.
-   *   Defaults to 1 volt per second if left null.
+   *   Defaults to 1 volt per second if omitted (std::nullopt).
    * @param stepVoltage The step voltage output used for dynamic test routines.
-   *   Defaults to 7 volts if left null.
+   *   Defaults to 7 volts if omitted (std::nullopt).
    * @param timeout Safety timeout for the test routine commands. Defaults to 10
-   *   seconds if left null.
+   *   seconds if omitted (std::nullopt).
    * @param recordState Optional handle for recording test state in a
    *   third-party logging solution. If provided, the test routine state will be
    *   passed to this callback instead of logged in WPILog.
@@ -78,7 +78,7 @@ class Mechanism {
   /// routines.
   std::function<void(wpi::units::volt_t)> drive;
 
-  /// Returns measured data (voltages, positions, velocities) of the mechanism
+  /// Records measured data (voltages, positions, velocities) of the mechanism
   /// motors during test routines.
   std::function<void(wpi::sysid::SysIdRoutineLog*)> log;
 
@@ -95,8 +95,8 @@ class Mechanism {
    *
    * @param drive Sends the SysId-specified drive signal to the mechanism motors
    * during test routines.
-   * @param log Returns measured data of the mechanism motors during test
-   * routines. To return data, call `Motor(string motorName)` on the supplied
+   * @param log Records measured data of the mechanism motors during test
+   * routines. To log data, call `Motor(string motorName)` on the supplied
    * `SysIdRoutineLog` instance, and then call one or more of the chainable
    * logging handles (e.g. `voltage`) on the returned `MotorLog`.  Multiple
    * motors can be logged in a single callback by calling `Motor` multiple
@@ -105,9 +105,8 @@ class Mechanism {
    *   being characterized. Will be declared as a requirement for the returned
    *   test commands.
    * @param name The name of the mechanism being tested. Will be appended to the
-   *   log entry * title for the routine's test state, e.g.
-   *   "sysid-test-state-mechanism". Defaults to the name of the subsystem if
-   *   left null.
+   *   log entry title for the routine's test state, e.g.
+   *   "sysid-test-state-mechanism".
    */
   Mechanism(std::function<void(wpi::units::volt_t)> drive,
             std::function<void(wpi::sysid::SysIdRoutineLog*)> log,
@@ -123,8 +122,8 @@ class Mechanism {
    *
    * @param drive Sends the SysId-specified drive signal to the mechanism motors
    * during test routines.
-   * @param log Returns measured data of the mechanism motors during test
-   * routines. To return data, call `Motor(string motorName)` on the supplied
+   * @param log Records measured data of the mechanism motors during test
+   * routines. To log data, call `Motor(string motorName)` on the supplied
    * `SysIdRoutineLog` instance, and then call one or more of the chainable
    * logging handles (e.g. `voltage`) on the returned `MotorLog`.  Multiple
    * motors can be logged in a single callback by calling `Motor` multiple

@@ -7,7 +7,7 @@ package org.wpilib.units;
 import org.wpilib.units.measure.Velocity;
 
 /**
- * Unit of velocity dimension that is a combination of a distance unit (numerator) and a time unit
+ * Unit of velocity dimension that is a combination of a quantity unit (numerator) and a time unit
  * (denominator).
  *
  * <p>This is a generic velocity type for units that do not have discrete velocity units (eg {@link

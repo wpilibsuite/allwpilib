@@ -13,8 +13,8 @@ namespace wpi::math {
 /**
  * Returns numerical Jacobian with respect to x for f(x).
  *
- * @tparam Rows Number of rows in result of f(x).
- * @tparam Cols Number of columns in result of f(x).
+ * @tparam Rows Number of rows in the Jacobian (rows in the output of f).
+ * @tparam Cols Number of columns in the Jacobian (rows in x).
  * @param f     Vector-valued function from which to compute Jacobian.
  * @param x     Vector argument.
  */

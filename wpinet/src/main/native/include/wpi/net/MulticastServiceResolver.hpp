@@ -38,8 +38,8 @@ class MulticastServiceResolver {
 
   /**
    * Set a copy callback to be called when a service is resolved.
-   * Takes precedence over the move callback. Return true to
-   * not send the data to the event queue.
+   * Takes precedence over the move callback. Return true to skip
+   * enqueueing; return false to add the service to the event queue.
    */
   bool SetCopyCallback(std::function<bool(const ServiceData&)> callback);
 

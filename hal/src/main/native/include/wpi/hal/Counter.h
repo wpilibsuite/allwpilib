@@ -64,7 +64,7 @@ void HAL_SetCounterRateWindow(HAL_CounterHandle counterHandle,
 /**
  * Resets the Counter to zero.
  *
- * Sets the counter value to zero. This does not effect the running state of the
+ * Sets the counter value to zero. This does not affect the running state of the
  * counter, just sets the current value to zero.
  *
  * @param[in] counterHandle the counter handle

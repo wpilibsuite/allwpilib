@@ -15,14 +15,7 @@ namespace wpi {
 /**
  * Driver for the RS-232 serial port on the roboRIO.
  *
- * The current implementation uses the VISA formatted I/O mode.  This means that
- * all traffic goes through the formatted buffers.  This allows the intermingled
- * use of Printf(), Scanf(), and the raw buffer accessors Read() and Write().
- *
- * More information can be found in the NI-VISA User Manual here:
- *   http://www.ni.com/pdf/manuals/370423a.pdf
- * and the NI-VISA Programmer's Reference Manual here:
- *   http://www.ni.com/pdf/manuals/370132c.pdf
+ * Provides raw buffer accessors Read() and Write() for serial communication.
  */
 class SerialPort {
  public:
@@ -142,8 +135,8 @@ class SerialPort {
    * Enable termination and specify the termination character.
    *
    * Termination is currently only implemented for receive.
-   * When the the terminator is received, the Read() or Scanf() will return
-   * fewer bytes than requested, stopping after the terminator.
+   * When the terminator is received, Read() will return fewer bytes than
+   * requested, stopping after the terminator.
    *
    * @param terminator The character to use for termination.
    */
@@ -204,10 +197,10 @@ class SerialPort {
    * Specify the size of the input buffer.
    *
    * Specify the amount of data that can be stored before data
-   * from the device is returned to Read or Scanf.  If you want
-   * data that is received to be returned immediately, set this to 1.
+   * from the device is returned to Read.  If you want data that is
+   * received to be returned immediately, set this to 1.
    *
-   * It the buffer is not filled before the read timeout expires, all
+   * If the buffer is not filled before the read timeout expires, all
    * data that has been received so far will be returned.
    *
    * @param size The read buffer size.
@@ -228,7 +221,7 @@ class SerialPort {
    * Specify the flushing behavior of the output buffer.
    *
    * When set to FLUSH_ON_ACCESS, data is synchronously written to the serial
-   * port after each call to either Printf() or Write().
+   * port after each call to Write().
    *
    * When set to FLUSH_WHEN_FULL, data will only be written to the serial port
    * when the buffer is full or when Flush() is called.

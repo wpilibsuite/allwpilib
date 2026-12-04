@@ -305,9 +305,9 @@ public class CommandGamepad {
   }
 
   /**
-   * Constructs a Trigger instance around the right bumper button's digital signal.
+   * Constructs a Trigger instance around the left bumper button's digital signal.
    *
-   * @return a Trigger instance representing the right bumper button's digital signal attached to
+   * @return a Trigger instance representing the left bumper button's digital signal attached to
    *     the {@link CommandScheduler#getDefaultButtonLoop() default scheduler button loop}.
    * @see #leftBumper(EventLoop)
    */
@@ -316,10 +316,10 @@ public class CommandGamepad {
   }
 
   /**
-   * Constructs a Trigger instance around the right bumper button's digital signal.
+   * Constructs a Trigger instance around the left bumper button's digital signal.
    *
    * @param loop the event loop instance to attach the event to.
-   * @return a Trigger instance representing the right bumper button's digital signal attached to
+   * @return a Trigger instance representing the left bumper button's digital signal attached to
    *     the given loop.
    */
   public Trigger leftBumper(EventLoop loop) {
@@ -785,9 +785,9 @@ public class CommandGamepad {
   }
 
   /**
-   * Constructs a Trigger instance that is true when the axis value is less than {@code threshold},
-   * attached to {@link CommandScheduler#getDefaultButtonLoop() the default command scheduler button
-   * loop}.
+   * Constructs a Trigger instance that is true when the axis value is greater than {@code
+   * threshold}, attached to {@link CommandScheduler#getDefaultButtonLoop() the default command
+   * scheduler button loop}.
    *
    * @param axis The axis to read
    * @param threshold The value above which this trigger should return true.
@@ -833,7 +833,8 @@ public class CommandGamepad {
    *
    * @param axis The axis to read
    * @param threshold The value above which this trigger should return true.
-   * @return a Trigger instance that is true when the deadbanded axis value is active (non-zero).
+   * @return a Trigger instance that is true when the axis magnitude value is greater than the
+   *     provided threshold.
    */
   public Trigger axisMagnitudeGreaterThan(Gamepad.Axis axis, double threshold) {
     return m_hid.axisMagnitudeGreaterThan(axis.value, threshold);

@@ -16,8 +16,8 @@ namespace wpi::cmd {
 /**
  * A command that starts a notifier to run the given runnable periodically in a
  * separate thread. Has no end condition as-is; either subclass it or use
- * Command::WithTimeout(double) or Command::Until(BooleanSupplier) to
- * give it one.
+ * Command::WithTimeout(wpi::units::second_t) or
+ * Command::Until(std::function<bool()>) to give it one.
  *
  * <p>WARNING: Do not use this class unless you are confident in your ability to
  * make the executed code thread-safe.  If you do not know what "thread-safe"

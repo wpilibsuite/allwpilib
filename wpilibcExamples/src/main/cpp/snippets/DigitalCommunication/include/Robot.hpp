@@ -10,7 +10,7 @@
 #include "wpi/hardware/discrete/DigitalOutput.hpp"
 
 /**
- * This is a sample program demonstrating how to communicate to a light
+ * This is a sample program demonstrating how to communicate with a light
  * controller from the robot code using the roboRIO's DIO ports.
  */
 class Robot : public wpi::TimedRobot {

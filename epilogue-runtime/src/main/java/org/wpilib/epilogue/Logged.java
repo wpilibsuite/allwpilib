@@ -12,9 +12,8 @@ import java.lang.annotation.Target;
 /**
  * Place this annotation on a class to automatically log every field and every public accessor
  * method (methods with no arguments and return a loggable data type). Use {@link #strategy()} to
- * flag a class as logging everything it can, except for those elements tagged with
- * {@code @Logged(importance = NONE)}; or for logging only specific items also tagged with
- * {@code @Logged}.
+ * flag a class as logging everything it can, except for those elements tagged with {@link
+ * NotLogged}; or for logging only specific items also tagged with {@code @Logged}.
  *
  * <p>Logged fields may have any access modifier. Logged methods must be public; non-public methods
  * will be ignored.
@@ -45,8 +44,8 @@ public @interface Logged {
   /** Opt-in or opt-out strategies for logging. */
   enum Strategy {
     /**
-     * Log everything except for those elements explicitly opted out of with the skip = true
-     * attribute. This is the default behavior.
+     * Log everything except for those elements explicitly opted out of with {@link NotLogged}.
+     * This is the default behavior.
      */
     OPT_OUT,
 
@@ -104,8 +103,8 @@ public @interface Logged {
     USE_CODE_NAME,
 
     /**
-     * Sets the default naming strategy to use a human-readable name based on the name of the name
-     * of the element as it appears in source code. For example, a field {@code double m_x} would be
+     * Sets the default naming strategy to use a human-readable name based on the name of the
+     * element as it appears in source code. For example, a field {@code double m_x} would be
      * labeled as {@code "X"} by default, and a {@code getX()} accessor would also be labeled as
      * {@code "X"}. Because logged names must be unique, this configuration would fail to compile
      * and require either one of the fields to be excluded from logs (which, for simple accessors,
@@ -120,7 +119,7 @@ public @interface Logged {
    * raw code name directly in logs. Any configuration of the {@link #name()} attribute on logged
    * fields and methods will take precedence over an automatically generated name.
    *
-   * @return the naming strategy for and annotated field or method, or the default naming strategy
+   * @return the naming strategy for an annotated field or method, or the default naming strategy
    *     for all logged fields and methods in an annotated class
    */
   Naming defaultNaming() default Naming.USE_CODE_NAME;

@@ -60,7 +60,7 @@ class Command : public wpi::telemetry::TelemetryLoggable,
 
   /**
    * The action to take when the command ends.  Called when either the command
-   * finishes normally, or when it interrupted/canceled.
+   * finishes normally, or when it is interrupted/canceled.
    *
    * @param interrupted whether the command was interrupted/canceled
    */
@@ -300,7 +300,7 @@ class Command : public wpi::telemetry::TelemetryLoggable,
    * ParallelDeadlineGroup} explicitly.
    *
    * @param parallel the commands to run in parallel. Note the parallel commands
-   * will be interupted when the deadline command ends
+   * will be interrupted when the deadline command ends
    * @return the decorated command
    * @see WithDeadline
    */
@@ -398,8 +398,7 @@ class Command : public wpi::telemetry::TelemetryLoggable,
 
   /**
    * Whether the command requires a given subsystem.  Named "HasRequirement"
-   * rather than "requires" to avoid confusion with Command::Requires(Subsystem)
-   * -- this may be able to be changed in a few years.
+   * rather than "Requires" for clarity.
    *
    * @param requirement the subsystem to inquire about
    * @return whether the subsystem is required

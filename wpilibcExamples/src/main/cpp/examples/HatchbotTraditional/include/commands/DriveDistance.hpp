@@ -16,7 +16,7 @@ class DriveDistance
    *
    * @param inches The number of inches the robot will drive
    * @param velocity The velocity at which the robot will drive
-   * @param drive The drive subsystem on which this command will run
+   * @param subsystem The drive subsystem on which this command will run
    */
   DriveDistance(double inches, double velocity, DriveSubsystem* subsystem);
 

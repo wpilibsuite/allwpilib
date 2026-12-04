@@ -53,7 +53,7 @@ class WPILIB_DLLEXPORT AprilTagDetector {
     float quadSigma = 0.0f;
 
     /**
-     * When true, the edges of the each quad are adjusted to "snap to" strong
+     * When true, the edges of each quad are adjusted to "snap to" strong
      * gradients nearby. This is useful when decimation is employed, as it can
      * increase the quality of the initial quad estimate substantially.
      * Generally recommended to be on (true). Default is true.
@@ -119,7 +119,7 @@ class WPILIB_DLLEXPORT AprilTagDetector {
     int minWhiteBlackDiff = 5;
 
     /**
-     * Whether the thresholded image be should be deglitched. Only useful for
+     * Whether the thresholded image should be deglitched. Only useful for
      * very noisy images. Default is disabled (false).
      */
     bool deglitch = false;

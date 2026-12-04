@@ -63,7 +63,7 @@ class CommandScheduler final : public wpi::telemetry::TelemetryLoggable,
   /**
    * Get the active button poll.
    *
-   * @return a reference to the current {@link wpi::EventLoop} object polling
+   * @return a pointer to the current {@link wpi::EventLoop} object polling
    * buttons.
    */
   wpi::EventLoop* GetActiveButtonLoop() const;
@@ -78,7 +78,7 @@ class CommandScheduler final : public wpi::telemetry::TelemetryLoggable,
   /**
    * Get the default button poll.
    *
-   * @return a reference to the default {@link wpi::EventLoop} object polling
+   * @return a pointer to the default {@link wpi::EventLoop} object polling
    * buttons.
    */
   wpi::EventLoop* GetDefaultButtonLoop() const;
@@ -86,9 +86,9 @@ class CommandScheduler final : public wpi::telemetry::TelemetryLoggable,
   /**
    * Schedules a command for execution. Does nothing if the command is already
    * scheduled. If a command's requirements are not available, it will only be
-   * started if all the commands currently using those requirements are
-   * interruptible. If this is the case, they will be interrupted and the
-   * command will be scheduled.
+   * started if all the commands currently using those requirements have
+   * InterruptionBehavior::CANCEL_SELF. If this is the case, they will be
+   * interrupted and the command will be scheduled.
    *
    * @warning Using this function directly can often lead to unexpected behavior
    * and should be avoided. Instead Triggers should be used to schedule
@@ -101,9 +101,9 @@ class CommandScheduler final : public wpi::telemetry::TelemetryLoggable,
   /**
    * Schedules a command for execution. Does nothing if the command is already
    * scheduled. If a command's requirements are not available, it will only be
-   * started if all the commands currently using those requirements are
-   * interruptible. If this is the case, they will be interrupted and the
-   * command will be scheduled.
+   * started if all the commands currently using those requirements have
+   * InterruptionBehavior::CANCEL_SELF. If this is the case, they will be
+   * interrupted and the command will be scheduled.
    *
    * @param command the command to schedule
    */
@@ -112,9 +112,9 @@ class CommandScheduler final : public wpi::telemetry::TelemetryLoggable,
   /**
    * Schedules a command for execution. Does nothing if the command is already
    * scheduled. If a command's requirements are not available, it will only be
-   * started if all the commands currently using those requirements have been
-   * scheduled as interruptible. If this is the case, they will be interrupted
-   * and the command will be scheduled.
+   * started if all the commands currently using those requirements have
+   * InterruptionBehavior::CANCEL_SELF. If this is the case, they will be
+   * interrupted and the command will be scheduled.
    *
    * The pointer must remain valid through the entire lifecycle of the command.
    *
@@ -163,8 +163,8 @@ class CommandScheduler final : public wpi::telemetry::TelemetryLoggable,
    * <p>End conditions are checked on currently-scheduled commands, and commands
    * that are finished have their end methods called and are removed.
    *
-   * <p>Any subsystems not being used as requirements have their default methods
-   * started.
+   * <p>Any subsystems not being used as requirements have their default
+   * commands started.
    */
   void Run();
 
@@ -310,8 +310,8 @@ class CommandScheduler final : public wpi::telemetry::TelemetryLoggable,
    * commands that are directly scheduled by the scheduler; it will not work on
    * commands inside of CommandGroups, as the scheduler does not see them.
    *
-   * @param commands the command to query
-   * @return whether the command is currently scheduled
+   * @param commands the commands to query
+   * @return whether all of the commands are currently scheduled
    */
   bool IsScheduled(std::span<const Command* const> commands) const;
 
@@ -320,8 +320,8 @@ class CommandScheduler final : public wpi::telemetry::TelemetryLoggable,
    * commands that are directly scheduled by the scheduler; it will not work on
    * commands inside of CommandGroups, as the scheduler does not see them.
    *
-   * @param commands the command to query
-   * @return whether the command is currently scheduled
+   * @param commands the commands to query
+   * @return whether all of the commands are currently scheduled
    */
   bool IsScheduled(std::initializer_list<const Command*> commands) const;
 
@@ -432,7 +432,7 @@ class CommandScheduler final : public wpi::telemetry::TelemetryLoggable,
    * composition.
    *
    * @param commands The commands to check
-   * @throws IllegalArgumentException if the given commands have already been
+   * @throws wpi::err::CommandIllegalUse if the given commands have already been
    * composed.
    */
   void RequireUngrouped(std::initializer_list<const Command*> commands);
@@ -442,7 +442,7 @@ class CommandScheduler final : public wpi::telemetry::TelemetryLoggable,
    * composition and is not currently scheduled.
    *
    * @param command The command to check
-   * @throws IllegalArgumentException if the given command has already been
+   * @throws wpi::err::CommandIllegalUse if the given command has already been
    * composed or scheduled.
    */
   void RequireUngroupedAndUnscheduled(const Command* command);
@@ -452,8 +452,8 @@ class CommandScheduler final : public wpi::telemetry::TelemetryLoggable,
    * composition and are not currently scheduled.
    *
    * @param commands The commands to check
-   * @throws IllegalArgumentException if the given commands have already been
-   * composed.
+   * @throws wpi::err::CommandIllegalUse if the given commands have already been
+   * composed or scheduled.
    */
   void RequireUngroupedAndUnscheduled(
       std::span<const std::unique_ptr<Command>> commands);
@@ -463,7 +463,7 @@ class CommandScheduler final : public wpi::telemetry::TelemetryLoggable,
    * composition and are not currently scheduled.
    *
    * @param commands The commands to check
-   * @throws IllegalArgumentException if the given commands have already been
+   * @throws wpi::err::CommandIllegalUse if the given commands have already been
    * composed or scheduled.
    */
   void RequireUngroupedAndUnscheduled(

@@ -55,7 +55,7 @@ public class Robot extends TimedRobot {
   /** This autonomous runs the autonomous command selected by your {@link RobotContainer} class. */
   @Override
   public void autonomousStart() {
-    // Get selected routine from the SmartDashboard
+    // Get the selected autonomous routine from the chooser
     autonomousCommand = robotContainer.getAutonomousCommand();
 
     // schedule the autonomous command (example)

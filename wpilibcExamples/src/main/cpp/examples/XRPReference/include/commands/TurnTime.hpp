@@ -15,8 +15,8 @@ class TurnTime : public wpi::cmd::CommandHelper<wpi::cmd::Command, TurnTime> {
   /**
    * Creates a new TurnTime.
    *
-   * @param velocity The velocity which the robot will turn. Negative is in
-   *     reverse.
+   * @param velocity The velocity at which the robot will turn. Negative turns
+   *     the opposite direction.
    * @param time How much time to turn
    * @param drive The drive subsystem on which this command will run
    */

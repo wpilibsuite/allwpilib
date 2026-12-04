@@ -21,8 +21,8 @@
 namespace wpi::math {
 
 /**
- * Represents a 2d ellipse space containing translational, rotational, and
- * scaling components.
+ * Represents a 2d ellipse with a center pose (translation and rotation) and
+ * fixed semi-axes.
  */
 class WPILIB_DLLEXPORT Ellipse2d final {
  public:

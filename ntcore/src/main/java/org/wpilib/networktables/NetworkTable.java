@@ -42,7 +42,7 @@ public final class NetworkTable {
   }
 
   /**
-   * Normalizes an network table key to contain no consecutive slashes and optionally start with a
+   * Normalizes a network table key to contain no consecutive slashes and optionally start with a
    * leading slash. For example:
    *
    * <pre><code>
@@ -285,7 +285,7 @@ public final class NetworkTable {
    * @param <T> value class (inferred from struct)
    * @param name topic name
    * @param struct struct serialization implementation
-   * @return StructTopic
+   * @return StructArrayTopic
    */
   public <T> StructArrayTopic<T> getStructArrayTopic(String name, Struct<T> struct) {
     return m_inst.getStructArrayTopic(m_pathWithSep + name, struct);
@@ -313,7 +313,7 @@ public final class NetworkTable {
 
   /**
    * Returns the table at the specified key. If there is no table at the specified key, it will
-   * create a new table
+   * create a new table.
    *
    * @param key the name of the table relative to this one
    * @return a sub table relative to this one
@@ -326,7 +326,7 @@ public final class NetworkTable {
    * Checks the table and tells if it contains the specified key.
    *
    * @param key the key to search for
-   * @return true if the table as a value assigned to the given key
+   * @return true if the topic for this key exists (has at least one publisher)
    */
   public boolean containsKey(String key) {
     return !"".equals(key) && getTopic(key).exists();
@@ -459,7 +459,7 @@ public final class NetworkTable {
   }
 
   /**
-   * Gets the current value in the table, setting it if it does not exist.
+   * Sets the default value for the key if it does not already exist.
    *
    * @param key the key
    * @param defaultValue the default value to set if key doesn't exist.
@@ -473,7 +473,8 @@ public final class NetworkTable {
    * Gets the value associated with a key as an object.
    *
    * @param key the key of the value to look up
-   * @return the value associated with the given key, or nullptr if the key does not exist
+   * @return the value associated with the given key, or a value with type UNASSIGNED if the key
+   *     does not exist
    */
   public NetworkTableValue getValue(String key) {
     return getEntry(key).getValue();

@@ -40,7 +40,7 @@ class CameraServer {
    * Start automatically capturing images to send to the dashboard.
    *
    * You should call this method to see a camera feed on the dashboard. If you
-   * also want to perform vision processing on the Systemcore, use getVideo() to
+   * also want to perform vision processing on the Systemcore, use GetVideo() to
    * get access to the camera images.
    *
    * The first time this overload is called, it calls StartAutomaticCapture()

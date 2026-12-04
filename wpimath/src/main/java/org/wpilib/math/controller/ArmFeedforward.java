@@ -192,7 +192,7 @@ public class ArmFeedforward implements ProtobufSerializable, StructSerializable 
   }
 
   /**
-   * Calculates the feedforward from the gains and references assuming continuous control.
+   * Calculates the feedforward from the gains and references assuming discrete control.
    *
    * @param currentAngle The current angle in radians. This angle should be measured from the
    *     horizontal (i.e. if the provided angle is 0, the arm should be parallel to the floor). If
@@ -358,7 +358,7 @@ public class ArmFeedforward implements ProtobufSerializable, StructSerializable 
    * @param angle The angle of the arm, in radians. This angle should be measured from the
    *     horizontal (i.e. if the provided angle is 0, the arm should be parallel with the floor). If
    *     your encoder does not follow this convention, an offset should be added.
-   * @param velocity The velocity of the elevator, in (rad/s)
+   * @param velocity The velocity of the arm, in (rad/s)
    * @return The maximum possible acceleration in (rad/s²) at the given velocity.
    */
   public double maxAchievableAcceleration(double maxVoltage, double angle, double velocity) {
@@ -375,8 +375,8 @@ public class ArmFeedforward implements ProtobufSerializable, StructSerializable 
    * @param angle The angle of the arm, in radians. This angle should be measured from the
    *     horizontal (i.e. if the provided angle is 0, the arm should be parallel with the floor). If
    *     your encoder does not follow this convention, an offset should be added.
-   * @param velocity The velocity of the elevator, in (rad/s)
-   * @return The maximum possible acceleration in (rad/s²) at the given velocity.
+   * @param velocity The velocity of the arm, in (rad/s)
+   * @return The minimum possible acceleration in (rad/s²) at the given velocity.
    */
   public double minAchievableAcceleration(double maxVoltage, double angle, double velocity) {
     return maxAchievableAcceleration(-maxVoltage, angle, velocity);

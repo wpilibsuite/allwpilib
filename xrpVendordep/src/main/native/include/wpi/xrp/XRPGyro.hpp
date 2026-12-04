@@ -17,10 +17,10 @@ namespace wpi::xrp {
  */
 
 /**
- * Use a rate gyro to return the robots heading relative to a starting position.
+ * Use a rate gyro to return the robot's heading relative to a starting position.
  *
  * This class is for the XRP onboard gyro, and will only work in
- * simulation/XRP mode. Only one instance of a XRPGyro is supported.
+ * simulation/XRP mode. Only one instance of an XRPGyro is supported.
  *
  * This class is provided by the XRP VendorDep
  */
@@ -29,17 +29,17 @@ class XRPGyro {
   /**
    * Constructs an XRPGyro.
    *
-   * <p>Only one instance of a XRPGyro is supported.
+   * <p>Only one instance of an XRPGyro is supported.
    */
   XRPGyro();
 
   /**
    * Return the actual angle in radians that the robot is currently facing.
    *
-   * The angle is based on integration of the returned rate form the gyro.
+   * The angle is based on integration of the returned rate from the gyro.
    * The angle is continuous, that is, it will continue from 2π->2.1π.
-   * This allows algorithms that wouldn't want to see a discontinuity in the
-   * gyro output as it sweeps from 2π to 0 radians on the second time around.
+   * This allows algorithms to avoid seeing a discontinuity in the gyro output
+   * as it sweeps from 2π to 0 radians on the second time around.
    *
    * @return the current heading of the robot in radians.
    */

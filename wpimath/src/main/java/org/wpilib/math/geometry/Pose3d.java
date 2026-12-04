@@ -144,7 +144,7 @@ public final class Pose3d
   }
 
   /**
-   * Returns the translation component of the transformation.
+   * Returns the translation component of the pose.
    *
    * @return The translational component of the pose.
    */
@@ -207,7 +207,7 @@ public final class Pose3d
   }
 
   /**
-   * Returns the rotational component of the transformation.
+   * Returns the rotational component of the pose.
    *
    * @return The rotational component of the pose.
    */

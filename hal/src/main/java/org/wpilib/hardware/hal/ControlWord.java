@@ -172,7 +172,7 @@ public class ControlWord {
 
   /**
    * Gets a value indicating whether the Driver Station requires the robot to be running in
-   * operator-controller mode and enabled.
+   * operator-controlled mode and enabled.
    *
    * @return True if operator-controlled mode should be set and the robot should be enabled.
    */

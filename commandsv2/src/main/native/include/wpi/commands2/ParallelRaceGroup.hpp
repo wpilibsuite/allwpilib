@@ -32,7 +32,7 @@ namespace wpi::cmd {
 class ParallelRaceGroup : public CommandHelper<Command, ParallelRaceGroup> {
  public:
   /**
-   * Creates a new ParallelCommandRace. The given commands will be executed
+   * Creates a new ParallelRaceGroup. The given commands will be executed
    * simultaneously, and will "race to the finish" - the first command to finish
    * ends the entire command, with all other commands being interrupted.
    *

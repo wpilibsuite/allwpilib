@@ -12,7 +12,7 @@
  *
  * Uses the alliance, Game Data and Match Time to determine if the hub is
  * active. The hub is always active in autonomous, and in teleop it is active
- * based on the game data and match time to computer the shifts.
+ * based on the game data and match time to compute the shifts.
  *
  * @return true if the hub is active, false otherwise
  */

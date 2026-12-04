@@ -17,7 +17,7 @@ namespace wpi::romi {
  */
 
 /**
- * Use a rate gyro to return the robots heading relative to a starting position.
+ * Use a rate gyro to return the robot's heading relative to a starting position.
  *
  * This class is for the Romi onboard gyro, and will only work in
  * simulation/Romi mode. Only one instance of a RomiGyro is supported.
@@ -31,10 +31,10 @@ class RomiGyro : public wpi::telemetry::TelemetryLoggable {
   /**
    * Return the actual angle in radians that the robot is currently facing.
    *
-   * The angle is based on integration of the returned rate form the gyro.
+   * The angle is based on integration of the returned rate from the gyro.
    * The angle is continuous, that is, it will continue from 2π->3π radians.
-   * This allows algorithms that wouldn't want to see a discontinuity in the
-   * gyro output as it sweeps from 2π to 0 on the second time around.
+   * This allows algorithms to avoid seeing a discontinuity in the gyro output
+   * as it sweeps from 2π to 0 on the second time around.
    *
    * @return The current heading of the robot.
    */
@@ -50,14 +50,14 @@ class RomiGyro : public wpi::telemetry::TelemetryLoggable {
   wpi::units::radians_per_second_t GetRate() const;
 
   /**
-   * Get the rate of turn in around the X-axis.
+   * Get the rate of turn around the X-axis.
    *
    * @return Rate of turn.
    */
   wpi::units::radians_per_second_t GetRateX() const;
 
   /**
-   * Get the rate of turn in around the Y-axis.
+   * Get the rate of turn around the Y-axis.
    *
    * @return Rate of turn.
    */

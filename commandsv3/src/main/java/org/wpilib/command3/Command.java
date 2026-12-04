@@ -25,7 +25,7 @@ import org.wpilib.units.measure.Time;
  * <p>Programmers familiar with the earlier versions of the command framework can think of a v3
  * command similar to a v1 or v2 command that executes the lifecycle methods in a single method, as
  * demonstrated in the example below. (Note, however, that more sophisticated code than this is
- * possible!
+ * possible!)
  *
  * <pre>{@code
  * coroutine -> {
@@ -38,7 +38,7 @@ import org.wpilib.units.measure.Time;
  * }
  * }</pre>
  *
- * <p><strong>Note:</strong> Because coroutines are <i>opt-in</i> collaborate constructs, every
+ * <p><strong>Note:</strong> Because coroutines are <i>opt-in</i> collaborative constructs, every
  * command implementation <strong>must</strong> call {@link Coroutine#yield()} within any periodic
  * loop. Failure to do so may result in an unrecoverable infinite loop.
  *
@@ -56,7 +56,7 @@ import org.wpilib.units.measure.Time;
  * ParallelGroup parallel groups} and {@link SequentialGroup sequences} to build more complex
  * behavior out of fundamental building blocks. These built-in compositions will require every
  * mechanism used by every command in them, even if those commands aren't always running, and thus
- * can leave certain required mechanisms in an <i>uncommanded</i> state: owned, but not used, this
+ * can leave certain required mechanisms in an <i>uncommanded</i> state: owned, but not used. This
  * can lead to mechanisms sagging under gravity or running the previous motor control request they
  * were given.
  *
@@ -208,7 +208,7 @@ public interface Command extends ComplexTunable {
   /**
    * Checks if this command conflicts with another command.
    *
-   * @param other the commands to check against
+   * @param other the command to check against
    * @return true if both commands require at least one of the same mechanism, false if both
    *     commands have completely different requirements
    */
@@ -222,10 +222,10 @@ public interface Command extends ComplexTunable {
   /**
    * Creates a new command that runs this one for a maximum duration, after which it is forcibly
    * canceled. This is particularly useful for autonomous routines where you want to prevent your
-   * entire autonomous period spent stuck on a single action because a mechanism doesn't quite reach
-   * its setpoint (for example, spinning up a flywheel or driving to a particular location on the
-   * field). The resulting command will have the same name as this one, with the timeout period
-   * appended.
+   * entire autonomous period from being spent stuck on a single action because a mechanism doesn't
+   * quite reach its setpoint (for example, spinning up a flywheel or driving to a particular
+   * location on the field). The resulting command will have the same name as this one, with the
+   * timeout period appended.
    *
    * @param timeout the maximum duration that the command is permitted to run. Negative or zero
    *     values will result in the command running only once before being canceled.
@@ -323,7 +323,7 @@ public interface Command extends ComplexTunable {
   }
 
   /**
-   * Creates command that requires some number of mechanisms.
+   * Creates a command that requires some number of mechanisms.
    *
    * <p>More configuration options are needed after calling this function before the command can be
    * created. See {@link StagedCommandBuilder} for details.
@@ -400,8 +400,11 @@ public interface Command extends ComplexTunable {
   }
 
   /**
-   * Creates a command that simply waits for a given duration. The command will not require any
-   * mechanisms.
+   * Starts creating a command that simply waits for a given duration. The command will not require
+   * any mechanisms.
+   *
+   * <p>More configuration options are needed after calling this function before the command can be
+   * created. See {@link StagedCommandBuilder} for details.
    *
    * @param duration How long to wait
    * @return A command builder
@@ -420,7 +423,7 @@ public interface Command extends ComplexTunable {
    * created. See {@link ParallelGroupBuilder} for details.
    *
    * @param endCondition The end condition to wait for.
-   * @return The waiting command
+   * @return A parallel group builder
    */
   default ParallelGroupBuilder until(BooleanSupplier endCondition) {
     requireNonNullParam(endCondition, "endCondition", "Command.until");

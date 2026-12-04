@@ -37,10 +37,10 @@ public class AnalogInputJNI extends JNIWrapper {
   public static native boolean checkAnalogModule(byte module);
 
   /**
-   * Checks that the analog output channel number is valid. Verifies that the analog channel number
+   * Checks that the analog input channel number is valid. Verifies that the analog channel number
    * is one of the legal channel numbers. Channel numbers are 0-based.
    *
-   * @param channel The analog output channel number.
+   * @param channel The analog input channel number.
    * @return Analog channel is valid
    * @see "HAL_CheckAnalogInputChannel"
    */
@@ -59,7 +59,7 @@ public class AnalogInputJNI extends JNIWrapper {
    * Gets a sample straight from the channel on this module.
    *
    * <p>The sample is a 12-bit value representing the 0V to 3.3V range of the A/D converter in the
-   * module. The units are in A/D converter codes. Use GetVoltage() to get the analog value in
+   * module. The units are in A/D converter codes. Use getAnalogVoltage() to get the analog value in
    * calibrated units.
    *
    * @param analogPortHandle Handle to the analog port to use.

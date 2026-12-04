@@ -57,9 +57,10 @@ public final class NetworkTableListenerPoller implements AutoCloseable {
   }
 
   /**
-   * Start listening to topic changes on a subscriber. This does NOT keep the subscriber active.
+   * Start listening to topic changes on a multi-subscriber. This does NOT keep the subscriber
+   * active.
    *
-   * @param subscriber Subscriber
+   * @param subscriber MultiSubscriber
    * @param eventKinds set of event kinds to listen to
    * @return Listener handle
    */
@@ -79,9 +80,7 @@ public final class NetworkTableListenerPoller implements AutoCloseable {
   }
 
   /**
-   * Add a connection listener. The callback function is called asynchronously on a separate thread,
-   * so it's important to use synchronization or atomics when accessing any shared state from the
-   * callback function.
+   * Add a connection listener. Events are queued and retrieved via {@link #readQueue()}.
    *
    * @param immediateNotify notify listener of all existing connections
    * @return Listener handle
@@ -95,9 +94,7 @@ public final class NetworkTableListenerPoller implements AutoCloseable {
   }
 
   /**
-   * Add a time synchronization listener. The callback function is called asynchronously on a
-   * separate thread, so it's important to use synchronization or atomics when accessing any shared
-   * state from the callback function.
+   * Add a time synchronization listener. Events are queued and retrieved via {@link #readQueue()}.
    *
    * @param immediateNotify notify listener of current time synchronization value
    * @return Listener handle
@@ -111,10 +108,10 @@ public final class NetworkTableListenerPoller implements AutoCloseable {
   }
 
   /**
-   * Add logger callback function. By default, log messages are sent to stderr; this function sends
-   * log messages with the specified levels to the provided callback function instead. The callback
-   * function will only be called for log messages with level greater than or equal to minLevel and
-   * less than or equal to maxLevel; messages outside this range will be silently ignored.
+   * Add a logger. By default, log messages are sent to stderr; this function queues log messages
+   * with the specified levels for {@link #readQueue()} instead. Only log messages with level
+   * greater than or equal to minLevel and less than or equal to maxLevel are queued; messages
+   * outside this range will be silently ignored.
    *
    * @param minLevel minimum log level
    * @param maxLevel maximum log level
@@ -134,9 +131,9 @@ public final class NetworkTableListenerPoller implements AutoCloseable {
   }
 
   /**
-   * Read topic notifications.
+   * Read queued listener events.
    *
-   * @return Topic notifications since the previous call to readQueue()
+   * @return Listener events since the previous call to readQueue()
    */
   public NetworkTableEvent[] readQueue() {
     return NetworkTablesJNI.readListenerQueue(m_inst, m_handle);

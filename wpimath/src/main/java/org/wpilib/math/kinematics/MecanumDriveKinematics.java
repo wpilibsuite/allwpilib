@@ -23,12 +23,12 @@ import org.wpilib.util.struct.StructSerializable;
  * center of rotation in a corner of the robot to perform special evasion maneuvers.
  *
  * <p>Forward kinematics (converting an array of wheel velocities into the overall chassis motion)
- * is performs the exact opposite of what inverse kinematics does. Since this is an overdetermined
+ * performs the exact opposite of what inverse kinematics does. Since this is an overdetermined
  * system (more equations than variables), we use a least-squares approximation.
  *
- * <p>The inverse kinematics: [wheelVelocities] = [wheelLocations] * [chassisVelocities] We take the
- * Moore-Penrose pseudoinverse of [wheelLocations] and then multiply by [wheelVelocities] to get our
- * chassis velocities.
+ * <p>The inverse kinematics equation is: [wheelVelocities] = [wheelLocations] * [chassisVelocities].
+ * For forward kinematics, we take the Moore-Penrose pseudoinverse of [wheelLocations] and then
+ * multiply by [wheelVelocities] to get our chassis velocities.
  *
  * <p>Forward kinematics is also used for odometry -- determining the position of the robot on the
  * field using encoders and a gyro.

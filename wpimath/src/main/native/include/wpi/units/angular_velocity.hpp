@@ -36,7 +36,7 @@ namespace wpi::units {
  * @brief namespace for unit types and containers representing angular velocity
  *        values
  * @details The SI unit for angular velocity is `radians_per_second`, and the
- *          corresponding `base_unit` category is`angular_velocity_unit`.
+ *          corresponding `base_unit` category is `angular_velocity_unit`.
  * @anchor angularVelocityContainers
  * @sa See unit_t for more information on unit type containers.
  */

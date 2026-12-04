@@ -62,7 +62,7 @@ public interface StructSubscriber<T> extends Subscriber, Supplier<T> {
   TimestampedObject<T> getAtomic();
 
   /**
-   * Get the last published value along with its timestamp If no value has been published or the
+   * Get the last published value along with its timestamp. If no value has been published or the
    * value cannot be unpacked, returns the passed defaultValue and a timestamp of 0.
    *
    * @param defaultValue default value to return if no value has been published

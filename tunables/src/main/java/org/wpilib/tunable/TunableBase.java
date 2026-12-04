@@ -12,7 +12,8 @@ public abstract class TunableBase {
 
   /**
    * Whether the tunable value has changed since the last time it was tuned. This is set to true
-   * when set() is called and cleared when notifyTune() is called.
+   * when set() is called and cleared when {@link #resetChanged()} is called (typically via {@link
+   * TunableRegistry#resetChangedAfterUpdate(TunableBase)}).
    */
   protected boolean m_changed;
 

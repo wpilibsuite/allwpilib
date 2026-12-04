@@ -132,7 +132,7 @@ public final class UnitConversions {
   /**
    * Converts radians per second to rotations per minute.
    *
-   * @param radiansPerSecond The radians per second to convert to from rotations per minute.
+   * @param radiansPerSecond The radians per second to convert to rotations per minute.
    * @return Rotations per minute converted from radians per second.
    */
   public static double radiansPerSecondToRotationsPerMinute(double radiansPerSecond) {
@@ -152,7 +152,7 @@ public final class UnitConversions {
   /**
    * Converts meters per second to miles per hour.
    *
-   * @param metersPerSecond The meters per second to convert to from miles per hour.
+   * @param metersPerSecond The meters per second to convert to miles per hour.
    * @return Miles per hour converted from meters per second.
    */
   public static double metersPerSecondToMilesPerHour(double metersPerSecond) {

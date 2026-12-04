@@ -25,8 +25,8 @@ import org.wpilib.math.util.StateSpaceUtil;
 /**
  * The linear time-varying differential drive controller has a similar form to the LQR, but the
  * model used to compute the controller gain is the nonlinear differential drive model linearized
- * around the drivetrain's current state. We precompute gains for important places in our
- * state-space, then interpolate between them with a lookup table to save computational resources.
+ * around the drivetrain's current state. The LQR is solved online at the current linearization
+ * point on each calculate() call.
  *
  * <p>This controller has a flat hierarchy with pose and wheel velocity references and voltage
  * outputs. This is different from a unicycle controller's nested hierarchy where the top-level
@@ -122,7 +122,7 @@ public class LTVDifferentialDriveController {
   /**
    * Returns the left and right output voltages of the LTV controller.
    *
-   * <p>The reference pose, linear velocity, and angular velocity should come from a drivetrain
+   * <p>The reference pose and left and right wheel velocities should come from a drivetrain
    * trajectory.
    *
    * @param currentPose The current pose.
@@ -215,13 +215,13 @@ public class LTVDifferentialDriveController {
   /**
    * Returns the left and right output voltages of the LTV controller.
    *
-   * <p>The reference pose, linear velocity, and angular velocity should come from a drivetrain
+   * <p>The reference pose and left and right wheel velocities should come from a drivetrain
    * trajectory.
    *
    * @param currentPose The current pose.
    * @param leftVelocity The left velocity in meters per second.
    * @param rightVelocity The right velocity in meters per second.
-   * @param desiredState The desired pose, linear velocity, and angular velocity from a trajectory.
+   * @param desiredState The desired pose and left and right wheel velocities from a trajectory.
    * @return The left and right output voltages of the LTV controller.
    */
   public DifferentialDriveWheelVoltages calculate(

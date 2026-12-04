@@ -38,7 +38,7 @@ public final class ResistanceUnit extends PerUnit<VoltageUnit, CurrentUnit> {
   }
 
   /**
-   * Combines an voltage and a current unit to form a unit of resistance.
+   * Combines a voltage and a current unit to form a unit of resistance.
    *
    * @param voltage the unit of voltage
    * @param current the unit of current
@@ -85,10 +85,10 @@ public final class ResistanceUnit extends PerUnit<VoltageUnit, CurrentUnit> {
   }
 
   /**
-   * Converts a measurement value in terms of another power unit to this unit.
+   * Converts a measurement value in terms of another resistance unit to this unit.
    *
-   * @param magnitude the magnitude of the measurement in terms of the other power unit
-   * @param otherUnit the other power unit
+   * @param magnitude the magnitude of the measurement in terms of the other resistance unit
+   * @param otherUnit the other resistance unit
    * @return the value of the measurement in terms of this unit
    */
   public double convertFrom(double magnitude, ResistanceUnit otherUnit) {

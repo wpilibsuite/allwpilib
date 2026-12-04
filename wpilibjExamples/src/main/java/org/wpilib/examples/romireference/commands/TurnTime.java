@@ -8,8 +8,8 @@ import org.wpilib.command2.Command;
 import org.wpilib.examples.romireference.subsystems.Drivetrain;
 
 /*
- * Creates a new TurnTime command. This command will turn your robot for a
- * desired rotational velocity and time.
+ * Creates a new TurnTime command. This command will turn the robot at a desired
+ * rotational velocity for a given duration.
  */
 public class TurnTime extends Command {
   private final double duration;
@@ -20,7 +20,7 @@ public class TurnTime extends Command {
   /**
    * Creates a new TurnTime.
    *
-   * @param velocity The velocity which the robot will turn. Negative is in reverse.
+   * @param velocity The rotational velocity at which the robot will turn. Negative is in reverse.
    * @param time How much time to turn in seconds
    * @param drive The drive subsystem on which this command will run
    */

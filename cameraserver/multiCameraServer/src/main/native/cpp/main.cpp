@@ -22,21 +22,21 @@
    JSON format:
    {
        "team": <team number>,
-       "ntmode": <"client" or "server", "client" if unspecified>
+       "ntmode": <"client" or "server", "client" if unspecified>,
        "cameras": [
            {
-               "name": <camera name>
-               "path": <path, e.g. "/dev/video0">
-               "pixel format": <"MJPEG", "YUYV", etc>   // optional
-               "width": <video mode width>              // optional
-               "height": <video mode height>            // optional
-               "fps": <video mode fps>                  // optional
-               "brightness": <percentage brightness>    // optional
-               "white balance": <"auto", "hold", value> // optional
-               "exposure": <"auto", "hold", value>      // optional
+               "name": <camera name>,
+               "path": <path, e.g. "/dev/video0">,
+               "pixel format": <"MJPEG", "YUYV", etc>,   // optional
+               "width": <video mode width>,              // optional
+               "height": <video mode height>,            // optional
+               "fps": <video mode fps>,                  // optional
+               "brightness": <percentage brightness>,    // optional
+               "white balance": <"auto", "hold", value>, // optional
+               "exposure": <"auto", "hold", value>,      // optional
                "properties": [                          // optional
                    {
-                       "name": <property name>
+                       "name": <property name>,
                        "value": <property value>
                    }
                ]

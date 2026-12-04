@@ -37,8 +37,8 @@ public class AprilTagDetector implements AutoCloseable {
     public float quadSigma;
 
     /**
-     * When true, the edges of the each quad are adjusted to "snap to" strong gradients nearby. This
-     * is useful when decimation is employed, as it can increase the quality of the initial quad
+     * When true, the edges of each quad are adjusted to "snap to" strong gradients nearby. This is
+     * useful when decimation is employed, as it can increase the quality of the initial quad
      * estimate substantially. Generally recommended to be on (true). Default is true.
      *
      * <p>Very computationally inexpensive. Option is ignored if quad_decimate = 1.
@@ -68,7 +68,7 @@ public class AprilTagDetector implements AutoCloseable {
      * @param quadDecimate Quad decimation.
      * @param quadSigma What Gaussian blur should be applied to the segmented image (used for quad
      *     detection).
-     * @param refineEdges When true, the edges of the each quad are adjusted to "snap to" strong
+     * @param refineEdges When true, the edges of each quad are adjusted to "snap to" strong
      *     gradients nearby.
      * @param decodeSharpening How much sharpening should be done to decoded images.
      * @param debug Debug mode.
@@ -143,7 +143,7 @@ public class AprilTagDetector implements AutoCloseable {
     public int minWhiteBlackDiff = 5;
 
     /**
-     * Whether the thresholded image be should be deglitched. Only useful for very noisy images.
+     * Whether the thresholded image should be deglitched. Only useful for very noisy images.
      * Default is disabled (false).
      */
     public boolean deglitch;
@@ -161,7 +161,7 @@ public class AprilTagDetector implements AutoCloseable {
      * @param maxLineFitMSE When fitting lines to the contours, the maximum mean squared error
      *     allowed.
      * @param minWhiteBlackDiff Minimum brightness offset.
-     * @param deglitch Whether the thresholded image be should be deglitched.
+     * @param deglitch Whether the thresholded image should be deglitched.
      */
     QuadThresholdParameters(
         int minClusterPixels,

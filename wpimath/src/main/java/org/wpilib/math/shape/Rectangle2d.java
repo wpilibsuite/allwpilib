@@ -19,7 +19,8 @@ import org.wpilib.util.protobuf.ProtobufSerializable;
 import org.wpilib.util.struct.StructSerializable;
 
 /**
- * Represents a 2d rectangular space containing translational, rotational, and scaling components.
+ * Represents a 2d rectangular space with a center pose (translation and rotation) and fixed width
+ * and height.
  */
 @Json
 public final class Rectangle2d implements ProtobufSerializable, StructSerializable {
