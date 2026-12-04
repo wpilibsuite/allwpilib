@@ -10,9 +10,7 @@ import org.wpilib.math.geometry.Pose3d;
 
 import io.avaje.jsonb.Json;
 
-/**
- * Metadata for an AprilTag cluster.
- */
+/** Represents a field tag cluster's metadata. */
 @Json
 public final class FieldCluster {
   @Json.Property("pose")
@@ -21,16 +19,32 @@ public final class FieldCluster {
   @Json.Property("tags")
   private final List<FieldClusterTag> m_tags;
 
+  /**
+   * Constructs a field tag cluster.
+   *
+   * @param pose The cluster's pose.
+   * @param tags The cluster's tags, with poses relative to the cluster's pose.
+   */
   @Json.Creator
   public FieldCluster(Pose3d pose, List<FieldClusterTag> tags) {
     m_pose = pose;
     m_tags = tags;
   }
 
+  /**
+   * Returns the cluster's pose.
+   *
+   * @return The cluster's pose.
+   */
   public Pose3d getPose() {
     return m_pose;
   }
 
+  /**
+   * Returns the cluster's tags.
+   *
+   * @return The cluster's tags, with poses relative to the cluster's pose.
+   */
   public List<FieldClusterTag> getTags() {
     return m_tags;
   }
