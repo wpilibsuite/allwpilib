@@ -100,6 +100,7 @@ public final class Field {
   @Json.Property("field-tags")
   public List<FieldTag> tags;
 
+  /** Field tag cluster metadata, or null if this field has no cluster layout. */
   @Json.Property("field-clusters")
   public List<FieldCluster> clusters;
 
@@ -414,6 +415,15 @@ public final class Field {
     return Optional.empty();
   }
 
+  /**
+   * Gets all the tag poses for the cluster containing a given tag ID.
+   *
+   * <p>The returned poses are relative to the origin set by {@link #setOrigin(Pose3d)}.
+   *
+   * @param ID The ID of a tag in the cluster.
+   * @return A map of tag IDs to poses for the cluster, or an empty optional if a cluster with that
+   *     tag ID was not found.
+   */
   public Optional<Map<Integer, Pose3d>> getClusterTagPoses(int ID) {
     if (clusters == null) {
       return Optional.empty();
@@ -437,6 +447,14 @@ public final class Field {
     return Optional.empty();
   }
 
+  /**
+   * Gets all the tag poses relative to the cluster's pose for the cluster containing a given tag
+   * ID.
+   *
+   * @param ID The ID of a tag in the cluster.
+   * @return A map of tag IDs to poses relative to the cluster's pose, or an empty optional if a
+   *     cluster with that tag ID was not found.
+   */
   public Optional<Map<Integer, Pose3d>> getClusterTagOffsets(int ID) {
     if (clusters == null) {
       return Optional.empty();
