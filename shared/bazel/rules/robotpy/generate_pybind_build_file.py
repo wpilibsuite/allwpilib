@@ -22,6 +22,7 @@ from semiwrap.pkgconf_cache import PkgconfCache
 from semiwrap.pyproject import PyProject
 
 from shared.bazel.rules.robotpy.generation_utils import (
+    fixup_dynamic_lib_name,
     fixup_native_lib_name,
     fixup_python_dep_name,
     fixup_root_package_name,
@@ -308,7 +309,9 @@ class BazelExtensionModule:
                 base_library = fixup_root_package_name(dep_name.rsplit("_", 1)[0])
                 shared_lib_name = fixup_shared_lib_name(base_library.rsplit("/", 1)[-1])
                 local_extension_dependencies.add(f"//{base_library}:{shared_lib_name}")
-                dynamic_dependencies.add(f"//{base_library}:shared/{shared_lib_name}")
+                dynamic_dependencies.add(
+                    f"//{base_library}:shared/{fixup_dynamic_lib_name(shared_lib_name)}"
+                )
                 if dep_name != self.name:
                     local_extension_dependencies.add(
                         f"//{base_library}/src/main/python:{dep_name}_pybind_library"
