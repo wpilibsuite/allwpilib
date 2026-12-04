@@ -2,7 +2,7 @@
 // Open Source Software; you can modify and/or share it under the terms of
 // the WPILib BSD license file in the root directory of this project.
 
-#include "wpi/glass/hardware/RoboRio.hpp"
+#include "wpi/glass/hardware/Systemcore.hpp"
 
 #include <imgui.h>
 
@@ -11,7 +11,7 @@
 
 using namespace wpi::glass;
 
-static void DisplayRail(RoboRioRailModel& rail, const char* name) {
+static void DisplayRail(SystemcoreRailModel& rail, const char* name) {
   if (CollapsingHeader(name)) {
     ImGui::PushID(name);
     if (auto data = rail.GetVoltageData()) {
@@ -46,11 +46,11 @@ static void DisplayRail(RoboRioRailModel& rail, const char* name) {
   }
 }
 
-void wpi::glass::DisplayRoboRio(RoboRioModel* model) {
+void wpi::glass::DisplaySystemcore(SystemcoreModel* model) {
   ImGui::PushItemWidth(ImGui::GetFontSize() * 8);
 
-  if (CollapsingHeader("RoboRIO Input")) {
-    ImGui::PushID("RoboRIO Input");
+  if (CollapsingHeader("Systemcore Input")) {
+    ImGui::PushID("Systemcore Input");
     if (auto data = model->GetVInVoltageData()) {
       double val = data->GetValue();
       if (data->InputDouble("Voltage (V)", &val)) {
