@@ -5,6 +5,7 @@ So you want to contribute your changes back to WPILib. Great! We have a few cont
 - [General Contribution Rules](#general-contribution-rules)
 - [What to Contribute](#what-to-contribute)
 - [Design Philosophy](#design-philosophy)
+- [Generative AI Policy](#generative-artificial-intelligence-policy)
 - [Contribution Process](#contribution-process)
 - [Coding Guidelines](#coding-guidelines)
 - [Submitting Changes](#submitting-changes)
@@ -51,6 +52,17 @@ WPILib's general design philosophy strays far away from the traditional Object-O
     - Sometimes the behavior of functions are just incorrect if invalid data is passed in, and throwing is one of the only options. This is a judgement call, but if there are no other options, throwing can be okay.
         - An alternative to throwing is logging an error, typically with [the Alerts framework](https://docs.wpilib.org/en/latest/docs/software/telemetry/persistent-alerts.html); this is a good choice for runtime errors. Also see https://github.com/wpilibsuite/allwpilib/issues/6766 for an example of not throwing exceptions, but simply logging an error on invalid data.
     - Note that hardware configuration issues such as a sensor not existing isn't necessarily obviously incorrect; it could be that the wrong port was specified, but it could also be unplugged due to external factors. Throwing just because it's unplugged can make for a "feels bad" moment, and should be avoided.
+
+## Generative Artificial Intelligence Policy
+
+AI is a powerful tool for programming. Contributions to WPILib assisted by AI are permitted. However, you are the author and are responsible for anything contributed to WPILib. This applies to any AI produced code, tests, documentation, or other contributions. Here are some rules to ensure ownership of the contribution:
+
+- **Do not leave the first review of AI generated changes to the WPILib reviewers**. Review the changes before submitting your PR. Reviewers may ask questions about your code, and if you cannot explain why a change was made, maintainers may close the PR. Describe how the PR was verified. Compiling and passing existing unit tests are typically not sufficient verification. Testing in a WPILib simulation or on a robot is an area where you as a human can add value.
+- **We want to talk to you, not your AI**. When communicating with the community, do not paste the output from AI or allow an AI agent to post for you. This includes, but is not limited to:  Creating commit messages, creating pull requests and responding to feedback, creating or replying to GitHub issues and discussions. AI generated messages tend to be overly verbose and concentrate on unimportant details which is a detriment to WPILib reviewers.
+    - It is acceptable to use AI to translate content you wrote to English, to use it for accessibility reasons (such as speech to text) or to review or polish content you wrote.
+- **AI Disclosure is not required**. Disclosure of the use of AI is not required at this time, as you are the author and are responsible for the contribution, not AI.
+
+This AI policy was inspired by the [FIRST Awards Use of Artificial Intelligence](https://www.firstinspires.org/resources/library/frc/submitted-awards), the [Kubernetes AI guidance](https://www.kubernetes.dev/docs/guide/pull-requests/#ai-guidance) and the [jj AI policy](https://github.com/jj-vcs/jj/blob/8f7518a2e0ddd4e0ec90c77e8925f3951e3b4fcf/AI_POLICY.md)
 
 ## Contribution Process
 
