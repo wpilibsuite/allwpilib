@@ -484,13 +484,13 @@ components:
         type:
           type: string
           description: Device Type (e.g. DIO/AI/PWM/Encoder etc)
-          const: RoboRIO
+          const: Systemcore
         device:
           type: string
           description: Should be left blank
         data:
           type: object
-          description: "RoboRIO Data (type: RoboRIO)"
+          description: "Systemcore Data (type: Systemcore)"
           properties:
             ">vin_voltage":
               type: number

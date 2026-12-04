@@ -2,7 +2,7 @@
 // Open Source Software; you can modify and/or share it under the terms of
 // the WPILib BSD license file in the root directory of this project.
 
-#include "wpi/simulation/RoboRioSim.hpp"
+#include "wpi/simulation/SystemcoreSim.hpp"
 
 #include <string>
 
@@ -16,43 +16,44 @@
 
 namespace wpi::sim {
 
-TEST_CASE("RoboRioSimTest SetVin", "[wpilibc][simulation]") {
-  RoboRioSim::ResetData();
+TEST_CASE("SystemcoreSimTest SetVin", "[wpilibc][simulation]") {
+  SystemcoreSim::ResetData();
 
   DoubleCallback voltageCallback;
-  auto voltageCb = RoboRioSim::RegisterVInVoltageCallback(
+  auto voltageCb = SystemcoreSim::RegisterVInVoltageCallback(
       voltageCallback.GetCallback(), false);
   constexpr double TEST_VOLTAGE = 1.91;
 
-  RoboRioSim::SetVInVoltage(wpi::units::volt_t{TEST_VOLTAGE});
+  SystemcoreSim::SetVInVoltage(wpi::units::volt_t{TEST_VOLTAGE});
   CHECK(voltageCallback.WasTriggered());
   CHECK(TEST_VOLTAGE == voltageCallback.GetLastValue());
-  CHECK(TEST_VOLTAGE == RoboRioSim::GetVInVoltage().value());
+  CHECK(TEST_VOLTAGE == SystemcoreSim::GetVInVoltage().value());
   CHECK(TEST_VOLTAGE == RobotController::GetInputVoltage());
 }
 
-TEST_CASE("RoboRioSimTest SetBrownout", "[wpilibc][simulation]") {
-  RoboRioSim::ResetData();
+TEST_CASE("SystemcoreSimTest SetBrownout", "[wpilibc][simulation]") {
+  SystemcoreSim::ResetData();
 
   DoubleCallback brownoutVoltageCallback;
   DoubleCallback recoveryVoltageCallback;
-  auto brownoutVoltageCb = RoboRioSim::RegisterBrownoutVoltageCallback(
+  auto brownoutVoltageCb = SystemcoreSim::RegisterBrownoutVoltageCallback(
       brownoutVoltageCallback.GetCallback(), false);
-  auto recoveryVoltageCb = RoboRioSim::RegisterBrownoutRecoveryVoltageCallback(
-      recoveryVoltageCallback.GetCallback(), false);
+  auto recoveryVoltageCb =
+      SystemcoreSim::RegisterBrownoutRecoveryVoltageCallback(
+          recoveryVoltageCallback.GetCallback(), false);
   double recoveryVoltageDuringBrownoutCallback = 0.0;
   double brownoutVoltageDuringRecoveryCallback = 0.0;
-  auto brownoutConsistencyCb = RoboRioSim::RegisterBrownoutVoltageCallback(
+  auto brownoutConsistencyCb = SystemcoreSim::RegisterBrownoutVoltageCallback(
       [&](std::string_view, const HAL_Value*) {
         recoveryVoltageDuringBrownoutCallback =
-            RoboRioSim::GetBrownoutRecoveryVoltage().value();
+            SystemcoreSim::GetBrownoutRecoveryVoltage().value();
       },
       false);
   auto recoveryConsistencyCb =
-      RoboRioSim::RegisterBrownoutRecoveryVoltageCallback(
+      SystemcoreSim::RegisterBrownoutRecoveryVoltageCallback(
           [&](std::string_view, const HAL_Value*) {
             brownoutVoltageDuringRecoveryCallback =
-                RoboRioSim::GetBrownoutVoltage().value();
+                SystemcoreSim::GetBrownoutVoltage().value();
           },
           false);
   constexpr double REQUESTED_BROWNOUT_VOLTAGE = 7.5004;
@@ -69,25 +70,27 @@ TEST_CASE("RoboRioSimTest SetBrownout", "[wpilibc][simulation]") {
   CHECK(EXPECTED_RECOVERY_VOLTAGE == recoveryVoltageCallback.GetLastValue());
   CHECK(EXPECTED_RECOVERY_VOLTAGE == recoveryVoltageDuringBrownoutCallback);
   CHECK(EXPECTED_BROWNOUT_VOLTAGE == brownoutVoltageDuringRecoveryCallback);
-  CHECK(EXPECTED_BROWNOUT_VOLTAGE == RoboRioSim::GetBrownoutVoltage().value());
+  CHECK(EXPECTED_BROWNOUT_VOLTAGE ==
+        SystemcoreSim::GetBrownoutVoltage().value());
   CHECK(EXPECTED_RECOVERY_VOLTAGE ==
-        RoboRioSim::GetBrownoutRecoveryVoltage().value());
+        SystemcoreSim::GetBrownoutRecoveryVoltage().value());
 }
 
-TEST_CASE("RoboRioSimTest Rejects invalid brownout thresholds",
+TEST_CASE("SystemcoreSimTest Rejects invalid brownout thresholds",
           "[wpilibc][simulation]") {
   constexpr double DEFAULT_BROWNOUT_VOLTAGE = 6.75;
   constexpr double DEFAULT_RECOVERY_VOLTAGE = 7.25;
 
   auto checkInvalidPair = [](double brownoutVoltage, double recoveryVoltage) {
-    RoboRioSim::ResetData();
+    SystemcoreSim::ResetData();
     int32_t status = 0;
 
     HAL_SetBrownoutVoltages(brownoutVoltage, recoveryVoltage, &status);
 
     CHECK(status == HAL_PARAMETER_OUT_OF_RANGE);
-    CHECK(RoboRioSim::GetBrownoutVoltage().value() == DEFAULT_BROWNOUT_VOLTAGE);
-    CHECK(RoboRioSim::GetBrownoutRecoveryVoltage().value() ==
+    CHECK(SystemcoreSim::GetBrownoutVoltage().value() ==
+          DEFAULT_BROWNOUT_VOLTAGE);
+    CHECK(SystemcoreSim::GetBrownoutRecoveryVoltage().value() ==
           DEFAULT_RECOVERY_VOLTAGE);
   };
 
@@ -96,95 +99,95 @@ TEST_CASE("RoboRioSimTest Rejects invalid brownout thresholds",
   checkInvalidPair(6.5, 6.99);
 }
 
-TEST_CASE("RoboRioSimTest Set3V3", "[wpilibc][simulation]") {
-  RoboRioSim::ResetData();
+TEST_CASE("SystemcoreSimTest Set3V3", "[wpilibc][simulation]") {
+  SystemcoreSim::ResetData();
 
   DoubleCallback voltageCallback;
   DoubleCallback currentCallback;
   BooleanCallback activeCallback;
   IntCallback faultCallback;
-  auto voltageCb = RoboRioSim::RegisterUserVoltage3V3Callback(
+  auto voltageCb = SystemcoreSim::RegisterUserVoltage3V3Callback(
       voltageCallback.GetCallback(), false);
-  auto currentCb = RoboRioSim::RegisterUserCurrent3V3Callback(
+  auto currentCb = SystemcoreSim::RegisterUserCurrent3V3Callback(
       currentCallback.GetCallback(), false);
-  auto activeCb = RoboRioSim::RegisterUserActive3V3Callback(
+  auto activeCb = SystemcoreSim::RegisterUserActive3V3Callback(
       activeCallback.GetCallback(), false);
-  auto faultsCb = RoboRioSim::RegisterUserFaults3V3Callback(
+  auto faultsCb = SystemcoreSim::RegisterUserFaults3V3Callback(
       faultCallback.GetCallback(), false);
   constexpr double TEST_VOLTAGE = 22.9;
   constexpr double TEST_CURRENT = 174;
   constexpr int TEST_FAULTS = 229;
 
-  RoboRioSim::SetUserVoltage3V3(wpi::units::volt_t{TEST_VOLTAGE});
+  SystemcoreSim::SetUserVoltage3V3(wpi::units::volt_t{TEST_VOLTAGE});
   CHECK(voltageCallback.WasTriggered());
   CHECK(TEST_VOLTAGE == voltageCallback.GetLastValue());
-  CHECK(TEST_VOLTAGE == RoboRioSim::GetUserVoltage3V3().value());
+  CHECK(TEST_VOLTAGE == SystemcoreSim::GetUserVoltage3V3().value());
   CHECK(TEST_VOLTAGE == RobotController::GetVoltage3V3());
 
-  RoboRioSim::SetUserCurrent3V3(wpi::units::ampere_t{TEST_CURRENT});
+  SystemcoreSim::SetUserCurrent3V3(wpi::units::ampere_t{TEST_CURRENT});
   CHECK(currentCallback.WasTriggered());
   CHECK(TEST_CURRENT == currentCallback.GetLastValue());
-  CHECK(TEST_CURRENT == RoboRioSim::GetUserCurrent3V3().value());
+  CHECK(TEST_CURRENT == SystemcoreSim::GetUserCurrent3V3().value());
   CHECK(TEST_CURRENT == RobotController::GetCurrent3V3());
 
-  RoboRioSim::SetUserActive3V3(false);
+  SystemcoreSim::SetUserActive3V3(false);
   CHECK(activeCallback.WasTriggered());
   CHECK_FALSE(activeCallback.GetLastValue());
-  CHECK_FALSE(RoboRioSim::GetUserActive3V3());
+  CHECK_FALSE(SystemcoreSim::GetUserActive3V3());
   CHECK_FALSE(RobotController::GetEnabled3V3());
 
-  RoboRioSim::SetUserFaults3V3(TEST_FAULTS);
+  SystemcoreSim::SetUserFaults3V3(TEST_FAULTS);
   CHECK(faultCallback.WasTriggered());
   CHECK(TEST_FAULTS == faultCallback.GetLastValue());
-  CHECK(TEST_FAULTS == RoboRioSim::GetUserFaults3V3());
+  CHECK(TEST_FAULTS == SystemcoreSim::GetUserFaults3V3());
   CHECK(TEST_FAULTS == RobotController::GetFaultCount3V3());
 }
 
-TEST_CASE("RoboRioSimTest SetCPUTemp", "[wpilibc][simulation]") {
-  RoboRioSim::ResetData();
+TEST_CASE("SystemcoreSimTest SetCPUTemp", "[wpilibc][simulation]") {
+  SystemcoreSim::ResetData();
 
   DoubleCallback callback;
   auto cbHandle =
-      RoboRioSim::RegisterCPUTempCallback(callback.GetCallback(), false);
+      SystemcoreSim::RegisterCPUTempCallback(callback.GetCallback(), false);
   constexpr double CPU_TEMP = 100.0;
 
-  RoboRioSim::SetCPUTemp(wpi::units::celsius_t{CPU_TEMP});
+  SystemcoreSim::SetCPUTemp(wpi::units::celsius_t{CPU_TEMP});
   CHECK(callback.WasTriggered());
   CHECK(CPU_TEMP == callback.GetLastValue());
-  CHECK(CPU_TEMP == RoboRioSim::GetCPUTemp().value());
+  CHECK(CPU_TEMP == SystemcoreSim::GetCPUTemp().value());
   CHECK(CPU_TEMP == RobotController::GetCPUTemp().value());
 }
 
-TEST_CASE("RoboRioSimTest SetTeamNumber", "[wpilibc][simulation]") {
-  RoboRioSim::ResetData();
+TEST_CASE("SystemcoreSimTest SetTeamNumber", "[wpilibc][simulation]") {
+  SystemcoreSim::ResetData();
 
   IntCallback callback;
   auto cbHandle =
-      RoboRioSim::RegisterTeamNumberCallback(callback.GetCallback(), false);
+      SystemcoreSim::RegisterTeamNumberCallback(callback.GetCallback(), false);
   constexpr int TEAM_NUMBER = 9999;
 
-  RoboRioSim::SetTeamNumber(TEAM_NUMBER);
+  SystemcoreSim::SetTeamNumber(TEAM_NUMBER);
   CHECK(callback.WasTriggered());
   CHECK(TEAM_NUMBER == callback.GetLastValue());
-  CHECK(TEAM_NUMBER == RoboRioSim::GetTeamNumber());
+  CHECK(TEAM_NUMBER == SystemcoreSim::GetTeamNumber());
   CHECK(TEAM_NUMBER == RobotController::GetTeamNumber());
 }
 
-TEST_CASE("RoboRioSimTest SetSerialNumber", "[wpilibc][simulation]") {
+TEST_CASE("SystemcoreSimTest SetSerialNumber", "[wpilibc][simulation]") {
   const std::string SERIAL_NUM = "Hello";
 
-  RoboRioSim::ResetData();
+  SystemcoreSim::ResetData();
 
-  RoboRioSim::SetSerialNumber(SERIAL_NUM);
-  CHECK(SERIAL_NUM == RoboRioSim::GetSerialNumber());
+  SystemcoreSim::SetSerialNumber(SERIAL_NUM);
+  CHECK(SERIAL_NUM == SystemcoreSim::GetSerialNumber());
   CHECK(SERIAL_NUM == RobotController::GetSerialNumber());
 
   const std::string SERIAL_NUMBER_OVERFLOW = "SerialNumber";
   const std::string SERIAL_NUMBER_TRUNCATED =
       SERIAL_NUMBER_OVERFLOW.substr(0, 8);
 
-  RoboRioSim::SetSerialNumber(SERIAL_NUMBER_OVERFLOW);
-  CHECK(SERIAL_NUMBER_TRUNCATED == RoboRioSim::GetSerialNumber());
+  SystemcoreSim::SetSerialNumber(SERIAL_NUMBER_OVERFLOW);
+  CHECK(SERIAL_NUMBER_TRUNCATED == SystemcoreSim::GetSerialNumber());
   CHECK(SERIAL_NUMBER_TRUNCATED == RobotController::GetSerialNumber());
 }
 

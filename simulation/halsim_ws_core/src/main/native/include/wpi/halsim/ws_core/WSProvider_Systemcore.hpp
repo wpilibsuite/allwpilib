@@ -8,12 +8,12 @@
 
 namespace wpilibws {
 
-class HALSimWSProviderRoboRIO : public HALSimWSHalProvider {
+class HALSimWSProviderSystemcore : public HALSimWSHalProvider {
  public:
   static void Initialize(WSRegisterFunc webRegisterFunc);
 
   using HALSimWSHalProvider::HALSimWSHalProvider;
-  ~HALSimWSProviderRoboRIO() override;
+  ~HALSimWSProviderSystemcore() override;
 
   void OnNetValueChanged(const wpi::util::json& json) override;
 

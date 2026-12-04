@@ -19,7 +19,7 @@ import org.wpilib.system.RobotController;
 class DCMotorSimTest {
   @Test
   void testVoltageSteadyState() {
-    RoboRioSim.resetData();
+    SystemcoreSim.resetData();
 
     DCMotor gearbox = DCMotor.getNeo(1);
     LinearSystem<N2, N1, N2> plant =
@@ -35,7 +35,7 @@ class DCMotorSimTest {
         motor.setVoltage(12);
 
         // ------ SimulationPeriodic() happens after user code -------
-        RoboRioSim.setVInVoltage(
+        SystemcoreSim.setVInVoltage(
             BatterySim.calculateDefaultBatteryLoadedVoltage(sim.getSupplyCurrent()));
         sim.setInputVoltage(motor.getThrottle() * RobotController.getBatteryVoltage());
         sim.update(0.020);
@@ -48,7 +48,7 @@ class DCMotorSimTest {
         motor.setVoltage(0);
 
         // ------ SimulationPeriodic() happens after user code -------
-        RoboRioSim.setVInVoltage(
+        SystemcoreSim.setVInVoltage(
             BatterySim.calculateDefaultBatteryLoadedVoltage(sim.getSupplyCurrent()));
         sim.setInputVoltage(motor.getThrottle() * RobotController.getBatteryVoltage());
         sim.update(0.020);
@@ -61,7 +61,7 @@ class DCMotorSimTest {
 
   @Test
   void testPositionFeedbackControl() {
-    RoboRioSim.resetData();
+    SystemcoreSim.resetData();
 
     DCMotor gearbox = DCMotor.getNeo(1);
     LinearSystem<N2, N1, N2> plant =
@@ -78,7 +78,7 @@ class DCMotorSimTest {
         motor.setThrottle(controller.calculate(encoder.getDistance(), 750));
 
         // ------ SimulationPeriodic() happens after user code -------
-        RoboRioSim.setVInVoltage(
+        SystemcoreSim.setVInVoltage(
             BatterySim.calculateDefaultBatteryLoadedVoltage(sim.getSupplyCurrent()));
         sim.setInputVoltage(motor.getThrottle() * RobotController.getBatteryVoltage());
         sim.update(0.020);

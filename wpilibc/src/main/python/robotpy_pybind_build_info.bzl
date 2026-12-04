@@ -1695,13 +1695,13 @@ def wpilib_simulation_extension(srcs = [], header_to_dat_deps = [], extra_hdrs =
             ],
         ),
         struct(
-            class_name = "RoboRioSim",
-            yml_file = "semiwrap/simulation/RoboRioSim.yml",
+            class_name = "SystemcoreSim",
+            yml_file = "semiwrap/simulation/SystemcoreSim.yml",
             header_root = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)",
-            header_file = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)/wpi/simulation/RoboRioSim.hpp",
+            header_file = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)/wpi/simulation/SystemcoreSim.hpp",
             tmpl_class_names = [],
             trampolines = [
-                ("wpi::sim::RoboRioSim", "wpi__sim__RoboRioSim.hpp"),
+                ("wpi::sim::SystemcoreSim", "wpi__sim__SystemcoreSim.hpp"),
             ],
         ),
         struct(

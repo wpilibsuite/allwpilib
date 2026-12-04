@@ -10,7 +10,7 @@
   - [Hardware Behavior](#hardware-behavior)
   - [Hardware Messages](#hardware-messages)
   - [CAN Messages](#can-messages)
-  - [RoboRIO Messages](#roborio-messages)
+  - [Systemcore Messages](#roborio-messages)
   - [Other Device Messages ("SimDevice")](#other-device-messages-simdevice)
 
 ## Summary
@@ -320,19 +320,19 @@ Uses the same keys as [``"DutyCycle"``][].
 
 The device value may have a suffix for multiple inputs on a single CAN device; ``"-"`` followed by the input name or number is recommended but not required.
 
-### RoboRIO Messages
+### Systemcore Messages
 
-These messages are specific to the RoboRIO and will not likely be found in other simulators or hardware devices except in a very limited capacity (e.g. Vin voltage).
+These messages are specific to the Systemcore and will not likely be found in other simulators or hardware devices except in a very limited capacity (e.g. Vin voltage).
 
 | Type value        | Description         | Device value |
 | ----------------- | ------------------- | ------------ |
-| [``"RoboRIO"``][] | RoboRIO information | Blank        |
+| [``"Systemcore"``][] | Systemcore information | Blank        |
 
-#### RoboRIO
+#### Systemcore
 
-[``"RoboRIO"``]:#roborio
+[``"Systemcore"``]:#roborio
 
-The RoboRIO.
+The Systemcore.
 
 | Data Key           | Type    | Description                                 |
 | ------------------ | ------- | ------------------------------------------- |

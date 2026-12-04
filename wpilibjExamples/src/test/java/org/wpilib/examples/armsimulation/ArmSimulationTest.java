@@ -20,7 +20,7 @@ import org.wpilib.simulation.DriverStationSim;
 import org.wpilib.simulation.EncoderSim;
 import org.wpilib.simulation.JoystickSim;
 import org.wpilib.simulation.PWMMotorControllerSim;
-import org.wpilib.simulation.RoboRioSim;
+import org.wpilib.simulation.SystemcoreSim;
 import org.wpilib.simulation.SimHooks;
 
 @ResourceLock("timing")
@@ -62,7 +62,7 @@ class ArmSimulationTest {
     Preferences.remove(Constants.ARM_P_KEY);
     Preferences.remove(Constants.ARM_POSITION_KEY);
     Preferences.removeAll();
-    RoboRioSim.resetData();
+    SystemcoreSim.resetData();
     DriverStationSim.resetData();
     DriverStationSim.notifyNewData();
   }
