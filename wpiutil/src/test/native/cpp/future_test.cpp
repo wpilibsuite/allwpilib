@@ -4,6 +4,8 @@
 
 #include "wpi/util/future.hpp"
 
+#include <memory>
+#include <type_traits>
 #include <utility>
 
 #include <catch2/catch_template_test_macros.hpp>
@@ -13,6 +15,100 @@
 #include <catch2/matchers/catch_matchers_vector.hpp>
 
 namespace wpi::util {
+
+TEMPLATE_TEST_CASE("FutureTest DiscardCompleted", "[wpiutil]", void,
+                   std::shared_ptr<int>) {
+  PromiseFactory<TestType> factory;
+  for (int i = 0; i < 1000; ++i) {
+    auto request = factory.CreateRequest();
+    std::weak_ptr<int> value;
+    {
+      auto result = factory.CreateFuture(request);
+      if constexpr (std::is_void_v<TestType>) {
+        factory.SetValue(request);
+      } else {
+        auto owned = std::make_shared<int>(i);
+        value = owned;
+        factory.SetValue(request, std::move(owned));
+      }
+      result.wait();
+      REQUIRE(factory.IsReady(request));
+    }
+    CHECK_FALSE(factory.IsReady(request));
+    CHECK(value.expired());
+  }
+}
+
+TEMPLATE_TEST_CASE("FutureTest DiscardPending", "[wpiutil]", void, int) {
+  PromiseFactory<TestType> factory;
+  auto request = factory.CreateRequest();
+  {
+    auto result = factory.CreateFuture(request);
+  }
+  if constexpr (std::is_void_v<TestType>) {
+    factory.SetValue(request);
+  } else {
+    factory.SetValue(request, 42);
+  }
+  CHECK_FALSE(factory.IsReady(request));
+}
+
+TEST_CASE("FutureTest DiscardReadyValue", "[wpiutil]") {
+  PromiseFactory<std::shared_ptr<int>> factory;
+  auto owned = std::make_shared<int>(42);
+  std::weak_ptr<int> value = owned;
+  {
+    auto result = factory.MakeReadyFuture(std::move(owned));
+    REQUIRE_FALSE(value.expired());
+  }
+  CHECK(value.expired());
+}
+
+TEST_CASE("FutureTest DiscardValueOutsideLock", "[wpiutil]") {
+  PromiseFactory<std::shared_ptr<int>> factory;
+  auto request = factory.CreateRequest();
+  bool deleted = false;
+  {
+    auto result = factory.CreateFuture(request);
+    factory.SetValue(request,
+                     std::shared_ptr<int>{new int{42}, [&](int* value) {
+                                            deleted = !factory.IsReady(request);
+                                            delete value;
+                                          }});
+    result.wait();
+  }
+  CHECK(deleted);
+}
+
+TEMPLATE_TEST_CASE("FutureTest MoveAssignmentDiscards", "[wpiutil]", void,
+                   int) {
+  PromiseFactory<TestType> factory;
+  auto first = factory.CreateRequest();
+  auto second = factory.CreateRequest();
+  auto result = factory.CreateFuture(first);
+  auto replacement = factory.CreateFuture(second);
+  auto complete = [&](uint64_t request) {
+    if constexpr (std::is_void_v<TestType>) {
+      factory.SetValue(request);
+    } else {
+      factory.SetValue(request, 42);
+    }
+  };
+  SECTION("pending") {
+    result = std::move(replacement);
+    complete(first);
+  }
+  SECTION("completed") {
+    complete(first);
+    result = std::move(replacement);
+  }
+  CHECK_FALSE(factory.IsReady(first));
+  CHECK_FALSE(replacement.valid());
+  complete(second);
+  REQUIRE(result.is_ready());
+  result.get();
+  CHECK_FALSE(factory.IsReady(second));
+}
 
 TEST_CASE("FutureTest Then", "[wpiutil]") {
   promise<bool> inPromise;
