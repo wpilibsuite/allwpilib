@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <format>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -36,7 +37,8 @@ Field::Field(std::string_view path) {
 Field::Field(std::string_view name, std::string_view season,
              std::string_view game, std::optional<FieldImage> image,
              wpi::units::meter_t fieldLength, wpi::units::meter_t fieldWidth,
-             std::string_view program, std::vector<FieldTag> tags)
+             std::string_view program, std::vector<FieldTag> tags,
+             std::vector<FieldCluster> clusters)
     : m_name{name},
       m_season{season},
       m_game{game},
@@ -44,7 +46,9 @@ Field::Field(std::string_view name, std::string_view season,
       m_fieldLength{std::move(fieldLength)},
       m_fieldWidth{std::move(fieldWidth)},
       m_program{program},
-      m_hasTags{!tags.empty()} {
+      m_hasTags{!tags.empty()},
+      m_hasClusters{!clusters.empty()},
+      m_clusters{std::move(clusters)} {
   SetOwnedTags(std::move(tags));
 }
 
@@ -161,6 +165,52 @@ std::optional<wpi::math::Pose3d> Field::GetTagPose(int ID) const {
   return std::nullopt;
 }
 
+bool Field::HasClusters() const {
+  return m_hasClusters;
+}
+
+const std::vector<FieldCluster>& Field::GetClusters() const {
+  return m_clusters;
+}
+
+const FieldCluster* Field::FindCluster(int ID) const {
+  for (const auto& cluster : m_clusters) {
+    for (const auto& tag : cluster.tags) {
+      if (tag.ID == ID) {
+        return &cluster;
+      }
+    }
+  }
+  return nullptr;
+}
+
+std::optional<std::map<int, wpi::math::Pose3d>> Field::GetClusterTagPoses(
+    int ID) const {
+  const FieldCluster* cluster = FindCluster(ID);
+  if (!cluster) {
+    return std::nullopt;
+  }
+  std::map<int, wpi::math::Pose3d> tagPoses;
+  for (const auto& tag : cluster->tags) {
+    tagPoses.insert_or_assign(
+        tag.ID, (cluster->pose + tag.GetTransform()).RelativeTo(m_origin));
+  }
+  return tagPoses;
+}
+
+std::optional<std::map<int, wpi::math::Pose3d>> Field::GetClusterTagOffsets(
+    int ID) const {
+  const FieldCluster* cluster = FindCluster(ID);
+  if (!cluster) {
+    return std::nullopt;
+  }
+  std::map<int, wpi::math::Pose3d> tagOffsets;
+  for (const auto& tag : cluster->tags) {
+    tagOffsets.insert_or_assign(tag.ID, tag.pose);
+  }
+  return tagOffsets;
+}
+
 void Field::Serialize(std::string_view path) const {
   std::error_code error_code;
 
@@ -180,7 +230,9 @@ bool Field::operator==(const Field& other) const {
          m_fieldLength == other.m_fieldLength &&
          m_fieldWidth == other.m_fieldWidth && m_program == other.m_program &&
          m_hasTags == other.m_hasTags &&
-         std::ranges::equal(m_tags, other.m_tags) && m_origin == other.m_origin;
+         std::ranges::equal(m_tags, other.m_tags) &&
+         m_hasClusters == other.m_hasClusters &&
+         m_clusters == other.m_clusters && m_origin == other.m_origin;
 }
 
 void Field::CopyFrom(const Field& other) {
@@ -194,6 +246,8 @@ void Field::CopyFrom(const Field& other) {
   m_resourceFile = other.m_resourceFile;
   m_hasTags = other.m_hasTags;
   m_ownedTags = other.m_ownedTags;
+  m_hasClusters = other.m_hasClusters;
+  m_clusters = other.m_clusters;
   m_origin = other.m_origin;
   m_getJson = other.m_getJson;
   m_json = other.m_json;
@@ -211,6 +265,8 @@ void Field::MoveFrom(Field&& other) {
   m_resourceFile = std::move(other.m_resourceFile);
   m_hasTags = other.m_hasTags;
   m_ownedTags = std::move(other.m_ownedTags);
+  m_hasClusters = other.m_hasClusters;
+  m_clusters = std::move(other.m_clusters);
   m_origin = std::move(other.m_origin);
   m_getJson = other.m_getJson;
   m_json = std::move(other.m_json);
@@ -219,6 +275,8 @@ void Field::MoveFrom(Field&& other) {
   other.m_hasTags = false;
   other.m_tags = {};
   other.m_ownedTags.clear();
+  other.m_hasClusters = false;
+  other.m_clusters.clear();
 }
 
 void Field::SetOwnedTags(std::vector<FieldTag> tags) {
@@ -238,6 +296,9 @@ void wpi::fields::to_json(wpi::util::json& json, const Field& field) {
   }
   if (field.m_hasTags) {
     json["field-tags"] = field.GetTags();
+  }
+  if (field.m_hasClusters) {
+    json["field-clusters"] = field.m_clusters;
   }
 }
 
@@ -265,6 +326,13 @@ void wpi::fields::from_json(const wpi::util::json& json, Field& field) {
     field.SetOwnedTags(std::move(tags));
   } else {
     field.SetOwnedTags({});
+  }
+  field.m_hasClusters = json.contains("field-clusters");
+  field.m_clusters.clear();
+  if (field.m_hasClusters) {
+    for (auto&& jcluster : json.at("field-clusters").get_array()) {
+      field.m_clusters.emplace_back(jcluster.get<FieldCluster>());
+    }
   }
   field.m_origin = {};
   field.m_getJson = nullptr;

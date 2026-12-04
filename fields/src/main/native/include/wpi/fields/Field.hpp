@@ -4,12 +4,14 @@
 
 #pragma once
 
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "wpi/fields/FieldCluster.hpp"
 #include "wpi/fields/FieldImage.hpp"
 #include "wpi/fields/FieldTag.hpp"
 #include "wpi/math/geometry/Pose3d.hpp"
@@ -78,11 +80,13 @@ class WPILIB_DLLEXPORT Field final {
    * @param fieldWidth Field width.
    * @param program FIRST program.
    * @param tags Field tag metadata.
+   * @param clusters Field tag cluster metadata.
    */
   Field(std::string_view name, std::string_view season, std::string_view game,
         std::optional<FieldImage> image, wpi::units::meter_t fieldLength,
         wpi::units::meter_t fieldWidth, std::string_view program,
-        std::vector<FieldTag> tags = {});
+        std::vector<FieldTag> tags = {},
+        std::vector<FieldCluster> clusters = {});
 
   Field(const Field& other);
 
@@ -215,6 +219,43 @@ class WPILIB_DLLEXPORT Field final {
   std::optional<wpi::math::Pose3d> GetTagPose(int ID) const;
 
   /**
+   * Returns true if this field has tag cluster metadata.
+   *
+   * @return True if this field has tag cluster metadata.
+   */
+  bool HasClusters() const;
+
+  /**
+   * Returns the tag clusters used by this field.
+   *
+   * @return List of tag clusters.
+   */
+  const std::vector<FieldCluster>& GetClusters() const;
+
+  /**
+   * Gets all the tag poses for the cluster containing a given tag ID.
+   *
+   * The returned poses are relative to the origin set by SetOrigin().
+   *
+   * @param ID The ID of a tag in the cluster.
+   * @return A map of tag IDs to poses for the cluster, or an empty optional if
+   * a cluster with that tag ID was not found.
+   */
+  std::optional<std::map<int, wpi::math::Pose3d>> GetClusterTagPoses(
+      int ID) const;
+
+  /**
+   * Gets all the tag poses relative to the cluster's pose for the cluster
+   * containing a given tag ID.
+   *
+   * @param ID The ID of a tag in the cluster.
+   * @return A map of tag IDs to poses relative to the cluster's pose, or an
+   * empty optional if a cluster with that tag ID was not found.
+   */
+  std::optional<std::map<int, wpi::math::Pose3d>> GetClusterTagOffsets(
+      int ID) const;
+
+  /**
    * Serializes a field to a JSON file.
    *
    * @param path The path to write the JSON file to.
@@ -233,6 +274,8 @@ class WPILIB_DLLEXPORT Field final {
 
   void SetOwnedTags(std::vector<FieldTag> tags);
 
+  const FieldCluster* FindCluster(int ID) const;
+
   std::string m_name;
   std::string m_season;
   std::string m_game;
@@ -244,6 +287,8 @@ class WPILIB_DLLEXPORT Field final {
   bool m_hasTags = false;
   std::span<const FieldTag> m_tags;
   std::vector<FieldTag> m_ownedTags;
+  bool m_hasClusters = false;
+  std::vector<FieldCluster> m_clusters;
   wpi::math::Pose3d m_origin;
   std::string_view (*m_getJson)() = nullptr;
   std::string m_json;
