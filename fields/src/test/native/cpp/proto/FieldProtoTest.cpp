@@ -17,7 +17,7 @@ const Field EXPECTED_DATA{
     "Test Field",
     "",
     "",
-    {},
+    {{"frc/2026-rebuilt.png", 121, 254, 1917, 3951}},
     54_ft,
     27_ft,
     "",

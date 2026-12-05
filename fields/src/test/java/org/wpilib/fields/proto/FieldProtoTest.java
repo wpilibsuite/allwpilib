@@ -10,6 +10,7 @@ import static org.wpilib.math.util.UnitConversions.feetToMeters;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.wpilib.fields.Field;
+import org.wpilib.fields.FieldImage;
 import org.wpilib.fields.FieldTag;
 import org.wpilib.fields.proto.detail.ProtobufField;
 import org.wpilib.math.geometry.Pose3d;
@@ -21,7 +22,7 @@ class FieldProtoTest {
           "Test Field",
           "",
           "",
-          null,
+          new FieldImage("frc/2026-rebuilt.png", 121, 254, 1917, 3951),
           feetToMeters(54.0),
           feetToMeters(27.0),
           "Test",
