@@ -142,7 +142,6 @@ publish_all(
         "//aos_sdk:aos-tools_publish.publish",
         "//aosnt:aosnt-bridge_publish.publish",
         "//apriltag:apriltag-cpp_publish.publish",
-        "//apriltag:apriltagcvstatic-cpp_publish.publish",
         "//apriltag/src/main/java:apriltag-java_publish.publish",
         "//cameraserver:cameraserver-cpp_publish.publish",
         "//cameraserver/src/main/java:cameraserver-java_publish.publish",
