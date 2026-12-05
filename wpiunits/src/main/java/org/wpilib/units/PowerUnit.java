@@ -22,6 +22,9 @@ public final class PowerUnit extends PerUnit<EnergyUnit, TimeUnit> {
   private static final CombinatoryUnitCache<EnergyUnit, TimeUnit, PowerUnit> cache =
       new CombinatoryUnitCache<>(PowerUnit::new);
 
+  private static final CombinatoryUnitCache<VoltageUnit, CurrentUnit, PowerUnit> vcCache =
+      new CombinatoryUnitCache<>(PowerUnit::new);
+
   PowerUnit(EnergyUnit energy, TimeUnit time) {
     super(
         energy.isBaseUnit() && time.isBaseUnit()
@@ -29,6 +32,18 @@ public final class PowerUnit extends PerUnit<EnergyUnit, TimeUnit> {
             : combine(energy.getBaseUnit(), time.getBaseUnit()),
         energy,
         time);
+  }
+
+  PowerUnit(VoltageUnit voltage, CurrentUnit current) {
+    super(
+        voltage.isBaseUnit() && current.isBaseUnit()
+            ? Units.Watts // base unit of power
+            : combine(voltage.getBaseUnit(), current.getBaseUnit()),
+        new EnergyUnit(
+            BaseUnits.EnergyUnit, voltage.toBaseUnits(1) * current.toBaseUnits(1), "", ""),
+        Seconds,
+        voltage.name() + "-" + current.name(),
+        voltage.symbol() + "*" + current.symbol());
   }
 
   PowerUnit(
@@ -59,13 +74,7 @@ public final class PowerUnit extends PerUnit<EnergyUnit, TimeUnit> {
    * @return the combined unit of power
    */
   public static PowerUnit combine(VoltageUnit voltage, CurrentUnit current) {
-    return combine(
-        new EnergyUnit(
-            Joules,
-            voltage.toBaseUnits(1) * current.toBaseUnits(1),
-            voltage.name() + "-" + current.name(),
-            voltage.symbol() + "*" + current.symbol()),
-        Seconds);
+    return vcCache.combine(voltage, current);
   }
 
   /**
