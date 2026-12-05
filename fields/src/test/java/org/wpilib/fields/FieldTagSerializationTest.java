@@ -28,7 +28,8 @@ class FieldTagSerializationTest {
             "frc",
             List.of(
                 new FieldTag(1, Pose3d.ZERO),
-                new FieldTag(3, new Pose3d(0, 1, 0, Rotation3d.ZERO))));
+                new FieldTag(3, new Pose3d(0, 1, 0, Rotation3d.ZERO))),
+            null);
 
     var fieldType = Jsonb.instance().type(Field.class);
 

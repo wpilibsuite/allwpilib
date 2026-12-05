@@ -12,7 +12,9 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -98,6 +100,10 @@ public final class Field {
   @Json.Property("field-tags")
   public List<FieldTag> tags;
 
+  /** Field tag cluster metadata, or null if this field has no cluster layout. */
+  @Json.Property("field-clusters")
+  public List<FieldCluster> clusters;
+
   /** JSON resource path for this field, or null if this field was loaded from a file. */
   @Json.Ignore public String resourceFile;
 
@@ -116,7 +122,8 @@ public final class Field {
       FieldImage fieldImage,
       @Json.Alias("field-dimensions") FieldDimensions fieldDimensions,
       String program,
-      List<FieldTag> tags) {
+      List<FieldTag> tags,
+      List<FieldCluster> clusters) {
     this(
         name,
         season,
@@ -125,7 +132,8 @@ public final class Field {
         requireFieldDimensions(fieldDimensions).length,
         requireFieldDimensions(fieldDimensions).width,
         program,
-        tags);
+        tags,
+        clusters);
   }
 
   private static FieldDimensions requireFieldDimensions(FieldDimensions fieldDimensions) {
@@ -150,6 +158,7 @@ public final class Field {
    * @param fieldWidth Field width in meters.
    * @param program FIRST program.
    * @param tags Field tag metadata, or null if this field has no tag layout.
+   * @param clusters Field cluster metadata, or null if this field has no cluster layout.
    */
   public Field(
       String name,
@@ -159,8 +168,9 @@ public final class Field {
       double fieldLength,
       double fieldWidth,
       String program,
-      List<FieldTag> tags) {
-    this(name, season, game, fieldImage, fieldLength, fieldWidth, program, null, tags, null);
+      List<FieldTag> tags,
+      List<FieldCluster> clusters) {
+    this(name, season, game, fieldImage, fieldLength, fieldWidth, program, null, tags, null, clusters);
   }
 
   Field(
@@ -173,7 +183,8 @@ public final class Field {
       String program,
       String resourceFile,
       List<FieldTag> tags,
-      Supplier<String> jsonSupplier) {
+      Supplier<String> jsonSupplier,
+      List<FieldCluster> clusters) {
     this.name = name;
     this.season = season;
     this.game = game;
@@ -184,6 +195,7 @@ public final class Field {
     this.resourceFile = resourceFile;
     this.tags = tags == null ? null : List.copyOf(tags);
     m_jsonSupplier = jsonSupplier;
+    this.clusters = clusters == null ? null : List.copyOf(clusters);
   }
 
   Field(Field other) {
@@ -207,6 +219,7 @@ public final class Field {
     m_origin = other.m_origin;
     m_json = other.m_json;
     m_jsonSupplier = other.m_jsonSupplier;
+    clusters = other.clusters == null ? null : List.copyOf(other.clusters);
   }
 
   /**
@@ -397,6 +410,69 @@ public final class Field {
     for (FieldTag tag : tags) {
       if (tag.getID() == ID) {
         return Optional.of(tag.getPose().relativeTo(m_origin));
+      }
+    }
+    return Optional.empty();
+  }
+
+  /**
+   * Gets all the tag poses for the cluster containing a given tag ID.
+   *
+   * <p>The returned poses are relative to the origin set by {@link #setOrigin(Pose3d)}.
+   *
+   * @param ID The ID of a tag in the cluster.
+   * @return A map of tag IDs to poses for the cluster, or an empty optional if a cluster with that
+   *     tag ID was not found.
+   */
+  public Optional<Map<Integer, Pose3d>> getClusterTagPoses(int ID) {
+    if (clusters == null) {
+      return Optional.empty();
+    }
+    for (FieldCluster cluster : clusters) {
+      boolean found = false;
+      for (FieldClusterTag tag : cluster.getTags()) {
+        if (tag.getID() == ID) {
+          found = true;
+          break;
+        }
+      }
+      if (found) {
+        Map<Integer, Pose3d> tagPoses = new HashMap<>();
+        for (FieldClusterTag tag : cluster.getTags()) {
+          tagPoses.put(tag.getID(), cluster.getPose().plus(tag.getTransform()).relativeTo(m_origin));
+        }
+        return Optional.of(tagPoses);
+      }
+    }
+    return Optional.empty();
+  }
+
+  /**
+   * Gets all the tag poses relative to the cluster's pose for the cluster containing a given tag
+   * ID.
+   *
+   * @param ID The ID of a tag in the cluster.
+   * @return A map of tag IDs to poses relative to the cluster's pose, or an empty optional if a
+   *     cluster with that tag ID was not found.
+   */
+  public Optional<Map<Integer, Pose3d>> getClusterTagOffsets(int ID) {
+    if (clusters == null) {
+      return Optional.empty();
+    }
+    for (FieldCluster cluster : clusters) {
+      boolean found = false;
+      for (FieldClusterTag tag : cluster.getTags()) {
+        if (tag.getID() == ID) {
+          found = true;
+          break;
+        }
+      }
+      if (found) {
+        Map<Integer, Pose3d> tagOffsets = new HashMap<>();
+        for (FieldClusterTag tag : cluster.getTags()) {
+          tagOffsets.put(tag.getID(), tag.getPose());
+        }
+        return Optional.of(tagOffsets);
       }
     }
     return Optional.empty();

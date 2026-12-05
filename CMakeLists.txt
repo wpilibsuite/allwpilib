@@ -327,6 +327,7 @@ if(WPILIB_WITH_WPIMATH)
 endif()
 
 if(WPILIB_WITH_WPILIB OR WPILIB_WITH_WPICAL)
+    find_package(OpenCV REQUIRED)
     add_subdirectory(apriltag)
 endif()
 
