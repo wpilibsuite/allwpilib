@@ -4,6 +4,8 @@
 
 package org.wpilib.framework;
 
+import org.wpilib.util.UsageReporting;
+
 /**
  * TimesliceRobot extends the TimedRobot robot program framework to provide timeslice scheduling of
  * periodic functions.
@@ -81,6 +83,8 @@ public class TimesliceRobot extends TimedRobot {
   public TimesliceRobot(double robotPeriodicAllocation, double controllerPeriod) {
     m_nextOffset = robotPeriodicAllocation;
     m_controllerPeriod = controllerPeriod;
+
+    UsageReporting.reportUsage("Framework", "TimesliceRobot");
   }
 
   /**

@@ -37,7 +37,7 @@ public class SwerveDriveOdometry extends Odometry<SwerveModulePosition[]> {
 
     m_numModules = modulePositions.length;
 
-    UsageReporting.reportUsage("SwerveDriveOdometry", "");
+    UsageReporting.reportUsage("Odometry", "SwerveDriveOdometry");
   }
 
   /**

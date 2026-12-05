@@ -4,12 +4,20 @@
 
 #pragma once
 
+#include <string>
+
 #include <Eigen/QR>
 
 #include "wpi/math/linalg/EigenCore.hpp"
 #include "wpi/math/system/LinearSystem.hpp"
+#include "wpi/util/SymbolExports.hpp"
+#include "wpi/util/UsageReporting.hpp"
 
 namespace wpi::math {
+namespace detail {
+WPILIB_DLLEXPORT
+int IncrementAndGetImplicitModelFollowerInstances();
+}  // namespace detail
 
 /**
  * Contains the controller coefficients and logic for an implicit model
@@ -77,6 +85,9 @@ class ImplicitModelFollower {
     m_B = B.householderQr().solve(Bref);
 
     Reset();
+
+    int instances = detail::IncrementAndGetImplicitModelFollowerInstances();
+    wpi::util::ReportUsage("ImplicitModelFollower", std::to_string(instances));
   }
 
   /**

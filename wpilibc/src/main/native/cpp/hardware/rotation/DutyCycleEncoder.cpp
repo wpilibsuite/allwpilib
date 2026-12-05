@@ -11,6 +11,7 @@
 #include "wpi/math/util/MathUtil.hpp"
 #include "wpi/telemetry/TelemetryTable.hpp"
 #include "wpi/util/NullDeleter.hpp"
+#include "wpi/util/UsageReporting.hpp"
 
 using namespace wpi;
 
@@ -71,6 +72,9 @@ void DutyCycleEncoder::Init(double fullRange, double expectedZero) {
 
   m_fullRange = fullRange;
   m_expectedZero = expectedZero;
+
+  wpi::util::ReportUsage("IO", m_dutyCycle->GetSourceChannel(),
+                         "DutyCycleEncoder");
 }
 
 double DutyCycleEncoder::Get() const {

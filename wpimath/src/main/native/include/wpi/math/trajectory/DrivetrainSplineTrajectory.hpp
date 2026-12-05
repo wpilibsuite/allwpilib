@@ -5,6 +5,7 @@
 #pragma once
 
 #include <initializer_list>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include "wpi/math/trajectory/DrivetrainSplineSample.hpp"
 #include "wpi/math/trajectory/Trajectory.hpp"
 #include "wpi/util/SymbolExports.hpp"
+#include "wpi/util/UsageReporting.hpp"
 
 namespace wpi::math {
 
@@ -34,7 +36,11 @@ class WPILIB_DLLEXPORT DrivetrainSplineTrajectory
    */
   explicit DrivetrainSplineTrajectory(
       std::vector<DrivetrainSplineSample> samples)
-      : Trajectory<DrivetrainSplineSample>(std::move(samples)) {}
+      : Trajectory<DrivetrainSplineSample>(std::move(samples)) {
+    ++instances;
+    wpi::util::ReportUsage("DrivetrainSplineTrajectory",
+                           std::to_string(instances));
+  }
 
   /**
    * Constructs a DrivetrainSplineTrajectory from an initializer list of
@@ -46,7 +52,11 @@ class WPILIB_DLLEXPORT DrivetrainSplineTrajectory
   DrivetrainSplineTrajectory(
       std::initializer_list<DrivetrainSplineSample> samples)
       : Trajectory<DrivetrainSplineSample>(
-            std::vector<DrivetrainSplineSample>(samples)) {}
+            std::vector<DrivetrainSplineSample>(samples)) {
+    ++instances;
+    wpi::util::ReportUsage("DrivetrainSplineTrajectory",
+                           std::to_string(instances));
+  }
 
   /**
    * Interpolates between two samples using constant-acceleration kinematic
@@ -96,6 +106,9 @@ class WPILIB_DLLEXPORT DrivetrainSplineTrajectory
       const DrivetrainSplineTrajectory& other) const {
     return Concatenate(other);
   }
+
+ private:
+  inline static int instances = 0;
 };
 
 }  // namespace wpi::math

@@ -33,6 +33,7 @@ import org.wpilib.event.EventLoop;
 import org.wpilib.framework.TimedRobot;
 import org.wpilib.system.RobotController;
 import org.wpilib.util.ErrorMessages;
+import org.wpilib.util.UsageReporting;
 import org.wpilib.util.protobuf.ProtobufSerializable;
 
 /**
@@ -106,6 +107,8 @@ import org.wpilib.util.protobuf.ProtobufSerializable;
  * <p>This class is provided by the Commands v3 VendorDep
  */
 public final class Scheduler implements ProtobufSerializable {
+  private static int instances;
+
   /**
    * The default command bindings for each mechanism. Binding lists are ordered by priority; the
    * last element in the list is the highest priority default command to be used. Bindings need to
@@ -189,7 +192,10 @@ public final class Scheduler implements ProtobufSerializable {
   }
 
   /** Private constructor. Use static factory methods or the default scheduler instance. */
-  private Scheduler() {}
+  private Scheduler() {
+    instances++;
+    UsageReporting.reportUsage("CommandV3Scheduler", String.valueOf(instances));
+  }
 
   /**
    * Sets the default command for a mechanism. The command must require that mechanism and cannot

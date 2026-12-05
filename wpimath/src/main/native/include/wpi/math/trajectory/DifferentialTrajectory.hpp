@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -15,6 +16,7 @@
 #include "wpi/math/trajectory/DifferentialSample.hpp"
 #include "wpi/math/trajectory/Trajectory.hpp"
 #include "wpi/util/SymbolExports.hpp"
+#include "wpi/util/UsageReporting.hpp"
 
 namespace wpi::math {
 
@@ -36,7 +38,10 @@ class WPILIB_DLLEXPORT DifferentialTrajectory
    * @throws std::invalid_argument if the vector of samples is empty.
    */
   explicit DifferentialTrajectory(std::vector<DifferentialSample> samples)
-      : Trajectory<DifferentialSample>(std::move(samples)) {}
+      : Trajectory<DifferentialSample>(std::move(samples)) {
+    ++instances;
+    wpi::util::ReportUsage("DifferentialTrajectory", std::to_string(instances));
+  }
 
   /**
    * Interpolates between two samples using numerical integration of the
@@ -84,6 +89,9 @@ class WPILIB_DLLEXPORT DifferentialTrajectory
   DifferentialTrajectory operator+(const DifferentialTrajectory& other) const {
     return Concatenate(other);
   }
+
+ private:
+  inline static int instances = 0;
 };
 
 WPILIB_DLLEXPORT

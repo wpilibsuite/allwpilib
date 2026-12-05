@@ -27,10 +27,13 @@ import org.wpilib.math.numbers.N6;
 import org.wpilib.math.system.NumericalIntegration;
 import org.wpilib.math.trajectory.proto.DifferentialTrajectoryProto;
 import org.wpilib.math.util.MathUtil;
+import org.wpilib.util.UsageReporting;
 
 /** A trajectory for differential drive robots with drivetrain-specific interpolation. */
 @Json
 public class DifferentialTrajectory extends Trajectory<DifferentialSample> {
+  private static int instances;
+
   /** Base proto for serialization. */
   public static final DifferentialTrajectoryProto proto = new DifferentialTrajectoryProto();
 
@@ -43,6 +46,9 @@ public class DifferentialTrajectory extends Trajectory<DifferentialSample> {
   @Json.Creator
   public DifferentialTrajectory(List<DifferentialSample> samples) {
     super(samples);
+
+    instances++;
+    UsageReporting.reportUsage("DifferentialTrajectory", String.valueOf(instances));
   }
 
   /**
@@ -53,6 +59,9 @@ public class DifferentialTrajectory extends Trajectory<DifferentialSample> {
    */
   public DifferentialTrajectory(DifferentialSample[] samples) {
     super(samples);
+
+    instances++;
+    UsageReporting.reportUsage("DifferentialTrajectory", String.valueOf(instances));
   }
 
   /**
