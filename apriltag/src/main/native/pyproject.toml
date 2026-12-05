@@ -24,13 +24,13 @@ dependencies = [
 packages = ["src/native"]
 
 [[tool.hatch.build.hooks.robotpy.maven_lib_download]]
-artifact_id = "apriltag-cvstatic"
+artifact_id = "apriltag-cpp"
 group_id = "org.wpilib.apriltag"
 repo_url = ""
 version = "0.0.0"
 
 extract_to = "src/native/apriltag"
-libs = ["apriltagcvstatic"]
+libs = ["apriltag"]
 
 [[tool.hatch.build.hooks.nativelib.pcfile]]
 pcfile = "src/native/apriltag/robotpy-native-apriltag.pc"
@@ -38,5 +38,5 @@ name = "apriltag"
 
 includedir = "src/native/apriltag/include"
 libdir = "src/native/apriltag/lib"
-shared_libraries = ["apriltagcvstatic"]
+shared_libraries = ["apriltag"]
 requires = ["robotpy-native-wpiutil", "robotpy-native-wpimath"]
