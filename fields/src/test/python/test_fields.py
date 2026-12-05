@@ -79,6 +79,32 @@ def make_test_field():
     )
 
 
+CLUSTER_POSE = Pose3d(1, 2, 0.5, Rotation3d(0, 0, math.radians(90)))
+CLUSTER_TAG_6_POSE = Pose3d(0, 0.3, 0, Rotation3d(0, 0, math.radians(10)))
+
+
+def make_cluster_field():
+    return robotpy_fields.Field(
+        "2027 FRC Cluster Field",
+        "2027",
+        "Cluster Field",
+        None,
+        feet_to_meters(54),
+        feet_to_meters(27),
+        "frc",
+        [],
+        [
+            robotpy_fields.FieldCluster(
+                CLUSTER_POSE,
+                [
+                    robotpy_fields.FieldClusterTag(5, Pose3d()),
+                    robotpy_fields.FieldClusterTag(6, CLUSTER_TAG_6_POSE),
+                ],
+            )
+        ],
+    )
+
+
 def test_get_fields_contains_entire_enum():
     assert set(robotpy_fields.get_fields()) == set(ALL_FIELDS)
 
@@ -179,6 +205,83 @@ def test_field_tag_repr():
     tag = robotpy_fields.FieldTag(1, pose)
 
     assert repr(tag) == f"FieldTag(ID=1, pose={pose!r})"
+
+
+def test_field_cluster_tag_repr():
+    pose = Pose3d(1, 2, 3, Rotation3d())
+    tag = robotpy_fields.FieldClusterTag(5, pose)
+
+    assert repr(tag) == f"FieldClusterTag(ID=5, pose={pose!r})"
+
+
+def test_field_cluster_repr():
+    pose = Pose3d(1, 2, 3, Rotation3d())
+    tag = robotpy_fields.FieldClusterTag(5, Pose3d())
+    cluster = robotpy_fields.FieldCluster(pose, [tag])
+
+    assert repr(cluster) == f"FieldCluster(pose={pose!r}, tags=[{tag!r}])"
+
+
+def test_field_cluster_tag_transform():
+    tag = robotpy_fields.FieldClusterTag(6, CLUSTER_TAG_6_POSE)
+    transform = tag.get_transform()
+
+    assert_pose_close(Pose3d() + transform, CLUSTER_TAG_6_POSE)
+
+
+def test_cluster_tag_poses():
+    field = make_cluster_field()
+    assert field.has_clusters()
+    assert len(field.get_clusters()) == 1
+
+    poses = field.get_cluster_tag_poses(6)
+    assert poses is not None
+    assert set(poses) == {5, 6}
+    assert_pose_close(poses[5], CLUSTER_POSE)
+    tag6 = field.get_clusters()[0].tags[1]
+    assert_pose_close(poses[6], CLUSTER_POSE + tag6.get_transform())
+
+    assert field.get_cluster_tag_poses(99) is None
+
+
+def test_cluster_tag_poses_use_origin():
+    field = make_cluster_field()
+    field.set_origin(robotpy_fields.Field.OriginPosition.BLUE_ALLIANCE_WALL_RIGHT_SIDE)
+
+    poses = field.get_cluster_tag_poses(5)
+    assert_pose_close(poses[5], CLUSTER_POSE.relative_to(field.get_origin()))
+
+
+def test_cluster_tag_offsets():
+    field = make_cluster_field()
+    field.set_origin(robotpy_fields.Field.OriginPosition.RED_ALLIANCE_WALL_RIGHT_SIDE)
+
+    offsets = field.get_cluster_tag_offsets(5)
+    assert offsets is not None
+    assert_pose_close(offsets[5], Pose3d())
+    assert_pose_close(offsets[6], CLUSTER_TAG_6_POSE)
+
+    assert field.get_cluster_tag_offsets(99) is None
+
+
+def test_no_clusters():
+    field = make_test_field()
+
+    assert not field.has_clusters()
+    assert field.get_clusters() == []
+    assert field.get_cluster_tag_poses(1) is None
+    assert field.get_cluster_tag_offsets(1) is None
+
+
+def test_cluster_round_trip(tmp_path):
+    field = make_cluster_field()
+    path = tmp_path / "cluster-field.json"
+
+    field.serialize(str(path))
+    deserialized = robotpy_fields.Field(str(path))
+
+    assert field == deserialized
+    assert "field-clusters" in json.loads(path.read_text(encoding="utf-8"))
 
 
 def test_2022_rapid_react_tag_poses():
