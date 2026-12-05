@@ -306,6 +306,8 @@ tasks.register('generateJavaDocs', Javadoc) {
     options.addBooleanOption("Xdoclint:html,missing,reference,syntax", true)
     options.addBooleanOption('html5', true)
     options.linkSource(true)
+    options.header('<a href="https://docs.wpilib.org/">WPILib Documentation</a>')
+    options.bottom('<a href="https://docs.wpilib.org/">WPILib Documentation</a>')
     options.modulePath = javaDocModulePath.files.toList()
     options.addStringOption('-module-source-path', javaDocModuleSourcePath.get().asFile.absolutePath)
     options.addStringOption('-module', javaDocModules.values().join(','))
