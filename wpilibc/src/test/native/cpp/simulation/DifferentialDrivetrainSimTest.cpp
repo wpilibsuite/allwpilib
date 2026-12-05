@@ -15,7 +15,7 @@
 #include "wpi/math/system/NumericalIntegration.hpp"
 #include "wpi/math/trajectory/DrivetrainSplineTrajectoryGenerator.hpp"
 #include "wpi/math/trajectory/constraint/DifferentialDriveKinematicsConstraint.hpp"
-#include "wpi/simulation/RoboRioSim.hpp"
+#include "wpi/simulation/SystemcoreSim.hpp"
 #include "wpi/units/current.hpp"
 #include "wpi/units/math.hpp"
 #include "wpi/units/moment_of_inertia.hpp"
@@ -24,7 +24,7 @@ TEST_CASE("DifferentialDrivetrainSimTest Convergence",
           "[wpilibc][simulation]") {
   using State = wpi::sim::DifferentialDrivetrainSim::State;
 
-  wpi::sim::RoboRioSim::ResetData();
+  wpi::sim::SystemcoreSim::ResetData();
 
   auto motor = wpi::math::DCMotor::Neo(2);
   auto plant = wpi::math::Models::DifferentialDriveFromPhysicalConstants(

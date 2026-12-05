@@ -8,12 +8,12 @@
 
 #include <string>
 
-#include "wpi/hal/simulation/RoboRioData.h"
 #include "wpi/hal/simulation/SimDataValue.hpp"
+#include "wpi/hal/simulation/SystemcoreData.h"
 #include "wpi/util/spinlock.hpp"
 
 namespace wpi::hal {
-class RoboRioData {
+class SystemcoreData {
   HAL_SIMDATAVALUE_DEFINE_NAME(VInVoltage)
   HAL_SIMDATAVALUE_DEFINE_NAME(UserVoltage3V3)
   HAL_SIMDATAVALUE_DEFINE_NAME(UserCurrent3V3)
@@ -42,7 +42,7 @@ class RoboRioData {
   SimDataValue<double, HAL_MakeDouble, GetCPUTempName> cpuTemp{45.0};
   SimDataValue<int32_t, HAL_MakeInt, GetTeamNumberName> teamNumber{0};
 
-  int32_t RegisterSerialNumberCallback(HAL_RoboRioStringCallback callback,
+  int32_t RegisterSerialNumberCallback(HAL_SystemcoreStringCallback callback,
                                        void* param, HAL_Bool initialNotify);
   void CancelSerialNumberCallback(int32_t uid);
   void GetSerialNumber(struct WPI_String* serialNumber);
@@ -57,8 +57,8 @@ class RoboRioData {
   wpi::util::spinlock m_commentsMutex;
   std::string m_comments;
 
-  SimCallbackRegistry<HAL_RoboRioStringCallback, GetSerialNumberName>
+  SimCallbackRegistry<HAL_SystemcoreStringCallback, GetSerialNumberName>
       m_serialNumberCallbacks;
 };
-extern RoboRioData* SimRoboRioData;
+extern SystemcoreData* SimSystemcoreData;
 }  // namespace wpi::hal

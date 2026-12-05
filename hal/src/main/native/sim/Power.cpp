@@ -7,7 +7,7 @@
 #include <cmath>
 #include <mutex>
 
-#include "mockdata/RoboRioDataInternal.hpp"
+#include "mockdata/SystemcoreDataInternal.hpp"
 #if __has_include("mrclib/Systemcore.h")
 #include "mrclib/Systemcore.h"
 #define WPI_HAL_SIM_HAS_MRCLIB_SYSTEMCORE_H
@@ -23,23 +23,23 @@ void InitializePower() {}
 // TODO: Fix the naming in here
 extern "C" {
 double HAL_GetVinVoltage(int32_t* status) {
-  return SimRoboRioData->vInVoltage;
+  return SimSystemcoreData->vInVoltage;
 }
 double HAL_GetUserVoltage3V3(int32_t* status) {
-  return SimRoboRioData->userVoltage3V3;
+  return SimSystemcoreData->userVoltage3V3;
 }
 double HAL_GetUserCurrent3V3(int32_t* status) {
-  return SimRoboRioData->userCurrent3V3;
+  return SimSystemcoreData->userCurrent3V3;
 }
 HAL_Bool HAL_GetUserActive3V3(int32_t* status) {
-  return SimRoboRioData->userActive3V3;
+  return SimSystemcoreData->userActive3V3;
 }
 int32_t HAL_GetUserCurrentFaults3V3(int32_t* status) {
-  return SimRoboRioData->userFaults3V3;
+  return SimSystemcoreData->userFaults3V3;
 }
 void HAL_SetUserRailEnabled3V3(HAL_Bool enabled, int32_t* status) {}
 void HAL_ResetUserCurrentFaults(int32_t* status) {
-  SimRoboRioData->userFaults3V3 = 0;
+  SimSystemcoreData->userFaults3V3 = 0;
 }
 void HAL_SetBrownoutVoltages(double brownoutVoltage, double recoveryVoltage,
                              int32_t* status) {
@@ -81,8 +81,8 @@ void HAL_SetBrownoutVoltages(double brownoutVoltage, double recoveryVoltage,
     return;
   }
 
-  auto& brownoutValue = SimRoboRioData->brownoutVoltage;
-  auto& recoveryValue = SimRoboRioData->brownoutRecoveryVoltage;
+  auto& brownoutValue = SimSystemcoreData->brownoutVoltage;
+  auto& recoveryValue = SimSystemcoreData->brownoutRecoveryVoltage;
   std::scoped_lock lock{brownoutValue.GetMutex(), recoveryValue.GetMutex()};
   bool brownoutChanged =
       brownoutValue.SetNoNotify(brownoutMillivolts / MILLIVOLTS_PER_VOLT);
@@ -97,6 +97,6 @@ void HAL_SetBrownoutVoltages(double brownoutVoltage, double recoveryVoltage,
   *status = HAL_SUCCESS;
 }
 double HAL_GetCPUTemp(int32_t* status) {
-  return SimRoboRioData->cpuTemp;
+  return SimSystemcoreData->cpuTemp;
 }
 }  // extern "C"
