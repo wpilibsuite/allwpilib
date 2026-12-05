@@ -308,8 +308,8 @@ public record AngularVelocity(double magnitude, double baseUnitMagnitude, Angula
 
 
   @Override
-  public Mult<AngularVelocityUnit, MomentOfInertiaUnit> times(MomentOfInertia multiplier) {
-    return (Mult<AngularVelocityUnit, MomentOfInertiaUnit>) Measure.super.times(multiplier);
+  public AngularMomentum times(MomentOfInertia multiplier) {
+    return KilogramMetersSquaredPerSecond.of(baseUnitMagnitude() * multiplier.baseUnitMagnitude());
   }
 
   @Override

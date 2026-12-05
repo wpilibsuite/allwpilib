@@ -85,6 +85,7 @@ UNIT_CONFIGURATIONS = {
             "Time": "Angle",
             "Frequency": "AngularAcceleration",
             "Torque": "Power",
+            "MomentOfInertia": "AngularMomentum",
         },
         "divide": {
             "Time": "AngularAcceleration",
