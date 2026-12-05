@@ -17,8 +17,8 @@ import org.wpilib.simulation.DriverStationSim;
 import org.wpilib.simulation.EncoderSim;
 import org.wpilib.simulation.JoystickSim;
 import org.wpilib.simulation.PWMMotorControllerSim;
-import org.wpilib.simulation.SystemcoreSim;
 import org.wpilib.simulation.SimHooks;
+import org.wpilib.simulation.SystemcoreSim;
 
 @ResourceLock("timing")
 class ElevatorSimulationTest {
