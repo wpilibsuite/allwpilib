@@ -39,7 +39,7 @@ interface BindingScope {
       return new ForCommand(scheduler, currentCommand);
     } else if (currentOpMode != 0) {
       // Opmodes are more specific than general robot mode bindings.
-      return new ForOpmode(currentOpMode);
+      return new ForOpmode(scheduler, currentOpMode, scheduler.opModeGeneration());
     } else {
       // Not in a command and not in an opmode. Use a robot mode scope, if applicable,
       // or fall back to the global scope if the robot is disabled or in an unrecognized mode.
@@ -80,14 +80,20 @@ interface BindingScope {
   }
 
   /**
-   * A binding scoped to a running opmode.
+   * A binding scoped to a running opmode. The scope is active while the opmode is selected and no
+   * opmode has been closed since the binding was created (see {@link Scheduler#onOpModeClosed()}).
+   * In robot programs that do not report opmode closes to the scheduler, the generation never
+   * changes and the scope is active for as long as the opmode is selected.
    *
+   * @param scheduler The scheduler that tracks opmode generations.
    * @param opmodeId The ID of the opmode that the binding is scoped to.
+   * @param generation The scheduler's opmode generation when the binding was created.
    */
-  record ForOpmode(long opmodeId) implements BindingScope {
+  record ForOpmode(Scheduler scheduler, long opmodeId, long generation) implements BindingScope {
     @Override
     public boolean active() {
-      return RobotStateFetcher.getFetcher().getOpModeId() == opmodeId;
+      return RobotStateFetcher.getFetcher().getOpModeId() == opmodeId
+          && scheduler.opModeGeneration() == generation;
     }
   }
 

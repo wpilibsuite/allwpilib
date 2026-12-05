@@ -150,6 +150,14 @@ public final class Scheduler implements ProtobufSerializable {
   /** Represents a single periodic callback. Stores a coroutine and its scope. */
   private record PeriodicCallback(BindingScope scope, Coroutine coroutine) {}
 
+  /**
+   * Incremented every time an opmode is closed. Opmode-scoped bindings capture this value when they
+   * are created and become inactive once it changes, so bindings made by one run of an opmode are
+   * cleaned up before the next run of the same opmode can create them again. Only incremented by
+   * {@link CommandOpModeRobot}; for all other robot programs this stays at zero.
+   */
+  private long m_opModeGeneration = 0;
+
   // Telemetry
   /** Protobuf serializer for a scheduler. */
   public static final SchedulerProto proto = new SchedulerProto();
@@ -1539,6 +1547,26 @@ public final class Scheduler implements ProtobufSerializable {
     ErrorMessages.requireNonNullParam(listener, "listener", "addEventListener");
 
     m_eventListeners.add(listener);
+  }
+
+  /**
+   * Notifies the scheduler that the current opmode instance has been closed. All bindings scoped to
+   * that opmode become inactive and will be removed (and their commands canceled) the next time
+   * they are checked, even if the same opmode is selected again.
+   */
+  // package-private for CommandOpModeRobot
+  void onOpModeClosed() {
+    m_opModeGeneration++;
+  }
+
+  /**
+   * Gets the current opmode generation. See {@link #onOpModeClosed()}.
+   *
+   * @return The current opmode generation.
+   */
+  // package-private for BindingScope
+  long opModeGeneration() {
+    return m_opModeGeneration;
   }
 
   private void emitEvent(SchedulerEvent event) {
