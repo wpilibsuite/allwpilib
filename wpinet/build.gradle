@@ -156,7 +156,7 @@ ext {
         if (it.targetPlatform.operatingSystem.isWindows()) {
             def cppWinrtIncludeDir = findWindowsCppWinrtIncludeDir()
             if (cppWinrtIncludeDir != null) {
-                it.cppCompiler.args << "/I${cppWinrtIncludeDir.absolutePath}"
+                it.cppCompiler.args << "/I${cppWinrtIncludeDir.absolutePath}".toString()
             }
             if (it in SharedLibraryBinarySpec) {
                 it.cppCompiler.define 'BUILDING_UV_SHARED'

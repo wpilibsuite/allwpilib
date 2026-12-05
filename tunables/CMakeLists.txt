@@ -27,7 +27,7 @@ configure_file(tunables-config.cmake.in ${WPILIB_BINARY_DIR}/tunables-config.cma
 install(FILES ${WPILIB_BINARY_DIR}/tunables-config.cmake DESTINATION share/tunables)
 install(EXPORT tunables DESTINATION share/tunables)
 
-if(WITH_TESTS)
+if(WPILIB_WITH_TESTS)
     file(GLOB_RECURSE tunables_testlib_src src/test/native/include/*.h)
     add_library(tunables_testlib INTERFACE ${tunables_testlib_src})
     target_include_directories(tunables_testlib INTERFACE src/test/native/include)

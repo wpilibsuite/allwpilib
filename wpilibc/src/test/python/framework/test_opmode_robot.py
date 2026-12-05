@@ -1,12 +1,13 @@
 import importlib
-from pathlib import Path
 import sys
 import textwrap
 import threading
-import tunables
+from pathlib import Path
 from typing import get_args, get_origin, get_overloads, get_type_hints
 
 import pytest
+
+import tunables
 import wpilib
 import wpilib._impl.opmode as opmode_impl
 from wpilib import OpMode
@@ -18,19 +19,23 @@ from wpiutil import Color
 
 
 @pytest.fixture(autouse=True)
-def reset_decorated_opmodes(monkeypatch):
+def opmode_test_setup(monkeypatch, nt):
     monkeypatch.setattr(opmode_impl, "_decorated_opmodes", [])
-    RobotState.clear_opmodes()
+    wsim.pause_timing()
+    wsim.set_program_started(False)
+
     yield
+
     for module_name in tuple(sys.modules):
-        if (
-            module_name == "samplebot"
-            or module_name.startswith("samplebot.")
-            or module_name == "robot"
-            or module_name == "opmodes"
-            or module_name.startswith("opmodes.")
-        ):
-            sys.modules.pop(module_name)
+        if module_name in (
+            "samplebot",
+            "robot",
+            "opmodes",
+        ) or module_name.startswith(("samplebot.", "opmodes.")):
+            del sys.modules[module_name]
+
+    wsim.resume_timing()
+    RobotState.clear_opmodes()
 
 
 def import_robot_package(monkeypatch, tmp_path, robot_source, module_contents):
@@ -1517,15 +1522,6 @@ def test_robot_loop_refreshes_getter_backed_tunables():
         tunables.TunableRegistry.reset()
 
 
-@pytest.fixture(autouse=True)
-def sim_timing_setup():
-    wsim.pause_timing()
-    wsim.set_program_started(False)
-    yield
-    wsim.resume_timing()
-    RobotState.clear_opmodes()
-
-
 def test_add_opmode():
     class MyMockRobot(MockRobot):
         def __init__(self):
@@ -1603,8 +1599,89 @@ def test_remove_opmode():
     assert options[0].name == "OneArgOpMode"
 
 
+@pytest.mark.parametrize("started", [False, True])
+@pytest.mark.parametrize("self_cycle", [False, True])
+def test_opmode_close_with_retained_reference(nt, started, self_cycle):
+    instances = []
+
+    class ClosingOpMode(wpilib.PeriodicOpMode):
+        def __init__(self):
+            super().__init__()
+            self.events = []
+            self.callback_count = 0
+            self.periodic_count = 0
+            self.counts_at_close = None
+            if self_cycle:
+                self.cycle = self
+            self.add_periodic(self.callback, 0.02)
+            instances.append(self)
+
+        def callback(self):
+            self.callback_count += 1
+
+        def periodic(self):
+            self.periodic_count += 1
+
+        def end(self):
+            self.events.append("end")
+
+        def close(self):
+            self.events.append("close")
+            self.counts_at_close = (self.callback_count, self.periodic_count)
+
+    robot = OpModeRobot(auto_discover=False)
+    robot.add_opmode(ClosingOpMode, RobotMode.TELEOPERATED, "ClosingOpMode")
+    robot.publish_opmodes()
+    option = wsim.DriverStationSim.get_opmode_options()[0]
+    robot_thread = threading.Thread(target=robot.start_competition, daemon=True)
+    try:
+        robot_thread.start()
+        wsim.wait_for_program_start()
+        wsim.DriverStationSim.set_ds_attached(True)
+        wsim.DriverStationSim.set_enabled(False)
+        wsim.DriverStationSim.set_robot_mode(RobotMode.TELEOPERATED)
+        wsim.DriverStationSim.set_opmode(option.id)
+        wsim.DriverStationSim.notify_new_data()
+        wsim.step_timing(0.10)
+        instance = instances[0]
+        assert instance.callback_count > 0
+        assert instance.events == []
+
+        if started:
+            wsim.DriverStationSim.set_enabled(True)
+            wsim.DriverStationSim.notify_new_data()
+            wsim.step_timing(0.06)
+            assert instance.periodic_count > 0
+            wsim.DriverStationSim.set_enabled(False)
+        else:
+            wsim.DriverStationSim.set_opmode(0)
+        wsim.DriverStationSim.notify_new_data()
+        wsim.step_timing(0.06)
+
+        assert instance.events == (["end", "close"] if started else ["close"])
+        counts_after_close = (instance.callback_count, instance.periodic_count)
+        assert instance.counts_at_close == counts_after_close
+        wsim.step_timing(0.10)
+        assert (instance.callback_count, instance.periodic_count) == counts_after_close
+        assert instance.events.count("close") == 1
+    finally:
+        robot.end_competition()
+        if robot_thread.is_alive():
+            robot_thread.join()
+        wsim.DriverStationSim.reset_data()
+        wsim.DriverStationSim.notify_new_data()
+        for instance in instances:
+            if self_cycle:
+                del instance.cycle
+
+
+def test_opmode_default_close():
+    # Existing subclasses need not implement cleanup.
+    MockOpMode().close()
+
+
 @pytest.fixture
-def periodic_robot_test_fixture():
+def periodic_robot_test_fixture(nt):
     class MyMockRobot(MockRobot):
         def __init__(self):
             super().__init__()
@@ -1651,3 +1728,96 @@ def test_robot_periodic(periodic_robot_test_fixture):
     # Additional time steps should continue calling robot_periodic
     wsim.step_timing(PERIOD)
     assert robot.periodic_count == 2
+
+
+def add_logging_listeners(robot, tag: str, log: list[str]) -> list[int]:
+    """Registers handlers for all four events that append
+    "<tag>:<event>:<opmode_name>" to the log. Returns the registration IDs."""
+
+    def logger(event: str):
+        return lambda opmode_name, opmode: log.append(f"{tag}:{event}:{opmode_name}")
+
+    return [
+        robot.add_opmode_select_listener(logger("select")),
+        robot.add_opmode_start_listener(logger("start")),
+        robot.add_opmode_stop_listener(logger("stop")),
+        robot.add_opmode_close_listener(logger("close")),
+    ]
+
+
+class ListenerOpMode(OpMode):
+    def start(self):
+        pass
+
+    def end(self):
+        pass
+
+
+def select_teleop(enabled: bool):
+    sim = wsim.DriverStationSim
+    sim.set_ds_attached(True)
+    sim.set_robot_mode(RobotMode.TELEOPERATED)
+    sim.set_opmode(sim.get_opmode_options()[0].id)
+    sim.set_enabled(enabled)
+    sim.notify_new_data()
+
+
+@pytest.fixture
+def listener_robot():
+    class ListenerRobot(MockRobot):
+        def __init__(self):
+            super().__init__()
+            self.add_opmode(ListenerOpMode, RobotMode.TELEOPERATED, "ListenerOpMode")
+            self.publish_opmodes()
+
+    robot = ListenerRobot()
+    robot_thread = threading.Thread(target=robot.start_competition)
+    robot_thread.start()
+    wsim.wait_for_program_start()
+
+    yield robot
+
+    robot.end_competition()
+    robot_thread.join()
+
+
+def test_listener_lifecycle_and_ordering(listener_robot):
+    PERIOD = 0.020  # 20 ms
+    log: list[str] = []
+    add_logging_listeners(listener_robot, "A", log)
+    add_logging_listeners(listener_robot, "B", log)
+
+    # Selected while disabled: only select fires, in registration order
+    select_teleop(False)
+    wsim.step_timing(PERIOD)
+    assert log == ["A:select:ListenerOpMode", "B:select:ListenerOpMode"]
+
+    # Enabled: start fires in registration order
+    log.clear()
+    select_teleop(True)
+    wsim.step_timing(PERIOD)
+    assert log == ["A:start:ListenerOpMode", "B:start:ListenerOpMode"]
+
+    # Disabled: stop then close fire in reverse registration order
+    log.clear()
+    select_teleop(False)
+    wsim.step_timing(PERIOD)
+    assert log[:4] == [
+        "B:stop:ListenerOpMode",
+        "A:stop:ListenerOpMode",
+        "B:close:ListenerOpMode",
+        "A:close:ListenerOpMode",
+    ]
+
+
+def test_remove_listener(listener_robot):
+    PERIOD = 0.020  # 20 ms
+    log: list[str] = []
+    removed = add_logging_listeners(listener_robot, "removed", log)
+    add_logging_listeners(listener_robot, "kept", log)
+    for listener_id in removed:
+        listener_robot.remove_listener(listener_id)
+
+    select_teleop(True)
+    wsim.step_timing(PERIOD)
+    assert log == ["kept:select:ListenerOpMode", "kept:start:ListenerOpMode"]

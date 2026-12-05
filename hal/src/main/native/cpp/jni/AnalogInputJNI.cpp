@@ -86,53 +86,6 @@ Java_org_wpilib_hardware_hal_AnalogInputJNI_setAnalogInputSimDevice
 
 /*
  * Class:     org_wpilib_hardware_hal_AnalogInputJNI
- * Method:    getAnalogValue
- * Signature: (I)S
- */
-JNIEXPORT jshort JNICALL
-Java_org_wpilib_hardware_hal_AnalogInputJNI_getAnalogValue
-  (JNIEnv* env, jclass, jint id)
-{
-  int32_t status = 0;
-  jshort returnValue = HAL_GetAnalogValue((HAL_AnalogInputHandle)id, &status);
-  CheckStatus(env, status);
-  return returnValue;
-}
-
-/*
- * Class:     org_wpilib_hardware_hal_AnalogInputJNI
- * Method:    getAnalogVoltsToValue
- * Signature: (ID)I
- */
-JNIEXPORT jint JNICALL
-Java_org_wpilib_hardware_hal_AnalogInputJNI_getAnalogVoltsToValue
-  (JNIEnv* env, jclass, jint id, jdouble voltageValue)
-{
-  int32_t status = 0;
-  jint returnValue = HAL_GetAnalogVoltsToValue((HAL_AnalogInputHandle)id,
-                                               voltageValue, &status);
-  CheckStatus(env, status);
-  return returnValue;
-}
-
-/*
- * Class:     org_wpilib_hardware_hal_AnalogInputJNI
- * Method:    getAnalogValueToVolts
- * Signature: (II)D
- */
-JNIEXPORT jdouble JNICALL
-Java_org_wpilib_hardware_hal_AnalogInputJNI_getAnalogValueToVolts
-  (JNIEnv* env, jclass, jint id, jint rawValue)
-{
-  int32_t status = 0;
-  jdouble returnValue =
-      HAL_GetAnalogValueToVolts((HAL_AnalogInputHandle)id, rawValue, &status);
-  CheckStatus(env, status);
-  return returnValue;
-}
-
-/*
- * Class:     org_wpilib_hardware_hal_AnalogInputJNI
  * Method:    getAnalogVoltage
  * Signature: (I)D
  */

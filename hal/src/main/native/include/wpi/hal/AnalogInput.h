@@ -65,36 +65,6 @@ void HAL_SetAnalogInputSimDevice(HAL_AnalogInputHandle handle,
                                  HAL_SimDeviceHandle device);
 
 /**
- * Gets a sample straight from the channel on this module.
- *
- * The sample is a 12-bit value representing the 0V to 3.3V range of the A/D
- * converter in the module. The units are in A/D converter codes.  Use
- * GetVoltage() to get the analog value in calibrated units.
- *
- * @param[in] analogPortHandle Handle to the analog port to use.
- * @param[out] status the error code, or 0 for success
- * @return A sample straight from the channel on this module.
- */
-int32_t HAL_GetAnalogValue(HAL_AnalogInputHandle analogPortHandle,
-                           int32_t* status);
-
-/**
- * Converts a voltage to a raw value for a specified channel.
- *
- * This process depends on the calibration of each channel, so the channel must
- * be specified.
- *
- * @todo This assumes raw values.  Oversampling not supported as is.
- *
- * @param[in] analogPortHandle Handle to the analog port to use.
- * @param[in] voltage The voltage to convert.
- * @param[out] status the error code, or 0 for success
- * @return The raw value for the channel.
- */
-int32_t HAL_GetAnalogVoltsToValue(HAL_AnalogInputHandle analogPortHandle,
-                                  double voltage, int32_t* status);
-
-/**
  * Gets a scaled sample straight from the channel on this module.
  *
  * The value is scaled to units of Volts.
@@ -105,18 +75,6 @@ int32_t HAL_GetAnalogVoltsToValue(HAL_AnalogInputHandle analogPortHandle,
  */
 double HAL_GetAnalogVoltage(HAL_AnalogInputHandle analogPortHandle,
                             int32_t* status);
-
-/**
- *  Get the analog voltage from a raw value.
- *
- * @param[in] analogPortHandle  Handle to the analog port the values were read
- *                              from.
- * @param[in] rawValue          The raw analog value
- * @param[out] status           Error status variable. 0 on success.
- * @return The voltage relating to the value
- */
-double HAL_GetAnalogValueToVolts(HAL_AnalogInputHandle analogPortHandle,
-                                 int32_t rawValue, int32_t* status);
 #ifdef __cplusplus
 }  // extern "C"
 #endif

@@ -363,22 +363,14 @@ void ListenerStorage::Reset() {
     if (m_resetting) {
       return;
     }
-    if (!m_thread) {
-      DoReset();
-      return;
-    }
-
-    // A callback may be running; wait for it to complete.
+    // Prevent new threads and new callback registrations.
     m_resetting = true;
   }
 
+  // Join even if the thread exited during synchronization manager shutdown.
   m_thread.Join();
 
   std::scoped_lock lock{m_mutex};
-  DoReset();
-}
-
-void ListenerStorage::DoReset() {
   m_pollers.clear();
   m_listeners.clear();
   m_connListeners.clear();

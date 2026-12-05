@@ -35,13 +35,10 @@ class MyRobot(wpilib.TimedRobot):
     def __init__(self) -> None:
         super().__init__()
 
-        self.profile = wpimath.TrapezoidProfile(
-            wpimath.TrapezoidProfile.Constraints(
-                wpimath.units.degrees_to_radians(45),
-                wpimath.units.degrees_to_radians(
-                    90
-                ),  # Max arm velocity and acceleration.
-            )
+        # Max arm velocity and acceleration.
+        self.constraints = wpimath.TrapezoidProfile.Constraints(
+            wpimath.units.degrees_to_radians(45),
+            wpimath.units.degrees_to_radians(90),
         )
 
         self.last_profiled_reference = wpimath.TrapezoidProfile.State()
@@ -51,7 +48,7 @@ class MyRobot(wpilib.TimedRobot):
         # States: [position, velocity], in radians and radians per second.
         # Inputs (what we can "put in"): [voltage], in volts.
         # Outputs (what we can measure): [position], in radians.
-        self.arm_plant = wpimath.Models.single_jointed_arm_from_physical_constants(
+        self.arm_plant = wpimath.Models.angular_position_from_physical_constants(
             wpimath.DCMotor.neo(2),
             ARM_MOI,
             ARM_GEARING,
@@ -107,7 +104,7 @@ class MyRobot(wpilib.TimedRobot):
         self.encoder.set_distance_per_pulse(math.tau / 4096)
 
     @override
-    def teleop_init(self) -> None:
+    def teleop_start(self) -> None:
         # Reset our loop to make sure it's in a known state.
         self.loop.reset([self.encoder.get_distance(), self.encoder.get_rate()])
 
@@ -130,8 +127,11 @@ class MyRobot(wpilib.TimedRobot):
             goal = wpimath.TrapezoidProfile.State(LOWERED_POSITION, 0.0)
 
         # Step our TrapezoidalProfile forward 20ms and set it as our next reference
-        self.last_profiled_reference = self.profile.calculate(
-            0.020, self.last_profiled_reference, goal
+        sample = wpimath.TrapezoidProfile.generate(
+            self.constraints, self.last_profiled_reference, goal
+        ).sample_at(0.020)
+        self.last_profiled_reference = wpimath.TrapezoidProfile.State(
+            sample.position, sample.velocity
         )
         self.loop.set_next_r(
             [

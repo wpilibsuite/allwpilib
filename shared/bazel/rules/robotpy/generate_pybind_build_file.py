@@ -13,7 +13,9 @@ from semiwrap.makeplan import (
     CppMacroValue,
     Entrypoint,
     ExtensionModule,
+    InputFile,
     LocalDependency,
+    OutputFile,
     makeplan,
 )
 from semiwrap.pkgconf_cache import PkgconfCache
@@ -85,10 +87,8 @@ class HeaderToDatConfig:
             base_library = re.search("native/(.*?)/", include_root).groups(1)[0]
 
             native_library = fixup_native_lib_name("robotpy-native-" + base_library)
-            self.include_file = (
-                f"$(execpath :{native_library}.copy_headers)/{base_include_file}"
-            )
-            self.include_root = f"$(execpath :{native_library}.copy_headers)"
+            self.include_file = f"$(execpath //{fixup_root_package_name(base_library)}:{native_library}.copy_headers)/{base_include_file}"
+            self.include_root = f"$(execpath //{fixup_root_package_name(base_library)}:{native_library}.copy_headers)"
         else:
             root_dir = pathlib.Path.cwd().absolute()
             self.include_file = (
@@ -110,7 +110,7 @@ class HeaderToDatConfig:
 
 
 class ResolveCastersConfig:
-    def __init__(self, item: BuildTarget):
+    def __init__(self, item: BuildTarget, stripped_include_prefix: str):
         self.pkl_file = item.args[0].name
         self.dep_file = item.args[1].name
         # semiwrap casters = 2
@@ -121,12 +121,13 @@ class ResolveCastersConfig:
             if isinstance(dep_path, BuildTargetOutput):
                 output_file = dep_path.target.args[2]
                 caster_deps.add(
-                    f":src/main/python/{dep_path.target.install_path}/{output_file.name}"
+                    f":{stripped_include_prefix}{dep_path.target.install_path}/{output_file.name}"
                 )
             else:
                 relevant_parts = dep_path.parts[3:]
+                package = relevant_parts[0]
                 caster_deps.add(
-                    f"//{relevant_parts[0]}:" + "/".join(relevant_parts[1:])
+                    f"//{package}/src/main/python:" + "/".join(relevant_parts[4:])
                 )
 
         self.caster_deps = sorted(caster_deps)
@@ -166,8 +167,72 @@ class GenModInitHpp:
         assert 0 == len(item.args[idx:])
 
 
+class MakePyiConfig:
+    def __init__(
+        self,
+        item: BuildTarget,
+        project_dir: pathlib.Path,
+        stripped_include_prefix: str,
+    ):
+        args = item.args
+        self.package_name = args[0]
+        self.output_files = []
+
+        idx = 1
+        while args[idx] != "--":
+            output = args[idx + 1]
+            assert isinstance(output, OutputFile)
+            output_path = (
+                pathlib.PurePosixPath(stripped_include_prefix)
+                / item.install_path
+                / output.name
+            ).as_posix()
+            self.output_files.append((args[idx], output_path))
+            idx += 2
+
+        # Semiwrap can enumerate stub outputs in different orders. Keep the
+        # generated build file stable without changing module import order.
+        self.output_files.sort()
+
+        self.module_files = []
+        idx += 1
+        while idx < len(args):
+            module_name = args[idx]
+            module = args[idx + 1]
+
+            if isinstance(module, InputFile):
+                module_path = (
+                    pathlib.PurePosixPath(stripped_include_prefix) / module.path
+                )
+            elif isinstance(module, (str, pathlib.Path)):
+                source_path = pathlib.Path(module)
+                if source_path.is_absolute():
+                    source_path = source_path.relative_to(project_dir.resolve())
+                module_path = (
+                    pathlib.PurePosixPath(stripped_include_prefix) / source_path
+                )
+            elif isinstance(module, BuildTarget):
+                output = next(arg for arg in module.args if isinstance(arg, OutputFile))
+                module_path = (
+                    pathlib.PurePosixPath(stripped_include_prefix)
+                    / module.install_path
+                    / output.name
+                )
+            elif isinstance(module, ExtensionModule):
+                module_path = (
+                    pathlib.PurePosixPath(stripped_include_prefix)
+                    / module.install_path
+                    / module.package_name.rsplit(".", 1)[-1]
+                )
+            else:
+                raise TypeError(f"Unknown make-pyi module type {type(module)}")
+
+            self.module_files.append((module_name, module_path.as_posix()))
+            idx += 2
+
+
 class PublishCastersConfig:
-    def __init__(self, projectcfg, item: BuildTarget):
+    def __init__(self, projectcfg, item: BuildTarget, stripped_include_prefix: str):
         self.project_file = item.args[0].path
         self.casters_name = item.args[1]
         self.json_output = item.args[2].name
@@ -180,7 +245,7 @@ class PublishCastersConfig:
         caster_cfg = projectcfg.export_type_casters[self.casters_name]
 
         for inc_dir in caster_cfg.includedir:
-            self.include_paths.append(f"src/main/python/{inc_dir}")
+            self.include_paths.append(f"{stripped_include_prefix}{inc_dir}")
 
 
 class BazelExtensionModule:
@@ -188,6 +253,7 @@ class BazelExtensionModule:
         self,
         extension_module: ExtensionModule,
         additional_extension_targets: dict[str, BuildTarget],
+        stripped_include_prefix: str,
     ):
         self.name = extension_module.name
         self.package_name = extension_module.package_name
@@ -198,7 +264,7 @@ class BazelExtensionModule:
             extension_module.sources, self.extension_name_transforms
         )
         self.resolve_casters = ResolveCastersConfig(
-            additional_extension_targets["resolve-casters"]
+            additional_extension_targets["resolve-casters"], stripped_include_prefix
         )
         self.gen_libinit = GenLibInitPyConfig(
             additional_extension_targets["gen-libinit-py"]
@@ -235,7 +301,9 @@ class BazelExtensionModule:
                     )
             elif "-casters" in dep_name:
                 base_library = dep_name.split("-")[0]
-                local_extension_dependencies.add(f"//{base_library}:{dep_name}")
+                local_extension_dependencies.add(
+                    f"//{base_library}/src/main/python:{dep_name}"
+                )
             else:
                 base_library = fixup_root_package_name(dep_name.rsplit("_", 1)[0])
                 shared_lib_name = fixup_shared_lib_name(base_library.rsplit("/", 1)[-1])
@@ -243,7 +311,7 @@ class BazelExtensionModule:
                 dynamic_dependencies.add(f"//{base_library}:shared/{shared_lib_name}")
                 if dep_name != self.name:
                     local_extension_dependencies.add(
-                        f"//{base_library}:{dep_name}_pybind_library"
+                        f"//{base_library}/src/main/python:{dep_name}_pybind_library"
                     )
 
         self.native_wrapper_dependencies = sorted(native_wrapper_dependencies)
@@ -316,6 +384,7 @@ def generate_pybind_build_file(
     stripped_include_prefix: str,
     yml_prefix: str | None,
     output_file: pathlib.Path,
+    package_name: str | None = None,
 ):
     project_dir = project_file.parent
     plan = makeplan(project_dir)
@@ -331,11 +400,14 @@ def generate_pybind_build_file(
     # Cache built up for an extension module. Gets reset when an ExtensionModule is encountered
     additional_extension_targets: dict[str, BuildTarget] = {}
     publish_casters_targets = []
+    make_pyi_targets = []
 
     for item in plan:
         if isinstance(item, ExtensionModule):
             extension_modules.append(
-                BazelExtensionModule(item, additional_extension_targets)
+                BazelExtensionModule(
+                    item, additional_extension_targets, stripped_include_prefix
+                )
             )
             additional_extension_targets = {}
         elif isinstance(item, BuildTarget):
@@ -348,17 +420,22 @@ def generate_pybind_build_file(
                 if item.command in additional_extension_targets:
                     raise RuntimeError(f"Repeated target {item.command}")
                 additional_extension_targets[item.command] = item
+            elif item.command == "make-pyi":
+                make_pyi_targets.append(
+                    MakePyiConfig(item, project_dir, stripped_include_prefix)
+                )
             elif item.command in [
                 "header2dat",
                 "dat2cpp",
                 "dat2tmplcpp",
                 "dat2tmplhpp",
                 "dat2trampoline",
-                "make-pyi",
             ]:
                 pass
             elif item.command == "publish-casters":
-                publish_casters_targets.append(PublishCastersConfig(projectcfg, item))
+                publish_casters_targets.append(
+                    PublishCastersConfig(projectcfg, item, stripped_include_prefix)
+                )
             else:
                 raise RuntimeError(f"Unhandled build target {item.command}")
         elif isinstance(item, Entrypoint):
@@ -395,7 +472,7 @@ def generate_pybind_build_file(
             return f"//{fixup_root_package_name(base_library)}:{fixup_python_dep_name(python_dep)}"
         else:
             base_library = python_dep.replace("robotpy-", "")
-            return f"//{fixup_root_package_name(base_library)}:{fixup_python_dep_name(python_dep)}"
+            return f"//{fixup_root_package_name(base_library)}/src/main/python"
 
     EXTERNAL_PYPI_DEPS = [
         "robotpy-cli",
@@ -440,9 +517,13 @@ def generate_pybind_build_file(
             for ep_key, ep_value in explicit_entry_points[entry_point_type].items():
                 entry_points[entry_point_type].append(f"{ep_key} = {ep_value}")
 
+    imports_dir = stripped_include_prefix if stripped_include_prefix else "."
+
+    # The package the generated file is loaded from is usually the project root, but a
+    # project can generate a build file for a module in a subpackage (e.g. test modules).
+    bazel_package = package_name or fixup_root_package_name(top_level_name)
     strip_path_prefixes = [
-        f"{fixup_root_package_name(top_level_name)}/{stripped_include_prefix}",
-        f"{fixup_root_package_name(top_level_name)}",
+        f"{bazel_package}/{stripped_include_prefix}",
     ]
 
     has_semiwrap_files = False
@@ -457,9 +538,11 @@ def generate_pybind_build_file(
                 extension_modules=extension_modules,
                 top_level_name=top_level_name,
                 publish_casters_targets=publish_casters_targets,
+                make_pyi_targets=make_pyi_targets,
                 python_deps=sorted(python_deps),
                 all_local_native_deps=all_local_native_deps,
-                stripped_include_prefix=stripped_include_prefix,
+                include_root_prefix=stripped_include_prefix,
+                imports_dir=imports_dir,
                 strip_path_prefixes=strip_path_prefixes,
                 yml_prefix=yml_prefix,
                 package_root_file=package_root_file,
@@ -477,11 +560,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--project_file", type=pathlib.Path, required=True)
     parser.add_argument("--output_file", type=pathlib.Path, required=True)
-    parser.add_argument(
-        "--stripped_include_prefix", type=str, default="src/main/python"
-    )
+    parser.add_argument("--stripped_include_prefix", type=str, default="")
     parser.add_argument("--yml_prefix", type=str)
     parser.add_argument("--package_root_file", type=str)
+    parser.add_argument("--package_name", type=str)
     parser.add_argument("--pkgcfgs", type=pathlib.Path, nargs="+")
 
     args = parser.parse_args()
@@ -493,6 +575,7 @@ def main():
         args.stripped_include_prefix,
         args.yml_prefix,
         args.output_file,
+        args.package_name,
     )
 
 

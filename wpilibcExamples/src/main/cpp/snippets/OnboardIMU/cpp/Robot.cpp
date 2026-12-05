@@ -22,6 +22,9 @@ class Robot : public wpi::TimedRobot {
     // Gets the current acceleration in the Z axis
     IMU.GetAccelZ();
 
+    // Gets the current yaw
+    IMU.GetYaw();
+
     // Gets the current angle in the X axis
     IMU.GetAngleX();
     // Gets the current angle in the Y axis

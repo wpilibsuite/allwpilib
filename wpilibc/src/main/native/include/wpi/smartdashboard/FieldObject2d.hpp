@@ -13,13 +13,13 @@
 
 #include "wpi/math/geometry/Pose2d.hpp"
 #include "wpi/math/geometry/Rotation2d.hpp"
+#include "wpi/math/trajectory/TrajectorySample.hpp"
 #include "wpi/tunables/Tunable.hpp"
 #include "wpi/units/length.hpp"
-#include "wpi/util/SmallVector.hpp"
 #include "wpi/util/mutex.hpp"
 
 namespace wpi::math {
-template <typename SampleType>
+template <TrajectorySample SampleType>
 class Trajectory;
 }
 
@@ -86,7 +86,7 @@ class FieldObject2d {
    *
    * @param trajectory The trajectory from which poses should be added.
    */
-  template <typename SampleType>
+  template <wpi::math::TrajectorySample SampleType>
   void SetTrajectory(const wpi::math::Trajectory<SampleType>& trajectory) {
     std::vector<wpi::math::Pose2d> poses;
     poses.reserve(trajectory.Samples().size());
@@ -102,15 +102,6 @@ class FieldObject2d {
    * @return vector of 2D poses
    */
   std::vector<wpi::math::Pose2d> GetPoses() const;
-
-  /**
-   * Get multiple poses.
-   *
-   * @param out output wpi::util::SmallVector to hold 2D poses
-   * @return span referring to output wpi::util::SmallVector
-   */
-  std::span<const wpi::math::Pose2d> GetPoses(
-      wpi::util::SmallVectorImpl<wpi::math::Pose2d>& out) const;
 
  private:
   class PosesTunable

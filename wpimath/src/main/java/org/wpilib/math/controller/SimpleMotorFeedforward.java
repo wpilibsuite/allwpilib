@@ -150,15 +150,6 @@ public class SimpleMotorFeedforward implements ProtobufSerializable, StructSeria
   }
 
   /**
-   * Returns the period in seconds.
-   *
-   * @return The period in seconds.
-   */
-  public double getDt() {
-    return m_dt;
-  }
-
-  /**
    * Calculates the feedforward from the gains and velocity reference assuming continuous control
    * (acceleration is assumed to be zero).
    *

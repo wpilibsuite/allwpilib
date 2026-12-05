@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cmath>
+#include <limits>
 
 #include <Eigen/Core>
 
@@ -34,9 +35,6 @@ namespace wpi::math {
  * velocity command outputs, and the low-level controller has wheel velocity
  * references and voltage outputs. Flat hierarchies are easier to tune in one
  * shot.
- *
- * See section 8.7 in Controls Engineering in FRC for a derivation of the
- * control law we used shown in theorem 8.7.4.
  */
 class WPILIB_DLLEXPORT LTVDifferentialDriveController {
  public:
@@ -91,6 +89,9 @@ class WPILIB_DLLEXPORT LTVDifferentialDriveController {
   /**
    * Sets the pose error which is considered tolerable for use with
    * AtReference().
+   *
+   * The default tolerance is (x = 0.05 m, y = 0.05 m, heading = 0.05 rad,
+   * left velocity = ∞, right velocity = ∞).
    *
    * @param poseTolerance Pose error which is tolerable.
    * @param leftVelocityTolerance Left velocity error which is tolerable.
@@ -158,8 +159,10 @@ class WPILIB_DLLEXPORT LTVDifferentialDriveController {
 
   wpi::units::second_t m_dt;
 
-  Eigen::Vector<double, 5> m_error;
-  Eigen::Vector<double, 5> m_tolerance;
+  Eigen::Vector<double, 5> m_error = Eigen::Vector<double, 5>::Zero();
+  Eigen::Vector<double, 5> m_tolerance{0.05, 0.05, 0.05,
+                                       std::numeric_limits<double>::infinity(),
+                                       std::numeric_limits<double>::infinity()};
 };
 
 }  // namespace wpi::math

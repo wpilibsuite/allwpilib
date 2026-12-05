@@ -97,7 +97,7 @@ TEST_CASE("ElevatorSimTest Stability", "[wpilibc][simulation]") {
   }
 
   wpi::math::LinearSystem<2, 1, 1> system =
-      wpi::math::Models::ElevatorFromPhysicalConstants(
+      wpi::math::Models::LinearPositionFromPhysicalConstants(
           wpi::math::DCMotor::Vex775Pro(4), 4_kg, 0.5_in, 100)
           .Slice(0);
   CHECK_NEAR_UNITS(wpi::units::meter_t{system.CalculateX(
@@ -111,10 +111,10 @@ TEST_CASE("ElevatorSimTest CurrentDraw", "[wpilibc][simulation]") {
   wpi::sim::ElevatorSim sim(motor, 20, 8_kg, 0.1_m, 0_m, 1_m, true, 0_m,
                             {0.01, 0.0});
 
-  CHECK_THAT(0.0, Catch::Matchers::WithinULP(sim.GetCurrentDraw().value(), 4));
+  CHECK_THAT(0.0, Catch::Matchers::WithinULP(sim.GetMotorCurrent().value(), 4));
   sim.SetInputVoltage(motor.Voltage(motor.Torque(60_A), 0_rad_per_s));
   sim.Update(100_ms);
   // Current draw should start at 60 A and decrease as the back-EMF catches up
-  CHECK(0_A < sim.GetCurrentDraw());
-  CHECK(sim.GetCurrentDraw() < 60_A);
+  CHECK(0_A < sim.GetMotorCurrent());
+  CHECK(sim.GetMotorCurrent() < 60_A);
 }

@@ -5,7 +5,7 @@
 #include <numbers>
 
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
-#include "wpi/driverstation/Gamepad.hpp"
+#include "wpi/driverstation/Joystick.hpp"
 #include "wpi/framework/TimedRobot.hpp"
 #include "wpi/hardware/rotation/Encoder.hpp"
 #include "wpi/math/controller/LinearQuadraticRegulator.hpp"
@@ -46,8 +46,8 @@ class Robot : public wpi::TimedRobot {
   // Inputs (what we can "put in"): [voltage], in volts.
   // Outputs (what we can measure): [position], in radians.
   wpi::math::LinearSystem<2, 1, 1> armPlant =
-      wpi::math::Models::SingleJointedArmFromPhysicalConstants(
-          wpi::math::DCMotor::NEO(2), ARM_MOI, ARM_GEARING)
+      wpi::math::Models::AngularPositionFromPhysicalConstants(
+          wpi::math::DCMotor::Neo(2), ARM_MOI, ARM_GEARING)
           .Slice(0);
 
   // The observer fuses our encoder data and voltage inputs to reject noise.
@@ -85,10 +85,10 @@ class Robot : public wpi::TimedRobot {
   wpi::Encoder encoder{ENCODER_A_CHANNEL, ENCODER_B_CHANNEL};
 
   wpi::PWMSparkMax motor{MOTOR_PORT};
-  wpi::Gamepad joystick{JOYSTICK_PORT};
+  wpi::Joystick joystick{JOYSTICK_PORT};
 
-  wpi::math::TrapezoidProfile<wpi::units::radians> profile{
-      {45_deg_per_s, 90_deg_per_s / 1_s}};
+  wpi::math::TrapezoidProfile<wpi::units::radians>::Constraints constraints{
+      45_deg_per_s, 90_deg_per_s / 1_s};
 
   wpi::math::TrapezoidProfile<wpi::units::radians>::State lastProfiledReference;
 
@@ -98,7 +98,7 @@ class Robot : public wpi::TimedRobot {
     encoder.SetDistancePerPulse(2.0 * std::numbers::pi / 4096.0);
   }
 
-  void TeleopInit() override {
+  void TeleopStart() override {
     loop.Reset(wpi::math::Vectord<2>{encoder.GetDistance(), encoder.GetRate()});
 
     lastProfiledReference = {
@@ -110,15 +110,17 @@ class Robot : public wpi::TimedRobot {
     // Sets the target position of our arm. This is similar to setting the
     // setpoint of a PID controller.
     wpi::math::TrapezoidProfile<wpi::units::radians>::State goal;
-    if (joystick.GetRightBumperButton()) {
-      // We pressed the bumper, so let's set our next reference
+    if (joystick.GetTrigger()) {
+      // We pressed the trigger, so let's set our next reference
       goal = {RAISED_POSITION, 0_rad_per_s};
     } else {
-      // We released the bumper, so let's spin down
+      // We released the trigger, so let's spin down
       goal = {LOWERED_POSITION, 0_rad_per_s};
     }
-    lastProfiledReference =
-        profile.Calculate(20_ms, lastProfiledReference, goal);
+    auto sample = wpi::math::TrapezoidProfile<wpi::units::radians>::Generate(
+                      constraints, lastProfiledReference, goal)
+                      .SampleAt(20_ms);
+    lastProfiledReference = {sample.position, sample.velocity};
 
     loop.SetNextR(
         wpi::math::Vectord<2>{lastProfiledReference.position.value(),

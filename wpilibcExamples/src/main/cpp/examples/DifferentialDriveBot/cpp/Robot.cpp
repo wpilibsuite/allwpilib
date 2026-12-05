@@ -3,7 +3,7 @@
 // the WPILib BSD license file in the root directory of this project.
 
 #include "Drivetrain.hpp"
-#include "wpi/driverstation/Gamepad.hpp"
+#include "wpi/driverstation/LogitechF310Controller.hpp"
 #include "wpi/framework/TimedRobot.hpp"
 #include "wpi/math/filter/SlewRateLimiter.hpp"
 
@@ -15,15 +15,15 @@ class Robot : public wpi::TimedRobot {
   }
 
   void TeleopPeriodic() override {
-    // Get the x velocity. We are inverting this because gamepads return
-    // negative values when we push forward.
+    // Get the x velocity. We are inverting this because Logitech F310
+    // controllers return negative values when we push forward.
     const auto xVelocity = -velocityLimiter.Calculate(controller.GetLeftY()) *
                            Drivetrain::MAX_VELOCITY;
 
     // Get the rate of angular rotation. We are inverting this because we want a
     // positive value when we pull to the left (remember, CCW is positive in
-    // mathematics). Gamepads return positive values when you pull to
-    // the right by default.
+    // mathematics). Logitech F310 controllers return positive values when you
+    // pull to the right by default.
     const auto rot = -rotLimiter.Calculate(controller.GetRightX()) *
                      Drivetrain::MAX_ANGULAR_VELOCITY;
 
@@ -31,7 +31,7 @@ class Robot : public wpi::TimedRobot {
   }
 
  private:
-  wpi::Gamepad controller{0};
+  wpi::LogitechF310Controller controller{0};
 
   // Slew rate limiters to make joystick inputs more gentle; 1/3 sec from 0
   // to 1.

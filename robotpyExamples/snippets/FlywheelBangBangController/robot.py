@@ -67,7 +67,7 @@ class MyRobot(wpilib.TimedRobot):
 
         self.gearbox = wpimath.DCMotor.neo(1)
 
-        self.plant = wpimath.Models.flywheel_from_physical_constants(
+        self.plant = wpimath.Models.angular_velocity_from_physical_constants(
             self.gearbox, self.FLYWHEEL_GEARING, self.FLYWHEEL_MOMENT_OF_INERTIA
         )
 
@@ -104,6 +104,11 @@ class MyRobot(wpilib.TimedRobot):
         self.flywheel_motor.set_voltage(
             bang_output + 0.9 * self.feedforward.calculate(setpoint)
         )
+
+    @override
+    def disabled_start(self) -> None:
+        # This just makes sure that our simulation code knows that the motor's off.
+        self.flywheel_motor.set_throttle(0.0)
 
     @override
     def simulation_periodic(self) -> None:

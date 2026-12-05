@@ -83,7 +83,7 @@ public class Drivetrain {
           imu.getRotation2d(),
           leftEncoder.getDistance(),
           rightEncoder.getDistance(),
-          Pose2d.ZERO,
+          Pose2d.ZERO, // Field center, facing the blue alliance wall.
           VecBuilder.fill(0.05, 0.05, degreesToRadians(5)),
           VecBuilder.fill(0.5, 0.5, degreesToRadians(30)));
 
@@ -125,6 +125,7 @@ public class Drivetrain {
 
     cameraToObjectEntry = cameraToObjectTopic.getEntry(defaultVal);
 
+    // Built-in tag poses use the same centered field frame as the pose estimator.
     objectInField = Field.loadField(Fields.FRC_2024_CRESCENDO).getTagPose(1).get();
   }
 
@@ -153,6 +154,12 @@ public class Drivetrain {
   public void drive(double xVelocity, double rot) {
     var wheelVelocities = kinematics.toWheelVelocities(new ChassisVelocities(xVelocity, 0.0, rot));
     setVelocities(wheelVelocities);
+  }
+
+  /** Stop the drivetrain motors. */
+  public void stop() {
+    leftLeader.setThrottle(0.0);
+    rightLeader.setThrottle(0.0);
   }
 
   /**
@@ -250,7 +257,7 @@ public class Drivetrain {
     leftEncoderSim.setRate(drivetrainSimulator.getLeftVelocity());
     rightEncoderSim.setDistance(drivetrainSimulator.getRightPosition());
     rightEncoderSim.setRate(drivetrainSimulator.getRightVelocity());
-    OnboardIMUSim.setYaw(-drivetrainSimulator.getHeading().getRadians());
+    OnboardIMUSim.setYaw(drivetrainSimulator.getHeading().getRadians());
   }
 
   /** This function is called periodically, no matter the mode. */
