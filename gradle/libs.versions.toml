@@ -12,8 +12,8 @@ quickbuf = "1.4"
 
 # Gradle plugin versions for use in buildSrc. Can't specify full coordinates in
 # [libraries] because Bazel would pick them up through maven.from_toml
-gradleCppVscode = "2027.0.0"
-nativeUtils = "2027.15.0"
+gradleCppVscode = "2027.1.0"
+nativeUtils = "2027.16.0"
 
 [libraries]
 # General runtime dependencies
