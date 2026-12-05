@@ -35,8 +35,6 @@ import org.wpilib.util.UsageReporting;
  * want; if you never call it, then this class will behave mostly like regular encoder odometry.
  */
 public class MecanumDrivePoseEstimator3d extends PoseEstimator3d<MecanumDriveWheelPositions> {
-  private static int instances;
-
   /**
    * Constructs a MecanumDrivePoseEstimator3d with default standard deviations for the model and
    * vision measurements.
@@ -92,7 +90,6 @@ public class MecanumDrivePoseEstimator3d extends PoseEstimator3d<MecanumDriveWhe
         stateStdDevs,
         visionMeasurementStdDevs);
 
-    instances++;
-    UsageReporting.reportUsage("MecanumDrivePoseEstimator3d", String.valueOf(instances));
+    UsageReporting.reportUsage("PoseEstimator", "MecanumDrivePoseEstimator3d");
   }
 }

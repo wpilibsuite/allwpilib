@@ -35,7 +35,5 @@ wpi::math::MecanumDrivePoseEstimator3d::MecanumDrivePoseEstimator3d(
                       stateStdDevs, visionMeasurementStdDevs) {
   ResetPose(initialPose);
 
-  ++instances;
-  wpi::util::ReportUsage("MecanumDrivePoseEstimator3d",
-                         std::to_string(instances));
+  wpi::util::ReportUsage("PoseEstimator", "MecanumDrivePoseEstimator3d");
 }

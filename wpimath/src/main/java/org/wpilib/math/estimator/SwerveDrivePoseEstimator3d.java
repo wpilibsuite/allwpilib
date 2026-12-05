@@ -34,8 +34,6 @@ import org.wpilib.util.UsageReporting;
  * want; if you never call it, then this class will behave as regular encoder odometry.
  */
 public class SwerveDrivePoseEstimator3d extends PoseEstimator3d<SwerveModulePosition[]> {
-  private static int instances;
-
   private final int m_numModules;
 
   /**
@@ -96,8 +94,7 @@ public class SwerveDrivePoseEstimator3d extends PoseEstimator3d<SwerveModulePosi
 
     m_numModules = modulePositions.length;
 
-    instances++;
-    UsageReporting.reportUsage("SwerveDrivePoseEstimator3d", String.valueOf(instances));
+    UsageReporting.reportUsage("PoseEstimator", "SwerveDrivePoseEstimator3d");
   }
 
   @Override

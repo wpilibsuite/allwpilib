@@ -37,8 +37,6 @@ import org.wpilib.util.UsageReporting;
  */
 public class DifferentialDrivePoseEstimator3d
     extends PoseEstimator3d<DifferentialDriveWheelPositions> {
-  private static int instances;
-
   /**
    * Constructs a DifferentialDrivePoseEstimator3d with default standard deviations for the model
    * and vision measurements.
@@ -92,8 +90,7 @@ public class DifferentialDrivePoseEstimator3d
         stateStdDevs,
         visionMeasurementStdDevs);
 
-    instances++;
-    UsageReporting.reportUsage("DifferentialDrivePoseEstimator3d", String.valueOf(instances));
+    UsageReporting.reportUsage("PoseEstimator", "DifferentialDrivePoseEstimator3d");
   }
 
   /**

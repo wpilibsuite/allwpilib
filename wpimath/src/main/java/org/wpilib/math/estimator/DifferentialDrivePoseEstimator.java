@@ -28,8 +28,6 @@ import org.wpilib.util.UsageReporting;
  * you want; if you never call it then this class will behave exactly like regular encoder odometry.
  */
 public class DifferentialDrivePoseEstimator extends PoseEstimator<DifferentialDriveWheelPositions> {
-  private static int instances;
-
   /**
    * Constructs a DifferentialDrivePoseEstimator with default standard deviations for the model and
    * vision measurements.
@@ -82,8 +80,7 @@ public class DifferentialDrivePoseEstimator extends PoseEstimator<DifferentialDr
         stateStdDevs,
         visionMeasurementStdDevs);
 
-    instances++;
-    UsageReporting.reportUsage("DifferentialDrivePoseEstimator", String.valueOf(instances));
+    UsageReporting.reportUsage("PoseEstimator", "DifferentialDrivePoseEstimator");
   }
 
   /**

@@ -36,7 +36,5 @@ DifferentialDrivePoseEstimator3d::DifferentialDrivePoseEstimator3d(
                       stateStdDevs, visionMeasurementStdDevs) {
   ResetPose(initialPose);
 
-  ++instances;
-  wpi::util::ReportUsage("DifferentialDrivePoseEstimator3d",
-                         std::to_string(instances));
+  wpi::util::ReportUsage("PoseEstimator", "DifferentialDrivePoseEstimator3d");
 }

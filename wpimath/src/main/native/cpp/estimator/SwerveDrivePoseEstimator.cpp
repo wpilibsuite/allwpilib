@@ -12,8 +12,3 @@ template class EXPORT_TEMPLATE_DEFINE(WPILIB_DLLEXPORT)
     SwerveDrivePoseEstimator<4>;
 
 }  // namespace wpi::math
-
-int wpi::math::detail::IncrementAndGetSwerveDrivePoseEstimatorInstances() {
-  static int instances = 0;
-  return ++instances;
-}

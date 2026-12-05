@@ -116,9 +116,7 @@ class TwoDeadWheelPoseEstimator {
 
     SetVisionMeasurementStdDevs(visionMeasurementStdDevs);
 
-    ++instances;
-    wpi::util::ReportUsage("TwoDeadWheelPoseEstimator",
-                           std::to_string(instances));
+    wpi::util::ReportUsage("PoseEstimator", "TwoDeadWheelPoseEstimator");
   }
 
   /**
@@ -457,8 +455,6 @@ class TwoDeadWheelPoseEstimator {
   }
 
  private:
-  inline static int instances = 0;
-
   /**
    * Removes stale vision updates that won't affect sampling.
    */

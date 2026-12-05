@@ -33,8 +33,6 @@ import org.wpilib.util.UsageReporting;
  * want; if you never call it then this class will behave exactly like regular encoder odometry.
  */
 public class TwoDeadWheelPoseEstimator {
-  private static int instances;
-
   /*
    * This class uses logic cloned from PoseEstimator.java. It does not extend PoseEstimator because
    * the structure of the kinematics and odometry classes assume that the gyro angle is independent
@@ -133,8 +131,7 @@ public class TwoDeadWheelPoseEstimator {
     }
     setVisionMeasurementStdDevs(visionMeasurementStdDevs);
 
-    instances++;
-    UsageReporting.reportUsage("TwoDeadWheelPoseEstimator", String.valueOf(instances));
+    UsageReporting.reportUsage("PoseEstimator", "TwoDeadWheelPoseEstimator");
   }
 
   /**

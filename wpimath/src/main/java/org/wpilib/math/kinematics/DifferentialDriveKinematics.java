@@ -49,7 +49,7 @@ public class DifferentialDriveKinematics
    */
   public DifferentialDriveKinematics(double trackwidth) {
     this.trackwidth = trackwidth;
-    UsageReporting.reportUsage("DifferentialDriveKinematics", "");
+    UsageReporting.reportUsage("Kinematics", "DifferentialDriveKinematics");
   }
 
   /**

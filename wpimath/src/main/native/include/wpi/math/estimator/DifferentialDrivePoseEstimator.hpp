@@ -128,9 +128,6 @@ class WPILIB_DLLEXPORT DifferentialDrivePoseEstimator
     return PoseEstimator::UpdateWithTime(currentTime, gyroAngle,
                                          {leftDistance, rightDistance});
   }
-
- private:
-  inline static int instances = 0;
 };
 
 }  // namespace wpi::math

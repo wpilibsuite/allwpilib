@@ -20,10 +20,6 @@
 #include "wpi/util/array.hpp"
 
 namespace wpi::math {
-namespace detail {
-WPILIB_DLLEXPORT
-int IncrementAndGetSwerveDrivePoseEstimator3dInstances();
-}  // namespace detail
 
 /**
  * This class wraps Swerve Drive Odometry to fuse latency-compensated
@@ -107,10 +103,7 @@ class SwerveDrivePoseEstimator3d
             stateStdDevs, visionMeasurementStdDevs) {
     this->ResetPose(initialPose);
 
-    int instances =
-        detail::IncrementAndGetSwerveDrivePoseEstimator3dInstances();
-    wpi::util::ReportUsage("SwerveDrivePoseEstimator3d",
-                           std::to_string(instances));
+    wpi::util::ReportUsage("PoseEstimator", "SwerveDrivePoseEstimator3d");
   }
 };
 
