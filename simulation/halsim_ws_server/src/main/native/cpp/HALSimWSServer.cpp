@@ -15,9 +15,9 @@
 #include "wpi/halsim/ws_core/WSProvider_Joystick.hpp"
 #include "wpi/halsim/ws_core/WSProvider_PCM.hpp"
 #include "wpi/halsim/ws_core/WSProvider_PWM.hpp"
-#include "wpi/halsim/ws_core/WSProvider_Systemcore.hpp"
 #include "wpi/halsim/ws_core/WSProvider_SimDevice.hpp"
 #include "wpi/halsim/ws_core/WSProvider_Solenoid.hpp"
+#include "wpi/halsim/ws_core/WSProvider_Systemcore.hpp"
 
 using namespace wpilibws;
 

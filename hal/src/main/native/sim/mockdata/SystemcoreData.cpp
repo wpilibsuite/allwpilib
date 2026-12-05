@@ -32,7 +32,8 @@ void SystemcoreData::ResetData() {
 }
 
 int32_t SystemcoreData::RegisterSerialNumberCallback(
-    HAL_SystemcoreStringCallback callback, void* param, HAL_Bool initialNotify) {
+    HAL_SystemcoreStringCallback callback, void* param,
+    HAL_Bool initialNotify) {
   std::scoped_lock lock(m_serialNumberMutex);
   int32_t uid = m_serialNumberCallbacks.Register(callback, param);
   if (initialNotify) {
@@ -68,7 +69,7 @@ void HALSIM_ResetSystemcoreData(void) {
   SimSystemcoreData->ResetData();
 }
 
-#define DEFINE_CAPI(TYPE, CAPINAME, LOWERNAME)                          \
+#define DEFINE_CAPI(TYPE, CAPINAME, LOWERNAME)                             \
   HAL_SIMDATAVALUE_DEFINE_CAPI_NOINDEX(TYPE, HALSIM, Systemcore##CAPINAME, \
                                        SimSystemcoreData, LOWERNAME)
 
@@ -83,9 +84,10 @@ DEFINE_CAPI(double, CPUTemp, cpuTemp)
 DEFINE_CAPI(int32_t, TeamNumber, teamNumber)
 
 int32_t HALSIM_RegisterSystemcoreSerialNumberCallback(
-    HAL_SystemcoreStringCallback callback, void* param, HAL_Bool initialNotify) {
+    HAL_SystemcoreStringCallback callback, void* param,
+    HAL_Bool initialNotify) {
   return SimSystemcoreData->RegisterSerialNumberCallback(callback, param,
-                                                      initialNotify);
+                                                         initialNotify);
 }
 void HALSIM_CancelSystemcoreSerialNumberCallback(int32_t uid) {
   return SimSystemcoreData->CancelSerialNumberCallback(uid);
@@ -98,13 +100,14 @@ void HALSIM_SetSystemcoreSerialNumber(const struct WPI_String* serialNumber) {
 }
 
 void HALSIM_RegisterSystemcoreAllCallbacks(HAL_NotifyCallback callback,
-                                        void* param, HAL_Bool initialNotify);
+                                           void* param, HAL_Bool initialNotify);
 
 #define REGISTER(NAME) \
   SimSystemcoreData->NAME.RegisterCallback(callback, param, initialNotify)
 
 void HALSIM_RegisterSystemcoreAllCallbacks(HAL_NotifyCallback callback,
-                                        void* param, HAL_Bool initialNotify) {
+                                           void* param,
+                                           HAL_Bool initialNotify) {
   REGISTER(vInVoltage);
   REGISTER(userVoltage3V3);
   REGISTER(userCurrent3V3);

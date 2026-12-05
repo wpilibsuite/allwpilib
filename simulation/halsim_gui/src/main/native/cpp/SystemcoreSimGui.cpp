@@ -32,8 +32,12 @@ class SystemcoreUser3V3RailSimModel : public wpi::glass::SystemcoreRailModel {
   wpi::glass::BooleanSource* GetActiveData() override { return &m_active; }
   wpi::glass::IntegerSource* GetFaultsData() override { return &m_faults; }
 
-  void SetVoltage(double val) override { HALSIM_SetSystemcoreUserVoltage3V3(val); }
-  void SetCurrent(double val) override { HALSIM_SetSystemcoreUserCurrent3V3(val); }
+  void SetVoltage(double val) override {
+    HALSIM_SetSystemcoreUserVoltage3V3(val);
+  }
+  void SetCurrent(double val) override {
+    HALSIM_SetSystemcoreUserCurrent3V3(val);
+  }
   void SetActive(bool val) override { HALSIM_SetSystemcoreUserActive3V3(val); }
   void SetFaults(int val) override { HALSIM_SetSystemcoreUserFaults3V3(val); }
 
@@ -64,7 +68,9 @@ class SystemcoreSimModel : public wpi::glass::SystemcoreModel {
     return &m_brownoutRecoveryVoltage;
   }
 
-  void SetVInVoltage(double val) override { HALSIM_SetSystemcoreVInVoltage(val); }
+  void SetVInVoltage(double val) override {
+    HALSIM_SetSystemcoreVInVoltage(val);
+  }
   void SetBrownoutVoltage(double val) override {
     HALSIM_SetSystemcoreBrownoutVoltage(val);
   }
@@ -87,7 +93,8 @@ void SystemcoreSimGui::Initialize() {
       [](wpi::glass::Window* win, wpi::glass::Model* model) {
         win->SetFlags(ImGuiWindowFlags_AlwaysAutoResize);
         win->SetDefaultPos(5, 125);
-        return wpi::glass::MakeFunctionView(
-            [=] { DisplaySystemcore(static_cast<SystemcoreSimModel*>(model)); });
+        return wpi::glass::MakeFunctionView([=] {
+          DisplaySystemcore(static_cast<SystemcoreSimModel*>(model));
+        });
       });
 }

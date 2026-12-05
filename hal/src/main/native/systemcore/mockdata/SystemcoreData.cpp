@@ -23,7 +23,8 @@ DEFINE_CAPI(double, CPUTemp, 45.0)
 DEFINE_CAPI(int32_t, TeamNumber, 0)
 
 int32_t HALSIM_RegisterSystemcoreSerialNumberCallback(
-    HAL_SystemcoreStringCallback callback, void* param, HAL_Bool initialNotify) {
+    HAL_SystemcoreStringCallback callback, void* param,
+    HAL_Bool initialNotify) {
   return 0;
 }
 void HALSIM_CancelSystemcoreSerialNumberCallback(int32_t uid) {}
@@ -33,5 +34,6 @@ void HALSIM_GetSystemcoreSerialNumber(struct WPI_String* serialNumber) {
 void HALSIM_SetSystemcoreSerialNumber(const struct WPI_String* serialNumber) {}
 
 void HALSIM_RegisterSystemcoreAllCallbacks(HAL_NotifyCallback callback,
-                                        void* param, HAL_Bool initialNotify) {}
+                                           void* param,
+                                           HAL_Bool initialNotify) {}
 }  // extern "C"

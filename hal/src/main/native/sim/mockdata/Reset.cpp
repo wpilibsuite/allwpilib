@@ -15,8 +15,8 @@
 #include "wpi/hal/simulation/PWMData.h"
 #include "wpi/hal/simulation/PowerDistributionData.h"
 #include "wpi/hal/simulation/REVPHData.h"
-#include "wpi/hal/simulation/SystemcoreData.h"
 #include "wpi/hal/simulation/SimDeviceData.h"
+#include "wpi/hal/simulation/SystemcoreData.h"
 #include "wpi/util/Alert.h"
 
 extern "C" void HALSIM_ResetAllSimData(void) {

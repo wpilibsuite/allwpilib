@@ -8,8 +8,8 @@
 
 #include <string>
 
-#include "wpi/hal/simulation/SystemcoreData.h"
 #include "wpi/hal/simulation/SimDataValue.hpp"
+#include "wpi/hal/simulation/SystemcoreData.h"
 #include "wpi/util/spinlock.hpp"
 
 namespace wpi::hal {
