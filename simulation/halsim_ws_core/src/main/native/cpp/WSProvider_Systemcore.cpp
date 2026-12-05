@@ -6,19 +6,20 @@
 
 #include "wpi/hal/simulation/SystemcoreData.h"
 
-#define REGISTER(halsim, jsonid, ctype, haltype)                          \
+#define REGISTER(halsim, jsonid, ctype, haltype)                             \
   HALSIM_RegisterSystemcore##halsim##Callback(                               \
-      [](const char* name, void* param, const struct HAL_Value* value) {  \
+      [](const char* name, void* param, const struct HAL_Value* value) {     \
         static_cast<HALSimWSProviderSystemcore*>(param)->ProcessHalCallback( \
-            wpi::util::json::object(                                      \
-                jsonid, static_cast<ctype>(value->data.v_##haltype)));    \
-      },                                                                  \
+            wpi::util::json::object(                                         \
+                jsonid, static_cast<ctype>(value->data.v_##haltype)));       \
+      },                                                                     \
       this, true)
 
 namespace wpilibws {
 
 void HALSimWSProviderSystemcore::Initialize(WSRegisterFunc webRegisterFunc) {
-  CreateSingleProvider<HALSimWSProviderSystemcore>("Systemcore", webRegisterFunc);
+  CreateSingleProvider<HALSimWSProviderSystemcore>("Systemcore",
+                                                   webRegisterFunc);
 }
 
 HALSimWSProviderSystemcore::~HALSimWSProviderSystemcore() {
@@ -53,7 +54,8 @@ void HALSimWSProviderSystemcore::DoCancelCallbacks() {
   m_3v3VoltageCbKey = 0;
 }
 
-void HALSimWSProviderSystemcore::OnNetValueChanged(const wpi::util::json& json) {
+void HALSimWSProviderSystemcore::OnNetValueChanged(
+    const wpi::util::json& json) {
   if (auto val = json.lookup(">vin_voltage"); val && val->is_number()) {
     HALSIM_SetSystemcoreVInVoltage(val->get_number());
   }

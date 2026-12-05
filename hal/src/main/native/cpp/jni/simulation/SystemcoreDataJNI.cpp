@@ -24,7 +24,8 @@ Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_registerVInVoltageCall
   (JNIEnv* env, jclass, jobject callback, jboolean initialNotify)
 {
   return sim::AllocateCallbackNoIndex(
-      env, callback, initialNotify, &HALSIM_RegisterSystemcoreVInVoltageCallback);
+      env, callback, initialNotify,
+      &HALSIM_RegisterSystemcoreVInVoltageCallback);
 }
 
 /*
@@ -87,8 +88,8 @@ JNIEXPORT void JNICALL
 Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_cancelUserVoltage3V3Callback
   (JNIEnv* env, jclass, jint handle)
 {
-  return sim::FreeCallbackNoIndex(env, handle,
-                                  &HALSIM_CancelSystemcoreUserVoltage3V3Callback);
+  return sim::FreeCallbackNoIndex(
+      env, handle, &HALSIM_CancelSystemcoreUserVoltage3V3Callback);
 }
 
 /*
@@ -138,8 +139,8 @@ JNIEXPORT void JNICALL
 Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_cancelUserCurrent3V3Callback
   (JNIEnv* env, jclass, jint handle)
 {
-  return sim::FreeCallbackNoIndex(env, handle,
-                                  &HALSIM_CancelSystemcoreUserCurrent3V3Callback);
+  return sim::FreeCallbackNoIndex(
+      env, handle, &HALSIM_CancelSystemcoreUserCurrent3V3Callback);
 }
 
 /*
@@ -189,8 +190,8 @@ JNIEXPORT void JNICALL
 Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_cancelUserActive3V3Callback
   (JNIEnv* env, jclass, jint handle)
 {
-  return sim::FreeCallbackNoIndex(env, handle,
-                                  &HALSIM_CancelSystemcoreUserActive3V3Callback);
+  return sim::FreeCallbackNoIndex(
+      env, handle, &HALSIM_CancelSystemcoreUserActive3V3Callback);
 }
 
 /*
@@ -240,8 +241,8 @@ JNIEXPORT void JNICALL
 Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_cancelUserFaults3V3Callback
   (JNIEnv* env, jclass, jint handle)
 {
-  return sim::FreeCallbackNoIndex(env, handle,
-                                  &HALSIM_CancelSystemcoreUserFaults3V3Callback);
+  return sim::FreeCallbackNoIndex(
+      env, handle, &HALSIM_CancelSystemcoreUserFaults3V3Callback);
 }
 
 /*
@@ -291,8 +292,8 @@ JNIEXPORT void JNICALL
 Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_cancelBrownoutVoltageCallback
   (JNIEnv* env, jclass, jint handle)
 {
-  return sim::FreeCallbackNoIndex(env, handle,
-                                  &HALSIM_CancelSystemcoreBrownoutVoltageCallback);
+  return sim::FreeCallbackNoIndex(
+      env, handle, &HALSIM_CancelSystemcoreBrownoutVoltageCallback);
 }
 
 /*
@@ -379,8 +380,8 @@ JNIEXPORT jint JNICALL
 Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_registerCPUTempCallback
   (JNIEnv* env, jclass, jobject callback, jboolean initialNotify)
 {
-  return sim::AllocateCallbackNoIndex(env, callback, initialNotify,
-                                      &HALSIM_RegisterSystemcoreCPUTempCallback);
+  return sim::AllocateCallbackNoIndex(
+      env, callback, initialNotify, &HALSIM_RegisterSystemcoreCPUTempCallback);
 }
 
 /*
@@ -430,7 +431,8 @@ Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_registerTeamNumberCall
   (JNIEnv* env, jclass, jobject callback, jboolean initialNotify)
 {
   return sim::AllocateCallbackNoIndex(
-      env, callback, initialNotify, &HALSIM_RegisterSystemcoreTeamNumberCallback);
+      env, callback, initialNotify,
+      &HALSIM_RegisterSystemcoreTeamNumberCallback);
 }
 
 /*
