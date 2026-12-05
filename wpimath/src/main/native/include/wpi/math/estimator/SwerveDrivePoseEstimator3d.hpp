@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstddef>
+#include <string>
 
 #include "wpi/math/estimator/PoseEstimator3d.hpp"
 #include "wpi/math/geometry/Pose3d.hpp"
@@ -15,9 +16,14 @@
 #include "wpi/math/kinematics/SwerveModulePosition.hpp"
 #include "wpi/math/kinematics/SwerveModuleVelocity.hpp"
 #include "wpi/util/SymbolExports.hpp"
+#include "wpi/util/UsageReporting.hpp"
 #include "wpi/util/array.hpp"
 
 namespace wpi::math {
+namespace detail {
+WPILIB_DLLEXPORT
+int IncrementAndGetSwerveDrivePoseEstimator3dInstances();
+}  // namespace detail
 
 /**
  * This class wraps Swerve Drive Odometry to fuse latency-compensated
@@ -100,6 +106,11 @@ class SwerveDrivePoseEstimator3d
                                               modulePositions, initialPose},
             stateStdDevs, visionMeasurementStdDevs) {
     this->ResetPose(initialPose);
+
+    int instances =
+        detail::IncrementAndGetSwerveDrivePoseEstimator3dInstances();
+    wpi::util::ReportUsage("SwerveDrivePoseEstimator3d",
+                           std::to_string(instances));
   }
 };
 

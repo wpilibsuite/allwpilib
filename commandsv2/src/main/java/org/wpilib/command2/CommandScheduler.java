@@ -102,7 +102,7 @@ public final class CommandScheduler implements TelemetryLoggable, ComplexTunable
   private final Watchdog m_watchdog = new Watchdog(TimedRobot.DEFAULT_PERIOD, () -> {});
 
   CommandScheduler() {
-    UsageReporting.reportUsage("CommandScheduler", "");
+    UsageReporting.reportUsage("CommandV2Scheduler", "");
   }
 
   /**

@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <map>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -24,6 +25,7 @@
 #include "wpi/units/angle.hpp"
 #include "wpi/units/length.hpp"
 #include "wpi/units/time.hpp"
+#include "wpi/util/UsageReporting.hpp"
 #include "wpi/util/array.hpp"
 
 namespace wpi::math {
@@ -113,6 +115,10 @@ class TwoDeadWheelPoseEstimator {
     }
 
     SetVisionMeasurementStdDevs(visionMeasurementStdDevs);
+
+    ++instances;
+    wpi::util::ReportUsage("TwoDeadWheelPoseEstimator",
+                           std::to_string(instances));
   }
 
   /**
@@ -451,6 +457,8 @@ class TwoDeadWheelPoseEstimator {
   }
 
  private:
+  inline static int instances = 0;
+
   /**
    * Removes stale vision updates that won't affect sampling.
    */

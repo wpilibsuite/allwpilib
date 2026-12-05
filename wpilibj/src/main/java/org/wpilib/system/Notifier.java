@@ -13,6 +13,7 @@ import org.wpilib.driverstation.DriverStationErrors;
 import org.wpilib.hardware.hal.NotifierJNI;
 import org.wpilib.units.measure.Frequency;
 import org.wpilib.units.measure.Time;
+import org.wpilib.util.UsageReporting;
 import org.wpilib.util.WPIUtilJNI;
 
 /**
@@ -22,6 +23,8 @@ import org.wpilib.util.WPIUtilJNI;
  * will run repeatedly with the given period until stop() is called.
  */
 public class Notifier implements AutoCloseable {
+  private static final AtomicInteger instances = new AtomicInteger();
+
   // The thread waiting on the HAL alarm.
   private Thread m_thread;
 
@@ -62,6 +65,8 @@ public class Notifier implements AutoCloseable {
    */
   public Notifier(Runnable callback) {
     requireNonNullParam(callback, "callback", "Notifier");
+
+    UsageReporting.reportUsage("Notifier", instances.incrementAndGet(), "");
 
     m_callback = callback;
     m_notifier.set(NotifierJNI.createNotifier());

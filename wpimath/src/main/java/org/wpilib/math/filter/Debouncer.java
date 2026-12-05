@@ -5,6 +5,7 @@
 package org.wpilib.math.filter;
 
 import org.wpilib.math.util.MathSharedStore;
+import org.wpilib.util.UsageReporting;
 
 /**
  * A simple debounce filter for boolean streams. Requires that the boolean change value from
@@ -20,6 +21,8 @@ public class Debouncer {
     /** Both rising and falling edges. */
     BOTH
   }
+
+  private static int instances;
 
   private double m_debounceTime;
   private DebounceType m_debounceType;
@@ -41,6 +44,9 @@ public class Debouncer {
     resetTimer();
 
     m_baseline = m_debounceType == DebounceType.FALLING;
+
+    instances++;
+    UsageReporting.reportUsage("Debouncer", String.valueOf(instances));
   }
 
   /**
