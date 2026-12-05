@@ -4,6 +4,8 @@
 
 package org.wpilib.hardware.motor;
 
+import static org.wpilib.util.ErrorMessages.requireNonNullParam;
+
 import java.util.ArrayList;
 import org.wpilib.hardware.discrete.PWM;
 import org.wpilib.hardware.hal.SimDevice;
@@ -18,6 +20,7 @@ public abstract class PWMMotorController extends MotorSafety
     implements MotorController, TelemetryLoggable, AutoCloseable {
   private boolean m_isInverted;
   private final ArrayList<PWMMotorController> m_followers = new ArrayList<>();
+  private PWMMotorController m_leader;
 
   /** PWM instances for motor controller. */
   protected PWM m_pwm;
@@ -50,6 +53,12 @@ public abstract class PWMMotorController extends MotorSafety
   /** Free the resource associated with the PWM channel and set the value to 0. */
   @Override
   public void close() {
+    unfollow();
+    for (var follower : m_followers) {
+      follower.m_leader = null;
+    }
+    m_followers.clear();
+
     m_pwm.close();
 
     if (m_simDevice != null) {
@@ -240,12 +249,31 @@ public abstract class PWMMotorController extends MotorSafety
   }
 
   /**
-   * Make the given PWM motor controller follow the output of this one.
+   * Make this PWM motor controller follow the output of the given one.
    *
-   * @param follower The motor controller follower.
+   * <p>If this motor controller is already following another one, it stops following that one
+   * first.
+   *
+   * @param leader The motor controller to follow.
+   * @throws NullPointerException if leader is null.
    */
-  public void addFollower(PWMMotorController follower) {
-    m_followers.add(follower);
+  public void follow(PWMMotorController leader) {
+    requireNonNullParam(leader, "leader", "follow");
+
+    unfollow();
+    leader.m_followers.add(this);
+    m_leader = leader;
+  }
+
+  /**
+   * Stop following the current leader. Does nothing if this motor controller isn't following
+   * another one.
+   */
+  public void unfollow() {
+    if (m_leader != null) {
+      m_leader.m_followers.remove(this);
+      m_leader = null;
+    }
   }
 
   @Override
