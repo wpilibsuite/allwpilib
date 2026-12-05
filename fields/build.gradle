@@ -125,7 +125,14 @@ model {
                                 'src/generated/main/native/cpp/wpi/fields',
                                 'src/main/native/cpp',
                                 "$buildDir/generated/main/cpp"
-                        include 'fields.cpp', 'FieldTag.cpp', 'FieldImage.cpp', 'Field.cpp', '*.json.cpp'
+                        include 'fields.cpp',
+                                'FieldTag.cpp',
+                                'FieldImage.cpp',
+                                'Field.cpp',
+                                '*.json.cpp',
+                                'proto/*.cpp',
+                                'struct/*.cpp',
+                                'protobuf/fields.npb.cpp'
                     }
                     exportedHeaders {
                         srcDirs 'src/main/native/include',
