@@ -1,3 +1,6 @@
+extra_includes:
+- rpy/PWMMotorControllerFollow.h
+
 classes:
   wpi::PWMMotorController:
     attributes:
@@ -12,16 +15,22 @@ classes:
       GetDescription:
       GetChannel:
       EnableDeadbandElimination:
-      AddFollower:
-        overloads:
-          PWMMotorController&:
-            keepalive:
-            - [1, 2]
-          T&&:
-            ignore: true
+      Follow:
+        # The leader keeps the follower alive until the follower unfollows
+        cpp_code: |
+          [](PWMMotorController& self, PWMMotorController& leader) {
+            rpy::PWMMotorControllerFollow(self, leader);
+          }
+        no_release_gil: true
       PWMMotorController:
       SetDutyCycleInternal:
       GetDutyCycleInternal:
       SetBounds:
       LogTo:
       GetTelemetryType:
+      Unfollow:
+        cpp_code: |
+          [](PWMMotorController& self) {
+            rpy::PWMMotorControllerUnfollow(self);
+          }
+        no_release_gil: true
