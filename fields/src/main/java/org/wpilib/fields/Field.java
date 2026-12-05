@@ -20,6 +20,7 @@ import org.wpilib.fields.proto.FieldProto;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Translation3d;
+import org.wpilib.util.protobuf.ProtobufSerializable;
 
 /**
  * Class for representing a FIRST field, optional field image metadata, and optional tag poses.
@@ -39,7 +40,7 @@ import org.wpilib.math.geometry.Translation3d;
  * (toward the blue alliance wall). Positive yaw is counterclockwise viewed from above.
  */
 @Json
-public final class Field {
+public final class Field implements ProtobufSerializable {
   /** Common origin positions for the field tag coordinate system. */
   public enum OriginPosition {
     /** Field center, with +X toward the blue alliance wall (the default). */

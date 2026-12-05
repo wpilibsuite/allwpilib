@@ -17,9 +17,11 @@ import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Quaternion;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Translation3d;
+import org.wpilib.util.protobuf.ProtobufSerializable;
+import org.wpilib.util.struct.StructSerializable;
 
 /** Built-in FIRST field descriptions. */
-public enum Fields {
+public enum Fields implements StructSerializable, ProtobufSerializable {
 {% for field in entries %}
   /** {{ field.name }} field description. */
   {{ field.enum }}(

@@ -7,10 +7,11 @@ package org.wpilib.fields;
 import io.avaje.jsonb.Json;
 import java.util.Objects;
 import org.wpilib.fields.proto.FieldImageProto;
+import org.wpilib.util.protobuf.ProtobufSerializable;
 
 /** Field image metadata. */
 @Json
-public final class FieldImage {
+public final class FieldImage implements ProtobufSerializable {
   /**
    * Field image path. JSON files store this relative to the JSON file's directory; built-in fields
    * store the image resource path relative to {@link Fields#BASE_RESOURCE_DIR}.
