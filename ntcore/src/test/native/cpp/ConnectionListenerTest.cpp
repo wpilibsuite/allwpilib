@@ -13,7 +13,6 @@
 #include "wpi/nt/ntcore_cpp.hpp"
 #include "wpi/util/Synchronization.hpp"
 #include "wpi/util/mutex.hpp"
-#include "wpi/util/print.hpp"
 
 class ConnectionListenerTest {
  public:
@@ -87,9 +86,9 @@ TEST_CASE_METHOD(ConnectionListenerTest, "ConnectionListenerTest Polled",
   {
     size_t count;
     auto arr = NT_GetConnections(client_inst, &count);
-    ASSERT_TRUE(count == 1);
-    EXPECT_TRUE(arr[0].local_ip.len > 0U);
-    EXPECT_TRUE(arr[0].local_port > 0U);
+    REQUIRE(count == 1);
+    CHECK(arr[0].local_ip.len > 0U);
+    CHECK(arr[0].local_port > 0U);
     NT_DisposeConnectionInfoArray(arr, 1);
   }
 
