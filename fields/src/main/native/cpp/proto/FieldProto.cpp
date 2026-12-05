@@ -78,8 +78,9 @@ bool wpi::util::Protobuf<wpi::fields::Field>::Pack(
   FieldDimensions fieldDimensions = {value.m_fieldLength, value.m_fieldWidth};
   wpi::util::PackCallback field_dimensions{&fieldDimensions};
   wpi::util::PackCallback program{&value.m_program};
-  // GetTags returns a temporary vector that would get discarded if passed
-  // directly to the pack callback
+  wpi::util::PackCallback image{value.m_image
+                                    ? std::span{&*value.m_image, 1}
+                                    : std::span<wpi::fields::FieldImage>{}};
   wpi::util::PackCallback tags{value.m_tags};
   wpi_proto_ProtobufField msg{
       .name = name.Callback(),
@@ -87,17 +88,9 @@ bool wpi::util::Protobuf<wpi::fields::Field>::Pack(
       .game = game.Callback(),
       .field_dimensions = field_dimensions.Callback(),
       .program = program.Callback(),
-      .image = {},
+      .image = image.Callback(),
       .tags = tags.Callback(),
   };
-
-  std::optional<wpi::fields::FieldImage> field_image = value.GetImage();
-  if (field_image.has_value()) {
-    // FIXME: Don't discard image before encode is called.
-    wpi::util::PackCallback<wpi::fields::FieldImage> image{
-        &field_image.value()};
-    msg.image = image.Callback();
-  }
 
   return stream.Encode(msg);
 }
