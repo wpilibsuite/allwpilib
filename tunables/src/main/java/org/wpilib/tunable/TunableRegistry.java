@@ -818,6 +818,21 @@ public final class TunableRegistry {
     }
   }
 
+  /**
+   * Removes every tracked publication for a tunable.
+   *
+   * @param tunable tunable to remove
+   */
+  public static void remove(TunableBase tunable) {
+    TunableBase target = tunable;
+    while (target instanceof Tunable.CustomTunable t) {
+      target = t.getInnerTunable();
+    }
+    for (String path : getPaths(target)) {
+      remove(path);
+    }
+  }
+
   /** Updates all tunable values from backends. */
   public static void update() {
     synchronized (s_backends) {
@@ -1118,6 +1133,16 @@ public final class TunableRegistry {
         return List.of();
       }
       return List.copyOf(paths);
+    }
+  }
+
+  @SuppressWarnings("PMD.CompareObjectsWithEquals")
+  private static List<String> getPaths(TunableBase tunable) {
+    synchronized (s_complexPathsMutex) {
+      return s_complexChildrenByPath.entrySet().stream()
+          .filter(entry -> entry.getValue() == tunable)
+          .map(Map.Entry::getKey)
+          .toList();
     }
   }
 }

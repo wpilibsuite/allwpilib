@@ -5,8 +5,7 @@
 package org.wpilib.tunable;
 
 /** The base class for tunables. */
-@SuppressWarnings("PMD.AbstractClassWithoutAbstractMethod")
-public abstract class TunableBase {
+public abstract class TunableBase implements AutoCloseable {
   private final TunableConfig m_config;
   private final boolean m_supportsChangeNotification;
 
@@ -99,5 +98,10 @@ public abstract class TunableBase {
   /** Resets the changed flag. Should generally only be used by backends. */
   public void resetChanged() {
     m_changed = false;
+  }
+
+  @Override
+  public void close() {
+    TunableRegistry.remove(this);
   }
 }
