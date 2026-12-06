@@ -67,11 +67,14 @@ class Async final : public HandleImpl<Async<T...>, uv_async_t> {
     int err =
         uv_async_init(loop->GetRaw(), h->GetRaw(), [](uv_async_t* handle) {
           auto& h = *static_cast<Async*>(handle->data);
-          std::scoped_lock lock(h.m_mutex);
-          for (auto&& v : h.m_data) {
+          {
+            std::scoped_lock lock(h.m_mutex);
+            h.m_batch.swap(h.m_data);
+          }
+          for (auto&& v : h.m_batch) {
             std::apply(h.wakeup, v);
           }
-          h.m_data.clear();
+          h.m_batch.clear();
         });
     if (err < 0) {
       loop->ReportError(err);
@@ -123,6 +126,8 @@ class Async final : public HandleImpl<Async<T...>, uv_async_t> {
  private:
   wpi::util::mutex m_mutex;
   std::vector<std::tuple<T...>> m_data;
+  // Reuse the loop thread's dispatch buffer between wakeups.
+  std::vector<std::tuple<T...>> m_batch;
   std::weak_ptr<Loop> m_loop;
 };
 
