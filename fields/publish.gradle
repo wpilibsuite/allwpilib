@@ -19,11 +19,11 @@ task cppSourcesZip(type: Zip) {
     }
 
     from('src/generated/main/native/cpp/fields') {
-        include 'fields.cpp'
+        include 'fields.cpp', 'protobuf/fields.npb.cpp'
         into '/'
     }
     from('src/main/native/cpp') {
-        include 'FieldTag.cpp', 'FieldImage.cpp', 'Field.cpp'
+        include 'FieldTag.cpp', 'FieldImage.cpp', 'Field.cpp', 'proto/*.cpp', 'struct/*.cpp'
         into '/'
     }
     from("$buildDir/generated/main/cpp") {
