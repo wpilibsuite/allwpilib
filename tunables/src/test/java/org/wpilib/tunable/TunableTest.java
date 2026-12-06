@@ -1792,6 +1792,19 @@ class TunableTest {
     assertEquals(1.0, m_mock.getDouble("/value"));
   }
 
+  @Test
+  void testClosePublishedTunableDoesNotRemoveNested() {
+    final TunableDouble outer = TunableDouble.create(1.0);
+    final TunableDouble nested = TunableDouble.create(2.0);
+    Tunables.publish("outer", outer);
+    Tunables.publish("outer/nested", nested);
+
+    outer.close();
+
+    assertThrows(IllegalArgumentException.class, () -> m_mock.getDouble("/outer"));
+    assertDoesNotThrow(() -> m_mock.getDouble("/outer/nested"));
+  }
+
   private static TunableConfig.Polling getPolling(TunableBase tunable) {
     TunableConfig config = tunable.getConfig();
     return config == null ? TunableConfig.Polling.DEFAULT : config.getPolling();
