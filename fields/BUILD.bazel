@@ -5,7 +5,7 @@ load("@rules_pkg//:mappings.bzl", "pkg_files")
 load("@rules_python//python:defs.bzl", "py_binary")
 load("//fields:generate.bzl", "generate_fields")
 load("//fields:robotpy_native_build_info.bzl", "define_native_wrapper")
-load("//shared/bazel/rules:cc_rules.bzl", "wpilib_cc_library", "wpilib_cc_shared_library", "wpilib_cc_static_library")
+load("//shared/bazel/rules:cc_rules.bzl", "generate_def_windows", "wpilib_cc_library", "wpilib_cc_shared_library", "wpilib_cc_static_library")
 load("//shared/bazel/rules:packaging.bzl", "package_default_cc_project")
 load("//shared/bazel/rules:publishing.bzl", "host_architectures")
 load("//shared/bazel/rules/gen:gen-resources.bzl", "generate_resources")
@@ -249,6 +249,18 @@ wpilib_cc_library(
     ],
 )
 
+generate_def_windows(
+    name = "fields_def",
+    dll_name = "fields",
+    filters = [
+        ".pb.obj",
+        ".npb.obj",
+    ],
+    deps = [
+        ":fields",
+    ],
+)
+
 wpilib_cc_shared_library(
     name = "shared/fields",
     auto_export_windows_symbols = False,
@@ -259,6 +271,7 @@ wpilib_cc_shared_library(
         "//wpiutil:shared/wpiutil",
     ],
     visibility = ["//visibility:public"],
+    win_def_file = ":fields_def",
     deps = [
         ":fields",
     ],
