@@ -5,6 +5,7 @@
 package org.wpilib.tunable;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -1701,6 +1702,79 @@ class TunableTest {
     assertEquals(4, struct.get().value);
     assertEquals(5, structArray.get()[0].value);
     assertEquals(6, proto.get().value);
+  }
+
+  @Test
+  void testCloseRemovesPublishedTunableFromAllPaths() {
+    final TunableDouble tunable = TunableDouble.create(1.0);
+    Tunables.publish("value/a", tunable);
+    Tunables.publish("value/b", tunable);
+
+    assertEquals(1.0, m_mock.getDouble("/value/a"));
+    assertEquals(1.0, m_mock.getDouble("/value/b"));
+
+    tunable.close();
+
+    assertThrows(IllegalArgumentException.class, () -> m_mock.getDouble("/value/a"));
+    assertThrows(IllegalArgumentException.class, () -> m_mock.getDouble("/value/b"));
+  }
+
+  @Test
+  void testCloseComplexTunableRemovesChildrenFromAllBackends() {
+    final MockTunableBackend childBackend = new MockTunableBackend();
+    TunableRegistry.registerBackend("/complex/counter", childBackend);
+    UpdatingComplex complex = new UpdatingComplex();
+    Tunables.publish("complex", complex);
+
+    assertEquals(0, childBackend.getInteger("/complex/counter"));
+
+    complex.close();
+    TunableRegistry.update();
+
+    assertEquals(0, complex.m_updateCount);
+    assertThrows(IllegalArgumentException.class, () -> childBackend.getInteger("/complex/counter"));
+  }
+
+  @Test
+  void testCloseUnpublishedTunableDoesNotThrow() {
+    final TunableDouble tunable = TunableDouble.create(1.0);
+    assertDoesNotThrow(() -> tunable.close());
+  }
+
+  @Test
+  void testClosePublishedTunableOnlyClosesTarget() {
+    final TunableDouble tunableA = TunableDouble.create(1.0);
+    final TunableDouble tunableB = TunableDouble.create(2.0);
+    Tunables.publish("value/a", tunableA);
+    Tunables.publish("value/b", tunableB);
+
+    assertEquals(1.0, m_mock.getDouble("/value/a"));
+    assertEquals(2.0, m_mock.getDouble("/value/b"));
+
+    tunableA.close();
+
+    assertThrows(IllegalArgumentException.class, () -> m_mock.getDouble("/value/a"));
+    assertDoesNotThrow(() -> m_mock.getDouble("/value/b"));
+  }
+
+  @Test
+  void testClosePublishedCustomTunableClosesInnerTunable() {
+    final CustomThingTunable custom = new CustomThingTunable(new CustomThing(1), null);
+    Tunables.publish("custom", custom);
+
+    assertEquals(1, m_mock.getInteger("/custom"));
+
+    custom.close();
+
+    assertThrows(IllegalArgumentException.class, () -> m_mock.getInteger("/custom"));
+  }
+
+  @Test
+  void testClosedTunableIsPublishable() {
+    final TunableDouble tunable = Tunables.addDouble("value", 1.0);
+    tunable.close();
+    Tunables.publish("value", tunable);
+    assertEquals(1.0, m_mock.getDouble("/value"));
   }
 
   private static TunableConfig.Polling getPolling(TunableBase tunable) {
