@@ -97,6 +97,14 @@ struct BluetoothLEPacketClientConfig {
   bool preferL2CAP = true;
   /** Minimum required notification payload capacity; zero accepts any MTU. */
   size_t minReceivePacketSize = 0;
+
+  /**
+   * Compares all connection settings.
+   *
+   * @param other configuration to compare.
+   * @return true if all settings are equal.
+   */
+  bool operator==(const BluetoothLEPacketClientConfig& other) const = default;
 };
 
 /**
@@ -185,6 +193,10 @@ class BluetoothLEPacketClient {
 
   /**
    * Sends one packet.
+   *
+   * Windows permits one outstanding GATT write. While it completes,
+   * BEST_EFFORT returns false and QUEUED can reserve one waiting command
+   * behind a BEST_EFFORT write.
    *
    * @param packet packet payload to send.
    * @param mode BEST_EFFORT may drop the packet if the transport is busy.

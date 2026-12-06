@@ -12,10 +12,74 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "BluetoothGattWriteQueue.hpp"
 #include "wpi/net/uv/Loop.hpp"
 #include "wpi/net/uv/Timer.hpp"
 
 using namespace wpi::net;
+
+TEST_CASE("Bluetooth GATT writes stay bounded until completion",
+          "[bluetooth]") {
+  detail::BluetoothGattWriteQueue queue;
+  using Result = detail::BluetoothGattWriteQueue::Result;
+  const uint8_t control[] = {1};
+  uint8_t command[] = {2};
+  REQUIRE(queue.Submit(control, BluetoothPacketSendMode::BEST_EFFORT) ==
+          Result::START);
+  for (int i = 0; i < 100; ++i) {
+    CHECK(queue.Submit(control, BluetoothPacketSendMode::BEST_EFFORT) ==
+          Result::FULL);
+  }
+  REQUIRE(queue.Submit(command, BluetoothPacketSendMode::QUEUED) ==
+          Result::QUEUED);
+  command[0] = 3;
+  CHECK(queue.Submit(command, BluetoothPacketSendMode::QUEUED) == Result::FULL);
+  CHECK(queue.Submit(control, BluetoothPacketSendMode::BEST_EFFORT) ==
+        Result::FULL);
+  CHECK(queue.Complete() == std::vector<uint8_t>{2});
+  CHECK(queue.Submit(control, BluetoothPacketSendMode::BEST_EFFORT) ==
+        Result::FULL);
+  CHECK(queue.Submit(command, BluetoothPacketSendMode::QUEUED) == Result::FULL);
+  CHECK(queue.Complete().empty());
+  CHECK(queue.Submit(control, BluetoothPacketSendMode::BEST_EFFORT) ==
+        Result::START);
+}
+
+TEST_CASE("Bluetooth destruction discards queued status callbacks",
+          "[bluetooth]") {
+  auto loop = uv::Loop::Create();
+  int callbacks = 0;
+  auto client = BluetoothLEPacketClient::Create(
+      *loop, [](auto) {}, [&](const auto&) { ++callbacks; });
+  REQUIRE(client);
+  BluetoothLEPacketClientConfig config;
+  SECTION("Queued validation error") {}
+  SECTION("Queued connection status") {
+    config.address = "AA:BB:CC:DD:EE:01";
+    config.psm = 0x81;
+    config.gattServiceUuid = "00000000-0000-0000-0000-000000000001";
+    config.gattControlCharacteristicUuid =
+        "00000000-0000-0000-0000-000000000002";
+    config.gattStatusCharacteristicUuid =
+        "00000000-0000-0000-0000-000000000003";
+  }
+  std::thread worker{[&] {
+    // Queue a status while the loop is stopped, then destroy the public client.
+    client->Connect(config);
+    client.reset();
+  }};
+  worker.join();
+  loop->Run(uv::Loop::Mode::NO_WAIT);
+  // A canceled Windows discovery worker can still be returning from WinRT.
+  loop->SetClosing();
+  loop->Walk([](auto& handle) {
+    if (!handle.IsClosing()) {
+      handle.Close();
+    }
+  });
+  loop->Run();
+  CHECK(callbacks == 0);
+}
 
 TEST_CASE("Bluetooth teardown after loop destruction", "[bluetooth]") {
   auto loop = uv::Loop::Create();

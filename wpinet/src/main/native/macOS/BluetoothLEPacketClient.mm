@@ -43,6 +43,10 @@ class BluetoothLEPacketClient::Impl
 
   bool Connect(BluetoothLEPacketClientConfig config);
   void Disconnect(std::string_view reason);
+  void Shutdown() {
+    m_shuttingDown = true;
+    ++m_connectGeneration;
+  }
   bool Send(std::span<const uint8_t> packet, BluetoothPacketSendMode mode);
   BluetoothLEPacketConnectionStatus GetStatus() const;
 
@@ -92,6 +96,7 @@ class BluetoothLEPacketClient::Impl
   uint64_t m_publishedStatusSequence = 0;
   BluetoothLEPacketClientConfig m_config;
   std::atomic<uint64_t> m_connectGeneration{0};
+  std::atomic_bool m_shuttingDown{false};
   bool m_queuedPacket = false;
 };
 
@@ -348,6 +353,8 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
   dispatch_queue_t _queue;
   CBCentralManager* _central;
   CBPeripheral* _peripheral;
+  NSMutableSet<NSUUID*>* _canceling;
+  CBPeripheral* _waitingPeripheral;
   CBCharacteristic* _controlCharacteristic;
   CBCharacteristic* _statusCharacteristic;
   NSString* _target;
@@ -363,14 +370,19 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
   self = [super init];
   if (self != nil) {
     _bridge = bridge;
+    _canceling = [NSMutableSet set];
     _queue =
         dispatch_queue_create("edu.wpi.first.wpinet.bluetooth", DISPATCH_QUEUE_SERIAL);
     dispatch_queue_set_specific(_queue, &MAC_BLUETOOTH_QUEUE_KEY,
                                 (__bridge void*)self, nullptr);
-    _central = [[CBCentralManager alloc] initWithDelegate:self queue:_queue];
+    _central = [self centralManagerForQueue:_queue];
     _minReceivePacketSize = 0;
   }
   return self;
+}
+
+- (CBCentralManager*)centralManagerForQueue:(dispatch_queue_t)queue {
+  return [[CBCentralManager alloc] initWithDelegate:self queue:queue];
 }
 
 - (void)connectWithTarget:(NSString*)target
@@ -393,10 +405,7 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
     _controlCharacteristic = nil;
     _statusCharacteristic = nil;
     _pendingPacket = nil;
-    if (_peripheral != nil) {
-      [_central cancelPeripheralConnection:_peripheral];
-      _peripheral = nil;
-    }
+    [self cancelActivePeripheral];
     [self startConnectIfReady];
   });
 }
@@ -410,10 +419,7 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
     [_central stopScan];
     _connectRequested = NO;
     _target = nil;
-    if (_peripheral != nil) {
-      [_central cancelPeripheralConnection:_peripheral];
-      _peripheral = nil;
-    }
+    [self cancelActivePeripheral];
     _controlCharacteristic = nil;
     _statusCharacteristic = nil;
     _pendingPacket = nil;
@@ -421,6 +427,30 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
       _bridge.SetDisconnected(ToString(reason));
     }
   });
+}
+
+- (void)cancelActivePeripheral {
+  _waitingPeripheral = nil;
+  if (_peripheral != nil) {
+    if (_central.state == CBManagerStatePoweredOn) {
+      [_canceling addObject:_peripheral.identifier];
+      [_central cancelPeripheralConnection:_peripheral];
+    }
+    _peripheral = nil;
+  }
+}
+
+- (BOOL)finishCancellation:(CBPeripheral*)peripheral {
+  if (![_canceling containsObject:peripheral.identifier]) {
+    return NO;
+  }
+  [_canceling removeObject:peripheral.identifier];
+  if ([_waitingPeripheral.identifier isEqual:peripheral.identifier]) {
+    CBPeripheral* next = _waitingPeripheral;
+    _waitingPeripheral = nil;
+    [self connectPeripheral:next];
+  }
+  return YES;
 }
 
 - (void)cancelCurrentConnection:(uint64_t)generation {
@@ -431,10 +461,7 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
     [_central stopScan];
     _connectRequested = NO;
     _target = nil;
-    if (_peripheral != nil) {
-      [_central cancelPeripheralConnection:_peripheral];
-      _peripheral = nil;
-    }
+    [self cancelActivePeripheral];
     _controlCharacteristic = nil;
     _statusCharacteristic = nil;
     _pendingPacket = nil;
@@ -508,10 +535,7 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
 - (void)invalidate {
   dispatch_block_t block = ^{
     [_central stopScan];
-    if (_peripheral != nil) {
-      [_central cancelPeripheralConnection:_peripheral];
-      _peripheral = nil;
-    }
+    [self cancelActivePeripheral];
     _connectRequested = NO;
     _target = nil;
     _central.delegate = nil;
@@ -576,6 +600,12 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
     return;
   }
   [_central stopScan];
+  // CoreBluetooth can reuse the same peripheral for a new connection. Wait
+  // for its old terminal callback before attributing events to the new one.
+  if ([_canceling containsObject:peripheral.identifier]) {
+    _waitingPeripheral = peripheral;
+    return;
+  }
   _peripheral = peripheral;
   _bridge.SetStatus("Connecting");
   [_central connectPeripheral:peripheral options:nil];
@@ -606,7 +636,10 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
 }
 
 - (void)centralManagerDidUpdateState:(CBCentralManager*)central {
-  (void)central;
+  if (central.state != CBManagerStatePoweredOn) {
+    [_canceling removeAllObjects];
+    _waitingPeripheral = nil;
+  }
   [self startConnectIfReady];
 }
 
@@ -616,7 +649,8 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
                      RSSI:(NSNumber*)RSSI {
   (void)central;
   (void)RSSI;
-  if ([self peripheralMatchesTarget:peripheral advertisementData:advertisementData]) {
+  if (_peripheral == nil && _waitingPeripheral == nil &&
+      [self peripheralMatchesTarget:peripheral advertisementData:advertisementData]) {
     [self connectPeripheral:peripheral];
   }
 }
@@ -637,7 +671,7 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
     didFailToConnectPeripheral:(CBPeripheral*)peripheral
                          error:(NSError*)error {
   (void)central;
-  if (peripheral != _peripheral) {
+  if ([self finishCancellation:peripheral] || peripheral != _peripheral) {
     return;
   }
   _connectRequested = NO;
@@ -656,7 +690,7 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
     didDisconnectPeripheral:(CBPeripheral*)peripheral
                       error:(NSError*)error {
   (void)central;
-  if (peripheral != _peripheral) {
+  if ([self finishCancellation:peripheral] || peripheral != _peripheral) {
     return;
   }
   _connectRequested = NO;
@@ -950,6 +984,7 @@ bool BluetoothLEPacketClient::Impl::Send(std::span<const uint8_t> packet,
     if (!m_status.connected) {
       return false;
     }
+    generation = m_connectGeneration;
     tooLarge = packet.size() > m_config.maxPacketSize;
     if (!tooLarge) {
       if (m_queuedPacket) {
@@ -958,12 +993,12 @@ bool BluetoothLEPacketClient::Impl::Send(std::span<const uint8_t> packet,
       if (mode == BluetoothPacketSendMode::QUEUED) {
         m_queuedPacket = true;
       }
-      generation = m_connectGeneration;
     }
   }
   if (tooLarge) {
-    SetError("Packet is larger than Bluetooth transport MTU",
-             m_connectGeneration);
+    // The inline error callback can release the public client.
+    auto self = shared_from_this();
+    SetError("Packet is larger than Bluetooth transport MTU", generation);
     return false;
   }
 
@@ -993,16 +1028,18 @@ void BluetoothLEPacketClient::Impl::SetStatus(std::string_view status,
 
 void BluetoothLEPacketClient::Impl::SetError(std::string_view error,
                                              uint64_t generation) {
-  if (UpdateStatus(generation, [&](auto& status) {
-        m_queuedPacket = false;
-        status.error = error;
-        status.status = error;
-        status.connecting = false;
-        status.connected = false;
-        status.transport = BluetoothPacketTransport::NONE;
-      })) {
-    [m_client cancelCurrentConnection:generation];
+  if (!IsCurrentGeneration(generation)) {
+    return;
   }
+  [m_client cancelCurrentConnection:generation];
+  UpdateStatus(generation, [&](auto& status) {
+    m_queuedPacket = false;
+    status.error = error;
+    status.status = error;
+    status.connecting = false;
+    status.connected = false;
+    status.transport = BluetoothPacketTransport::NONE;
+  });
 }
 
 void BluetoothLEPacketClient::Impl::SetConnected(
@@ -1064,7 +1101,8 @@ void BluetoothLEPacketClient::Impl::QueueStatus(
   if (m_statusCallback) {
     m_exec->Send([weakSelf = weak_from_this(), snapshot, sequence] {
       auto self = weakSelf.lock();
-      if (!self || sequence <= self->m_publishedStatusSequence) {
+      if (!self || self->m_shuttingDown ||
+          sequence <= self->m_publishedStatusSequence) {
         return;
       }
       // Updates can enqueue out of order after releasing m_statusMutex.
@@ -1090,7 +1128,9 @@ std::shared_ptr<BluetoothLEPacketClient> BluetoothLEPacketClient::Create(
 BluetoothLEPacketClient::BluetoothLEPacketClient(std::shared_ptr<Impl> impl)
     : m_impl{std::move(impl)} {}
 
-BluetoothLEPacketClient::~BluetoothLEPacketClient() = default;
+BluetoothLEPacketClient::~BluetoothLEPacketClient() {
+  m_impl->Shutdown();
+}
 
 bool BluetoothLEPacketClient::IsPairingSupported() {
   return false;

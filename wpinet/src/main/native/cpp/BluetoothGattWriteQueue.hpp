@@ -1,0 +1,63 @@
+// Copyright (c) FIRST and other WPILib contributors.
+// Open Source Software; you can modify and/or share it under the terms of
+// the WPILib BSD license file in the root directory of this project.
+
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <utility>
+#include <vector>
+
+#include "wpi/net/BluetoothLEPacketClient.hpp"
+
+namespace wpi::net::detail {
+
+// WinRT exposes completion of individual writes, but no writable event.
+// Keep one write in flight and reserve at most one command behind a control.
+class BluetoothGattWriteQueue {
+ public:
+  enum class Result { START, QUEUED, FULL };
+
+  /**
+   * Reserves an immediate write or the pending command slot.
+   *
+   * @param packet nonempty packet to submit.
+   * @param mode requested send mode.
+   * @return action for the caller holding the transport lock.
+   */
+  Result Submit(std::span<const uint8_t> packet, BluetoothPacketSendMode mode) {
+    if (!m_inFlight) {
+      m_inFlight = mode;
+      return Result::START;
+    }
+    if (mode == BluetoothPacketSendMode::QUEUED &&
+        m_inFlight == BluetoothPacketSendMode::BEST_EFFORT &&
+        m_pending.empty()) {
+      m_pending.assign(packet.begin(), packet.end());
+      return Result::QUEUED;
+    }
+    return Result::FULL;
+  }
+
+  /**
+   * Completes the active write and promotes any pending command.
+   *
+   * @return command to start, or an empty vector if the queue is idle.
+   */
+  std::vector<uint8_t> Complete() {
+    if (m_pending.empty()) {
+      m_inFlight.reset();
+      return {};
+    }
+    m_inFlight = BluetoothPacketSendMode::QUEUED;
+    return std::exchange(m_pending, {});
+  }
+
+ private:
+  std::optional<BluetoothPacketSendMode> m_inFlight;
+  std::vector<uint8_t> m_pending;
+};
+
+}  // namespace wpi::net::detail

@@ -41,6 +41,7 @@
 #include <winrt/Windows.Storage.Streams.h>
 #include <winrt/base.h>
 
+#include "../cpp/BluetoothGattWriteQueue.hpp"
 #include "wpi/net/uv/Async.hpp"
 #include "wpi/net/uv/Loop.hpp"
 #include "wpi/util/StringExtras.hpp"
@@ -55,6 +56,7 @@ namespace gatt = winrt::Windows::Devices::Bluetooth::GenericAttributeProfile;
 namespace streams = winrt::Windows::Storage::Streams;
 
 using namespace wpi::net;
+using wpi::net::detail::BluetoothGattWriteQueue;
 
 namespace {
 
@@ -509,6 +511,11 @@ class BluetoothLEPacketClient::Impl
     ClearGattState(generation);
   }
 
+  void Shutdown() {
+    m_shuttingDown = true;
+    ResetConnection();
+  }
+
   void Disconnect(std::string_view reason) {
     uint64_t generation;
     uint64_t statusSequence;
@@ -532,19 +539,21 @@ class BluetoothLEPacketClient::Impl
 
     gatt::GattCharacteristic controlCharacteristic{nullptr};
     bool tooLarge = false;
+    uint64_t generation;
     {
       std::scoped_lock lock{m_statusMutex};
       if (!m_status.connected) {
         return false;
       }
+      generation = m_connectGeneration;
       tooLarge = packet.size() > m_config.maxPacketSize;
     }
     if (tooLarge) {
-      FailConnectedGatt("Packet is larger than Bluetooth transport MTU");
+      FailGeneration("Packet is larger than Bluetooth transport MTU",
+                     generation);
       return false;
     }
 
-    uint64_t generation = m_connectGeneration.load(std::memory_order_acquire);
     {
       std::scoped_lock lock{m_gattMutex};
       if (!m_controlCharacteristic || m_gattGeneration != generation ||
@@ -553,19 +562,14 @@ class BluetoothLEPacketClient::Impl
       }
       tooLarge = packet.size() > m_payloadMtu;
       if (!tooLarge) {
-        if (m_queuedWritePending) {
-          return false;
-        }
-        // Only queued commands wait for earlier writes. Submit realtime
-        // control values immediately, even while previous writes complete.
-        if (mode == BluetoothPacketSendMode::QUEUED) {
-          m_queuedWritePending = true;
-          if (m_writesPending != 0) {
-            m_pendingPacket.assign(packet.begin(), packet.end());
+        switch (m_writeQueue.Submit(packet, mode)) {
+          case BluetoothGattWriteQueue::Result::FULL:
+            return false;
+          case BluetoothGattWriteQueue::Result::QUEUED:
             return true;
-          }
+          case BluetoothGattWriteQueue::Result::START:
+            break;
         }
-        ++m_writesPending;
         controlCharacteristic = m_controlCharacteristic;
       }
     }
@@ -797,6 +801,7 @@ class BluetoothLEPacketClient::Impl
         m_valueChanged = std::move(valueChanged);
         m_connectionChanged = std::move(connectionChanged);
         m_gattGeneration = generation;
+        m_writeQueue = {};
         m_payloadMtu = payloadMtu;
       }
 
@@ -837,8 +842,8 @@ class BluetoothLEPacketClient::Impl
       m_exec->Send([weakSelf = weak_from_this(), packet = std::move(packet),
                     generation] {
         // Reconnect can overtake a notification queued on the loop.
-        if (auto self = weakSelf.lock();
-            self && !self->IsConnectCanceled(generation)) {
+        if (auto self = weakSelf.lock(); self && !self->m_shuttingDown &&
+                                         !self->IsConnectCanceled(generation)) {
           self->m_packetCallback(packet);
         }
       });
@@ -862,15 +867,9 @@ class BluetoothLEPacketClient::Impl
       if (m_gattGeneration != generation || IsConnectCanceled(generation)) {
         return;
       }
-      if (--m_writesPending == 0) {
-        pending = std::move(m_pendingPacket);
-        m_pendingPacket.clear();
-        m_queuedWritePending = !pending.empty();
-        if (!pending.empty()) {
-          // Keep newer controls blocked until this command completes.
-          ++m_writesPending;
-          characteristic = m_controlCharacteristic;
-        }
+      pending = m_writeQueue.Complete();
+      if (!pending.empty()) {
+        characteristic = m_controlCharacteristic;
       }
     }
     UpdateStatus([&](auto& current) {
@@ -923,18 +922,12 @@ class BluetoothLEPacketClient::Impl
       device = std::exchange(m_device, nullptr);
       controlCharacteristic = std::exchange(m_controlCharacteristic, nullptr);
       statusCharacteristic = std::exchange(m_statusCharacteristic, nullptr);
-      m_writesPending = 0;
-      m_queuedWritePending = false;
-      m_pendingPacket.clear();
+      m_writeQueue = {};
       m_payloadMtu = 0;
       m_gattGeneration = 0;
     }
     valueChanged.revoke();
     connectionChanged.revoke();
-  }
-
-  void FailConnectedGatt(std::string_view error) {
-    FailGeneration(error, m_connectGeneration.load(std::memory_order_acquire));
   }
 
   void SetRequestError(std::string_view error) {
@@ -951,7 +944,8 @@ class BluetoothLEPacketClient::Impl
     if (m_statusCallback) {
       m_exec->Send([weakSelf = weak_from_this(), snapshot, sequence] {
         auto self = weakSelf.lock();
-        if (!self || sequence <= self->m_publishedStatusSequence) {
+        if (!self || self->m_shuttingDown ||
+            sequence <= self->m_publishedStatusSequence) {
           return;
         }
         // Updates can enqueue out of order after releasing m_statusMutex.
@@ -994,11 +988,10 @@ class BluetoothLEPacketClient::Impl
   gatt::GattCharacteristic::ValueChanged_revoker m_valueChanged;
   bt::BluetoothLEDevice::ConnectionStatusChanged_revoker m_connectionChanged;
   size_t m_payloadMtu = 0;
-  size_t m_writesPending = 0;
-  bool m_queuedWritePending = false;
-  std::vector<uint8_t> m_pendingPacket;
+  BluetoothGattWriteQueue m_writeQueue;
   uint64_t m_gattGeneration = 0;
 
+  std::atomic_bool m_shuttingDown{false};
   std::atomic_bool m_cancelConnect{false};
   std::atomic<uint64_t> m_connectGeneration{0};
 };
@@ -1020,7 +1013,7 @@ BluetoothLEPacketClient::BluetoothLEPacketClient(std::shared_ptr<Impl> impl)
 
 BluetoothLEPacketClient::~BluetoothLEPacketClient() {
   if (m_impl) {
-    m_impl->ResetConnection();
+    m_impl->Shutdown();
   }
 }
 

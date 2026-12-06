@@ -15,6 +15,8 @@
 #include <thread>
 #include <vector>
 
+#include <endian.h>
+
 #include "wpi/net/BluetoothLEPacketClient.hpp"
 #include "wpi/net/uv/Loop.hpp"
 #include "wpi/net/uv/Timer.hpp"
@@ -26,6 +28,7 @@ struct Connection {
   int peer;
   bool gatt = false;
   uint8_t addressLastByte = 0;
+  uint16_t psm = 0;
 };
 
 struct BluetoothAddress {
@@ -66,6 +69,8 @@ extern "C" int connect(int fd, const sockaddr* address, socklen_t size) {
   if (address->sa_family != AF_BLUETOOTH) {
     return real(fd, address, size);
   }
+  connections.back().psm =
+      reinterpret_cast<const BluetoothAddress*>(address)->psm;
   connections.back().gatt =
       reinterpret_cast<const BluetoothAddress*>(address)->cid == 4;
   connections.back().addressLastByte =
@@ -335,8 +340,18 @@ static int RunRejectedConfigRegression() {
     client->Connect(config);
     auto reject = [&] {
       passed &= !client->Connect({});
-      config.psm = 0;
-      passed &= !client->Connect(config);
+      auto invalid = config;
+      invalid.psm = 0;
+      passed &= !client->Connect(invalid);
+      invalid = config;
+      invalid.address = "AA:BB:CC:DD:EE:XY";
+      passed &= !client->Connect(invalid);
+      invalid = config;
+      invalid.preferL2CAP = false;
+      invalid.gattServiceUuid = "00000000-0000-0000-0000-000000000001";
+      invalid.gattControlCharacteristicUuid = invalid.gattServiceUuid;
+      invalid.gattStatusCharacteristicUuid = "invalid";
+      passed &= !client->Connect(invalid);
     };
     if (scenario == "invalid-config-thread") {
       std::thread worker{reject};
@@ -445,6 +460,68 @@ static int RunRequestOrderRegression() {
   return passed ? 0 : 1;
 }
 
+static int RunReconfigureRegression() {
+  using namespace wpi::net;
+  auto loop = uv::Loop::Create();
+  auto client = BluetoothLEPacketClient::Create(*loop, [](auto) {});
+  auto timer = uv::Timer::Create(loop);
+  bool sameConfig = scenario == "overtake-reconnect-same";
+  bool switchDevice = scenario == "overtake-switch-send";
+  bool passed = true;
+  BluetoothLEPacketClientConfig config;
+  config.address = "AA:BB:CC:DD:EE:01";
+  config.psm = 0x81;
+  const uint8_t packet[] = {1, 2};
+  timer->timeout.connect([&] {
+    passed &= client->Connect(config) && client->GetStatus().connected;
+    // A duplicate with no intervening disconnect keeps the transport.
+    passed &= client->Connect(config) && connections.size() == 1;
+    if (switchDevice) {
+      config.address = "AA:BB:CC:DD:EE:02";
+    } else if (!sameConfig) {
+      config.psm = 0x83;
+      config.maxPacketSize = 1;
+    }
+    std::thread worker{[&] {
+      if (sameConfig) {
+        client->Disconnect();
+      }
+      passed &= client->Connect(config);
+      passed &= !client->Send(packet);
+    }};
+    worker.join();
+    // The loop has not processed the worker's request yet.
+    passed &= !client->Send(packet, BluetoothPacketSendMode::QUEUED);
+    timer->Close();
+  });
+  timer->Start(uv::Timer::Time{0});
+  for (int i = 0; i < 3; ++i) {
+    loop->Run(uv::Loop::Mode::NO_WAIT);
+  }
+  auto status = client->GetStatus();
+  passed &= connections.size() == 2 && status.connected &&
+            status.targetAddress == config.address;
+  if (connections.size() == 2) {
+    uint8_t received[2];
+    passed &=
+        recv(connections.front().peer, received, sizeof(received), 0) == 0;
+    passed &= connections.back().psm == htole16(config.psm);
+    if (config.maxPacketSize == 1) {
+      passed &= !client->Send(packet);
+    }
+    passed &= client->Send(std::span{packet}.first(1));
+    loop->Run(uv::Loop::Mode::NO_WAIT);
+    passed &= recv(connections.back().peer, received, sizeof(received), 0) == 1;
+  }
+  client.reset();
+  loop->Run();
+  for (auto& connection : connections) {
+    close(connection.peer);
+  }
+  std::printf("%s: passed=%d\n", scenario.c_str(), passed);
+  return passed ? 0 : 1;
+}
+
 static int RunTeardownRegression() {
   using namespace wpi::net;
   auto loop = uv::Loop::Create();
@@ -501,6 +578,11 @@ int main(int argc, char** argv) {
   }
   if (scenario.starts_with("invalid-")) {
     return RunRejectedConfigRegression();
+  }
+  if (scenario == "overtake-switch-send" ||
+      scenario == "overtake-reconfigure" ||
+      scenario == "overtake-reconnect-same") {
+    return RunReconfigureRegression();
   }
   if (scenario.starts_with("overtake-")) {
     return RunRequestOrderRegression();

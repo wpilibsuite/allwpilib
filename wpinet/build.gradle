@@ -315,6 +315,20 @@ model {
 
 model {
     binaries {
+        withType(GoogleTestTestSuiteBinarySpec) { binary ->
+            if (binary.targetPlatform.operatingSystem.isMacOsX()) {
+                binary.objcppCompiler.args << "-fobjc-arc"
+                addWpinetPlatformLinkerArgs(binary)
+                binary.sources {
+                    bluetoothTests(ObjectiveCppSourceSet) {
+                        source {
+                            srcDirs 'src/test/native/macOS'
+                            include '*.mm'
+                        }
+                    }
+                }
+            }
+        }
         all {
             if (it.component.name == nativeName) {
                 addWpinetPlatformLinkerArgs(it)
