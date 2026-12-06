@@ -824,8 +824,11 @@ public final class TunableRegistry {
    * @param tunable tunable to remove
    */
   public static void remove(TunableBase tunable) {
-    for (String path : getPaths(getDeepestInnerTunable(tunable))) {
-      removeExact(path);
+    var target = getDeepestInnerTunable(tunable);
+    synchronized (s_backends) {
+      for (String path : getPaths(target)) {
+        removeExact(path);
+      }
     }
   }
 
