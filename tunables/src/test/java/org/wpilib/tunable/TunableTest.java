@@ -1720,6 +1720,21 @@ class TunableTest {
   }
 
   @Test
+  void testCloseRemovesPublishedComplexTunableFromAllPaths() {
+    final UpdatingComplex tunable = new UpdatingComplex();
+    Tunables.publish("value/a", tunable);
+    Tunables.publish("value/b", tunable);
+
+    assertEquals(0, m_mock.getInteger("/value/a/counter"));
+    assertEquals(0, m_mock.getInteger("/value/b/counter"));
+
+    tunable.close();
+
+    assertThrows(IllegalArgumentException.class, () -> m_mock.getInteger("/value/a/counter"));
+    assertThrows(IllegalArgumentException.class, () -> m_mock.getInteger("/value/b/counter"));
+  }
+
+  @Test
   void testCloseComplexTunableRemovesChildrenFromAllBackends() {
     final MockTunableBackend childBackend = new MockTunableBackend();
     TunableRegistry.registerBackend("/complex/counter", childBackend);
