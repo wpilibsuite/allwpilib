@@ -30,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include "../cpp/BluetoothAddress.hpp"
 #include "BlueZInternal.hpp"
 #include "wpi/net/uv/Async.hpp"
 #include "wpi/net/uv/Loop.hpp"
@@ -46,6 +47,8 @@ using namespace wpi::net;
 
 namespace {
 
+// These constants and structs mirror the Linux Bluetooth socket ABI so the
+// packet transport can be built without the BlueZ development headers.
 #ifndef AF_BLUETOOTH
 constexpr int WPI_AF_BLUETOOTH = 31;
 #else
@@ -107,29 +110,14 @@ uint16_t HostToLe16(uint16_t value) {
   return wpi::util::support::endian::byte_swap(value, std::endian::little);
 }
 
-bool ParseBluetoothAddress(std::string_view address, bdaddr_t* out) {
-  if (address.size() != 17) {
-    return false;
+bdaddr_t ToBlueZAddress(uint64_t address) {
+  // The Linux socket ABI stores the least significant octet first.
+  bdaddr_t result{};
+  for (auto& octet : result.b) {
+    octet = static_cast<uint8_t>(address);
+    address >>= 8;
   }
-
-  bdaddr_t parsed{};
-  for (int i = 0; i < 6; ++i) {
-    size_t pos = static_cast<size_t>(i) * 3;
-    if (i < 5 && address[pos + 2] != ':') {
-      return false;
-    }
-
-    auto byte = wpi::util::parse_integer<uint8_t>(address.substr(pos, 2), 16);
-    if (!byte) {
-      return false;
-    }
-
-    // BlueZ stores Bluetooth addresses least-significant octet first.
-    parsed.b[5 - i] = *byte;
-  }
-
-  *out = parsed;
-  return true;
+  return result;
 }
 
 bool ParseUuid128(std::string_view uuid, std::array<uint8_t, 16>* out) {
@@ -137,34 +125,26 @@ bool ParseUuid128(std::string_view uuid, std::array<uint8_t, 16>* out) {
     return false;
   }
 
+  // UUID text groups the hex digits as 8-4-4-4-12, most significant first.
   std::array<uint8_t, 16> bigEndian{};
-  size_t byteIndex = 0;
-  for (size_t i = 0; i < uuid.size();) {
-    if (i == 8 || i == 13 || i == 18 || i == 23) {
-      if (uuid[i] != '-') {
+  size_t pos = 0;
+  for (auto& octet : bigEndian) {
+    if (pos == 8 || pos == 13 || pos == 18 || pos == 23) {
+      if (uuid[pos] != '-') {
         return false;
       }
-      ++i;
-      continue;
+      ++pos;
     }
 
-    if (i + 1 >= uuid.size() || byteIndex >= bigEndian.size()) {
-      return false;
-    }
-
-    auto byte = wpi::util::parse_integer<uint8_t>(uuid.substr(i, 2), 16);
+    auto byte = wpi::util::parse_integer<uint8_t>(uuid.substr(pos, 2), 16);
     if (!byte) {
       return false;
     }
-
-    bigEndian[byteIndex++] = *byte;
-    i += 2;
+    octet = *byte;
+    pos += 2;
   }
 
-  if (byteIndex != bigEndian.size()) {
-    return false;
-  }
-
+  // ATT carries the UUID least significant octet first.
   std::reverse_copy(bigEndian.begin(), bigEndian.end(), out->begin());
   return true;
 }
@@ -184,10 +164,7 @@ int SetCloseOnExecAndNonBlock(int fd) {
 }
 
 std::string ErrnoString(std::string_view prefix) {
-  std::string error{prefix};
-  error.append(": ");
-  error.append(std::strerror(errno));
-  return error;
+  return std::format("{}: {}", prefix, std::strerror(errno));
 }
 
 ssize_t ReceivePacket(int fd, std::span<uint8_t> packet) {
@@ -348,8 +325,8 @@ class BluetoothLEPacketClient::Impl
       return false;
     }
 
-    bdaddr_t remoteAddress{};
-    if (!ParseBluetoothAddress(config.address, &remoteAddress)) {
+    auto address = detail::ParseBluetoothAddress(config.address);
+    if (!address) {
       SetRequestError("Bluetooth address must use the form AA:BB:CC:DD:EE:FF");
       return false;
     }
@@ -369,12 +346,12 @@ class BluetoothLEPacketClient::Impl
       request = ++m_requestGeneration;
     }
     auto self = shared_from_this();
-    m_exec->Send(
-        [self, config = std::move(config), remoteAddress, uuids, request] {
-          if (request == self->m_requestGeneration) {
-            self->ConnectOnLoop(config, remoteAddress, uuids, request);
-          }
-        });
+    m_exec->Send([self, config = std::move(config),
+                  remoteAddress = ToBlueZAddress(*address), uuids, request] {
+      if (request == self->m_requestGeneration) {
+        self->ConnectOnLoop(config, remoteAddress, uuids, request);
+      }
+    });
     return true;
   }
 
@@ -1340,6 +1317,8 @@ class BluetoothLEPacketClient::Impl
       return;
     }
 
+    // A service can span several Read By Type replies. "Attribute Not Found"
+    // on the next page ends the search so we can inspect the handles collected.
     if (m_gattState == GattDiscoveryState::WAIT_CHARACTERISTIC_RESPONSE &&
         requestOpcode == ATT_OP_READ_BY_TYPE_REQUEST &&
         errorCode == ATT_ERROR_ATTRIBUTE_NOT_FOUND &&
@@ -1408,6 +1387,8 @@ class BluetoothLEPacketClient::Impl
       return;
     }
 
+    // Each characteristic entry contains a declaration handle (2 bytes),
+    // properties (1), a value handle (2), and a 16- or 128-bit UUID.
     size_t entryLength = pdu[1];
     if (entryLength < 7 || ((pdu.size() - 2) % entryLength) != 0) {
       FailConnection("Malformed Bluetooth GATT characteristic entry");
@@ -1468,6 +1449,8 @@ class BluetoothLEPacketClient::Impl
                 return a.declarationHandle < b.declarationHandle;
               });
 
+    // Descriptors follow their characteristic value and end before the next
+    // characteristic declaration or at the end of the service.
     uint16_t descriptorEndHandle = m_gattServiceEndHandle;
     for (const auto& characteristic : m_gattCharacteristics) {
       if (characteristic.declarationHandle > m_gattStatusDeclarationHandle) {
@@ -1497,6 +1480,8 @@ class BluetoothLEPacketClient::Impl
       return;
     }
 
+    // Each entry pairs a 2-byte handle with a UUID. Format 1 carries 16-bit
+    // UUIDs (including the CCCD), and format 2 carries 128-bit UUIDs.
     uint8_t format = pdu[1];
     size_t entryLength = format == 0x01 ? 4 : 18;
     if ((format != 0x01 && format != 0x02) ||
@@ -1835,13 +1820,19 @@ class BluetoothLEPacketClient::Impl
   PacketCallback m_packetCallback;
   StatusCallback m_statusCallback;
   std::shared_ptr<UvExecFunc> m_exec;
-  // A loop-thread request can overtake an older request in the async queue.
+  // The newest connect/disconnect request wins, even if a loop-thread caller
+  // runs it before an older request reaches the front of the async queue.
   std::atomic<uint64_t> m_requestGeneration{0};
 
   std::atomic_bool m_shuttingDown{false};
   mutable std::mutex m_statusMutex;
+  // Sends are admitted only while the socket belongs to the newest request.
   uint64_t m_activeRequest = 0;
+  // Reserve the send slot before dispatch to the loop. If the socket blocks,
+  // a queued packet keeps that slot until the writable callback retries it.
   bool m_sendPending = false;
+  // Closing a socket invalidates its sends, including during L2CAP fallback
+  // when the replacement socket still belongs to the same connect request.
   uint64_t m_sendGeneration = 0;
   BluetoothLEPacketConnectionStatus m_status;
   uint64_t m_statusSequence = 0;
@@ -1857,6 +1848,8 @@ class BluetoothLEPacketClient::Impl
   bool m_gattBlueZDisconnectPending = false;
   bool m_gattBlueZDisconnectAttempted = false;
   bool m_gattSocketRetryAttempted = false;
+  // A retry may finish after disconnect. Its captured generation must still
+  // match before the loop opens another socket.
   uint64_t m_connectGeneration = 0;
 
   std::optional<GattUuids> m_gattUuids;

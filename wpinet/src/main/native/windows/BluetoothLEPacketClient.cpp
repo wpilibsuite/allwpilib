@@ -20,10 +20,8 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cctype>
 #include <chrono>
 #include <condition_variable>
-#include <cstdio>
 #include <format>
 #include <memory>
 #include <mutex>
@@ -41,6 +39,7 @@
 #include <winrt/Windows.Storage.Streams.h>
 #include <winrt/base.h>
 
+#include "../cpp/BluetoothAddress.hpp"
 #include "../cpp/BluetoothGattWriteQueue.hpp"
 #include "wpi/net/uv/Async.hpp"
 #include "wpi/net/uv/Loop.hpp"
@@ -67,67 +66,6 @@ constexpr const wchar_t* BLUETOOTH_LE_ADDRESS_TYPE_PROPERTY =
 constexpr uint8_t BLUETOOTH_LE_ADDRESS_TYPE_PUBLIC = 0;
 constexpr int GATT_SERVICE_DISCOVERY_ATTEMPTS = 3;
 constexpr auto GATT_SERVICE_DISCOVERY_RETRY_DELAY = std::chrono::seconds{1};
-
-bool ParseBluetoothAddress(std::string_view address, uint64_t* out) {
-  if (address.size() != 17) {
-    return false;
-  }
-
-  uint64_t parsed = 0;
-  for (int i = 0; i < 6; ++i) {
-    size_t pos = static_cast<size_t>(i * 3);
-    if (i < 5 && address[pos + 2] != ':') {
-      return false;
-    }
-
-    auto byte = wpi::util::parse_integer<uint8_t>(address.substr(pos, 2), 16);
-    if (!byte) {
-      return false;
-    }
-
-    parsed = (parsed << 8) | *byte;
-  }
-
-  *out = parsed;
-  return true;
-}
-
-std::string FormatBluetoothAddress(uint64_t address) {
-  char formatted[18];
-  std::snprintf(formatted, sizeof(formatted), "%02X:%02X:%02X:%02X:%02X:%02X",
-                static_cast<unsigned>((address >> 40) & 0xff),
-                static_cast<unsigned>((address >> 32) & 0xff),
-                static_cast<unsigned>((address >> 24) & 0xff),
-                static_cast<unsigned>((address >> 16) & 0xff),
-                static_cast<unsigned>((address >> 8) & 0xff),
-                static_cast<unsigned>(address & 0xff));
-  return formatted;
-}
-
-std::string ExtractBluetoothAddress(std::string_view value) {
-  for (size_t i = 0; i + 17 <= value.size(); ++i) {
-    uint64_t address = 0;
-    if (ParseBluetoothAddress(value.substr(i, 17), &address)) {
-      return FormatBluetoothAddress(address);
-    }
-  }
-
-  for (size_t i = 0; i + 12 <= value.size(); ++i) {
-    if (i > 0 && wpi::util::isHexDigit(value[i - 1])) {
-      continue;
-    }
-    if (i + 12 < value.size() && wpi::util::isHexDigit(value[i + 12])) {
-      continue;
-    }
-
-    if (auto address =
-            wpi::util::parse_integer<uint64_t>(value.substr(i, 12), 16)) {
-      return FormatBluetoothAddress(*address);
-    }
-  }
-
-  return {};
-}
 
 void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
   std::stable_sort(devices->begin(), devices->end(),
@@ -156,7 +94,7 @@ std::string GetDeviceTarget(dev::DeviceInformation const& info) {
     winrt::hstring addressProperty{BLUETOOTH_DEVICE_ADDRESS_PROPERTY};
     if (properties.HasKey(addressProperty)) {
       auto address = properties.Lookup(addressProperty);
-      std::string target = ExtractBluetoothAddress(
+      std::string target = detail::ExtractBluetoothAddress(
           winrt::to_string(winrt::unbox_value<winrt::hstring>(address)));
       if (!target.empty()) {
         return target;
@@ -165,7 +103,9 @@ std::string GetDeviceTarget(dev::DeviceInformation const& info) {
   } catch (winrt::hresult_error const&) {
   }
 
-  return ExtractBluetoothAddress(winrt::to_string(info.Id()));
+  // Fall back to the address embedded in the device ID when the address
+  // property is missing or unreadable.
+  return detail::ExtractBluetoothAddress(winrt::to_string(info.Id()));
 }
 
 BluetoothAddressType GetDeviceAddressType(dev::DeviceInformation const& info) {
@@ -196,12 +136,9 @@ bool DeviceMatchesTarget(dev::DeviceInformation const& info,
 }
 
 winrt::guid ParseUuid(std::string_view uuid) {
-  std::wstring wide;
-  wide.reserve(uuid.size() + 2);
-  wide.push_back(L'{');
-  for (char ch : uuid) {
-    wide.push_back(static_cast<wchar_t>(ch));
-  }
+  // CLSIDFromString expects a wide string with braces around the UUID.
+  std::wstring wide{L"{"};
+  wide.append(uuid.begin(), uuid.end());
   wide.push_back(L'}');
 
   GUID parsed{};
@@ -250,6 +187,8 @@ std::string GattServiceDiscoveryError(
 }
 
 void EnsureWinrtApartment() {
+  // Sends can arrive on application threads and discovery runs on a worker.
+  // Keep the caller's COM apartment if it already has one.
   APTTYPE type;
   APTTYPEQUALIFIER qualifier;
   HRESULT hr = ::CoGetApartmentType(&type, &qualifier);
@@ -384,6 +323,8 @@ std::vector<dev::DeviceInformation> ScanBluetoothDevices(
     state->cv.wait_for(lock, timeout, [&] { return state->stopped; });
   }
 
+  // EnumerationCompleted ends the initial list. The watcher can still report
+  // changes until Stop takes effect and the Stopped callback runs.
   auto status = watcher.Status();
   if (status == dev::DeviceWatcherStatus::Started ||
       status == dev::DeviceWatcherStatus::EnumerationCompleted) {
@@ -456,8 +397,8 @@ class BluetoothLEPacketClient::Impl
       return false;
     }
 
-    uint64_t bluetoothAddress = 0;
-    if (!ParseBluetoothAddress(config.address, &bluetoothAddress)) {
+    auto bluetoothAddress = detail::ParseBluetoothAddress(config.address);
+    if (!bluetoothAddress) {
       SetRequestError(
           "Windows GATT requires a Bluetooth address of the form "
           "AA:BB:CC:DD:EE:FF");
@@ -492,8 +433,8 @@ class BluetoothLEPacketClient::Impl
 
     // WinRT discovery can block and cannot be interrupted. Each worker owns
     // its lifetime; generation checks discard results after cancellation.
-    std::thread{[self, config = std::move(config), bluetoothAddress,
-                 generation] {
+    std::thread{[self, config = std::move(config),
+                 bluetoothAddress = *bluetoothAddress, generation] {
       self->ConnectThreadMain(config, bluetoothAddress, generation);
     }}.detach();
     return true;
@@ -743,6 +684,8 @@ class BluetoothLEPacketClient::Impl
         return;
       }
       auto weak = weak_from_this();
+      // Install the receiver before enabling notifications on the peripheral
+      // so it can deliver a packet as soon as the subscription takes effect.
       auto valueChanged = statusCharacteristic.ValueChanged(
           winrt::auto_revoke,
           [weak, generation](gatt::GattCharacteristic const&,
@@ -780,6 +723,8 @@ class BluetoothLEPacketClient::Impl
       }
 
       auto session = service.Session();
+      // The ATT write command and notification each use one byte for the
+      // opcode and two for the characteristic handle.
       size_t payloadMtu =
           session.MaxPduSize() > 3 ? session.MaxPduSize() - 3 : 0;
       if (payloadMtu < config.minReceivePacketSize) {
@@ -907,6 +852,8 @@ class BluetoothLEPacketClient::Impl
   }
 
   void ClearGattState(uint64_t generation) {
+    // Detach this connection's handlers and objects under the lock. Keep the
+    // objects alive while removing their WinRT event handlers outside the lock.
     gatt::GattCharacteristic::ValueChanged_revoker valueChanged;
     bt::BluetoothLEDevice::ConnectionStatusChanged_revoker connectionChanged;
     bt::BluetoothLEDevice device{nullptr};

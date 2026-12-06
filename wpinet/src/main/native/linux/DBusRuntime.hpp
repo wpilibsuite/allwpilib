@@ -10,6 +10,9 @@
 
 namespace wpi::net::linuxbluetooth {
 
+// wpinet loads libdbus at runtime for BlueZ operations. The packet sockets
+// can operate without it. These declarations mirror the libdbus C ABI,
+// including the reserved fields in structs that libdbus fills in.
 using dbus_bool_t = int;
 using dbus_uint32_t = uint32_t;
 
@@ -169,6 +172,7 @@ class DBusApi {
   void* m_handle = nullptr;
 };
 
+// Call only after DBusApi::Get() has returned a valid function table.
 const DBusApi& DBus();
 
 struct DBusErrorHolder {

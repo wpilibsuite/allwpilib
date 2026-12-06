@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <cerrno>
-#include <cstdio>
 #include <memory>
 #include <span>
 #include <string>
@@ -20,6 +19,7 @@
 #include "wpi/net/BluetoothLEPacketClient.hpp"
 #include "wpi/net/uv/Loop.hpp"
 #include "wpi/net/uv/Timer.hpp"
+#include "wpi/util/print.hpp"
 
 // Use connected packet sockets and a minimal ATT server to cancel or replace
 // connections from each progress callback without Bluetooth hardware.
@@ -206,8 +206,9 @@ static int RunSendRegression() {
     passed &= recv(connections[1].peer, packet, sizeof(packet), 0) == 1 &&
               packet[0] == 0x9a;
   }
-  std::printf("%s: old_accepted=%d new_accepted=%d full=%d passed=%d\n",
-              scenario.c_str(), oldAccepted, newAccepted, full, passed);
+  wpi::util::println(
+      "{}: old_accepted={:d} new_accepted={:d} full={:d} passed={:d}", scenario,
+      oldAccepted, newAccepted, full, passed);
   client.reset();
   loop->Run(uv::Loop::Mode::NO_WAIT);
   loop->Walk([](auto& handle) {
@@ -264,7 +265,7 @@ static int RunReceiveRegression() {
   for (auto& connection : connections) {
     close(connection.peer);
   }
-  std::printf("%s: passed=%d\n", scenario.c_str(), passed);
+  wpi::util::println("{}: passed={:d}", scenario, passed);
   return passed ? 0 : 1;
 }
 
@@ -319,7 +320,7 @@ static int RunEmptyDisconnectRegression() {
   for (auto& connection : connections) {
     close(connection.peer);
   }
-  std::printf("%s: passed=%d\n", scenario.c_str(), passed);
+  wpi::util::println("{}: passed={:d}", scenario, passed);
   return passed ? 0 : 1;
 }
 
@@ -389,7 +390,7 @@ static int RunRejectedConfigRegression() {
   for (auto& connection : connections) {
     close(connection.peer);
   }
-  std::printf("%s: passed=%d\n", scenario.c_str(), passed);
+  wpi::util::println("{}: passed={:d}", scenario, passed);
   return passed ? 0 : 1;
 }
 
@@ -456,7 +457,7 @@ static int RunRequestOrderRegression() {
   for (auto& connection : connections) {
     close(connection.peer);
   }
-  std::printf("%s: passed=%d\n", scenario.c_str(), passed);
+  wpi::util::println("{}: passed={:d}", scenario, passed);
   return passed ? 0 : 1;
 }
 
@@ -518,7 +519,7 @@ static int RunReconfigureRegression() {
   for (auto& connection : connections) {
     close(connection.peer);
   }
-  std::printf("%s: passed=%d\n", scenario.c_str(), passed);
+  wpi::util::println("{}: passed={:d}", scenario, passed);
   return passed ? 0 : 1;
 }
 
@@ -563,7 +564,7 @@ static int RunTeardownRegression() {
   for (auto& connection : connections) {
     close(connection.peer);
   }
-  std::printf("%s: passed=%d\n", scenario.c_str(), passed);
+  wpi::util::println("{}: passed={:d}", scenario, passed);
   return passed ? 0 : 1;
 }
 
@@ -669,8 +670,9 @@ int main(int argc, char** argv) {
   } else {
     passed &= !status.connected && status.status == "Cancelled";
   }
-  std::printf("%s: acted=%d late_status=%d connections=%zu passed=%d\n",
-              scenario.c_str(), acted, lateStatus, connections.size(), passed);
+  wpi::util::println(
+      "{}: acted={:d} late_status={:d} connections={} passed={:d}", scenario,
+      acted, lateStatus, connections.size(), passed);
   client.reset();
   loop->Run(uv::Loop::Mode::NO_WAIT);
   loop->Walk([](auto& handle) {

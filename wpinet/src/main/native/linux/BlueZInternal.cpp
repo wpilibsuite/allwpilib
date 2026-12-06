@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "../cpp/BluetoothAddress.hpp"
 #include "DBusRuntime.hpp"
 #include "wpi/util/StringExtras.hpp"
 
@@ -55,36 +56,6 @@ namespace {
 #define dbus_message_new_method_return DBus().dbus_message_new_method_return
 #define dbus_pending_call_get_completed DBus().dbus_pending_call_get_completed
 #define dbus_pending_call_steal_reply DBus().dbus_pending_call_steal_reply
-
-int HexDigit(char ch) {
-  if (ch >= '0' && ch <= '9') {
-    return ch - '0';
-  }
-  if (ch >= 'a' && ch <= 'f') {
-    return ch - 'a' + 10;
-  }
-  if (ch >= 'A' && ch <= 'F') {
-    return ch - 'A' + 10;
-  }
-  return -1;
-}
-
-bool IsBluetoothAddress(std::string_view address) {
-  if (address.size() != 17) {
-    return false;
-  }
-
-  for (int i = 0; i < 6; ++i) {
-    size_t pos = static_cast<size_t>(i) * 3;
-    if (i < 5 && address[pos + 2] != ':') {
-      return false;
-    }
-    if (HexDigit(address[pos]) < 0 || HexDigit(address[pos + 1]) < 0) {
-      return false;
-    }
-  }
-  return true;
-}
 
 void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
   std::stable_sort(devices->begin(), devices->end(),
@@ -178,6 +149,8 @@ class BlueZClient {
 
   bool SetLEDiscoveryFilter(const std::string& adapterPath, std::string* error,
                             std::string* errorName) {
+    // SetDiscoveryFilter takes a dictionary of string keys and variant values.
+    // Its single entry here is "Transport" with the string value "le".
     return CallMethod(
                adapterPath.c_str(), BLUEZ_ADAPTER_INTERFACE,
                "SetDiscoveryFilter", DBUS_TIMEOUT_USE_DEFAULT,
@@ -254,6 +227,8 @@ class BlueZClient {
     DBusPendingCallPtr pending{pendingCall};
     dbus_connection_flush(m_connection);
 
+    // BlueZ can call our pairing agent on this same connection before it
+    // replies to Pair. Dispatch those calls while waiting for the reply.
     auto deadline = std::chrono::steady_clock::now() + BLUEZ_PAIR_TIMEOUT;
     while (!dbus_pending_call_get_completed(pending.Get())) {
       auto now = std::chrono::steady_clock::now();
@@ -557,13 +532,16 @@ class BlueZClient {
       deviceInfo.device.name = std::move(alias);
     }
     deviceInfo.device.pairable = !deviceInfo.device.paired;
-    if (IsBluetoothAddress(deviceInfo.device.target)) {
+    if (detail::ParseBluetoothAddress(deviceInfo.device.target)) {
       objects->devices.emplace_back(std::move(deviceInfo));
     }
   }
 
   bool ParseManagedObjects(DBusMessage* message, BlueZObjects* objects,
                            std::string* error) {
+    // GetManagedObjects returns three nested dictionaries (a{oa{sa{sv}}}).
+    // Each object path maps to interfaces, and each interface maps property
+    // names to variant values. We only collect Adapter1 and Device1 entries.
     objects->adapters.clear();
     objects->devices.clear();
 
@@ -643,8 +621,7 @@ class BlueZClient {
         dbus_message_iter_get_arg_type(&iter) == DBUS_TYPE_STRING) {
       std::string detail = GetString(&iter);
       if (!detail.empty()) {
-        error.append(": ");
-        error.append(detail);
+        return std::format("{}: {}", error, detail);
       }
     }
     return error;
@@ -812,7 +789,7 @@ BluetoothLEPairingResult PairBlueZDevice(std::string_view target) {
   BluetoothLEPairingResult result;
   result.supported = true;
 
-  if (!IsBluetoothAddress(target)) {
+  if (!detail::ParseBluetoothAddress(target)) {
     result.error = "Linux pairing requires a Bluetooth address";
     return result;
   }
@@ -856,7 +833,7 @@ BluetoothLEPairingResult PairBlueZDevice(std::string_view target) {
 
 bool DisconnectBlueZDevice(std::string_view target, std::string* error) {
   error->clear();
-  if (!IsBluetoothAddress(target)) {
+  if (!detail::ParseBluetoothAddress(target)) {
     return true;
   }
 
