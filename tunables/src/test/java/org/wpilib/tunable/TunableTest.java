@@ -1803,6 +1803,9 @@ class TunableTest {
 
     assertThrows(IllegalArgumentException.class, () -> m_mock.getDouble("/outer"));
     assertDoesNotThrow(() -> m_mock.getDouble("/outer/nested"));
+
+    nested.close();
+    assertThrows(IllegalArgumentException.class, () -> m_mock.getDouble("/outer/nested"));
   }
 
   private static TunableConfig.Polling getPolling(TunableBase tunable) {
