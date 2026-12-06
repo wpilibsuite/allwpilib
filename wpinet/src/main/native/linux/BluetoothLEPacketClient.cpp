@@ -6,10 +6,12 @@
 
 #include <fcntl.h>
 #include <sys/socket.h>
+#include <sys/uio.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cerrno>
 #include <chrono>
@@ -22,11 +24,13 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
+#include "../cpp/BluetoothAddress.hpp"
 #include "BlueZInternal.hpp"
 #include "wpi/net/uv/Async.hpp"
 #include "wpi/net/uv/Loop.hpp"
@@ -43,6 +47,8 @@ using namespace wpi::net;
 
 namespace {
 
+// These constants and structs mirror the Linux Bluetooth socket ABI so the
+// packet transport can be built without the BlueZ development headers.
 #ifndef AF_BLUETOOTH
 constexpr int WPI_AF_BLUETOOTH = 31;
 #else
@@ -104,29 +110,14 @@ uint16_t HostToLe16(uint16_t value) {
   return wpi::util::support::endian::byte_swap(value, std::endian::little);
 }
 
-bool ParseBluetoothAddress(std::string_view address, bdaddr_t* out) {
-  if (address.size() != 17) {
-    return false;
+bdaddr_t ToBlueZAddress(uint64_t address) {
+  // The Linux socket ABI stores the least significant octet first.
+  bdaddr_t result{};
+  for (auto& octet : result.b) {
+    octet = static_cast<uint8_t>(address);
+    address >>= 8;
   }
-
-  bdaddr_t parsed{};
-  for (int i = 0; i < 6; ++i) {
-    size_t pos = static_cast<size_t>(i) * 3;
-    if (i < 5 && address[pos + 2] != ':') {
-      return false;
-    }
-
-    auto byte = wpi::util::parse_integer<uint8_t>(address.substr(pos, 2), 16);
-    if (!byte) {
-      return false;
-    }
-
-    // BlueZ stores Bluetooth addresses least-significant octet first.
-    parsed.b[5 - i] = *byte;
-  }
-
-  *out = parsed;
-  return true;
+  return result;
 }
 
 bool ParseUuid128(std::string_view uuid, std::array<uint8_t, 16>* out) {
@@ -134,34 +125,26 @@ bool ParseUuid128(std::string_view uuid, std::array<uint8_t, 16>* out) {
     return false;
   }
 
+  // UUID text groups the hex digits as 8-4-4-4-12, most significant first.
   std::array<uint8_t, 16> bigEndian{};
-  size_t byteIndex = 0;
-  for (size_t i = 0; i < uuid.size();) {
-    if (i == 8 || i == 13 || i == 18 || i == 23) {
-      if (uuid[i] != '-') {
+  size_t pos = 0;
+  for (auto& octet : bigEndian) {
+    if (pos == 8 || pos == 13 || pos == 18 || pos == 23) {
+      if (uuid[pos] != '-') {
         return false;
       }
-      ++i;
-      continue;
+      ++pos;
     }
 
-    if (i + 1 >= uuid.size() || byteIndex >= bigEndian.size()) {
-      return false;
-    }
-
-    auto byte = wpi::util::parse_integer<uint8_t>(uuid.substr(i, 2), 16);
+    auto byte = wpi::util::parse_integer<uint8_t>(uuid.substr(pos, 2), 16);
     if (!byte) {
       return false;
     }
-
-    bigEndian[byteIndex++] = *byte;
-    i += 2;
+    octet = *byte;
+    pos += 2;
   }
 
-  if (byteIndex != bigEndian.size()) {
-    return false;
-  }
-
+  // ATT carries the UUID least significant octet first.
   std::reverse_copy(bigEndian.begin(), bigEndian.end(), out->begin());
   return true;
 }
@@ -181,10 +164,24 @@ int SetCloseOnExecAndNonBlock(int fd) {
 }
 
 std::string ErrnoString(std::string_view prefix) {
-  std::string error{prefix};
-  error.append(": ");
-  error.append(std::strerror(errno));
-  return error;
+  return std::format("{}: {}", prefix, std::strerror(errno));
+}
+
+ssize_t ReceivePacket(int fd, std::span<uint8_t> packet) {
+  iovec buffer{packet.data(), packet.size()};
+  msghdr message{};
+  message.msg_iov = &buffer;
+  message.msg_iovlen = 1;
+  // The analyzer mistakes std::weak_ptr::lock() in the poll callback for
+  // a mutex lock. The socket is also non-blocking.
+  // NOLINTNEXTLINE(clang-analyzer-unix.BlockInCriticalSection)
+  ssize_t received = ::recvmsg(fd, &message, 0);
+  if (received >= 0 && (message.msg_flags & MSG_TRUNC) != 0) {
+    // A packet socket discards the remainder; never deliver a partial packet.
+    errno = EMSGSIZE;
+    return -1;
+  }
+  return received;
 }
 
 void AppendLe16(std::vector<uint8_t>* data, uint16_t value) {
@@ -195,6 +192,23 @@ void AppendLe16(std::vector<uint8_t>* data, uint16_t value) {
 
 void AppendUuid16(std::vector<uint8_t>* data, uint16_t uuid) {
   AppendLe16(data, uuid);
+}
+
+struct GattUuids {
+  std::array<uint8_t, 16> service;
+  std::array<uint8_t, 16> control;
+  std::array<uint8_t, 16> status;
+};
+
+std::optional<GattUuids> ParseGattUuids(
+    const BluetoothLEPacketClientConfig& config) {
+  GattUuids uuids;
+  if (ParseUuid128(config.gattServiceUuid, &uuids.service) &&
+      ParseUuid128(config.gattControlCharacteristicUuid, &uuids.control) &&
+      ParseUuid128(config.gattStatusCharacteristicUuid, &uuids.status)) {
+    return uuids;
+  }
+  return std::nullopt;
 }
 
 bool Uuid128Equals(std::span<const uint8_t> value,
@@ -285,7 +299,7 @@ class BluetoothLEPacketClient::Impl
   }
 
   ~Impl() {
-    CloseOnLoop({});
+    ResetConnectionOnLoop();
     if (m_connectTimer) {
       m_connectTimer->Close();
     }
@@ -303,47 +317,62 @@ class BluetoothLEPacketClient::Impl
                                                              : "random",
           config.psm, config.preferL2CAP);
     if (config.address.empty()) {
-      SetError("No Bluetooth address configured");
+      SetRequestError("No Bluetooth address configured");
       return false;
     }
     if (config.preferL2CAP && config.psm == 0) {
-      SetError("No Bluetooth L2CAP PSM configured");
+      SetRequestError("No Bluetooth L2CAP PSM configured");
       return false;
     }
 
-    {
-      std::scoped_lock lock{m_statusMutex};
-      if ((m_status.connecting || m_status.connected) &&
-          m_status.targetAddress == config.address &&
-          m_status.addressType == config.addressType) {
-        Trace("connect ignored: target already connected or connecting");
-        return true;
-      }
-      m_config = config;
-      m_status.targetAddress = config.address;
-      m_status.addressType = config.addressType;
-      m_status.targetConfigured = true;
-      m_status.error.clear();
-      m_status.status =
-          config.preferL2CAP ? "Connecting (L2CAP)" : "Connecting (GATT)";
-      m_status.connecting = true;
-      m_status.connected = false;
-      m_status.transport = BluetoothPacketTransport::NONE;
+    auto address = detail::ParseBluetoothAddress(config.address);
+    if (!address) {
+      SetRequestError("Bluetooth address must use the form AA:BB:CC:DD:EE:FF");
+      return false;
+    }
+    auto uuids = ParseGattUuids(config);
+    if (!config.preferL2CAP && !uuids) {
+      SetRequestError("Bluetooth GATT UUIDs must use 128-bit UUID string form");
+      return false;
     }
 
+    uint64_t request;
+    {
+      std::scoped_lock lock{m_statusMutex};
+      if (m_activeRequest == m_requestGeneration &&
+          (m_status.connecting || m_status.connected) && config == m_config) {
+        return true;
+      }
+      request = ++m_requestGeneration;
+    }
     auto self = shared_from_this();
-    m_exec->Send(
-        [self, config = std::move(config)] { self->ConnectOnLoop(config); });
+    m_exec->Send([self, config = std::move(config),
+                  remoteAddress = ToBlueZAddress(*address), uuids, request] {
+      if (request == self->m_requestGeneration) {
+        self->ConnectOnLoop(config, remoteAddress, uuids, request);
+      }
+    });
     return true;
   }
 
   void Disconnect(std::string_view reason) {
     Trace("disconnect requested reason={}", reason);
+    uint64_t request = ++m_requestGeneration;
     auto self = shared_from_this();
     std::string reasonString{reason};
-    m_exec->Send([self, reasonString = std::move(reasonString)] {
-      self->CloseOnLoop(reasonString);
+    m_exec->Send([self, reasonString = std::move(reasonString), request] {
+      if (request == self->m_requestGeneration) {
+        self->CloseOnLoop(reasonString);
+      }
     });
+  }
+
+  // Destruction closes the transport without publishing a user callback.
+  void Shutdown() {
+    m_shuttingDown = true;
+    ++m_requestGeneration;
+    auto self = shared_from_this();
+    m_exec->Send([self] { self->ResetConnectionOnLoop(); });
   }
 
   bool Send(std::span<const uint8_t> packet, BluetoothPacketSendMode mode) {
@@ -355,7 +384,7 @@ class BluetoothLEPacketClient::Impl
     uint64_t generation = 0;
     {
       std::scoped_lock lock{m_statusMutex};
-      if (!m_status.connected) {
+      if (!m_status.connected || m_activeRequest != m_requestGeneration) {
         return false;
       }
       tooLarge = packet.size() > m_config.maxPacketSize;
@@ -374,11 +403,11 @@ class BluetoothLEPacketClient::Impl
       return false;
     }
 
+    auto self = shared_from_this();
     if (m_loop.GetThreadId() == std::this_thread::get_id()) {
       return SendOnLoop(packet, mode, generation);
     }
     std::vector<uint8_t> packetCopy{packet.begin(), packet.end()};
-    auto self = shared_from_this();
     m_exec->Send([self, packetCopy = std::move(packetCopy), mode, generation] {
       self->SendOnLoop(packetCopy, mode, generation);
     });
@@ -490,18 +519,30 @@ class BluetoothLEPacketClient::Impl
     }
   }
 
-  void ConnectOnLoop(const BluetoothLEPacketClientConfig& config) {
+  void ConnectOnLoop(const BluetoothLEPacketClientConfig& config,
+                     const bdaddr_t& remoteAddress,
+                     const std::optional<GattUuids>& uuids, uint64_t request) {
     // Publish progress only once this attempt owns the transport, so a status
     // callback can cancel or replace it without the old attempt resuming.
-    CloseOnLoop({});
+    ResetConnectionOnLoop();
     uint64_t generation = ++m_connectGeneration;
+    {
+      std::scoped_lock lock{m_statusMutex};
+      m_activeRequest = request;
+      m_config = config;
+      m_status.targetAddress = config.address;
+      m_status.addressType = config.addressType;
+      m_status.targetConfigured = true;
+      m_status.error.clear();
+      m_status.status =
+          config.preferL2CAP ? "Connecting (L2CAP)" : "Connecting (GATT)";
+      m_status.connecting = true;
+      m_status.connected = false;
+      m_status.transport = BluetoothPacketTransport::NONE;
+    }
     Trace("begin attempt gen={} address={}", generation, config.address);
 
-    bdaddr_t remoteAddress{};
-    if (!ParseBluetoothAddress(config.address, &remoteAddress)) {
-      SetError("Bluetooth address must use the form AA:BB:CC:DD:EE:FF");
-      return;
-    }
+    m_gattUuids = uuids;
     m_remoteAddress = remoteAddress;
 
     if (config.preferL2CAP) {
@@ -660,11 +701,7 @@ class BluetoothLEPacketClient::Impl
 
   void ConnectGattOnLoop(const BluetoothLEPacketClientConfig& config,
                          const bdaddr_t& remoteAddress, uint64_t generation) {
-    if (!ParseUuid128(config.gattServiceUuid, &m_gattServiceUuid) ||
-        !ParseUuid128(config.gattControlCharacteristicUuid,
-                      &m_gattControlCharacteristicUuid) ||
-        !ParseUuid128(config.gattStatusCharacteristicUuid,
-                      &m_gattStatusCharacteristicUuid)) {
+    if (!m_gattUuids) {
       SetError("Bluetooth GATT UUIDs must use 128-bit UUID string form");
       return;
     }
@@ -684,6 +721,10 @@ class BluetoothLEPacketClient::Impl
       return false;
     }
 
+    // Fixed ATT CID ownership is exclusive. BlueZ may still own it after
+    // pairing; Device1.Disconnect releases the whole device, including other
+    // profiles. See wpinet/doc/bluetooth-le.adoc for the ownership and queueing
+    // tradeoffs of direct ATT versus BlueZ acquired descriptors.
     TraceSocket("GATT EBUSY: requesting BlueZ disconnect before retry");
     m_gattBlueZDisconnectAttempted = true;
     CloseSocket();
@@ -1004,21 +1045,22 @@ class BluetoothLEPacketClient::Impl
     FailConnection("Bluetooth GATT connection timed out");
   }
 
-  void CloseOnLoop(std::string_view reason) {
-    Trace("close requested on loop gen={} reason={}", m_connectGeneration,
-          reason);
+  // Release transport state without notifying the caller. Connect and failure
+  // paths publish their new state after this reset; destruction stays silent.
+  void ResetConnectionOnLoop() {
+    Trace("reset connection on loop gen={}", m_connectGeneration);
     ++m_connectGeneration;
     m_gattBlueZDisconnectPending = false;
     CloseSocket();
+    std::scoped_lock lock{m_statusMutex};
+    m_status.connecting = false;
+    m_status.connected = false;
+    m_status.transport = BluetoothPacketTransport::NONE;
+  }
 
-    if (!reason.empty()) {
-      UpdateStatus([&](auto& status) {
-        status.connecting = false;
-        status.connected = false;
-        status.transport = BluetoothPacketTransport::NONE;
-        status.status = reason;
-      });
-    }
+  void CloseOnLoop(std::string_view reason) {
+    ResetConnectionOnLoop();
+    UpdateStatus([&](auto& status) { status.status = reason; });
   }
 
   void CheckConnect() {
@@ -1094,15 +1136,12 @@ class BluetoothLEPacketClient::Impl
     uint64_t generation = m_connectGeneration;
     std::vector<uint8_t> packet(m_config.maxPacketSize);
     while (generation == m_connectGeneration && m_socket >= 0) {
-      // The analyzer mistakes std::weak_ptr::lock() in the poll callback for
-      // a mutex lock. The socket is also non-blocking.
-      // NOLINTNEXTLINE(clang-analyzer-unix.BlockInCriticalSection)
-      ssize_t received = ::recv(m_socket, packet.data(), packet.size(), 0);
+      ssize_t received = ReceivePacket(m_socket, packet);
       if (received > 0) {
         TraceTraffic(true, received);
         UpdateStatus([](auto& status) { ++status.packetsReceived; });
         // A status callback may disconnect or replace the connection.
-        if (generation != m_connectGeneration) {
+        if (generation != m_connectGeneration || m_shuttingDown) {
           return;
         }
         m_packetCallback({packet.data(), static_cast<size_t>(received)});
@@ -1142,7 +1181,7 @@ class BluetoothLEPacketClient::Impl
   }
 
   void FailConnection(std::string_view error) {
-    CloseOnLoop({});
+    ResetConnectionOnLoop();
     SetError(error);
   }
 
@@ -1208,8 +1247,8 @@ class BluetoothLEPacketClient::Impl
     AppendLe16(&request, 0x0001);
     AppendLe16(&request, 0xffff);
     AppendUuid16(&request, GATT_PRIMARY_SERVICE_UUID);
-    request.insert(request.end(), m_gattServiceUuid.begin(),
-                   m_gattServiceUuid.end());
+    request.insert(request.end(), m_gattUuids->service.begin(),
+                   m_gattUuids->service.end());
     m_gattState = GattDiscoveryState::WAIT_SERVICE_RESPONSE;
     SendGattPdu(request);
   }
@@ -1278,6 +1317,8 @@ class BluetoothLEPacketClient::Impl
       return;
     }
 
+    // A service can span several Read By Type replies. "Attribute Not Found"
+    // on the next page ends the search so we can inspect the handles collected.
     if (m_gattState == GattDiscoveryState::WAIT_CHARACTERISTIC_RESPONSE &&
         requestOpcode == ATT_OP_READ_BY_TYPE_REQUEST &&
         errorCode == ATT_ERROR_ATTRIBUTE_NOT_FOUND &&
@@ -1346,6 +1387,8 @@ class BluetoothLEPacketClient::Impl
       return;
     }
 
+    // Each characteristic entry contains a declaration handle (2 bytes),
+    // properties (1), a value handle (2), and a 16- or 128-bit UUID.
     size_t entryLength = pdu[1];
     if (entryLength < 7 || ((pdu.size() - 2) % entryLength) != 0) {
       FailConnection("Malformed Bluetooth GATT characteristic entry");
@@ -1373,11 +1416,9 @@ class BluetoothLEPacketClient::Impl
       }
 
       if (characteristic.hasUuid128) {
-        if (Uuid128Equals(characteristic.uuid128,
-                          m_gattControlCharacteristicUuid)) {
+        if (Uuid128Equals(characteristic.uuid128, m_gattUuids->control)) {
           m_gattControlValueHandle = characteristic.valueHandle;
-        } else if (Uuid128Equals(characteristic.uuid128,
-                                 m_gattStatusCharacteristicUuid)) {
+        } else if (Uuid128Equals(characteristic.uuid128, m_gattUuids->status)) {
           m_gattStatusDeclarationHandle = characteristic.declarationHandle;
           m_gattStatusValueHandle = characteristic.valueHandle;
         }
@@ -1408,6 +1449,8 @@ class BluetoothLEPacketClient::Impl
                 return a.declarationHandle < b.declarationHandle;
               });
 
+    // Descriptors follow their characteristic value and end before the next
+    // characteristic declaration or at the end of the service.
     uint16_t descriptorEndHandle = m_gattServiceEndHandle;
     for (const auto& characteristic : m_gattCharacteristics) {
       if (characteristic.declarationHandle > m_gattStatusDeclarationHandle) {
@@ -1437,6 +1480,8 @@ class BluetoothLEPacketClient::Impl
       return;
     }
 
+    // Each entry pairs a 2-byte handle with a UUID. Format 1 carries 16-bit
+    // UUIDs (including the CCCD), and format 2 carries 128-bit UUIDs.
     uint8_t format = pdu[1];
     size_t entryLength = format == 0x01 ? 4 : 18;
     if ((format != 0x01 && format != 0x02) ||
@@ -1517,7 +1562,7 @@ class BluetoothLEPacketClient::Impl
     uint64_t generation = m_connectGeneration;
     UpdateStatus([](auto& status) { ++status.packetsReceived; });
     // A status callback may disconnect or replace the connection.
-    if (generation != m_connectGeneration) {
+    if (generation != m_connectGeneration || m_shuttingDown) {
       return;
     }
     m_packetCallback(packet);
@@ -1570,10 +1615,7 @@ class BluetoothLEPacketClient::Impl
     std::vector<uint8_t> pdu(
         std::max<size_t>(m_gattMtu, m_config.maxPacketSize + 3));
     while (generation == m_connectGeneration && m_socket >= 0) {
-      // The analyzer mistakes std::weak_ptr::lock() in the poll callback for
-      // a mutex lock. The socket is also non-blocking.
-      // NOLINTNEXTLINE(clang-analyzer-unix.BlockInCriticalSection)
-      ssize_t received = ::recv(m_socket, pdu.data(), pdu.size(), 0);
+      ssize_t received = ReceivePacket(m_socket, pdu);
       if (received > 0) {
         HandleGattPdu({pdu.data(), static_cast<size_t>(received)});
         continue;
@@ -1608,7 +1650,8 @@ class BluetoothLEPacketClient::Impl
     wpi::util::scope_exit releaseSlot{[&] { ReleaseSendSlot(generation); }};
     {
       std::scoped_lock lock{m_statusMutex};
-      if (generation != m_sendGeneration || !m_status.connected) {
+      if (generation != m_sendGeneration ||
+          m_activeRequest != m_requestGeneration || !m_status.connected) {
         return false;
       }
     }
@@ -1639,9 +1682,17 @@ class BluetoothLEPacketClient::Impl
 
   bool SendPdu(std::span<const uint8_t> pdu, BluetoothPacketSendMode mode) {
     ssize_t sent;
-    do {
-      sent = ::send(m_socket, pdu.data(), pdu.size(), MSG_NOSIGNAL);
-    } while (sent < 0 && errno == EINTR);
+    {
+      // Serialize the nonblocking write with acceptance of a replacement.
+      // This also covers a pending packet retried on a writable event.
+      std::scoped_lock lock{m_statusMutex};
+      if (m_activeRequest != m_requestGeneration) {
+        return false;
+      }
+      do {
+        sent = ::send(m_socket, pdu.data(), pdu.size(), MSG_NOSIGNAL);
+      } while (sent < 0 && errno == EINTR);
+    }
     if (sent == static_cast<ssize_t>(pdu.size())) {
       TraceTraffic(false, pdu.size());
       UpdateStatus([](auto& status) { ++status.packetsSent; });
@@ -1700,6 +1751,16 @@ class BluetoothLEPacketClient::Impl
     return generation == m_connectGeneration;
   }
 
+  void SetRequestError(std::string_view error) {
+    Trace("request rejected: {}", error);
+    UpdateStatus([&](auto& status) {
+      status.error = error;
+      if (!status.connecting && !status.connected) {
+        status.status = error;
+      }
+    });
+  }
+
   void SetError(std::string_view error) {
     Trace("error: {}", error);
     UpdateStatus([&](auto& status) {
@@ -1716,7 +1777,8 @@ class BluetoothLEPacketClient::Impl
     if (m_statusCallback) {
       m_exec->Send([weakSelf = weak_from_this(), snapshot, sequence] {
         auto self = weakSelf.lock();
-        if (!self || sequence <= self->m_publishedStatusSequence) {
+        if (!self || self->m_shuttingDown ||
+            sequence <= self->m_publishedStatusSequence) {
           return;
         }
         // Updates can enqueue out of order after releasing m_statusMutex.
@@ -1758,9 +1820,19 @@ class BluetoothLEPacketClient::Impl
   PacketCallback m_packetCallback;
   StatusCallback m_statusCallback;
   std::shared_ptr<UvExecFunc> m_exec;
+  // The newest connect/disconnect request wins, even if a loop-thread caller
+  // runs it before an older request reaches the front of the async queue.
+  std::atomic<uint64_t> m_requestGeneration{0};
 
+  std::atomic_bool m_shuttingDown{false};
   mutable std::mutex m_statusMutex;
+  // Sends are admitted only while the socket belongs to the newest request.
+  uint64_t m_activeRequest = 0;
+  // Reserve the send slot before dispatch to the loop. If the socket blocks,
+  // a queued packet keeps that slot until the writable callback retries it.
   bool m_sendPending = false;
+  // Closing a socket invalidates its sends, including during L2CAP fallback
+  // when the replacement socket still belongs to the same connect request.
   uint64_t m_sendGeneration = 0;
   BluetoothLEPacketConnectionStatus m_status;
   uint64_t m_statusSequence = 0;
@@ -1776,11 +1848,11 @@ class BluetoothLEPacketClient::Impl
   bool m_gattBlueZDisconnectPending = false;
   bool m_gattBlueZDisconnectAttempted = false;
   bool m_gattSocketRetryAttempted = false;
+  // A retry may finish after disconnect. Its captured generation must still
+  // match before the loop opens another socket.
   uint64_t m_connectGeneration = 0;
 
-  std::array<uint8_t, 16> m_gattServiceUuid{};
-  std::array<uint8_t, 16> m_gattControlCharacteristicUuid{};
-  std::array<uint8_t, 16> m_gattStatusCharacteristicUuid{};
+  std::optional<GattUuids> m_gattUuids;
   GattDiscoveryState m_gattState = GattDiscoveryState::IDLE;
   uint16_t m_gattRequestedMtu = DEFAULT_ATT_MTU;
   uint16_t m_gattMtu = DEFAULT_ATT_MTU;
@@ -1812,7 +1884,7 @@ BluetoothLEPacketClient::BluetoothLEPacketClient(std::shared_ptr<Impl> impl)
 
 BluetoothLEPacketClient::~BluetoothLEPacketClient() {
   if (m_impl) {
-    m_impl->Disconnect({});
+    m_impl->Shutdown();
   }
 }
 
