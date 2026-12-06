@@ -9,9 +9,7 @@
 
 #include <cerrno>
 #include <chrono>
-#include <cinttypes>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <string>
@@ -21,6 +19,7 @@
 #include "wpi/net/uv/Loop.hpp"
 #include "wpi/net/uv/Poll.hpp"
 #include "wpi/net/uv/Timer.hpp"
+#include "wpi/util/print.hpp"
 
 // Inject GATT connect errors and redirect subsequent Bluetooth connects to
 // refused loopback TCP sockets. Exercise real client retries without a radio.
@@ -190,9 +189,9 @@ int main(int argc, char** argv) {
   timer->Start(wpi::net::uv::Timer::Time{2000});
   loop->Run();
   auto status = client->GetStatus();
-  std::printf("attempts=%d deadline=%d connecting=%d connected=%d error=%s\n",
-              attempts, deadline, status.connecting, status.connected,
-              status.error.c_str());
+  wpi::util::println(
+      "attempts={} deadline={:d} connecting={:d} connected={:d} error={}",
+      attempts, deadline, status.connecting, status.connected, status.error);
   bool passed =
       !status.connecting && !status.connected && staleSafe && !connectedSeen;
   if (mode == "cancel") {
@@ -216,11 +215,11 @@ int main(int argc, char** argv) {
       passed &= retryMs >= 200 && retryMs < 1800;
     }
   }
-  std::printf("mode=%s gatt_attempts=%d retry_ms=%" PRId64
-              " retry_seen=%d stale_safe=%d "
-              "passed=%d\n",
-              mode.c_str(), gattAttempts, retryMs, retrySeen, staleSafe,
-              passed);
+  wpi::util::println(
+      "mode={} gatt_attempts={} retry_ms={} "
+      "retry_seen={:d} stale_safe={:d} "
+      "passed={:d}",
+      mode, gattAttempts, retryMs, retrySeen, staleSafe, passed);
   oldPoll.reset();
   client.reset();
   loop->Run(wpi::net::uv::Loop::Mode::NO_WAIT);

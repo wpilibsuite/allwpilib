@@ -14,8 +14,9 @@
 
 namespace wpi::net::detail {
 
-// WinRT exposes completion of individual writes, but no writable event.
-// Keep one write in flight and reserve at most one command behind a control.
+// WinRT signals completion of each GATT write. Start the next write from that
+// callback to keep one write in flight. A QUEUED command occupies the single
+// command slot until completion, even after it moves from pending to in flight.
 class BluetoothGattWriteQueue {
  public:
   enum class Result { START, QUEUED, FULL };

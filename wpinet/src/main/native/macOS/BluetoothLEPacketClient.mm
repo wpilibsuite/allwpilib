@@ -104,6 +104,8 @@ namespace {
 
 char MAC_BLUETOOTH_QUEUE_KEY;
 
+// The CoreBluetooth delegate runs on a serial dispatch queue. The bridge
+// passes its events to the C++ client, which delivers callbacks on the uv loop.
 struct MacBluetoothLEPacketClientBridge {
   void* context = nullptr;
   uint64_t generation = 0;
@@ -533,6 +535,8 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
 }
 
 - (void)invalidate {
+  // The C++ client is being destroyed. Clear its borrowed context before
+  // returning, running inline if teardown is already on the delegate queue.
   dispatch_block_t block = ^{
     [_central stopScan];
     [self cancelActivePeripheral];
@@ -810,6 +814,9 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
   }
 
   if (characteristic.isNotifying && _bridge) {
+    // CoreBluetooth exposes the write-without-response payload limit. Use it
+    // to check the requested notification capacity since both use the same
+    // three-byte ATT header.
     NSUInteger payloadMtu = [peripheral
         maximumWriteValueLengthForType:CBCharacteristicWriteWithoutResponse];
     if (payloadMtu < _minReceivePacketSize) {
@@ -991,6 +998,8 @@ bool BluetoothLEPacketClient::Impl::Send(std::span<const uint8_t> packet,
         return false;
       }
       if (mode == BluetoothPacketSendMode::QUEUED) {
+        // Reserve before dispatch so later sends cannot pass this command
+        // while CoreBluetooth waits for write capacity.
         m_queuedPacket = true;
       }
     }

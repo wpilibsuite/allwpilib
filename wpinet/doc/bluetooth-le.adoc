@@ -1,12 +1,36 @@
 = Linux Bluetooth LE packet transport
 
-`BluetoothLEPacketClient` is intended for realtime control: periodic values
-that are superseded by later values, plus occasional queued control commands.
-Its Linux implementation currently uses a nonblocking L2CAP packet socket,
-with direct ATT on fixed CID 4 as the GATT fallback. It implements MTU exchange,
-service/characteristic/CCCD discovery, notification subscription, and write
-commands for the configured control/status characteristics. It is a narrow
-packet transport, not a general GATT client.
+`BluetoothLEPacketClient` carries periodic control values and occasional queued
+commands. On Linux, both transports use a nonblocking packet socket. With
+`preferL2CAP` enabled, the client first connects to the L2CAP service
+identified by the configured protocol/service multiplexer (PSM). Once that
+socket connects, each write or read carries one application packet.
+
+== Following a GATT connection
+
+If L2CAP setup fails, or if `preferL2CAP` is false, the client uses the
+Bluetooth Attribute Protocol (ATT) on fixed channel 4. After opening the
+socket, the client uses it to set up the packet service.
+
+. Exchange the maximum transmission unit (MTU). A write or notification uses
+  three bytes for its opcode and handle, leaving `MTU - 3` for a packet.
+  Setup fails if this leaves less than `minReceivePacketSize`.
+. Find the configured service UUID, then search its handle range for the
+  control and status characteristics. Their UUIDs identify their roles. Their
+  handles are the addresses used in subsequent ATT packets.
+. Find the status characteristic's Client Characteristic Configuration
+  Descriptor (CCCD) and write it to enable notifications. Once the peripheral
+  confirms that write, the client reports `connected`.
+
+From then on, `Send()` writes to the control characteristic without requesting
+a reply. Notifications on the status characteristic supply the packet callback.
+
+Set `WPI_BLUETOOTH_DEBUG=1` before creating the client to trace this sequence
+on standard error. Follow `gen` to track one connection attempt across L2CAP
+fallback and GATT retries. The `ATT request` and `ATT response` lines identify
+the discovery step. After setup, `would_block` counts writes that encountered
+backpressure on the current socket and `pending_bytes` shows the size of the
+packet waiting for a writable event.
 
 == Direct ATT ownership
 

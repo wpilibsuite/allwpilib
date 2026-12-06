@@ -12,11 +12,33 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "BluetoothAddress.hpp"
 #include "BluetoothGattWriteQueue.hpp"
 #include "wpi/net/uv/Loop.hpp"
 #include "wpi/net/uv/Timer.hpp"
 
 using namespace wpi::net;
+
+TEST_CASE("Bluetooth connections require six colon-separated octets",
+          "[bluetooth]") {
+  CHECK(detail::ParseBluetoothAddress("01:23:45:67:89:aB") ==
+        0x0123456789abULL);
+  CHECK(detail::ParseBluetoothAddress("00:00:00:00:00:00") == 0);
+  CHECK_FALSE(detail::ParseBluetoothAddress("0123456789ab"));
+  CHECK_FALSE(detail::ParseBluetoothAddress("012:3:45:67:89:ab"));
+  CHECK_FALSE(detail::ParseBluetoothAddress("01:23:45:67:89:ag"));
+}
+
+TEST_CASE("Bluetooth discovery extracts addresses from Windows device IDs",
+          "[bluetooth]") {
+  CHECK(detail::ExtractBluetoothAddress("id#0123456789ab") ==
+        "01:23:45:67:89:AB");
+  CHECK(detail::ExtractBluetoothAddress("0123456789ab#fe:dc:ba:98:76:54") ==
+        "FE:DC:BA:98:76:54");
+  CHECK(detail::ExtractBluetoothAddress("0123456789abc#000000000001#") ==
+        "00:00:00:00:00:01");
+  CHECK(detail::ExtractBluetoothAddress("id#0123456789abc").empty());
+}
 
 TEST_CASE("Bluetooth GATT writes stay bounded until completion",
           "[bluetooth]") {
