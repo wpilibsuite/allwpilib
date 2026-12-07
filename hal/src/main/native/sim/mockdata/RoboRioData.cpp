@@ -53,10 +53,10 @@ void RoboRioData::GetSerialNumber(struct WPI_String* serialNumber) {
 }
 
 void RoboRioData::SetSerialNumber(std::string_view serialNumber) {
-  // Limit serial number to 8 characters internally- serialnum environment
-  // variable is always 8 characters
-  if (serialNumber.size() > 8) {
-    serialNumber = serialNumber.substr(0, 8);
+  // Limit serial number to 16 characters internally
+  // Raspberry Pi serial number should be 16 characters
+  if (serialNumber.size() > 16) {
+    serialNumber = serialNumber.substr(0, 16);
   }
   std::scoped_lock lock(m_serialNumberMutex);
   m_serialNumber = std::string(serialNumber);

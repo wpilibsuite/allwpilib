@@ -13,7 +13,7 @@ import org.wpilib.util.UsageReporting;
 /**
  * Analog channel class.
  *
- * <p>Each analog channel is read from hardware as a 12-bit number representing 0V to 3.3V.
+ * <p>Reads the voltage on an analog input channel.
  *
  * <p>For more information, see the WPILib <a
  * href="https://docs.wpilib.org/en/latest/docs/software/hardware-apis/sensors/analog-inputs-software.html">Analog
@@ -42,17 +42,6 @@ public class AnalogInput implements TelemetryLoggable, AutoCloseable {
     AnalogInputJNI.freeAnalogInputPort(m_port);
     m_port = 0;
     m_channel = 0;
-  }
-
-  /**
-   * Get a sample straight from this channel. The sample is a 12-bit value representing the 0V to
-   * 3.3V range of the A/D converter. The units are in A/D converter codes. Use GetVoltage() to get
-   * the analog value in calibrated units.
-   *
-   * @return A sample straight from this channel.
-   */
-  public int getValue() {
-    return AnalogInputJNI.getAnalogValue(m_port);
   }
 
   /**
