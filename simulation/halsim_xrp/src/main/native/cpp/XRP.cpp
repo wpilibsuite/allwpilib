@@ -248,9 +248,10 @@ uint16_t XRP::SetupRenameDeviceBuffer(wpi::net::raw_uv_ostream& buf,
   return seq;
 }
 
-uint16_t XRP::SetupIdentifyBuffer(wpi::net::raw_uv_ostream& buf) {
+uint16_t XRP::SetupDeviceCommandBuffer(wpi::net::raw_uv_ostream& buf,
+                                       uint16_t fieldMask) {
   uint16_t seq = m_xrp_bound_seq;
-  SetupSendHeader(buf, CONTROL_IDENTIFY);
+  SetupSendHeader(buf, fieldMask);
   m_xrp_bound_seq++;
   return seq;
 }

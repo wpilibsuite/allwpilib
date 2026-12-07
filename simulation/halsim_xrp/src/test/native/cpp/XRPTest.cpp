@@ -110,12 +110,12 @@ std::vector<uint8_t> MakeStatus(uint16_t seq, uint16_t mask,
 }
 
 std::vector<uint8_t> MakeControl(XRP& xrp, std::string_view name = {},
-                                 bool identify = false) {
+                                 uint16_t command = 0) {
   wpi::util::SmallVector<wpi::net::uv::Buffer, 4> buffers;
   {
     wpi::net::raw_uv_ostream stream{buffers, 512};
-    if (identify) {
-      xrp.SetupIdentifyBuffer(stream);
+    if (command) {
+      xrp.SetupDeviceCommandBuffer(stream, command);
     } else if (name.empty()) {
       xrp.SetupXRPSendBuffer(stream);
     } else {
@@ -285,17 +285,21 @@ TEST_CASE_METHOD(HALSimulationTest,
 TEST_CASE_METHOD(HALSimulationTest,
                  "XRP identify uses an isolated sequenced command", "[xrp]") {
   XRP xrp;
-  CHECK(MakeControl(xrp, {}, true) == std::vector<uint8_t>{0, 0, 0, 0x40, 0});
+  CHECK(MakeControl(xrp, {}, CONTROL_IDENTIFY) ==
+        std::vector<uint8_t>{0, 0, 0, 0x40, 0});
   HALSIM_SetDriverStationEnabled(true);
   SetSimOutput("XRPMotor:motorL", "throttle", 0.5);
   auto control = MakeControl(xrp);
-  CHECK(MakeControl(xrp, {}, true) == std::vector<uint8_t>{0, 2, 1, 0x40, 0});
+  CHECK(MakeControl(xrp, {}, CONTROL_IDENTIFY) ==
+        std::vector<uint8_t>{0, 2, 1, 0x40, 0});
   auto next = MakeControl(xrp);
   REQUIRE(next.size() == control.size());
   CHECK(next[1] == 3);
   CHECK(std::equal(next.begin() + 2, next.end(), control.begin() + 2));
   CHECK(MakeControl(xrp, "XRP") ==
         std::vector<uint8_t>{0, 4, 1, 0x80, 0, 3, 'X', 'R', 'P'});
+  CHECK(MakeControl(xrp, {}, CONTROL_UNPAIR) ==
+        std::vector<uint8_t>{0, 5, 1, 0x20, 0});
 }
 
 TEST_CASE_METHOD(HALSimulationTest,

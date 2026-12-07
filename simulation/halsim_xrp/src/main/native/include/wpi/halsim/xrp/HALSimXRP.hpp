@@ -69,6 +69,14 @@ class HALSimXRP : public std::enable_shared_from_this<HALSimXRP> {
    *         Resolves false on rejection, timeout, disconnect, or send failure.
    */
   std::future<bool> Identify();
+  /**
+   * Releases the bond only if the specified XRP is still connected.
+   * @param address connection target confirmed in the GUI.
+   * @param type address type of the confirmed connection.
+   * @return Future resolving true when the XRP acknowledges bond removal.
+   */
+  std::future<bool> UnpairBluetoothDevice(std::string_view address,
+                                          XRPBluetoothAddressType type);
   XRPConnectionStatus GetConnectionStatus() const;
 
   /**
@@ -120,8 +128,10 @@ class HALSimXRP : public std::enable_shared_from_this<HALSimXRP> {
   void UpdateLatencyFromXRP(std::span<const uint8_t> packet);
   void UpdateCommandAckFromXRP(std::span<const uint8_t> packet);
   void SendStateToXRP();
-  std::future<bool> QueueDeviceCommand(uint16_t fieldMask,
-                                       std::string_view deviceName = {});
+  std::future<bool> QueueDeviceCommand(
+      uint16_t fieldMask, std::string_view deviceName = {},
+      std::string_view expectedAddress = {},
+      XRPBluetoothAddressType expectedType = XRPBluetoothAddressType::RANDOM);
   void SendDeviceCommandOnLoop(uint16_t fieldMask, std::string_view deviceName,
                                std::shared_ptr<std::promise<bool>> result);
   void CheckPendingCommandTimeout();
