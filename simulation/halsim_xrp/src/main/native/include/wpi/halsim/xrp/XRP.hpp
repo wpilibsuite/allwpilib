@@ -37,13 +37,14 @@ constexpr uint16_t CONTROL_SERVO_5 = 1u << 5;
 constexpr uint16_t CONTROL_SERVO_6 = 1u << 6;
 constexpr uint16_t CONTROL_SERVO_7 = 1u << 7;
 constexpr uint16_t CONTROL_DIO = 1u << 8;
+constexpr uint16_t CONTROL_UNPAIR = 1u << 13;
 constexpr uint16_t CONTROL_IDENTIFY = 1u << 14;
 constexpr uint16_t CONTROL_DEVICE_NAME = 1u << 15;
 constexpr uint8_t CONTROL_DEVICE_NAME_MAX_LENGTH = 26;
 constexpr uint16_t CONTROL_ALL_FIELDS =
     CONTROL_MOTOR_0 | CONTROL_MOTOR_1 | CONTROL_MOTOR_2 | CONTROL_MOTOR_3 |
     CONTROL_SERVO_4 | CONTROL_SERVO_5 | CONTROL_SERVO_6 | CONTROL_SERVO_7 |
-    CONTROL_DIO | CONTROL_IDENTIFY | CONTROL_DEVICE_NAME;
+    CONTROL_DIO | CONTROL_UNPAIR | CONTROL_IDENTIFY | CONTROL_DEVICE_NAME;
 
 constexpr uint16_t STATUS_ENCODER_0 = 1u << 0;
 constexpr uint16_t STATUS_ENCODER_1 = 1u << 1;
@@ -166,12 +167,14 @@ class XRP {
   void ResetStatusPacketSequence();
 
   /**
-   * Encodes a request to flash the onboard LED for five seconds.
+   * Encodes a payload-free device command.
    *
-   * @param buf output stream for the identify command.
+   * @param buf output stream for the command.
+   * @param fieldMask CONTROL_IDENTIFY or CONTROL_UNPAIR.
    * @return Control sequence number used for the command acknowledgement.
    */
-  uint16_t SetupIdentifyBuffer(wpi::net::raw_uv_ostream& buf);
+  uint16_t SetupDeviceCommandBuffer(wpi::net::raw_uv_ostream& buf,
+                                    uint16_t fieldMask);
 
   /**
    * Gets a snapshot of the latest XRP control and status data.
