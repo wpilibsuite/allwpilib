@@ -7,13 +7,18 @@ Python type and its wire message::
     from wpimath.protobuf import Pose2dProto
 
     topic = ntcore.get_protobuf_topic(inst, "/pose", Pose2dProto)
-    topic.publish().set(Pose2d(1.0, 2.0, Rotation2d(0.5)))
+    pub = topic.publish()
+    pub.set(Pose2d(1.0, 2.0, Rotation2d(0.5)))
 
 A generated message class can be passed in place of a serializer, in which case the values
 are the messages themselves::
 
     topic = ntcore.get_protobuf_topic(inst, "/scheduler", ProtobufScheduler)
-    topic.publish().set(ProtobufScheduler(last_time_ms=1.5))
+    pub = topic.publish()
+    pub.set(ProtobufScheduler(last_time_ms=1.5))
+
+Keep a reference to the publisher. When it is destroyed, the topic is unpublished and its
+value is cleared.
 
 Publishing registers the schemas for the message's .proto file and everything it imports.
 """
