@@ -192,8 +192,7 @@ std::optional<std::map<int, wpi::math::Pose3d>> Field::GetClusterTagPoses(
   }
   std::map<int, wpi::math::Pose3d> tagPoses;
   for (const auto& tag : cluster->tags) {
-    tagPoses.insert_or_assign(
-        tag.ID, (cluster->pose + tag.GetTransform()).RelativeTo(m_origin));
+    tagPoses.insert_or_assign(tag.ID, tag.pose.RelativeTo(m_origin));
   }
   return tagPoses;
 }
@@ -206,7 +205,7 @@ std::optional<std::map<int, wpi::math::Pose3d>> Field::GetClusterTagOffsets(
   }
   std::map<int, wpi::math::Pose3d> tagOffsets;
   for (const auto& tag : cluster->tags) {
-    tagOffsets.insert_or_assign(tag.ID, tag.pose);
+    tagOffsets.insert_or_assign(tag.ID, tag.pose.RelativeTo(cluster->pose));
   }
   return tagOffsets;
 }

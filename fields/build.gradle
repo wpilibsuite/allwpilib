@@ -125,6 +125,7 @@ model {
                                 'FieldTag.cpp',
                                 'FieldImage.cpp',
                                 'Field.cpp',
+                                'FieldCluster.cpp',
                                 '*.json.cpp',
                                 'proto/*.cpp',
                                 'struct/*.cpp',
