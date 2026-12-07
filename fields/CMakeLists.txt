@@ -34,6 +34,7 @@ add_library(
     src/main/native/cpp/FieldTag.cpp
     src/main/native/cpp/FieldImage.cpp
     src/main/native/cpp/Field.cpp
+    src/main/native/cpp/FieldCluster.cpp
 )
 set_target_properties(fields PROPERTIES DEBUG_POSTFIX "d")
 
