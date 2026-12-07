@@ -4,11 +4,9 @@
 
 package org.wpilib.fields;
 
-import java.util.List;
-
-import org.wpilib.math.geometry.Pose3d;
-
 import io.avaje.jsonb.Json;
+import java.util.List;
+import org.wpilib.math.geometry.Pose3d;
 
 /** Represents a field tag cluster's metadata. */
 @Json

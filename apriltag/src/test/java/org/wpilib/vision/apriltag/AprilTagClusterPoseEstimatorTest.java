@@ -53,8 +53,7 @@ class AprilTagClusterPoseEstimatorTest {
     double[] corners = new double[8];
     for (int i = 0; i < 4; i++) {
       var p = tagPose.getTranslation().plus(offsets[i].rotateBy(tagPose.getRotation()));
-      var c =
-          p.rotateBy(kCameraToOrigin.getRotation()).plus(kCameraToOrigin.getTranslation());
+      var c = p.rotateBy(kCameraToOrigin.getRotation()).plus(kCameraToOrigin.getTranslation());
       corners[2 * i] = kConfig.fx * c.getX() / c.getZ() + kConfig.cx;
       corners[2 * i + 1] = kConfig.fy * c.getY() / c.getZ() + kConfig.cy;
     }
@@ -71,7 +70,9 @@ class AprilTagClusterPoseEstimatorTest {
     var tagPoses =
         Map.of(
             1, new Pose3d(0, 0, 0, new Rotation3d(0, Math.PI / 2, 0)),
-            2, new Pose3d(0.5, 0.2, 0.1, new Rotation3d(0, Math.toRadians(80), Math.toRadians(10))));
+            2,
+                new Pose3d(
+                    0.5, 0.2, 0.1, new Rotation3d(0, Math.toRadians(80), Math.toRadians(10))));
 
     int[] ids = {1, 2, 7};
     double[][] corners = {

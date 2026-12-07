@@ -6,6 +6,7 @@
 
 #include <array>
 #include <limits>
+#include <map>
 #include <stdexcept>
 #include <vector>
 
@@ -100,9 +101,9 @@ AprilTagPoseEstimate AprilTagClusterPoseEstimator::Estimate(
     return FailedEstimate();
   }
 
-  cv::Matx33d cameraMatrix{config.fx, 0, config.cx,  //
-                           0, config.fy, config.cy,  //
-                           0, 0, 1};
+  cv::Matx33d cameraMatrix{config.fx, 0,         config.cx,  //
+                           0,         config.fy, config.cy,  //
+                           0,         0,         1};
   std::vector<cv::Mat> rvecs;
   std::vector<cv::Mat> tvecs;
   cv::Mat reprojectionError;

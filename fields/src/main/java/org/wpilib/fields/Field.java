@@ -172,7 +172,18 @@ public final class Field implements ProtobufSerializable {
       String program,
       List<FieldTag> tags,
       List<FieldCluster> clusters) {
-    this(name, season, game, fieldImage, fieldLength, fieldWidth, program, null, tags, null, clusters);
+    this(
+        name,
+        season,
+        game,
+        fieldImage,
+        fieldLength,
+        fieldWidth,
+        program,
+        null,
+        tags,
+        null,
+        clusters);
   }
 
   Field(
