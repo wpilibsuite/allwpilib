@@ -170,7 +170,18 @@ public final class Field {
       String program,
       List<FieldTag> tags,
       List<FieldCluster> clusters) {
-    this(name, season, game, fieldImage, fieldLength, fieldWidth, program, null, tags, null, clusters);
+    this(
+        name,
+        season,
+        game,
+        fieldImage,
+        fieldLength,
+        fieldWidth,
+        program,
+        null,
+        tags,
+        null,
+        clusters);
   }
 
   Field(

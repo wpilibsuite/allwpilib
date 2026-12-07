@@ -41,8 +41,8 @@ std::array<double, 8> ProjectCorners(const wpi::math::Pose3d& tagPose) {
   std::array<double, 8> corners;
   for (int i = 0; i < 4; ++i) {
     auto p = tagPose.Translation() + offsets[i].RotateBy(tagPose.Rotation());
-    auto c = p.RotateBy(kCameraToOrigin.Rotation()) +
-             kCameraToOrigin.Translation();
+    auto c =
+        p.RotateBy(kCameraToOrigin.Rotation()) + kCameraToOrigin.Translation();
     corners[2 * i] = kConfig.fx * c.X().value() / c.Z().value() + kConfig.cx;
     corners[2 * i + 1] =
         kConfig.fy * c.Y().value() / c.Z().value() + kConfig.cy;

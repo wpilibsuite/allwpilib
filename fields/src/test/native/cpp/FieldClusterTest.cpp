@@ -2,13 +2,14 @@
 // Open Source Software; you can modify and/or share it under the terms of
 // the WPILib BSD license file in the root directory of this project.
 
+#include "wpi/fields/FieldCluster.hpp"
+
 #include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "wpi/fields/Field.hpp"
-#include "wpi/fields/FieldCluster.hpp"
 #include "wpi/math/geometry/Pose3d.hpp"
 #include "wpi/util/json.hpp"
 
@@ -20,9 +21,9 @@ const FieldCluster kCluster{
     wpi::math::Pose3d{1_m, 2_m, 0.5_m,
                       wpi::math::Rotation3d{0_deg, 0_deg, 90_deg}},
     {FieldClusterTag{5, wpi::math::Pose3d{}},
-     FieldClusterTag{6, wpi::math::Pose3d{
-                            0_m, 0.3_m, 0_m,
-                            wpi::math::Rotation3d{0_deg, 0_deg, 10_deg}}}}};
+     FieldClusterTag{
+         6, wpi::math::Pose3d{0_m, 0.3_m, 0_m,
+                              wpi::math::Rotation3d{0_deg, 0_deg, 10_deg}}}}};
 
 Field MakeClusterField() {
   return Field{"2027 FRC Cluster Field",
