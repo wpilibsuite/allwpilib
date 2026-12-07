@@ -16,15 +16,21 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.math.geometry.Transform3d;
 
 class FieldClusterTest {
+  private static final Pose3d kClusterPose =
+      new Pose3d(1, 2, 0.5, new Rotation3d(0, 0, degreesToRadians(90)));
+
+  // Offset of tag 6 from the cluster's pose.
+  private static final Transform3d kTag6Offset =
+      new Transform3d(0, 0.3, 0, new Rotation3d(0, 0, degreesToRadians(10)));
+
+  // Tag poses are relative to the field.
   private static final FieldCluster kCluster =
       new FieldCluster(
-          new Pose3d(1, 2, 0.5, new Rotation3d(0, 0, degreesToRadians(90))),
-          List.of(
-              new FieldClusterTag(5, Pose3d.ZERO),
-              new FieldClusterTag(
-                  6, new Pose3d(0, 0.3, 0, new Rotation3d(0, 0, degreesToRadians(10))))));
+          kClusterPose,
+          List.of(new FieldTag(5, kClusterPose), new FieldTag(6, kClusterPose.plus(kTag6Offset))));
 
   private static Field makeClusterField() {
     return new Field(
@@ -45,8 +51,8 @@ class FieldClusterTest {
 
     var poses = field.getClusterTagPoses(6).orElseThrow();
     assertEquals(2, poses.size());
-    assertEquals(kCluster.getPose(), poses.get(5));
-    assertEquals(kCluster.getPose().plus(kCluster.getTags().get(1).getTransform()), poses.get(6));
+    assertEquals(kCluster.getTags().get(0).getPose(), poses.get(5));
+    assertEquals(kCluster.getTags().get(1).getPose(), poses.get(6));
 
     assertTrue(field.getClusterTagPoses(99).isEmpty());
   }
@@ -57,7 +63,8 @@ class FieldClusterTest {
     field.setOrigin(Field.OriginPosition.BLUE_ALLIANCE_WALL_RIGHT_SIDE);
 
     var poses = field.getClusterTagPoses(5).orElseThrow();
-    assertEquals(kCluster.getPose().relativeTo(field.getOrigin()), poses.get(5));
+    assertEquals(kCluster.getTags().get(0).getPose().relativeTo(field.getOrigin()), poses.get(5));
+    assertEquals(kCluster.getTags().get(1).getPose().relativeTo(field.getOrigin()), poses.get(6));
   }
 
   @Test
@@ -66,8 +73,9 @@ class FieldClusterTest {
     field.setOrigin(Field.OriginPosition.RED_ALLIANCE_WALL_RIGHT_SIDE);
 
     var offsets = field.getClusterTagOffsets(5).orElseThrow();
+    // Offsets are relative to the cluster's pose and independent of the origin.
     assertEquals(Pose3d.ZERO, offsets.get(5));
-    assertEquals(kCluster.getTags().get(1).getPose(), offsets.get(6));
+    assertEquals(Pose3d.ZERO.plus(kTag6Offset), offsets.get(6));
 
     assertTrue(field.getClusterTagOffsets(99).isEmpty());
   }
