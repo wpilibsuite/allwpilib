@@ -5,6 +5,7 @@ def __generate_wpimath_impl(ctx):
     output_dir = ctx.actions.declare_directory("_gendir")
 
     # separate output directory so that generated python files can live in the
+    # Python source tree, apart from the C++/Java outputs in _gendir
     python_output_dir = ctx.actions.declare_directory("_pygendir")
 
     protoc = ctx.toolchains["@protobuf//bazel/private:proto_toolchain_type"].proto.proto_compiler

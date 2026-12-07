@@ -1,3 +1,4 @@
+import pytest
 from google.protobuf import descriptor_pb2, descriptor_pool, message_factory
 
 import ntcore
@@ -169,3 +170,35 @@ def test_serializer_rejected_values_are_dropped(nt: ntcore.NetworkTableInstance)
 
     assert sub.get() == ("good", 2)
     assert [v.value for v in sub.read_queue()] == [("good", 2)]
+
+
+# "str" as a string so it isn't registered: built-in types can't take a WPIProto attribute
+class LookupProto(ProtobufDescriptor["str", Outer]):
+    """Unpacks by dict lookup, so an unknown x raises KeyError rather than ValueError."""
+
+    message_type = Outer
+    _NAMES = {1: "one"}
+
+    @classmethod
+    def pack(cls, msg, value):
+        msg.inner.x = next(k for k, v in cls._NAMES.items() if v == value)
+
+    @classmethod
+    def unpack(cls, msg):
+        return cls._NAMES[msg.inner.x]
+
+
+def test_any_unpack_error_returns_default(nt: ntcore.NetworkTableInstance):
+    topic = ntproto.get_protobuf_topic(nt, "lookup", LookupProto)
+    raw_pub = nt.get_raw_topic("lookup").publish(topic.get_type_string())
+    sub = topic.subscribe("default")
+
+    raw_pub.set(Outer(inner={"x": 2}).SerializeToString())
+
+    assert sub.get() == "default"
+    assert sub.read_queue() == []
+
+
+def test_non_serializer_is_rejected_with_type_error(nt: ntcore.NetworkTableInstance):
+    with pytest.raises(TypeError, match="ProtobufDescriptor"):
+        ntproto.get_protobuf_topic(nt, "bad", int)  # type: ignore[arg-type]

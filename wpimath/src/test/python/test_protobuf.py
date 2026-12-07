@@ -37,6 +37,7 @@ from wpimath.protobuf import (
     Rectangle2dProto,
     Rotation2dProto,
     Rotation3dProto,
+    SimpleMotorFeedforwardMetersProto,
     SimpleMotorFeedforwardProto,
     SwerveDriveKinematicsProto,
     SwerveModuleAccelerationProto,
@@ -155,6 +156,9 @@ def _values():
             1.0, 2.0, 3.0, 4.0
         ),
         SimpleMotorFeedforwardProto: lambda: wpimath.SimpleMotorFeedforward(
+            1.0, 2.0, 3.0
+        ),
+        SimpleMotorFeedforwardMetersProto: lambda: wpimath.SimpleMotorFeedforwardMeters(
             1.0, 2.0, 3.0
         ),
         DifferentialDriveFeedforwardProto: lambda: wpimath.DifferentialDriveFeedforward(
@@ -339,6 +343,31 @@ def test_serializers_are_registered_for_their_value_types():
     # unions register every member
     assert get_serializer(wpimath.SwerveDrive4Kinematics) is SwerveDriveKinematicsProto
     assert get_serializer(wpimath.LinearSystem_3_2_1) is LinearSystemProto
+    # both SimpleMotorFeedforward instantiations, each unpacking to its own class
+    assert get_serializer(wpimath.SimpleMotorFeedforward) is SimpleMotorFeedforwardProto
+    assert (
+        get_serializer(wpimath.SimpleMotorFeedforwardMeters)
+        is SimpleMotorFeedforwardMetersProto
+    )
+
+
+def test_simple_motor_feedforward_meters_unpacks_to_meters():
+    value = wpimath.SimpleMotorFeedforwardMeters(1.0, 2.0, 3.0)
+    data = SimpleMotorFeedforwardMetersProto.serialize(value)
+    # same wire message as the dimensionless variant
+    assert data == SimpleMotorFeedforwardProto.serialize(
+        wpimath.SimpleMotorFeedforward(1.0, 2.0, 3.0)
+    )
+    assert isinstance(
+        SimpleMotorFeedforwardMetersProto.deserialize(data),
+        wpimath.SimpleMotorFeedforwardMeters,
+    )
+
+
+def test_linear_system_pack_rejects_unsupported_types():
+    msg = protobuf.system_pb2.ProtobufLinearSystem()
+    with pytest.raises(TypeError, match="supported"):
+        LinearSystemProto.pack(msg, object())
 
 
 def test_bad_shapes_are_rejected():

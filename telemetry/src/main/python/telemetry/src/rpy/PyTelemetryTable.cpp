@@ -11,6 +11,7 @@
 
 #include <wpybuffer.h>
 
+#include "pybind11/gil_safe_call_once.h"
 #include "pybind11/stl.h"
 #include "wpi/telemetry/TelemetryBackend.hpp"
 #include "wpi/telemetry/TelemetryEntry.hpp"
@@ -32,10 +33,21 @@ bool IsWpiStructType(py::handle value) {
   return PyType_Check(value.ptr()) && py::hasattr(value, "WPIStruct");
 }
 
+// Returns the wpiutil.protobuf module, importing it once. This is hit on every
+// log of a sequence or plain object, so avoid repeating the import.
+py::module_& ProtobufModule() {
+  PYBIND11_CONSTINIT static py::gil_safe_call_once_and_store<py::module_>
+      storage;
+  return storage
+      .call_once_and_store_result(
+          [] { return py::module_::import("wpiutil.protobuf"); })
+      .get_stored();
+}
+
 // Returns the wpiutil.protobuf serializer for a value, if it has one.
 std::optional<py::object> GetProtobufSerializer(py::handle value) {
-  py::object serializer = py::module_::import("wpiutil.protobuf")
-                              .attr("get_serializer")(py::type::of(value));
+  py::object serializer =
+      ProtobufModule().attr("get_serializer")(py::type::of(value));
   if (serializer.is_none()) {
     return std::nullopt;
   }
@@ -227,8 +239,7 @@ void PyTelemetryTable::AddProtobufSchemas(
             std::span<const uint8_t>{
                 reinterpret_cast<const uint8_t*>(data.data()), data.size()});
       });
-  py::module_::import("wpiutil.protobuf")
-      .attr("for_each_descriptor")(messageType, exists, add);
+  ProtobufModule().attr("for_each_descriptor")(messageType, exists, add);
   entry.MarkSchemaPublished(typeString);
 }
 
@@ -240,9 +251,8 @@ void PyTelemetryTable::LogProtobuf(std::string_view name, py::handle value,
   }
 
   py::object messageType = serializer.attr("message_type");
-  auto typeString = py::module_::import("wpiutil.protobuf")
-                        .attr("get_type_string")(messageType)
-                        .cast<std::string>();
+  auto typeString =
+      ProtobufModule().attr("get_type_string")(messageType).cast<std::string>();
   py::bytes serialized = serializer.attr("serialize")(value);
   AddProtobufSchemas(entry, typeString, messageType);
 

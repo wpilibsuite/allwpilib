@@ -26,7 +26,7 @@ Publishing registers the schemas for the message's .proto file and everything it
 import dataclasses
 from typing import overload
 
-from google.protobuf.message import DecodeError, Message
+from google.protobuf.message import Message
 from wpiutil import protobuf as _proto
 from wpiutil.protobuf import ProtobufDescriptor
 
@@ -86,10 +86,12 @@ class ProtobufSubscriber[T, M: Message]:
 
     def _decode(self, data: bytes) -> T | None:
         # Malformed bytes and values the serializer rejects (wrong sizes, empty trajectories,
-        # ...) are both treated as "no valid value".
+        # ...) are both treated as "no valid value". Catch everything: a serializer's unpack
+        # can raise anything (KeyError, RuntimeError from a C++ constructor, ...) on data
+        # from a newer or misbehaving publisher, and that must not escape get().
         try:
             return self._serializer.deserialize(data)
-        except (DecodeError, ValueError):
+        except Exception:
             return None
 
     def get(self) -> T:
@@ -231,6 +233,5 @@ def get_protobuf_topic(
     :param serializer: a :class:`~wpiutil.protobuf.ProtobufDescriptor` serializer class, or a generated
         message class to publish the messages themselves
     """
-    if not issubclass(serializer, ProtobufDescriptor):
-        serializer = _proto.message_serializer(serializer)
+    serializer = _proto.as_serializer(serializer)
     return ProtobufTopic(inst, inst.get_raw_topic(name), serializer)

@@ -6,6 +6,7 @@ from .. import (
     DifferentialDriveWheelVoltages,
     ElevatorFeedforward,
     SimpleMotorFeedforward,
+    SimpleMotorFeedforwardMeters,
 )
 from ._generated import controller_pb2
 
@@ -14,6 +15,7 @@ __all__ = [
     "DifferentialDriveFeedforwardProto",
     "ElevatorFeedforwardProto",
     "SimpleMotorFeedforwardProto",
+    "SimpleMotorFeedforwardMetersProto",
     "DifferentialDriveWheelVoltagesProto",
 ]
 
@@ -68,6 +70,19 @@ class SimpleMotorFeedforwardProto(
     @classmethod
     def unpack(cls, msg):
         return SimpleMotorFeedforward(msg.ks, msg.kv, msg.ka)
+
+
+class SimpleMotorFeedforwardMetersProto(
+    SimpleMotorFeedforwardProto,
+    ProtobufDescriptor[
+        SimpleMotorFeedforwardMeters, controller_pb2.ProtobufSimpleMotorFeedforward
+    ],
+):
+    """Same message as :class:`SimpleMotorFeedforwardProto`; unpacks to the meters variant."""
+
+    @classmethod
+    def unpack(cls, msg):
+        return SimpleMotorFeedforwardMeters(msg.ks, msg.kv, msg.ka)
 
 
 class DifferentialDriveFeedforwardProto(

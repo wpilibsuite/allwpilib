@@ -14,5 +14,11 @@ class ProtobufSerializable(Protocol):
 
 
 def is_protobuf_serializable(cls: type) -> TypeGuard[type[ProtobufSerializable]]:
-    """Returns True if the given type has a protobuf serializer."""
+    """
+    Returns True if the given type has a registered ``WPIProto`` serializer.
+
+    Generated message classes have no ``WPIProto`` attribute, so this returns False for
+    them even though :func:`wpiutil.protobuf.get_serializer` still returns a serializer.
+    Use ``get_serializer(cls) is not None`` to check whether a type can be serialized at all.
+    """
     return hasattr(cls, ATTRIBUTE)

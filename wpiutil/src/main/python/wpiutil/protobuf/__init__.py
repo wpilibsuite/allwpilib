@@ -13,6 +13,7 @@ from .typing import ProtobufSerializable, is_protobuf_serializable
 
 from .serializer import (
     SCHEMA_TYPE,
+    as_serializer,
     for_each_descriptor,
     get_schema_name,
     get_serializer,
@@ -26,6 +27,7 @@ __all__ = [
     "ProtobufSerializable",
     "is_protobuf_serializable",
     "SCHEMA_TYPE",
+    "as_serializer",
     "for_each_descriptor",
     "get_schema_name",
     "get_serializer",

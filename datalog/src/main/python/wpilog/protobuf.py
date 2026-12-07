@@ -87,8 +87,7 @@ class ProtobufLogEntry[T, M: Message]:
         :param metadata: initial metadata for the entry
         :param timestamp: timestamp in nanoseconds; 0 means now
         """
-        if not issubclass(serializer, ProtobufDescriptor):
-            serializer = _proto.message_serializer(serializer)
+        serializer = _proto.as_serializer(serializer)
         self._serializer = serializer
         add_protobuf_schema(log, serializer.message_type, timestamp)
         self._entry = RawLogEntry(

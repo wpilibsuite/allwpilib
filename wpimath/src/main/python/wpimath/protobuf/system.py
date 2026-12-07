@@ -89,7 +89,14 @@ class LinearSystemProto(
     def pack(cls, msg, value):
         import numpy as np
 
-        states, inputs, outputs = _SIZES[type(value)]
+        # Walk the MRO so subclasses of a bound LinearSystem class work too.
+        size = next((_SIZES[t] for t in type(value).__mro__ if t in _SIZES), None)
+        if size is None:
+            raise TypeError(
+                f"{type(value).__name__} is not a supported LinearSystem; supported "
+                f"(states, inputs, outputs) sizes are {sorted(_LINEAR_SYSTEMS)}"
+            )
+        states, inputs, outputs = size
         msg.num_states = states
         msg.num_inputs = inputs
         msg.num_outputs = outputs

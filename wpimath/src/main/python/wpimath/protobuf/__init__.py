@@ -28,6 +28,7 @@ from .controller import (
     DifferentialDriveFeedforwardProto,
     DifferentialDriveWheelVoltagesProto,
     ElevatorFeedforwardProto,
+    SimpleMotorFeedforwardMetersProto,
     SimpleMotorFeedforwardProto,
 )
 from .geometry import (
@@ -86,6 +87,7 @@ __all__ = [
     "DifferentialDriveFeedforwardProto",
     "DifferentialDriveWheelVoltagesProto",
     "ElevatorFeedforwardProto",
+    "SimpleMotorFeedforwardMetersProto",
     "SimpleMotorFeedforwardProto",
     # geometry
     "Pose2dProto",

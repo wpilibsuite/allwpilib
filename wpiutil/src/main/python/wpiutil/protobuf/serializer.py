@@ -26,6 +26,30 @@ def get_serializer(value_type: type) -> type[ProtobufDescriptor] | None:
     return None
 
 
+def as_serializer(
+    serializer: type[ProtobufDescriptor] | type[Message],
+) -> type[ProtobufDescriptor]:
+    """
+    Returns ``serializer`` itself if it is a :class:`ProtobufDescriptor`, or
+    :func:`message_serializer` for a generated message class.
+
+    :raises TypeError: for anything else, such as a value type like ``Pose2d``; pass its
+        serializer (``Pose2d.WPIProto``, or one from :func:`get_serializer`) instead
+    """
+    if isinstance(serializer, type):
+        if issubclass(serializer, ProtobufDescriptor):
+            return serializer
+        if issubclass(serializer, Message):
+            return message_serializer(serializer)
+    hint = ""
+    if isinstance(serializer, type) and get_serializer(serializer) is not None:
+        hint = f"; pass its serializer, {get_serializer(serializer).__name__}, instead"
+    raise TypeError(
+        f"expected a ProtobufDescriptor subclass or a generated message class, "
+        f"got {serializer!r}{hint}"
+    )
+
+
 @functools.cache
 def message_serializer[M: Message](
     msg_type: type[M],
