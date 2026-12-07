@@ -18,9 +18,9 @@ void wpi::fields::to_json(wpi::util::json& json, const FieldCluster& cluster) {
 void wpi::fields::from_json(const wpi::util::json& json,
                             FieldCluster& cluster) {
   cluster.pose = json.at("pose").get<wpi::math::Pose3d>();
-  std::vector<FieldClusterTag> tags;
+  std::vector<FieldTag> tags;
   for (auto&& jtag : json.at("tags").get_array()) {
-    tags.emplace_back(jtag.get<FieldClusterTag>());
+    tags.emplace_back(jtag.get<FieldTag>());
   }
   cluster.tags = std::move(tags);
 }

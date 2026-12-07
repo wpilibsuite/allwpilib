@@ -11,19 +11,24 @@
 
 #include "wpi/fields/Field.hpp"
 #include "wpi/math/geometry/Pose3d.hpp"
+#include "wpi/math/geometry/Transform3d.hpp"
 #include "wpi/util/json.hpp"
 
 using namespace wpi::fields;
 
 namespace {
 
+const wpi::math::Pose3d kClusterPose{
+    1_m, 2_m, 0.5_m, wpi::math::Rotation3d{0_deg, 0_deg, 90_deg}};
+
+// Offset of tag 6 from the cluster's pose.
+const wpi::math::Transform3d kTag6Offset{
+    0_m, 0.3_m, 0_m, wpi::math::Rotation3d{0_deg, 0_deg, 10_deg}};
+
+// Tag poses are relative to the field.
 const FieldCluster kCluster{
-    wpi::math::Pose3d{1_m, 2_m, 0.5_m,
-                      wpi::math::Rotation3d{0_deg, 0_deg, 90_deg}},
-    {FieldClusterTag{5, wpi::math::Pose3d{}},
-     FieldClusterTag{
-         6, wpi::math::Pose3d{0_m, 0.3_m, 0_m,
-                              wpi::math::Rotation3d{0_deg, 0_deg, 10_deg}}}}};
+    kClusterPose,
+    {FieldTag{5, kClusterPose}, FieldTag{6, kClusterPose + kTag6Offset}}};
 
 Field MakeClusterField() {
   return Field{"2027 FRC Cluster Field",
@@ -81,8 +86,8 @@ TEST_CASE("FieldClusterTest ClusterTagPoses", "[field-cluster][pose]") {
   auto poses = field.GetClusterTagPoses(6);
   REQUIRE(poses);
   CHECK(poses->size() == 2);
-  CHECK(poses->at(5) == kCluster.pose);
-  CHECK(poses->at(6) == kCluster.pose + kCluster.tags[1].GetTransform());
+  CHECK(poses->at(5) == kCluster.tags[0].pose);
+  CHECK(poses->at(6) == kCluster.tags[1].pose);
 
   CHECK_FALSE(field.GetClusterTagPoses(99));
 }
@@ -94,7 +99,8 @@ TEST_CASE("FieldClusterTest ClusterTagPosesUseOrigin",
 
   auto poses = field.GetClusterTagPoses(5);
   REQUIRE(poses);
-  CHECK(poses->at(5) == kCluster.pose.RelativeTo(field.GetOrigin()));
+  CHECK(poses->at(5) == kCluster.tags[0].pose.RelativeTo(field.GetOrigin()));
+  CHECK(poses->at(6) == kCluster.tags[1].pose.RelativeTo(field.GetOrigin()));
 }
 
 TEST_CASE("FieldClusterTest ClusterTagOffsets", "[field-cluster][pose]") {
@@ -103,8 +109,9 @@ TEST_CASE("FieldClusterTest ClusterTagOffsets", "[field-cluster][pose]") {
 
   auto offsets = field.GetClusterTagOffsets(5);
   REQUIRE(offsets);
+  // Offsets are relative to the cluster's pose and independent of the origin.
   CHECK(offsets->at(5) == wpi::math::Pose3d{});
-  CHECK(offsets->at(6) == kCluster.tags[1].pose);
+  CHECK(offsets->at(6) == wpi::math::Pose3d{} + kTag6Offset);
 
   CHECK_FALSE(field.GetClusterTagOffsets(99));
 }

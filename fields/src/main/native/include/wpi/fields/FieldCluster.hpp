@@ -6,7 +6,7 @@
 
 #include <vector>
 
-#include "wpi/fields/FieldClusterTag.hpp"
+#include "wpi/fields/FieldTag.hpp"
 #include "wpi/math/geometry/Pose3d.hpp"
 #include "wpi/util/SymbolExports.hpp"
 
@@ -23,8 +23,8 @@ struct WPILIB_DLLEXPORT FieldCluster final {
   /// The cluster's pose.
   wpi::math::Pose3d pose;
 
-  /// The cluster's tags, with poses relative to the cluster's pose.
-  std::vector<FieldClusterTag> tags;
+  /// The cluster's tags, with poses relative to the field.
+  std::vector<FieldTag> tags;
 
   bool operator==(const FieldCluster&) const = default;
 };
