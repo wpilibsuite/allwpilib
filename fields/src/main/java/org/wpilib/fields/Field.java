@@ -430,7 +430,7 @@ public final class Field {
     }
     for (FieldCluster cluster : clusters) {
       boolean found = false;
-      for (FieldClusterTag tag : cluster.getTags()) {
+      for (FieldTag tag : cluster.getTags()) {
         if (tag.getID() == ID) {
           found = true;
           break;
@@ -438,8 +438,8 @@ public final class Field {
       }
       if (found) {
         Map<Integer, Pose3d> tagPoses = new HashMap<>();
-        for (FieldClusterTag tag : cluster.getTags()) {
-          tagPoses.put(tag.getID(), cluster.getPose().plus(tag.getTransform()).relativeTo(m_origin));
+        for (FieldTag tag : cluster.getTags()) {
+          tagPoses.put(tag.getID(), tag.getPose().relativeTo(m_origin));
         }
         return Optional.of(tagPoses);
       }
@@ -461,7 +461,7 @@ public final class Field {
     }
     for (FieldCluster cluster : clusters) {
       boolean found = false;
-      for (FieldClusterTag tag : cluster.getTags()) {
+      for (FieldTag tag : cluster.getTags()) {
         if (tag.getID() == ID) {
           found = true;
           break;
@@ -469,8 +469,8 @@ public final class Field {
       }
       if (found) {
         Map<Integer, Pose3d> tagOffsets = new HashMap<>();
-        for (FieldClusterTag tag : cluster.getTags()) {
-          tagOffsets.put(tag.getID(), tag.getPose());
+        for (FieldTag tag : cluster.getTags()) {
+          tagOffsets.put(tag.getID(), tag.getPose().relativeTo(cluster.getPose()));
         }
         return Optional.of(tagOffsets);
       }
