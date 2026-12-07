@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+
+import shutil
+from pathlib import Path
+
+from upstream_utils import (
+    Lib,
+    comment_out_invalid_includes,
+    has_prefix,
+    walk_cwd_and_copy_if,
+)
+
+
+def remove_tag(f: str):
+    if "apriltag" in f:
+        return False
+    if "36h11" in f:
+        return False
+    if "16h5" in f:
+        return False
+    return "tag" in f
+
+
+def copy_upstream_src(wpilib_root: Path):
+    apriltag = wpilib_root / "apriltag"
+
+    # Delete old install
+    shutil.rmtree(
+        apriltag / "src/main/native/thirdparty/apriltag",
+        ignore_errors=True,
+    )
+    shutil.rmtree(
+        apriltag / "src/main/include/thirdparty/apriltag",
+        ignore_errors=True,
+    )
+
+    # Copy apriltag source files into allwpilib
+    src_files = walk_cwd_and_copy_if(
+        lambda dp, f: (
+            f.endswith((".c", ".cpp"))
+            and not has_prefix(dp, Path("example"))
+            and not has_prefix(dp, Path("test"))
+            and f != "getopt.c"
+            and "py" not in f
+            and not remove_tag(f)
+        ),
+        apriltag / "src/main/native/thirdparty/apriltag/src",
+    )
+
+    # Copy apriltag header files into allwpilib
+    walk_cwd_and_copy_if(
+        lambda dp, f: (
+            f.endswith(".h")
+            and f != "getopt.h"
+            and f != "postscript_utils.h"
+            and not remove_tag(f)
+        ),
+        apriltag / "src/main/native/thirdparty/apriltag/include",
+    )
+
+    for f in src_files:
+        comment_out_invalid_includes(
+            f,
+            [
+                apriltag / "src/main/native/thirdparty/apriltag/include",
+                apriltag / "src/main/native/thirdparty/apriltag/include/common",
+            ],
+        )
+
+
+def main():
+    name = "apriltag"
+    url = "https://github.com/AprilRobotics/apriltag.git"
+    # master on 2026-08-07
+    tag = "b7c0ebe9aa20f82ec7a828579004f9e706bfecd9"
+
+    patch_options = {
+        "ignore_whitespace": True,
+    }
+
+    apriltag = Lib(name, url, tag, copy_upstream_src, patch_options)
+    apriltag.main()
+
+
+if __name__ == "__main__":
+    main()

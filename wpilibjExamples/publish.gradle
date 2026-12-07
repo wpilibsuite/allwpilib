@@ -1,0 +1,142 @@
+apply plugin: 'maven-publish'
+
+def baseExamplesArtifactId = 'examples'
+def baseTemplatesArtifactId = 'templates'
+def baseCommandsArtifactId = 'commands'
+def baseSnippetsArtifactId = 'snippets'
+def artifactGroupId = 'org.wpilib.wpilibj'
+
+def examplesZipBaseName = makeZipBaseName(artifactGroupId, baseExamplesArtifactId)
+def templatesZipBaseName = makeZipBaseName(artifactGroupId, baseTemplatesArtifactId)
+def commandsZipBaseName = makeZipBaseName(artifactGroupId, baseCommandsArtifactId)
+def snippetsZipBaseName = makeZipBaseName(artifactGroupId, baseSnippetsArtifactId)
+
+def outputsFolder = file("$project.buildDir/outputs")
+
+def mainFile = file("$projectDir/src/main/java/org/wpilib/Main.java")
+
+task javaExamplesZip(type: Zip) {
+    destinationDirectory = outputsFolder
+    archiveBaseName = examplesZipBaseName
+
+    from(licenseFile) {
+        into '/'
+    }
+
+    from(mainFile) {
+        into '/'
+    }
+
+    from('src/main/java/org/wpilib/examples') {
+        into 'examples'
+    }
+
+    from('src/test/java/org/wpilib/examples') {
+        into 'examples_test'
+    }
+}
+
+task javaTemplatesZip(type: Zip) {
+    destinationDirectory = outputsFolder
+    archiveBaseName = templatesZipBaseName
+
+    from(licenseFile) {
+        into '/'
+    }
+
+    from(mainFile) {
+        into '/'
+    }
+
+    from('src/main/java/org/wpilib/templates') {
+        into 'templates'
+    }
+
+    from('src/test/java/org/wpilib/templates') {
+        into 'templates_test'
+    }
+}
+
+task javaCommandsZip(type: Zip) {
+    destinationDirectory = outputsFolder
+    archiveBaseName = commandsZipBaseName
+
+    from(licenseFile) {
+        into '/'
+    }
+
+    from('src/main/java/org/wpilib/commands') {
+        into 'commands'
+    }
+
+    from('src/test/java/org/wpilib/commands') {
+        into 'commands_test'
+    }
+}
+
+task javaSnippetsZip(type: Zip) {
+    destinationDirectory = outputsFolder
+    archiveBaseName = snippetsZipBaseName
+
+    from(licenseFile) {
+        into '/'
+    }
+
+    from(mainFile) {
+        into '/'
+    }
+
+    from('src/main/java/org/wpilib/snippets') {
+        into 'snippets'
+    }
+
+    from('src/test/java/org/wpilib/snippets') {
+        into 'snippets_test'
+    }
+}
+
+build.dependsOn javaTemplatesZip
+build.dependsOn javaExamplesZip
+build.dependsOn javaCommandsZip
+build.dependsOn javaSnippetsZip
+
+addTaskToCopyAllOutputs(javaTemplatesZip)
+addTaskToCopyAllOutputs(javaExamplesZip)
+addTaskToCopyAllOutputs(javaCommandsZip)
+addTaskToCopyAllOutputs(javaSnippetsZip)
+
+publishing {
+    publications {
+        examples(MavenPublication) {
+            artifact javaExamplesZip
+
+            artifactId = baseExamplesArtifactId
+            groupId = artifactGroupId
+            version = wpilibVersioning.version.get()
+        }
+
+        templates(MavenPublication) {
+            artifact javaTemplatesZip
+
+            artifactId = baseTemplatesArtifactId
+            groupId = artifactGroupId
+            version = wpilibVersioning.version.get()
+        }
+
+        commands(MavenPublication) {
+            artifact javaCommandsZip
+
+            artifactId = baseCommandsArtifactId
+            groupId = artifactGroupId
+            version = wpilibVersioning.version.get()
+        }
+
+        snippets(MavenPublication) {
+            artifact javaSnippetsZip
+
+            artifactId = baseSnippetsArtifactId
+            groupId = artifactGroupId
+            version = wpilibVersioning.version.get()
+        }
+    }
+}

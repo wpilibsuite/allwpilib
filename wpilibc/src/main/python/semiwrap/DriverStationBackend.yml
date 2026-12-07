@@ -1,0 +1,49 @@
+extra_includes:
+- wpi/datalog/DataLog.hpp
+- wpi/driverstation/GenericHID.hpp
+- wpi/util/Color.hpp
+
+classes:
+  wpi::internal::DriverStationBackend:
+    attributes:
+      JOYSTICK_PORTS:
+    methods:
+      ConstructGenericHID:
+      ResetCachedHIDData:
+      GetStickButton:
+      GetStickButtonIfAvailable:
+      GetStickButtonPressed:
+      GetStickButtonReleased:
+      GetStickAxis:
+      GetStickTouchpadFinger:
+      GetStickTouchpadFingerAvailable:
+      GetStickAxisIfAvailable:
+      GetStickPOV:
+      GetStickButtons:
+      GetStickAxesMaximumIndex:
+      GetStickAxesAvailable:
+      GetStickPOVsMaximumIndex:
+      GetStickPOVsAvailable:
+      GetStickButtonsMaximumIndex:
+      GetStickButtonsAvailable:
+      GetJoystickIsGamepad:
+      GetJoystickGamepadType:
+      GetJoystickSupportedOutputs:
+      GetJoystickName:
+      IsJoystickConnected:
+      RefreshData:
+      ProvideRefreshedDataEventHandle:
+      RemoveRefreshedDataEventHandle:
+      SilenceJoystickConnectionAlert:
+      IsJoystickConnectionAlertSilenced:
+      StartDataLog:
+  wpi::internal::JoystickAlertState:
+    ignore: true
+  wpi::internal::JoystickAlerts:
+    ignore: true
+enums:
+  JoystickResourceAlert:
+    ignore: true
+functions:
+  availableToCount:
+    ignore: true

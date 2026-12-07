@@ -1,0 +1,10 @@
+classes:
+  wpi::DigitalOutput:
+    methods:
+      DigitalOutput:
+      Set:
+      Get:
+      GetChannel:
+      SetSimDevice:
+      LogTo:
+      GetTelemetryType:

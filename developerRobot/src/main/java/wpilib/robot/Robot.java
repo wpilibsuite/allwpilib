@@ -1,0 +1,39 @@
+// Copyright (c) FIRST and other WPILib contributors.
+// Open Source Software; you can modify and/or share it under the terms of
+// the WPILib BSD license file in the root directory of this project.
+
+package wpilib.robot;
+
+import org.wpilib.framework.TimedRobot;
+
+public class Robot extends TimedRobot {
+  /**
+   * This function is run when the robot is first started up and should be used for any
+   * initialization code.
+   */
+  public Robot() {}
+
+  /** This function is called each time autonomous mode starts. */
+  @Override
+  public void autonomousStart() {}
+
+  /** This function is called periodically during autonomous. */
+  @Override
+  public void autonomousPeriodic() {}
+
+  /** This function is called each time teleoperated mode starts. */
+  @Override
+  public void teleopStart() {}
+
+  /** This function is called periodically during teleoperated mode. */
+  @Override
+  public void teleopPeriodic() {}
+
+  /** This function is called periodically during utility mode. */
+  @Override
+  public void utilityPeriodic() {}
+
+  /** This function is called periodically during all modes. */
+  @Override
+  public void robotPeriodic() {}
+}

@@ -1,0 +1,25 @@
+functions:
+  Wait:
+  GetSystemTime:
+classes:
+  wpi::Timer:
+    methods:
+      Timer:
+      CreateStarted:
+        doc_code_blocks:
+        - |
+          from wpilib import Timer
+
+          timer = Timer()
+          timer.start()
+      Get:
+      Reset:
+      Start:
+      Restart:
+      Stop:
+      GetMonotonicTimestamp:
+      GetMatchTime:
+      HasElapsed:
+      AdvanceIfElapsed:
+      IsRunning:
+      GetTimestamp:

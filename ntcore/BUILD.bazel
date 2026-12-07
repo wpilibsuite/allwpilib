@@ -1,0 +1,177 @@
+load("@allwpilib_pip_deps//:requirements.bzl", "requirement")
+load("@bazel_lib//lib:write_source_files.bzl", "write_source_files")
+load("@rules_python//python:defs.bzl", "py_binary")
+load("//ntcore:generate_ntcore.bzl", "generate_ntcore")
+load("//ntcore:robotpy_native_build_info.bzl", "define_native_wrapper")
+load("//shared/bazel/rules:cc_rules.bzl", "third_party_cc_lib_helper", "wpilib_cc_library", "wpilib_cc_shared_library", "wpilib_cc_static_library")
+load("//shared/bazel/rules:jni_rules.bzl", "wpilib_jni_cc_library")
+load("//shared/bazel/rules:packaging.bzl", "package_default_jni_project")
+load("//shared/bazel/rules/robotpy:build_info_gen.bzl", "generate_robotpy_native_wrapper_build_info")
+
+filegroup(
+    name = "generated-native-include-files",
+    srcs = glob([
+        "src/generated/main/native/include/**/*.h",
+        "src/generated/main/native/include/**/*.hpp",
+    ]),
+)
+
+filegroup(
+    name = "doxygen-files",
+    srcs = glob([
+        "src/main/native/include/**/*.h",
+        "src/main/native/include/**/*.hpp",
+    ]) + [":generated-native-include-files"],
+    visibility = ["//visibility:public"],
+)
+
+generate_ntcore(
+    name = "generate_ntcore",
+)
+
+filegroup(
+    name = "templates",
+    srcs = glob([
+        "src/generate/**/*.jinja",
+        "src/generate/*.json",
+    ]),
+)
+
+py_binary(
+    name = "generate_topics",
+    srcs = ["generate_topics.py"],
+    data = [":templates"],
+    target_compatible_with = select({
+        "@wpilib_toolchains//constraints/is_systemcore:systemcore": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        requirement("jinja2"),
+        "//:generation",
+    ],
+)
+
+write_source_files(
+    name = "write_ntcore",
+    diff_args = ["-u"],
+    files = {
+        "src/generated": ":generate_ntcore",
+    },
+    suggested_update_target = "//:write_all",
+    tags = ["pregeneration"],
+    visibility = ["//visibility:public"],
+)
+
+third_party_cc_lib_helper(
+    name = "generated_cc",
+    include_root = "src/generated/main/native/include",
+    src_excludes = ["src/generated/main/native/cpp/jni/**"],
+    src_root = "src/generated/main/native/cpp",
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "generated_java",
+    srcs = glob(["src/generated/main/java/**/*.java"]),
+    visibility = ["//ntcore:__subpackages__"],
+)
+
+wpilib_cc_library(
+    name = "ntcore",
+    srcs = glob(
+        [
+            "src/main/native/cpp/**/*.cpp",
+            "src/main/native/cpp/**/*.hpp",
+        ],
+        exclude = ["src/main/native/cpp/jni/**"],
+    ),
+    hdrs = glob([
+        "src/main/native/include/**/*.h",
+        "src/main/native/include/**/*.hpp",
+    ]),
+    extra_src_pkg_files = [
+        "//ntcore/src/main/java:ntcore-java-jni-hdrs-pkg",
+    ],
+    includes = [
+        "src/main/native/cpp",
+        "src/main/native/include",
+    ],
+    strip_include_prefix = "src/main/native/include",
+    third_party_libraries = [
+        ":generated_cc",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//datalog",
+        "//wpinet",
+        "//wpiutil",
+    ],
+)
+
+wpilib_cc_shared_library(
+    name = "shared/ntcore",
+    dynamic_deps = [
+        "//datalog:shared/datalog",
+        "//wpinet:shared/wpinet",
+        "//wpiutil:shared/wpiutil",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":ntcore",
+    ],
+)
+
+wpilib_cc_static_library(
+    name = "static/ntcore",
+    static_deps = [
+        "//datalog:static/datalog",
+        "//wpinet:static/wpinet",
+        "//wpiutil:static/wpiutil",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":ntcore",
+    ],
+)
+
+wpilib_jni_cc_library(
+    name = "ntcorejni",
+    srcs = [
+        "src/generated/main/native/cpp/jni/types_jni.cpp",
+        "src/main/native/cpp/jni/NetworkTablesJNI.cpp",
+    ],
+    java_dep = "//ntcore/src/main/java:ntcore-java",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":ntcore",
+    ],
+)
+
+wpilib_cc_shared_library(
+    name = "shared/ntcorejni",
+    auto_export_windows_symbols = False,
+    dynamic_deps = [
+        ":shared/ntcore",
+        "//wpiutil:shared/wpiutil",
+    ],
+    use_debug_name = False,
+    visibility = ["//visibility:public"],
+    deps = [":ntcorejni"],
+)
+
+package_default_jni_project(
+    name = "ntcore",
+    maven_artifact_name = "ntcore-cpp",
+    maven_group_id = "org.wpilib.ntcore",
+)
+
+generate_robotpy_native_wrapper_build_info(
+    name = "robotpy-native-ntcore-generator",
+    generated_include_target = "//ntcore:generated-native-include-files",
+    pyproject_toml = "src/main/native/pyproject.toml",
+)
+
+define_native_wrapper(
+    name = "robotpy-native-ntcore",
+    pyproject_toml = "src/main/native/pyproject.toml",
+)

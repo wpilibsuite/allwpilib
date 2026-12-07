@@ -1,0 +1,49 @@
+if (project.hasProperty('onlylinuxsystemcore')) {
+    return;
+}
+
+apply plugin: 'cpp'
+apply plugin: 'org.wpilib.NativeUtils'
+apply plugin: ExtraTasks
+
+description = "Core library for WebSocket extensions"
+
+ext {
+    includeWpiutil = true
+    includeWpinet = true
+    pluginName = 'halsim_ws_core'
+}
+
+apply from: "${rootDir}/shared/config.gradle"
+apply from: "${rootDir}/shared/plugins/publish.gradle"
+
+model {
+    components {
+        halsim_ws_core(NativeLibrarySpec) {
+            sources.cpp {
+                source {
+                    srcDirs = ['src/main/native/cpp']
+                    includes = ["**/*.cpp"]
+                }
+                exportedHeaders {
+                    srcDirs = ["src/main/native/include"]
+                }
+            }
+            binaries.all {
+                lib project: ':hal', library: 'hal', linkage: 'shared'
+                project(':ntcore').addNtcoreDependency(it, 'shared')
+                lib project: ':wpinet', library: 'wpinet', linkage: 'shared'
+                lib project: ':wpiutil', library: 'wpiutil', linkage: 'shared'
+            }
+            appendDebugPathToBinaries(binaries)
+        }
+    }
+    binaries {
+        all {
+            if (it.targetPlatform.name == nativeUtils.wpi.platforms.systemcore) {
+                it.buildable = false
+                return
+            }
+        }
+    }
+}

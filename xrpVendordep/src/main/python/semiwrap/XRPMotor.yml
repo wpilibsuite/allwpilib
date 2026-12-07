@@ -1,0 +1,10 @@
+classes:
+  wpi::xrp::XRPMotor:
+    methods:
+      XRPMotor:
+      SetThrottle:
+      GetThrottle:
+      SetInverted:
+      GetInverted:
+      StopMotor:
+      GetDescription:

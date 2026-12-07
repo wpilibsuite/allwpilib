@@ -1,0 +1,27 @@
+classes:
+  wpi::ExpansionHubMotor:
+    methods:
+      ExpansionHubMotor:
+      SetThrottle:
+      GetThrottle:
+      SetVoltage:
+      SetPositionSetpoint:
+      SetVelocitySetpoint:
+      SetEnabled:
+      GetCurrent:
+      SetDistancePerCount:
+      GetEncoderVelocity:
+      GetEncoderPosition:
+      SetReversed:
+      SetInverted:
+      GetInverted:
+      ResetEncoder:
+      IsHubConnected:
+      Follow:
+      Unfollow:
+      GetVelocityConstants:
+      GetPositionConstants:
+      SetNeutralMode:
+    enums:
+      NeutralMode:
+      FollowDirection:

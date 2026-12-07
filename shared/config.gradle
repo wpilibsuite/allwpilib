@@ -1,0 +1,242 @@
+nativeUtils.skipInstallPdb = project.hasProperty('buildServer')
+
+def isBuildFlagEnabled = { propertyName, environmentName ->
+    if (project.hasProperty(propertyName)) {
+        def propertyValue = project.findProperty(propertyName)
+        return propertyValue == null || propertyValue.toString().isBlank() || propertyValue.toString().toBoolean()
+    }
+
+    def environmentValue = System.getenv(environmentName)
+    return environmentValue != null && !environmentValue.isBlank() && environmentValue.toBoolean()
+}
+
+if (isBuildFlagEnabled('useDefaultLinuxGcc', 'WPILIB_USE_DEFAULT_LINUX_GCC')) {
+    nativeUtils.requireVersionedLinuxGcc = false
+}
+
+if (project.hasProperty('ciDebugOnly')) {
+    toolchainsPlugin.registerReleaseBuildType = false
+}
+
+nativeUtils.addWpiNativeUtils()
+nativeUtils.withCrossLinuxArm64()
+nativeUtils.withCrossSystemcore()
+nativeUtils {
+    wpi {
+        configureDependencies {
+            opencvVersion = libs.versions.opencv
+        }
+    }
+}
+
+nativeUtils.wpi.addWarnings()
+nativeUtils.wpi.addWarningsAsErrors()
+
+if (project.name != 'wpilibcExamples') {
+    nativeUtils.wpi.addReleaseSymbolGeneration()
+}
+
+nativeUtils.setSinglePrintPerPlatform()
+nativeUtils.enableSourceLink()
+
+nativeUtils.wpi.addMacMinimumVersionArg()
+
+nativeUtils.platformConfigs.each {
+    if (it.name.contains('osx')) {
+        it.linker.getArgs().add('-framework')
+        it.linker.getArgs().add('IOKit')
+    } else if (it.name.contains('linux')) {
+        // Compress debug info on Linux
+        it.cppCompiler.debugArgs.add("-gz=zlib")
+        it.linker.args.add("-gz=zlib")
+        // Make warning in OpenCV 4.10 from GCC 15 not an error
+        it.cppCompiler.args.add("-Wno-error=overloaded-virtual")
+        // Make warning from Google Benchmark not an error
+        it.cppCompiler.args.add("-Wno-error=restrict")
+    } else {
+        // /d2prunedbinfo removes unused debug info from PDBs, which saves space in wpimath PDBs
+        // See https://devblogs.microsoft.com/cppblog/linker-throughput-improvement-in-visual-studio-2019/#debug-info-pruning
+        // and https://github.com/wpilibsuite/allwpilib/pull/9195
+        it.cCompiler.args.add("/d2prunedbinfo")
+        it.cppCompiler.args.add("/d2prunedbinfo")
+        // On windows, for ntcoreffi, use static runtime
+        if (project.hasProperty('ntcoreffibuild')) {
+            it.cCompiler.releaseArgs.remove('/MD')
+            it.cppCompiler.releaseArgs.remove('/MD')
+            it.cCompiler.debugArgs.remove('/MDd')
+            it.cppCompiler.debugArgs.remove('/MDd')
+
+            it.cCompiler.releaseArgs.add('/MT')
+            it.cppCompiler.releaseArgs.add('/MT')
+            it.cCompiler.debugArgs.add('/MTd')
+            it.cppCompiler.debugArgs.add('/MTd')
+        }
+    }
+}
+
+nativeUtils.platformConfigs.linuxsystemcore.linker.args.add("-Wl,--fatal-warnings")
+
+model {
+    components {
+        all {
+            nativeUtils.useAllPlatforms(it)
+        }
+    }
+    binaries {
+        withType(NativeBinarySpec).all {
+            nativeUtils.usePlatformArguments(it)
+        }
+    }
+}
+
+apply plugin: DisableBuildingGTest
+
+if (project.hasProperty('buildServer')) {
+    tasks.withType(org.gradle.nativeplatform.test.tasks.RunTestExecutable).configureEach {
+        def exeFile = file(it.executable)
+        def folder = exeFile.parentFile
+
+        it.doLast {
+            folder.deleteDir()
+        }
+    }
+}
+
+ext.appendDebugPathToBinaries = { binaries->
+    binaries.withType(StaticLibraryBinarySpec) {
+        if (it.buildType.name.contains('debug')) {
+            def staticFileDir = it.staticLibraryFile.parentFile
+            def staticFileName = it.staticLibraryFile.name
+            def staticFileExtension = staticFileName.substring(staticFileName.lastIndexOf('.'))
+            staticFileName = staticFileName.substring(0, staticFileName.lastIndexOf('.'))
+            staticFileName = staticFileName + 'd' + staticFileExtension
+            def newStaticFile = new File(staticFileDir, staticFileName)
+            it.staticLibraryFile = newStaticFile
+        }
+    }
+    binaries.withType(SharedLibraryBinarySpec) {
+        if (it.buildType.name.contains('debug')) {
+            def sharedFileDir = it.sharedLibraryFile.parentFile
+            def sharedFileName = it.sharedLibraryFile.name
+            def sharedFileExtension = sharedFileName.substring(sharedFileName.lastIndexOf('.'))
+            sharedFileName = sharedFileName.substring(0, sharedFileName.lastIndexOf('.'))
+            sharedFileName = sharedFileName + 'd' + sharedFileExtension
+            def newSharedFile = new File(sharedFileDir, sharedFileName)
+
+            def sharedLinkFileDir = it.sharedLibraryLinkFile.parentFile
+            def sharedLinkFileName = it.sharedLibraryLinkFile.name
+            def sharedLinkFileExtension = sharedLinkFileName.substring(sharedLinkFileName.lastIndexOf('.'))
+            sharedLinkFileName = sharedLinkFileName.substring(0, sharedLinkFileName.lastIndexOf('.'))
+            sharedLinkFileName = sharedLinkFileName + 'd' + sharedLinkFileExtension
+            def newLinkFile = new File(sharedLinkFileDir, sharedLinkFileName)
+
+            it.sharedLibraryLinkFile = newLinkFile
+            it.sharedLibraryFile = newSharedFile
+        }
+    }
+}
+
+ext.createComponentZipTasks = { components, names, base, type, project, func ->
+    def stringNames = names.collect {it.toString()}
+    def configMap = [:]
+    components.each {
+        if (it in NativeLibrarySpec && stringNames.contains(it.name)) {
+            it.binaries.each {
+                if (!it.buildable) return
+                    def target = nativeUtils.getPublishClassifier(it)
+                if (configMap.containsKey(target)) {
+                    configMap.get(target).add(it)
+                } else {
+                    configMap.put(target, [])
+                    configMap.get(target).add(it)
+                }
+            }
+        }
+    }
+    def taskList = []
+    def outputsFolder = file("$project.buildDir/outputs")
+    configMap.each { key, value ->
+        def task = project.tasks.create(base + "-${key}", type) {
+            description = 'Creates component archive for platform ' + key
+            destinationDirectory = outputsFolder
+            archiveClassifier = key
+            archiveBaseName = base
+            duplicatesStrategy = 'exclude'
+
+            from(licenseFile) {
+                into '/'
+            }
+
+            func(it, value)
+        }
+        taskList.add(task)
+
+        project.build.dependsOn task
+
+        project.artifacts {
+            task
+        }
+        addTaskToCopyAllOutputs(task)
+    }
+    return taskList
+}
+
+ext.includeSharedLibraryDebugSymbols = { task, binary ->
+    def linkTask = binary.tasks.link
+    def debugFile = new File(binary.sharedLibraryFile.absolutePath + '.debug')
+    if (binary.targetPlatform.operatingSystem.macOsX) {
+        // Link DWARF before buildServer deletes the object files. Keep it with
+        // the link outputs so up-to-date checks and build-cache restores include it.
+        linkTask.outputs.file(debugFile).withPropertyName('macDebugSymbols')
+        linkTask.doLast {
+            def symbols = providers.exec {
+                commandLine 'dsymutil', '--flat', '-o', debugFile, binary.sharedLibraryFile
+                ignoreExitValue = true
+            }
+            def diagnostics = symbols.standardError.asText.get()
+            if (!diagnostics.isBlank()) {
+                logger.warn(diagnostics)
+            }
+            symbols.result.get().assertNormalExitValue()
+        }
+    }
+    task.dependsOn linkTask
+    task.from(debugFile) {
+        into nativeUtils.getPlatformPath(binary) + '/shared'
+    }
+}
+
+ext.includeStandardZipFormat = { task, value ->
+    value.each { binary ->
+        if (binary.buildable) {
+            if (binary instanceof SharedLibraryBinarySpec) {
+                includeSharedLibraryDebugSymbols(task, binary)
+                def sharedPath = binary.sharedLibraryFile.absolutePath
+                sharedPath = sharedPath.substring(0, sharedPath.length() - 4)
+
+                task.from(new File(sharedPath + '.pdb')) {
+                    into nativeUtils.getPlatformPath(binary) + '/shared'
+                }
+                task.from(binary.sharedLibraryFile) {
+                    into nativeUtils.getPlatformPath(binary) + '/shared'
+                }
+                task.from(binary.sharedLibraryLinkFile) {
+                    into nativeUtils.getPlatformPath(binary) + '/shared'
+                }
+            } else  if (binary instanceof StaticLibraryBinarySpec) {
+                task.dependsOn binary.tasks.createStaticLib
+                task.from(binary.staticLibraryFile) {
+                    into nativeUtils.getPlatformPath(binary) + '/static'
+                }
+                def pdbDir = binary.staticLibraryFile.parentFile
+                task.from(pdbDir) {
+                    include '*.pdb'
+                    into nativeUtils.getPlatformPath(binary) + '/static'
+                }
+                task.from(new File(pdbDir, "SourceLink.json")) {
+                    into nativeUtils.getPlatformPath(binary) + '/static'
+                }
+            }
+        }
+    }
+}

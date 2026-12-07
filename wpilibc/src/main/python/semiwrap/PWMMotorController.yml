@@ -1,0 +1,27 @@
+classes:
+  wpi::PWMMotorController:
+    attributes:
+      m_pwm:
+    methods:
+      SetThrottle:
+      GetThrottle:
+      GetVoltage:
+      SetInverted:
+      GetInverted:
+      StopMotor:
+      GetDescription:
+      GetChannel:
+      EnableDeadbandElimination:
+      AddFollower:
+        overloads:
+          PWMMotorController&:
+            keepalive:
+            - [1, 2]
+          T&&:
+            ignore: true
+      PWMMotorController:
+      SetDutyCycleInternal:
+      GetDutyCycleInternal:
+      SetBounds:
+      LogTo:
+      GetTelemetryType:

@@ -1,0 +1,131 @@
+// Copyright (c) FIRST and other WPILib contributors.
+// Open Source Software; you can modify and/or share it under the terms of
+// the WPILib BSD license file in the root directory of this project.
+
+#include <jni.h>
+
+#include <cassert>
+
+#include "HALUtil.hpp"
+#include "org_wpilib_hardware_hal_DIOJNI.h"
+#include "wpi/hal/DIO.h"
+#include "wpi/util/jni_util.hpp"
+
+using namespace wpi::hal;
+
+extern "C" {
+
+/*
+ * Class:     org_wpilib_hardware_hal_DIOJNI
+ * Method:    initializeDIOPort
+ * Signature: (IZ)I
+ */
+JNIEXPORT jint JNICALL
+Java_org_wpilib_hardware_hal_DIOJNI_initializeDIOPort
+  (JNIEnv* env, jclass, jint channel, jboolean input)
+{
+  int32_t status = 0;
+  auto stack = wpi::util::java::GetJavaStackTrace(env, "org.wpilib");
+  auto dio = HAL_InitializeDIOPort(channel, static_cast<uint8_t>(input),
+                                   stack.c_str(), &status);
+  CheckStatusForceThrow(env, status);
+  return (jint)dio;
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_DIOJNI
+ * Method:    checkDIOChannel
+ * Signature: (I)Z
+ */
+JNIEXPORT jboolean JNICALL
+Java_org_wpilib_hardware_hal_DIOJNI_checkDIOChannel
+  (JNIEnv* env, jclass, jint channel)
+{
+  return HAL_CheckDIOChannel(channel);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_DIOJNI
+ * Method:    freeDIOPort
+ * Signature: (I)V
+ */
+JNIEXPORT void JNICALL
+Java_org_wpilib_hardware_hal_DIOJNI_freeDIOPort
+  (JNIEnv* env, jclass, jint id)
+{
+  if (id != HAL_INVALID_HANDLE) {
+    HAL_FreeDIOPort((HAL_DigitalHandle)id);
+  }
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_DIOJNI
+ * Method:    setDIOSimDevice
+ * Signature: (II)V
+ */
+JNIEXPORT void JNICALL
+Java_org_wpilib_hardware_hal_DIOJNI_setDIOSimDevice
+  (JNIEnv* env, jclass, jint handle, jint device)
+{
+  HAL_SetDIOSimDevice((HAL_DigitalHandle)handle, (HAL_SimDeviceHandle)device);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_DIOJNI
+ * Method:    setDIO
+ * Signature: (IZ)V
+ */
+JNIEXPORT void JNICALL
+Java_org_wpilib_hardware_hal_DIOJNI_setDIO
+  (JNIEnv* env, jclass, jint id, jboolean value)
+{
+  int32_t status = 0;
+  HAL_SetDIO((HAL_DigitalHandle)id, value, &status);
+  CheckStatus(env, status);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_DIOJNI
+ * Method:    setDIODirection
+ * Signature: (IZ)V
+ */
+JNIEXPORT void JNICALL
+Java_org_wpilib_hardware_hal_DIOJNI_setDIODirection
+  (JNIEnv* env, jclass, jint id, jboolean input)
+{
+  int32_t status = 0;
+  HAL_SetDIODirection((HAL_DigitalHandle)id, input, &status);
+  CheckStatus(env, status);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_DIOJNI
+ * Method:    getDIO
+ * Signature: (I)Z
+ */
+JNIEXPORT jboolean JNICALL
+Java_org_wpilib_hardware_hal_DIOJNI_getDIO
+  (JNIEnv* env, jclass, jint id)
+{
+  int32_t status = 0;
+  jboolean returnValue = HAL_GetDIO((HAL_DigitalHandle)id, &status);
+  CheckStatus(env, status);
+  return returnValue;
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_DIOJNI
+ * Method:    getDIODirection
+ * Signature: (I)Z
+ */
+JNIEXPORT jboolean JNICALL
+Java_org_wpilib_hardware_hal_DIOJNI_getDIODirection
+  (JNIEnv* env, jclass, jint id)
+{
+  int32_t status = 0;
+  jboolean returnValue = HAL_GetDIODirection((HAL_DigitalHandle)id, &status);
+  CheckStatus(env, status);
+  return returnValue;
+}
+
+}  // extern "C"

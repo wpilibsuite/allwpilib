@@ -1,0 +1,278 @@
+load("@allwpilib_pip_deps//:requirements.bzl", "requirement")
+load("@bazel_lib//lib:write_source_files.bzl", "write_source_files")
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_python//python:defs.bzl", "py_binary")
+load("//shared/bazel/rules:cc_rules.bzl", "third_party_cc_lib_helper", "wpilib_cc_library", "wpilib_cc_shared_library", "wpilib_cc_static_library")
+load("//shared/bazel/rules:jni_rules.bzl", "wpilib_jni_cc_library")
+load("//shared/bazel/rules:packaging.bzl", "package_default_jni_project")
+load("//shared/bazel/rules/robotpy:build_info_gen.bzl", "generate_robotpy_native_wrapper_build_info")
+load("//wpiutil:generate.bzl", "generate_wpiutil")
+load("//wpiutil:robotpy_native_build_info.bzl", "define_native_wrapper")
+
+filegroup(
+    name = "doxygen-files",
+    srcs = glob([
+        "src/main/native/include/**/*",
+        "src/main/native/thirdparty/argparse/include/**/*",
+        "src/main/native/thirdparty/debugging/include/**/*",
+        "src/main/native/thirdparty/double-conversion/include/**/*",
+        "src/main/native/thirdparty/json/include/**/*",
+        "src/main/native/thirdparty/llvm/include/**/*",
+        "src/main/native/thirdparty/nanopb/include/**/*",
+        "src/main/native/thirdparty/sigslot/include/**/*",
+        "src/main/native/thirdparty/upb/include/**/*",
+    ]),
+    visibility = ["//visibility:public"],
+)
+
+exports_files(["src/main/native/resources/wpilib-128.png"])
+
+py_binary(
+    name = "nanopb_generator",
+    srcs = glob(["src/main/native/thirdparty/nanopb/generator/**/*.py"]),
+    data = ["src/main/native/thirdparty/nanopb/generator/proto/nanopb.proto"],
+    imports = ["src/main/native/thirdparty/nanopb/generator"],
+    target_compatible_with = select({
+        "@wpilib_toolchains//constraints/is_systemcore:systemcore": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    visibility = ["//visibility:public"],
+    deps = [
+        requirement("protobuf"),
+        requirement("grpcio-tools"),
+    ],
+)
+
+py_binary(
+    name = "generate_nanopb",
+    srcs = ["generate_nanopb.py"],
+    data = [
+        ":nanopb_generator",
+    ],
+    target_compatible_with = select({
+        "@wpilib_toolchains//constraints/is_systemcore:systemcore": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        "//:generation",
+    ],
+)
+
+filegroup(
+    name = "proto_files",
+    srcs = glob(["src/test/proto/*.proto"]),
+)
+
+generate_wpiutil(
+    name = "generate_wpiutil",
+    proto_files = ":proto_files",
+)
+
+write_source_files(
+    name = "write_wpiutil",
+    diff_args = ["-u"],
+    files = {
+        "src/generated/test": ":generate_wpiutil",
+    },
+    suggested_update_target = "//:write_all",
+    tags = ["pregeneration"],
+    visibility = ["//visibility:public"],
+)
+
+third_party_cc_lib_helper(
+    name = "argparse",
+    include_root = "src/main/native/thirdparty/argparse/include",
+    src_root = None,
+    visibility = ["//visibility:public"],
+)
+
+third_party_cc_lib_helper(
+    name = "debugging",
+    include_root = "src/main/native/thirdparty/debugging/include",
+    src_root = "src/main/native/thirdparty/debugging/src",
+    visibility = ["//visibility:public"],
+)
+
+third_party_cc_lib_helper(
+    name = "double-conversion",
+    include_root = "src/main/native/thirdparty/double-conversion/include",
+    src_root = "src/main/native/thirdparty/double-conversion/src",
+    visibility = ["//visibility:public"],
+)
+
+third_party_cc_lib_helper(
+    name = "json",
+    include_root = "src/main/native/thirdparty/json/include",
+    src_root = "src/main/native/thirdparty/json/src",
+    visibility = ["//visibility:public"],
+)
+
+third_party_cc_lib_helper(
+    name = "htrie",
+    include_root = "src/main/native/thirdparty/htrie/include",
+    visibility = ["//visibility:public"],
+)
+
+third_party_cc_lib_helper(
+    name = "llvm",
+    include_root = "src/main/native/thirdparty/llvm/include",
+    src_root = "src/main/native/thirdparty/llvm/cpp",
+    visibility = ["//visibility:public"],
+)
+
+third_party_cc_lib_helper(
+    name = "mpack",
+    include_root = "src/main/native/thirdparty/mpack/include",
+    src_root = "src/main/native/thirdparty/mpack/src",
+    visibility = ["//visibility:public"],
+)
+
+third_party_cc_lib_helper(
+    name = "nanopb",
+    include_root = "src/main/native/thirdparty/nanopb/include",
+    src_root = "src/main/native/thirdparty/nanopb/src",
+    visibility = ["//visibility:public"],
+)
+
+third_party_cc_lib_helper(
+    name = "sigslot",
+    include_root = "src/main/native/thirdparty/sigslot/include",
+    visibility = ["//visibility:public"],
+)
+
+third_party_cc_lib_helper(
+    name = "upb",
+    include_root = "src/main/native/thirdparty/upb/include",
+    src_root = "src/main/native/thirdparty/upb/src",
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "native-srcs",
+    srcs = select({
+        "@platforms//os:windows": glob(["src/main/native/windows/*.cpp"]),
+        "@wpilib_toolchains//constraints/combined:is_unix": glob(["src/main/native/unix/*.cpp"]),
+    }),
+)
+
+wpilib_cc_library(
+    name = "wpiutil",
+    srcs = glob(
+        ["src/main/native/cpp/**/*.cpp"],
+        exclude = ["src/main/native/cpp/jni/**"],
+    ) + [
+        ":native-srcs",
+    ],
+    hdrs = glob([
+        "src/main/native/include/**/*.h",
+        "src/main/native/include/**/*.hpp",
+    ]) + ["src/main/native/include/wpi/util/scope"],
+    extra_src_pkg_files = ["//wpiutil/src/main/java:wpiutil-java-jni-hdrs-pkg"],
+    includes = ["src/main/native/include"],
+    strip_include_prefix = "src/main/native/include",
+    third_party_header_only_libraries = [
+        ":argparse",
+        ":htrie",
+        ":sigslot",
+    ],
+    third_party_libraries = [
+        ":debugging",
+        ":double-conversion",
+        ":json",
+        ":llvm",
+        ":mpack",
+        ":nanopb",
+        ":upb",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+wpilib_cc_shared_library(
+    name = "shared/wpiutil",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":wpiutil",
+    ],
+)
+
+wpilib_cc_static_library(
+    name = "static/wpiutil",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":wpiutil",
+    ],
+)
+
+wpilib_jni_cc_library(
+    name = "wpiutiljni",
+    srcs = ["src/main/native/cpp/jni/WPIUtilJNI.cpp"],
+    java_dep = "//wpiutil/src/main/java:wpiutil-java",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":wpiutil",
+    ],
+)
+
+wpilib_cc_shared_library(
+    name = "shared/wpiutiljni",
+    auto_export_windows_symbols = False,
+    dynamic_deps = [
+        ":shared/wpiutil",
+    ],
+    use_debug_name = False,
+    visibility = ["//visibility:public"],
+    deps = [":wpiutiljni"],
+)
+
+wpilib_cc_static_library(
+    name = "static/wpiutiljni",
+    static_deps = [
+        ":static/wpiutil",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":wpiutiljni",
+    ],
+)
+
+# The generated test sources live outside //wpiutil/src/test/native, so they are
+# bridged into that package from here.
+filegroup(
+    name = "generated-test-native-srcs",
+    srcs = ["src/generated/test/native/cpp/wpiutil_test.npb.cpp"],
+    visibility = ["//wpiutil/src/test/native:__pkg__"],
+)
+
+cc_library(
+    name = "nanopb-test-headers",
+    hdrs = ["src/generated/test/native/include/wpiutil_test.npb.h"],
+    strip_include_prefix = "src/generated/test/native/include",
+    visibility = ["//wpiutil/src/test/native:__pkg__"],
+)
+
+generate_robotpy_native_wrapper_build_info(
+    name = "robotpy-native-wpiutil-generator",
+    pyproject_toml = "src/main/native/pyproject.toml",
+    third_party_dirs = [
+        "argparse",
+        "debugging",
+        "double-conversion",
+        "htrie",
+        "json",
+        "llvm",
+        "mpack",
+        "nanopb",
+        "sigslot",
+        "upb",
+    ],
+)
+
+define_native_wrapper(
+    name = "robotpy-native-wpiutil",
+)
+
+package_default_jni_project(
+    name = "wpiutil",
+    maven_artifact_name = "wpiutil-cpp",
+    maven_group_id = "org.wpilib.wpiutil",
+)

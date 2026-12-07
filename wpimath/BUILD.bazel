@@ -1,0 +1,287 @@
+load("@allwpilib_pip_deps//:requirements.bzl", "requirement")
+load("@bazel_lib//lib:write_source_files.bzl", "write_source_files")
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_pkg//:mappings.bzl", "pkg_files")
+load("@rules_python//python:defs.bzl", "py_binary")
+load("//shared/bazel/rules:cc_rules.bzl", "generate_def_windows", "third_party_cc_lib_helper", "wpilib_cc_library", "wpilib_cc_shared_library", "wpilib_cc_static_library")
+load("//shared/bazel/rules:jni_rules.bzl", "wpilib_jni_cc_library")
+load("//shared/bazel/rules:packaging.bzl", "package_default_jni_project")
+load("//shared/bazel/rules/robotpy:build_info_gen.bzl", "generate_robotpy_native_wrapper_build_info")
+load("//wpimath:generate.bzl", "generate_wpimath")
+load("//wpimath:robotpy_native_build_info.bzl", "define_native_wrapper")
+
+filegroup(
+    name = "generated-native-include-files",
+    srcs = glob(["src/generated/main/native/include/**/*.h"]),
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "doxygen-files",
+    srcs = glob([
+        "src/main/native/include/**/*.hpp",
+        "src/main/native/thirdparty/gcem/include/**/*.hpp",
+        "src/main/native/thirdparty/sleipnir/include/**/*.hpp",
+    ]) + [":generated-native-include-files"],
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "templates",
+    srcs = glob(["src/generate/main/java/*.jinja"]),
+)
+
+filegroup(
+    name = "proto_files",
+    srcs = glob(["src/main/proto/**/*.proto"]),
+    visibility = ["//wpimath:__subpackages__"],
+)
+
+py_binary(
+    name = "generate_nanopb",
+    srcs = ["generate_nanopb.py"],
+    target_compatible_with = select({
+        "@wpilib_toolchains//constraints/is_systemcore:systemcore": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        requirement("jinja2"),
+        "//:generation",
+    ],
+)
+
+py_binary(
+    name = "generate_numbers",
+    srcs = ["generate_numbers.py"],
+    data = [":templates"],
+    target_compatible_with = select({
+        "@wpilib_toolchains//constraints/is_systemcore:systemcore": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        requirement("jinja2"),
+        "//:generation",
+    ],
+)
+
+py_binary(
+    name = "generate_quickbuf",
+    srcs = ["generate_quickbuf.py"],
+    target_compatible_with = select({
+        "@wpilib_toolchains//constraints/is_systemcore:systemcore": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        "//:generation",
+    ],
+)
+
+py_binary(
+    name = "generate_wpimath_py",
+    srcs = ["generate_wpimath.py"],
+    main = "generate_wpimath.py",
+    target_compatible_with = select({
+        "@wpilib_toolchains//constraints/is_systemcore:systemcore": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":generate_nanopb",
+        ":generate_numbers",
+        ":generate_quickbuf",
+    ],
+)
+
+generate_wpimath(
+    name = "generate_wpimath",
+    tags = ["pregeneration"],
+)
+
+write_source_files(
+    name = "write_wpimath",
+    diff_args = ["-u"],
+    files = {
+        "src/generated": ":generate_wpimath",
+    },
+    suggested_update_target = "//:write_all",
+    tags = ["pregeneration"],
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "generated_java",
+    srcs = glob(["src/generated/main/java/**/*.java"]),
+    visibility = ["//wpimath:__subpackages__"],
+)
+
+pkg_files(
+    name = "eigen-pkg",
+    srcs = ["@eigen//:all_files"],
+    strip_prefix = "",
+    visibility = ["//visibility:public"],
+)
+
+third_party_cc_lib_helper(
+    name = "gcem",
+    include_root = "src/main/native/thirdparty/gcem/include",
+)
+
+third_party_cc_lib_helper(
+    name = "sleipnir",
+    include_root = "src/main/native/thirdparty/sleipnir/include",
+    src_root = "src/main/native/thirdparty/sleipnir/src",
+)
+
+cc_library(
+    name = "nanopb-generated-headers",
+    hdrs = glob(["src/generated/main/native/include/**/*.npb.h"]),
+    strip_include_prefix = "src/generated/main/native/include",
+)
+
+pkg_files(
+    name = "protobuf_hdr_pkg",
+    srcs = [":generated-native-include-files"],
+    strip_prefix = "src/generated/main/native/include/",
+)
+
+wpilib_cc_library(
+    name = "wpimath",
+    srcs = glob(
+        [
+            "src/main/native/cpp/**/*.cpp",
+            "src/main/native/cpp/**/*.hpp",
+            "src/generated/main/native/cpp/**/*.cpp",
+        ],
+        exclude = ["src/main/native/cpp/jni/**"],
+    ),
+    hdrs = glob(["src/main/native/include/**/*.hpp"]),
+    extra_hdr_pkg_files = [
+        ":protobuf_hdr_pkg",
+        ":eigen-pkg",
+    ],
+    extra_src_pkg_files = [
+        "//wpimath/src/main/java:wpimath-java-jni-hdrs-pkg",
+    ],
+    includes = [
+        "src/main/native/include",
+        "src/main/native/thirdparty/sleipnir/src",
+    ],
+    local_defines = [
+        "WPILIB_EXPORTS",
+        "SLEIPNIR_EXPORTS",
+    ],
+    strip_include_prefix = "src/main/native/include",
+    third_party_header_only_libraries = [
+        ":gcem",
+    ],
+    third_party_libraries = [
+        ":sleipnir",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":nanopb-generated-headers",
+        "//telemetry",
+        "//tunables",
+        "//wpiutil",
+        "@eigen",
+    ],
+)
+
+generate_def_windows(
+    name = "wpimath_def",
+    dll_name = "wpimath",
+    filters = [
+        ".pb.obj",
+        ".npb.obj",
+    ],
+    deps = [
+        ":wpimath",
+    ],
+)
+
+wpilib_cc_shared_library(
+    name = "shared/wpimath",
+    auto_export_windows_symbols = False,
+    dynamic_deps = [
+        "//telemetry:shared/telemetry",
+        "//tunables:shared/tunables",
+        "//wpiutil:shared/wpiutil",
+    ],
+    visibility = ["//visibility:public"],
+    win_def_file = ":wpimath_def",
+    deps = [
+        ":wpimath",
+    ],
+)
+
+wpilib_cc_static_library(
+    name = "static/wpimath",
+    static_deps = [
+        "//telemetry:static/telemetry",
+        "//tunables:static/tunables",
+        "//wpiutil:static/wpiutil",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":wpimath",
+    ],
+)
+
+wpilib_jni_cc_library(
+    name = "wpimathjni",
+    srcs = glob([
+        "src/main/native/cpp/jni/**/*.cpp",
+        "src/main/native/cpp/jni/**/*.hpp",
+    ]),
+    java_dep = "//wpimath/src/main/java:wpimath-java",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":wpimath",
+    ],
+)
+
+wpilib_cc_shared_library(
+    name = "shared/wpimathjni",
+    auto_export_windows_symbols = False,
+    dynamic_deps = [
+        ":shared/wpimath",
+        "//telemetry:shared/telemetry",
+        "//tunables:shared/tunables",
+        "//wpiutil:shared/wpiutil",
+    ],
+    use_debug_name = False,
+    visibility = ["//visibility:public"],
+    deps = [":wpimathjni"],
+)
+
+py_binary(
+    name = "ExponentialProfileModel",
+    srcs = ["docs/ExponentialProfile/ExponentialProfileModel.py"],
+    target_compatible_with = select({
+        "@wpilib_toolchains//constraints/is_systemcore:systemcore": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)
+
+package_default_jni_project(
+    name = "wpimath",
+    maven_artifact_name = "wpimath-cpp",
+    maven_group_id = "org.wpilib.wpimath",
+)
+
+generate_robotpy_native_wrapper_build_info(
+    name = "robotpy-native-wpimath-generator",
+    generated_include_target = "//wpimath:generated-native-include-files",
+    module_include_targets = {
+        "@eigen//:all_files": "include",
+    },
+    pyproject_toml = "src/main/native/pyproject.toml",
+    third_party_dirs = [
+        "gcem",
+        "sleipnir",
+    ],
+)
+
+define_native_wrapper(
+    name = "robotpy-native-wpimath",
+    pyproject_toml = "src/main/native/pyproject.toml",
+)

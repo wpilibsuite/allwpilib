@@ -1,0 +1,13 @@
+nativeUtils {
+    nativeDependencyContainer {
+        libssh(getNativeDependencyTypeClass('WPIStaticMavenDependency')) {
+            groupId = "org.wpilib.thirdparty"
+            artifactId = "libssh"
+            headerClassifier = "headers"
+            sourceClassifier = "sources"
+            ext = "zip"
+            version = libs.versions.libssh
+            targetPlatforms.addAll(nativeUtils.wpi.platforms.allPlatforms)
+        }
+    }
+}

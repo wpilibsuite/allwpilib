@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Peter Johnson <johnson.peter@gmail.com>
+Date: Fri, 20 Jan 2023 23:41:56 -0800
+Subject: [PATCH 2/4] Intellisense fix
+
+---
+ Eigen/src/Core/util/ConfigureVectorization.h | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/Eigen/src/Core/util/ConfigureVectorization.h b/Eigen/src/Core/util/ConfigureVectorization.h
+index c2546a083898154a1d4bd741722a5544cbdb1d92..8b5cc16b2092a73804af87ed7f59722ae3fdab0c 100644
+--- a/Eigen/src/Core/util/ConfigureVectorization.h
++++ b/Eigen/src/Core/util/ConfigureVectorization.h
+@@ -178,6 +178,13 @@
+ 
+ //----------------------------------------------------------------------
+ 
++// Disable vectorization in intellisense
++#ifdef __INTELLISENSE__
++#ifndef EIGEN_DONT_VECTORIZE
++#define EIGEN_DONT_VECTORIZE
++#endif
++#endif
++
+ // if alignment is disabled, then disable vectorization. Note: EIGEN_MAX_ALIGN_BYTES is the proper check, it takes into
+ // account both the user's will (EIGEN_MAX_ALIGN_BYTES,EIGEN_DONT_ALIGN) and our own platform checks
+ #if EIGEN_MAX_ALIGN_BYTES == 0

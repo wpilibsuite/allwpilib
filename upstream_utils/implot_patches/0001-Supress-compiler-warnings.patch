@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Peter Johnson <johnson.peter@gmail.com>
+Date: Sat, 11 Apr 2026 22:54:19 -0700
+Subject: [PATCH] Supress compiler warnings
+
+---
+ implot_internal.h | 9 +++++++++
+ implot_items.cpp  | 4 ++++
+ 2 files changed, 13 insertions(+)
+
+diff --git a/implot_internal.h b/implot_internal.h
+index b32e06d3392641e1d12c50a48f0393b8832aa7e3..4529fc5ca46b318f4a40196447a3ab44ca82458d 100644
+--- a/implot_internal.h
++++ b/implot_internal.h
+@@ -37,6 +37,11 @@
+ #endif
+ 
+ #ifndef IMGUI_DISABLE
++#ifdef __GNUC__
++#pragma GCC diagnostic push
++#pragma GCC diagnostic ignored "-Wformat-nonliteral"
++#endif
++
+ #include <time.h>
+ #include "imgui_internal.h"
+ 
+@@ -1759,4 +1764,8 @@ IMPLOT_API void Locator_SymLog(ImPlotTicker& ticker, const ImPlotRange& range, f
+ 
+ } // namespace ImPlot
+ 
++#ifdef __GNUC__
++#pragma GCC diagnostic pop
++#endif
++
+ #endif // #ifndef IMGUI_DISABLE
+diff --git a/implot_items.cpp b/implot_items.cpp
+index 74d989e39e6d3a09a935b64e04c9937cb538e377..0e0bdecfc0aec4b0112eafa718e9a4aa2b4f4a8c 100644
+--- a/implot_items.cpp
++++ b/implot_items.cpp
+@@ -30,6 +30,10 @@
+ #ifndef IMGUI_DISABLE
+ #include "implot_internal.h"
+ 
++#ifdef __GNUC__
++#pragma GCC diagnostic ignored "-Wformat-nonliteral"
++#endif
++
+ //-----------------------------------------------------------------------------
+ // [SECTION] Macros and Defines
+ //-----------------------------------------------------------------------------

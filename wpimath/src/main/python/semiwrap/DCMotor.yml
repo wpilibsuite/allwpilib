@@ -1,0 +1,47 @@
+extra_includes:
+- wpystruct.h
+
+classes:
+  wpi::math::DCMotor:
+    attributes:
+      nominalVoltage:
+      stallTorque:
+      stallCurrent:
+      freeCurrent:
+      freeSpeed:
+      R:
+      Kv:
+      Kt:
+    methods:
+      DCMotor:
+      Current:
+        overloads:
+          wpi::units::radians_per_second_t, wpi::units::volt_t [const]:
+          wpi::units::newton_meter_t [const]:
+      Torque:
+      Voltage:
+      Velocity:
+      WithReduction:
+      CIM:
+      MiniCIM:
+      Bag:
+      Vex775Pro:
+      AndymarkRs775_125:
+      BanebotsRs775:
+      Andymark9015:
+      BanebotsRs550:
+      Neo:
+      Neo550:
+      Falcon500:
+      Falcon500Foc:
+      RomiBuiltIn:
+      KrakenX60:
+      KrakenX60Foc:
+      NeoVortex:
+      Neo2:
+      KrakenX44:
+      KrakenX44Foc:
+      Minion:
+
+inline_code: |
+  SetupWPyStruct<wpi::math::DCMotor>(cls_DCMotor);

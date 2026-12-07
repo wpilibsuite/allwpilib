@@ -1,0 +1,95 @@
+pluginManagement {
+    repositories {
+        mavenLocal()
+        maven {
+            url = 'https://frcmaven.wpi.edu/artifactory/ex-gradle'
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+plugins {
+    id "com.gradle.develocity" version "4.2"
+}
+
+// Set the flag to tell gradle to ignore unresolved headers
+// Libraries like eigen and opencv use macro includes, which
+// Gradle doesn't properly ignore, and completely disables
+// Incremental includes. This flag makes those includes be ignored.
+Properties props = System.getProperties();
+props.setProperty("org.gradle.internal.native.headers.unresolved.dependencies.ignore", "true");
+
+include 'allwpilib-java'
+include 'wpiutil'
+include 'wpinet'
+include 'ntcore'
+include 'hal'
+include 'cscore'
+include 'wpigui'
+include 'wpimath'
+include 'wpilibc'
+include 'wpilibcExamples'
+include 'wpilibjExamples'
+include 'wpilibj'
+include 'javacPlugin'
+include 'wpiannotations'
+include 'wpiunits'
+include 'fields'
+include 'glass'
+include 'tools:outlineviewer'
+include 'tools:datalogtool'
+include 'tools:sysid'
+include 'tools:filterdesigner'
+include 'simulation:halsim_ds_socket'
+include 'simulation:halsim_gui'
+include 'simulation:halsim_ws_core'
+include 'simulation:halsim_ws_client'
+include 'simulation:halsim_ws_server'
+include 'simulation:halsim_xrp'
+include 'cameraserver'
+include 'cameraserver:multiCameraServer'
+include 'commandsv2'
+include 'commandsv3'
+include 'romiVendordep'
+include 'xrpVendordep'
+include 'developerRobot'
+include 'benchmark'
+include 'docs'
+include 'msvcruntime'
+include 'ntcoreffi'
+include 'apriltag'
+include 'epilogue-processor'
+include 'epilogue-runtime'
+include 'thirdparty:catch2'
+include 'thirdparty:imgui_suite'
+include 'tools:wpical'
+include 'datalog'
+include 'drivers'
+include 'telemetry'
+include 'tunables'
+
+buildCache {
+    def cred = {
+        if (System.env[it] != null) {
+            return System.env[it]
+        } else {
+            return System.getProperty(it)
+        }
+    }
+    local {
+        enabled = !System.getenv().containsKey("CI")
+    }
+    remote(HttpBuildCache) {
+        url = "https://frcmaven.wpi.edu/artifactory/wpilib-generic-gradlecache/"
+        String user = cred('ARTIFACTORY_PUBLISH_USERNAME')
+        String pass = cred('ARTIFACTORY_PUBLISH_PASSWORD')
+        if (user && pass) {
+            push = true
+            credentials {
+                username = user
+                password = pass
+            }
+        }
+    }
+}

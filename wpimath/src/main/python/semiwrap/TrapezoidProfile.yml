@@ -1,0 +1,85 @@
+extra_includes:
+- format
+
+classes:
+  wpi::math::TrapezoidProfile:
+    force_no_trampoline: true
+    force_type_casters:
+    - wpi::units::second_t
+    - wpi::units::radians_per_second
+    - wpi::units::radians_per_second_squared
+    # The scalar instantiation uses the units_per_second[_squared] casters.
+    - wpi::units::compound_unit
+    template_params:
+    - Distance
+    methods:
+      Interpolate:
+      Generate:
+    template_inline_code: |
+      {
+      std::string clsNameCopy = clsName;
+
+      cls_TrapezoidProfile.attr("Constraints") = py::type::of<Constraints>();
+
+      cls_State
+        .def(
+          py::init<Distance_t, Velocity_t>(),
+          py::arg("position") = 0,
+          py::arg("velocity") = 0
+        )
+        .def("__repr__", [clsNameCopy](const State &self) {
+          return std::format("{}.State(position={}, velocity={})",
+            clsNameCopy,
+            self.position(),
+            self.velocity());
+        });
+      }
+  wpi::math::TrapezoidProfile::State:
+    force_no_default_constructor: true
+    attributes:
+      position:
+      velocity:
+    methods:
+      operator==:
+        cpp_code: py::self == State()
+  wpi::math::TrapezoidProfileConstraints:
+    force_no_trampoline: true
+    template_params:
+    - Distance
+    attributes:
+      maxVelocity:
+      maxAcceleration:
+    methods:
+      TrapezoidProfileConstraints:
+    template_inline_code: |
+      std::string clsNameCopy = clsName;
+
+      cls_TrapezoidProfileConstraints
+        .def("__repr__", [clsNameCopy](const wpi::math::TrapezoidProfileConstraints<Distance>& self) {
+          return std::format("{}(max_velocity={}, max_acceleration={})",
+            clsNameCopy,
+            self.maxVelocity(),
+            self.maxAcceleration());
+        });
+
+templates:
+  TrapezoidProfileConstraints:
+    qualname: wpi::math::TrapezoidProfileConstraints
+    params:
+    - wpi::units::dimensionless::scalar
+
+  TrapezoidProfileRadiansConstraints:
+    qualname: wpi::math::TrapezoidProfileConstraints
+    params:
+    - wpi::units::radian
+
+  TrapezoidProfile:
+    qualname: wpi::math::TrapezoidProfile
+    params:
+    - wpi::units::dimensionless::scalar
+
+  # needed for HolonomicDriveController
+  TrapezoidProfileRadians:
+    qualname: wpi::math::TrapezoidProfile
+    params:
+    - wpi::units::radian

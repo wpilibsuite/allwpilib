@@ -1,0 +1,33 @@
+// Copyright (c) FIRST and other WPILib contributors.
+// Open Source Software; you can modify and/or share it under the terms of
+// the WPILib BSD license file in the root directory of this project.
+
+#pragma once
+
+#include <stdint.h>
+
+#include <cstddef>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace wpi::util {
+
+class raw_ostream;
+
+size_t Base64Decode(raw_ostream& os, std::string_view encoded);
+
+size_t Base64Decode(std::string_view encoded, std::string* plain);
+
+size_t Base64Decode(std::string_view encoded, std::vector<uint8_t>* plain);
+
+void Base64Encode(raw_ostream& os, std::string_view plain);
+
+std::string Base64Encode(std::string_view plain);
+
+void Base64Encode(raw_ostream& os, std::span<const uint8_t> plain);
+
+std::string Base64Encode(std::span<const uint8_t> plain);
+
+}  // namespace wpi::util
