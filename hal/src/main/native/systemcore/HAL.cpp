@@ -8,9 +8,12 @@
 #include <signal.h>  // linux for kill
 #include <sys/prctl.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
+#include <string_view>
 
 #include "CANInternal.hpp"
 #include "HALInitializer.hpp"
@@ -20,6 +23,7 @@
 #include "mrclib/Systemcore.h"
 #include "wpi/hal/CAN.h"
 #include "wpi/hal/Errors.h"
+#include "wpi/util/MemoryBuffer.hpp"
 #include "wpi/util/StringExtras.hpp"
 #include "wpi/util/mutex.hpp"
 #include "wpi/util/timestamp.hpp"
@@ -68,6 +72,25 @@ int64_t GetDSInitializeTime() {
 }
 
 }  // namespace wpi::hal
+
+namespace {
+std::string ReadSerialNumber(void) {
+  constexpr std::string_view serialNumberPath =
+      "/sys/firmware/devicetree/base/serial-number";
+  constexpr size_t maxSerialNumberLength = 16;
+
+  auto fileBuffer = wpi::util::MemoryBuffer::GetFile(serialNumberPath);
+  if (!fileBuffer) {
+    return {};
+  }
+
+  const auto chars = (*fileBuffer)->GetCharBuffer();
+  std::string_view sv{chars.data(),
+                      std::min(chars.size(), maxSerialNumberLength)};
+  sv = sv.substr(0, sv.find('\0'));
+  return std::string{sv};
+}
+}  // namespace
 
 extern "C" {
 
@@ -135,13 +158,9 @@ HAL_RuntimeType HAL_GetRuntimeType(void) {
 }
 
 void HAL_GetSerialNumber(struct WPI_String* serialNumber) {
-  const char* serialNum = std::getenv("serialnum");
-  if (!serialNum) {
-    serialNum = "";
-  }
-  size_t len = std::strlen(serialNum);
-  auto write = WPI_AllocateString(serialNumber, len);
-  std::memcpy(write, serialNum, len);
+  static const std::string serialNumberCache = ReadSerialNumber();
+  auto write = WPI_AllocateString(serialNumber, serialNumberCache.length());
+  serialNumberCache.copy(write, serialNumberCache.length());
 }
 
 int32_t HAL_GetTeamNumber(void) {

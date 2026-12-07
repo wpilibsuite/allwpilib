@@ -5,7 +5,7 @@
 #include <numbers>
 
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
-#include "wpi/driverstation/Gamepad.hpp"
+#include "wpi/driverstation/Joystick.hpp"
 #include "wpi/framework/TimedRobot.hpp"
 #include "wpi/hardware/rotation/Encoder.hpp"
 #include "wpi/math/controller/LinearQuadraticRegulator.hpp"
@@ -76,7 +76,7 @@ class Robot : public wpi::TimedRobot {
   wpi::Encoder encoder{ENCODER_A_CHANNEL, ENCODER_B_CHANNEL};
 
   wpi::PWMSparkMax motor{MOTOR_PORT};
-  wpi::Gamepad joystick{JOYSTICK_PORT};
+  wpi::Joystick joystick{JOYSTICK_PORT};
 
  public:
   Robot() {
@@ -91,11 +91,11 @@ class Robot : public wpi::TimedRobot {
   void TeleopPeriodic() override {
     // Sets the target velocity of our flywheel. This is similar to setting the
     // setpoint of a PID controller.
-    if (joystick.GetRightBumperButton()) {
-      // We pressed the bumper, so let's set our next reference
+    if (joystick.GetTriggerPressed()) {
+      // We just pressed the trigger, so let's set our next reference
       loop.SetNextR(wpi::math::Vectord<1>{SPINUP.value()});
-    } else {
-      // We released the bumper, so let's spin down
+    } else if (joystick.GetTriggerReleased()) {
+      // We just released the trigger, so let's spin down
       loop.SetNextR(wpi::math::Vectord<1>{0.0});
     }
 

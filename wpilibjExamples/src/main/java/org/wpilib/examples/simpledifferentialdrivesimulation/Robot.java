@@ -5,7 +5,7 @@
 package org.wpilib.examples.simpledifferentialdrivesimulation;
 
 import java.util.List;
-import org.wpilib.driverstation.Gamepad;
+import org.wpilib.driverstation.DualSenseController;
 import org.wpilib.framework.TimedRobot;
 import org.wpilib.math.controller.LTVUnicycleController;
 import org.wpilib.math.filter.SlewRateLimiter;
@@ -19,7 +19,7 @@ import org.wpilib.math.trajectory.Trajectory;
 import org.wpilib.system.Timer;
 
 public class Robot extends TimedRobot {
-  private final Gamepad controller = new Gamepad(0);
+  private final DualSenseController controller = new DualSenseController(0);
 
   // Slew rate limiters to make joystick inputs more gentle; 1/3 sec from 0
   // to 1.
@@ -84,14 +84,14 @@ public class Robot extends TimedRobot {
 
   @Override
   public void teleopPeriodic() {
-    // Get the x velocity. We are inverting this because gamepads return
-    // negative values when we push forward.
+    // Get the x velocity. We are inverting this because DualSense controllers
+    // return negative values when we push forward.
     double xVelocity = -velocityLimiter.calculate(controller.getLeftY()) * Drivetrain.MAX_VELOCITY;
 
     // Get the rate of angular rotation. We are inverting this because we want a
     // positive value when we pull to the left (remember, CCW is positive in
-    // mathematics). Xbox controllers return positive values when you pull to
-    // the right by default.
+    // mathematics). DualSense controllers return positive values when you pull
+    // to the right by default.
     double rot = -rotLimiter.calculate(controller.getRightX()) * Drivetrain.MAX_ANGULAR_VELOCITY;
     drive.drive(xVelocity, rot);
   }

@@ -547,14 +547,16 @@ void HAL_CAN_ReceiveMessage(int32_t busId, uint32_t messageId,
 
   std::scoped_lock lock{canState->readMutex[busId]};
 
-  auto& msg = canState->readFrames[busId][messageId];
-  if (msg.message.timeStamp == 0) {
+  auto& frames = canState->readFrames[busId];
+  auto it = frames.find(messageId);
+  if (it == frames.end() || it->second.message.timeStamp == 0) {
     message->message.dataSize = 0;
     message->timeStamp = 0;
     *status = HAL_ERR_CANSessionMux_MessageNotFound;
     return;
   }
 
+  auto& msg = it->second;
   *message = msg.message;
   msg.message.timeStamp = 0;
 
