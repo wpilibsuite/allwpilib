@@ -17,16 +17,16 @@ public final class FieldCluster {
   private final Pose3d m_pose;
 
   @Json.Property("tags")
-  private final List<FieldClusterTag> m_tags;
+  private final List<FieldTag> m_tags;
 
   /**
    * Constructs a field tag cluster.
    *
    * @param pose The cluster's pose.
-   * @param tags The cluster's tags, with poses relative to the cluster's pose.
+   * @param tags The cluster's tags, with poses relative to the field.
    */
   @Json.Creator
-  public FieldCluster(Pose3d pose, List<FieldClusterTag> tags) {
+  public FieldCluster(Pose3d pose, List<FieldTag> tags) {
     m_pose = pose;
     m_tags = tags;
   }
@@ -43,9 +43,9 @@ public final class FieldCluster {
   /**
    * Returns the cluster's tags.
    *
-   * @return The cluster's tags, with poses relative to the cluster's pose.
+   * @return The cluster's tags, with poses relative to the field.
    */
-  public List<FieldClusterTag> getTags() {
+  public List<FieldTag> getTags() {
     return m_tags;
   }
 }
