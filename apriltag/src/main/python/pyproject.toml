@@ -71,7 +71,8 @@ depends = ["wpiutil", "wpimath"]
 
 [tool.semiwrap.extension_modules."robotpy_apriltag._apriltag".headers]
 # wpi/apriltag
-AprilTagDetection = "wpi/apriltag/AprilTagDetection.hpp"
+AprilTagClusterPoseEstimator = "wpi/apriltag/AprilTagClusterPoseEstimator.hpp"
+AprilTagDetection ="wpi/apriltag/AprilTagDetection.hpp"
 AprilTagDetector = "wpi/apriltag/AprilTagDetector.hpp"
 # AprilTagDetector_cv = "wpi/apriltag/AprilTagDetector_cv.hpp"
 AprilTagPoseEstimate = "wpi/apriltag/AprilTagPoseEstimate.hpp"
