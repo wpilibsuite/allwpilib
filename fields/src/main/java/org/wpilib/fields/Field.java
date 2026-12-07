@@ -437,6 +437,7 @@ public final class Field implements ProtobufSerializable {
    * @return A map of tag IDs to poses for the cluster, or an empty optional if a cluster with that
    *     tag ID was not found.
    */
+  @SuppressWarnings("ParameterName")
   public Optional<Map<Integer, Pose3d>> getClusterTagPoses(int ID) {
     if (clusters == null) {
       return Optional.empty();
@@ -468,6 +469,7 @@ public final class Field implements ProtobufSerializable {
    * @return A map of tag IDs to poses relative to the cluster's pose, or an empty optional if a
    *     cluster with that tag ID was not found.
    */
+  @SuppressWarnings("ParameterName")
   public Optional<Map<Integer, Pose3d>> getClusterTagOffsets(int ID) {
     if (clusters == null) {
       return Optional.empty();
