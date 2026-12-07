@@ -20,6 +20,10 @@ import org.wpilib.annotation.PostConstructionInitializer;
  * states are added to the state machine using {@link #addState(Command)}; third, transitions
  * between states can be specified using {@link State#switchTo(State)}:
  *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/commandbased/commands-v3/state-machines.html">state
+ * machines with commands documentation</a>.
+ *
  * <pre>{@code
  * // Declare the state machine
  * StateMachine stateMachine = new StateMachine("Example State Machine");

@@ -23,6 +23,10 @@ import org.wpilib.util.UsageReporting;
  * movement generates negative values. Quadrature encoders have two digital outputs, an A Channel
  * and a B Channel, that are out of phase with each other for direction sensing.
  *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/hardware-apis/sensors/encoders-software.html">Encoders
+ * - Software documentation</a>.
+ *
  * <p>All encoders will immediately start counting - reset() them if you need them to be zeroed
  * before use.
  */

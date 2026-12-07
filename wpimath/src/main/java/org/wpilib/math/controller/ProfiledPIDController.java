@@ -19,6 +19,10 @@ import org.wpilib.util.UsageReporting;
 /**
  * Implements a PID control loop whose setpoint is constrained by a trapezoid profile. Users should
  * call reset() when they first start running the controller to avoid unwanted behavior.
+ *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/advanced-controls/controllers/profiled-pidcontroller.html">profiled
+ * PID controller documentation</a>.
  */
 public class ProfiledPIDController implements TelemetryLoggable, ComplexTunable {
   private static int instances;

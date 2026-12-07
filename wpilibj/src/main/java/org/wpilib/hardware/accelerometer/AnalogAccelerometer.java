@@ -15,6 +15,10 @@ import org.wpilib.util.UsageReporting;
  * Handle operation of an analog accelerometer. The accelerometer reads acceleration directly
  * through the sensor. Many sensors have multiple axis and can be treated as multiple devices. Each
  * is calibrated by finding the center value over a period of time.
+ *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/hardware-apis/sensors/accelerometers-software.html">Accelerometers
+ * - Software documentation</a>.
  */
 public class AnalogAccelerometer implements TelemetryLoggable, AutoCloseable {
   private AnalogInput m_analogChannel;

@@ -17,6 +17,10 @@ import org.wpilib.util.UsageReporting;
  * A class for driving differential drive/skid-steer drive platforms such as the Kit of Parts drive
  * base, "tank drive", or West Coast Drive.
  *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/hardware-apis/motors/wpi-drive-classes.html">drive
+ * classes documentation</a>.
+ *
  * <p>These drive bases typically have drop-center / skid-steer with two or more wheels per side
  * (e.g., 6WD or 8WD). This class takes a setter per side. For four and six motor drivetrains, use
  * CAN motor controller followers or {@link

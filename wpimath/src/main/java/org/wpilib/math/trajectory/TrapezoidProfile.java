@@ -14,6 +14,10 @@ import org.wpilib.util.struct.StructSerializable;
 /**
  * A trajectory that follows a trapezoid-shaped velocity profile.
  *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/advanced-controls/controllers/trapezoidal-profiles.html">trapezoidal
+ * motion profile documentation</a>.
+ *
  * <p>While this class can be used for a profiled movement from start to finish, the intended usage
  * is to filter a reference's dynamics based on trapezoidal velocity constraints. To compute the
  * reference obeying this constraint, do the following.

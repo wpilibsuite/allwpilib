@@ -14,6 +14,10 @@ import org.wpilib.util.UsageReporting;
  * Analog channel class.
  *
  * <p>Each analog channel is read from hardware as a 12-bit number representing 0V to 3.3V.
+ *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/hardware-apis/sensors/analog-inputs-software.html">Analog
+ * Inputs - Software documentation</a>.
  */
 public class AnalogInput implements TelemetryLoggable, AutoCloseable {
   int m_port; // explicit no modifier, private and package accessible.
