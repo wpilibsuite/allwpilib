@@ -360,7 +360,8 @@ public enum Fields {
         program,
         resourceFile,
         hasTags ? getCachedTags() : null,
-        this::getJson);
+        this::getJson,
+        null);
   }
 
   private synchronized List<FieldTag> getCachedTags() {
