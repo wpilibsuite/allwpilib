@@ -16,14 +16,6 @@ class json;
 
 namespace wpi::fields {
 
-class FieldImage;
-
-WPILIB_DLLEXPORT
-void to_json(wpi::util::json& json, const FieldImage& image);
-
-WPILIB_DLLEXPORT
-void from_json(const wpi::util::json& json, FieldImage& image);
-
 /** Field image metadata. */
 class WPILIB_DLLEXPORT FieldImage final {
  public:
@@ -94,8 +86,6 @@ class WPILIB_DLLEXPORT FieldImage final {
   int m_bottom = 0;
   int m_right = 0;
 
-  friend void to_json(wpi::util::json& json, const FieldImage& image);
-  friend void from_json(const wpi::util::json& json, FieldImage& image);
   friend wpi::util::Protobuf<FieldImage>;
 };
 
