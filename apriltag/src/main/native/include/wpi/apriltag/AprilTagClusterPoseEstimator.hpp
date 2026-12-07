@@ -34,7 +34,8 @@ class WPILIB_DLLEXPORT AprilTagClusterPoseEstimator
    *
    * @param config Configuration
    */
-  explicit AprilTagClusterPoseEstimator(const Config& config)
+  explicit AprilTagClusterPoseEstimator(
+      const AprilTagPoseEstimator::Config& config)
       : AprilTagPoseEstimator{config} {}
 
   using AprilTagPoseEstimator::Estimate;
