@@ -1395,6 +1395,17 @@ static void DrawXRPBluetoothWindow() {
                        : status.connecting ? ImVec4{0.95f, 0.7f, 0.25f, 1.0f}
                                            : ImVec4{0.75f, 0.75f, 0.75f, 1.0f};
   ImGui::TextColored(statusColor, "%s", status.status.c_str());
+  if (status.supported && !status.connected) {
+    if (status.connecting || gGui.pendingKind == CommandKind::PAIR) {
+      ImGui::TextWrapped(
+          "If the XRP LED is blinking rapidly, press USER to "
+          "approve this laptop.");
+    } else {
+      ImGui::TextWrapped(
+          "For a new laptop, hold USER on the disabled XRP for "
+          "2 seconds. Release at the slow blink and click Connect.");
+    }
+  }
   if (!status.error.empty()) {
     ImGui::TextWrapped("%s", status.error.c_str());
   }

@@ -12,6 +12,17 @@ the corresponding HAL simulation data.
 
 The XRP client can be configured through the XRP Bluetooth window in the simulator GUI. The window can scan for nearby XRP Bluetooth LE devices on supported platforms and pair with the selected target where the platform exposes explicit pairing.
 
+The XRP remembers one laptop. After calibration, hold the disabled XRP's USER
+button for two seconds and release it when the LED blinks slowly. Select the
+robot and click **Connect**. Press USER again when the LED blinks rapidly to
+approve enrollment. The approval prompt expires after 20 seconds. Later
+connections use the encrypted bond automatically. Send a disabled Driver
+Station update before enabling the robot on each new control session.
+
+To switch laptops, hold USER through a reset and keep holding for five seconds
+after calibration. Release USER, then repeat enrollment. If the laptop still
+remembers an erased bond, remove the XRP in its Bluetooth settings first.
+
 The client also has environment variable configuration for headless use.
 
 ``HALSIMXRP_BT_ADDRESS``: The Bluetooth target to connect to. On Linux and Windows, this is the Bluetooth device address. On macOS, this can be the CoreBluetooth UUID or advertised XRP device name. No default.

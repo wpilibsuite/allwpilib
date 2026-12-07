@@ -395,6 +395,7 @@ void HALSimXRP::ConnectBluetooth(std::string address,
     config.address = m_targetAddress;
     config.addressType = m_targetAddressType;
     config.psm = XRP_BLUETOOTH_PSM;
+    config.pairOnConnect = true;
     config.gattServiceUuid = XRP_GATT_SERVICE_UUID;
     config.gattControlCharacteristicUuid = XRP_GATT_CONTROL_CHARACTERISTIC_UUID;
     config.gattStatusCharacteristicUuid = XRP_GATT_STATUS_CHARACTERISTIC_UUID;
