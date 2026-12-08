@@ -2,7 +2,7 @@ load("@allwpilib_pip_deps//:requirements.bzl", "requirement")
 load("@bazel_lib//lib:write_source_files.bzl", "write_source_files")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("@rules_pkg//:mappings.bzl", "pkg_files")
-load("@rules_python//python:defs.bzl", "py_binary")
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("//fields:generate_fields.bzl", "generate_fields")
 load("//fields:robotpy_native_build_info.bzl", "define_native_wrapper")
 load("//shared/bazel/rules:cc_rules.bzl", "wpilib_cc_library", "wpilib_cc_shared_library", "wpilib_cc_static_library")
@@ -73,6 +73,22 @@ py_binary(
         ":templates",
     ],
     main = "generate_fields.py",
+    target_compatible_with = select({
+        "@wpilib_toolchains//constraints/is_systemcore:systemcore": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [requirement("jinja2")],
+)
+
+py_test(
+    name = "generate_fields_test",
+    srcs = [
+        "generate_fields.py",
+        "generate_fields_test.py",
+    ],
+    data = [":templates"],
+    imports = ["."],
+    main = "generate_fields_test.py",
     target_compatible_with = select({
         "@wpilib_toolchains//constraints/is_systemcore:systemcore": ["@platforms//:incompatible"],
         "//conditions:default": [],

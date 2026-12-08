@@ -8,6 +8,8 @@ classes:
       pose:
       tags:
     methods:
+      ContainsTag:
+      GetTagOffsets:
       operator==:
     inline_code: |
       .def(py::init([](wpi::math::Pose3d pose, std::vector<FieldTag> tags) {

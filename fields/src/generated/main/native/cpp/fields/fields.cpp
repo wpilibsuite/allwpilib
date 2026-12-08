@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "wpi/fields/FieldCluster.hpp"
 #include "wpi/fields/FieldTag.hpp"
 #include "wpi/math/geometry/Pose3d.hpp"
 #include "wpi/math/geometry/Quaternion.hpp"
@@ -39,6 +40,13 @@ std::string_view GetResource_2026_rebuilt_welded_json();
 
 namespace {
 
+// Constexpr cluster storage. GetField() copies these into Field::m_clusters,
+// so only fields that have clusters allocate.
+struct ClusterData {
+  wpi::math::Pose3d pose;
+  std::span<const FieldTag> tags;
+};
+
 struct FieldData {
   const char* name;
   const char* season;
@@ -54,6 +62,7 @@ struct FieldData {
   const char* resourceFile;
   bool hasTags;
   std::span<const FieldTag> tags;
+  std::span<const ClusterData> clusters;
   std::string_view (*getJson)();
 };
 
@@ -2586,6 +2595,7 @@ static constexpr FieldData FIELD_FRC_2018_POWER_UP = {
     "frc/2018-powerup.json",
     false,
     std::span<const FieldTag>{},
+    std::span<const ClusterData>{},
     GetResource_2018_powerup_json,
 };
 
@@ -2601,6 +2611,7 @@ static constexpr FieldData FIELD_FRC_2019_DEEP_SPACE = {
     "frc/2019-deepspace.json",
     false,
     std::span<const FieldTag>{},
+    std::span<const ClusterData>{},
     GetResource_2019_deepspace_json,
 };
 
@@ -2616,6 +2627,7 @@ static constexpr FieldData FIELD_FRC_2020_INFINITE_RECHARGE = {
     "frc/2020-infiniterecharge.json",
     false,
     std::span<const FieldTag>{},
+    std::span<const ClusterData>{},
     GetResource_2020_infiniterecharge_json,
 };
 
@@ -2631,6 +2643,7 @@ static constexpr FieldData FIELD_FRC_2021_INFINITE_RECHARGE = {
     "frc/2021-infiniterecharge.json",
     false,
     std::span<const FieldTag>{},
+    std::span<const ClusterData>{},
     GetResource_2021_infiniterecharge_json,
 };
 
@@ -2646,6 +2659,7 @@ static constexpr FieldData FIELD_FRC_2021_BARREL = {
     "frc/2021-barrelracingpath.json",
     false,
     std::span<const FieldTag>{},
+    std::span<const ClusterData>{},
     GetResource_2021_barrelracingpath_json,
 };
 
@@ -2661,6 +2675,7 @@ static constexpr FieldData FIELD_FRC_2021_BOUNCE = {
     "frc/2021-bouncepath.json",
     false,
     std::span<const FieldTag>{},
+    std::span<const ClusterData>{},
     GetResource_2021_bouncepath_json,
 };
 
@@ -2676,6 +2691,7 @@ static constexpr FieldData FIELD_FRC_2021_GALACTIC_SEARCH_A = {
     "frc/2021-galacticsearcha.json",
     false,
     std::span<const FieldTag>{},
+    std::span<const ClusterData>{},
     GetResource_2021_galacticsearcha_json,
 };
 
@@ -2691,6 +2707,7 @@ static constexpr FieldData FIELD_FRC_2021_GALACTIC_SEARCH_B = {
     "frc/2021-galacticsearchb.json",
     false,
     std::span<const FieldTag>{},
+    std::span<const ClusterData>{},
     GetResource_2021_galacticsearchb_json,
 };
 
@@ -2706,6 +2723,7 @@ static constexpr FieldData FIELD_FRC_2021_SLALOM = {
     "frc/2021-slalompath.json",
     false,
     std::span<const FieldTag>{},
+    std::span<const ClusterData>{},
     GetResource_2021_slalompath_json,
 };
 
@@ -2721,6 +2739,7 @@ static constexpr FieldData FIELD_FRC_2022_RAPID_REACT = {
     "frc/2022-rapidreact.json",
     true,
     std::span{FIELD_TAGS_FRC_2022_RAPID_REACT},
+    std::span<const ClusterData>{},
     GetResource_2022_rapidreact_json,
 };
 
@@ -2736,6 +2755,7 @@ static constexpr FieldData FIELD_FRC_2023_CHARGED_UP = {
     "frc/2023-chargedup.json",
     true,
     std::span{FIELD_TAGS_FRC_2023_CHARGED_UP},
+    std::span<const ClusterData>{},
     GetResource_2023_chargedup_json,
 };
 
@@ -2751,6 +2771,7 @@ static constexpr FieldData FIELD_FRC_2024_CRESCENDO = {
     "frc/2024-crescendo.json",
     true,
     std::span{FIELD_TAGS_FRC_2024_CRESCENDO},
+    std::span<const ClusterData>{},
     GetResource_2024_crescendo_json,
 };
 
@@ -2766,6 +2787,7 @@ static constexpr FieldData FIELD_FTC_2024_2025_INTO_THE_DEEP = {
     "ftc/2024-2025-intothedeep.json",
     false,
     std::span<const FieldTag>{},
+    std::span<const ClusterData>{},
     GetResource_2024_2025_intothedeep_json,
 };
 
@@ -2781,6 +2803,7 @@ static constexpr FieldData FIELD_FRC_2025_REEFSCAPE_WELDED = {
     "frc/2025-reefscape-welded.json",
     true,
     std::span{FIELD_TAGS_FRC_2025_REEFSCAPE_WELDED},
+    std::span<const ClusterData>{},
     GetResource_2025_reefscape_welded_json,
 };
 
@@ -2796,6 +2819,7 @@ static constexpr FieldData FIELD_FRC_2025_REEFSCAPE_ANDY_MARK = {
     "frc/2025-reefscape-andymark.json",
     true,
     std::span{FIELD_TAGS_FRC_2025_REEFSCAPE_ANDY_MARK},
+    std::span<const ClusterData>{},
     GetResource_2025_reefscape_andymark_json,
 };
 
@@ -2811,6 +2835,7 @@ static constexpr FieldData FIELD_FTC_2025_2026_DECODE = {
     "ftc/2025-2026-decode.json",
     false,
     std::span<const FieldTag>{},
+    std::span<const ClusterData>{},
     GetResource_2025_2026_decode_json,
 };
 
@@ -2826,6 +2851,7 @@ static constexpr FieldData FIELD_FRC_2026_REBUILT_WELDED = {
     "frc/2026-rebuilt-welded.json",
     true,
     std::span{FIELD_TAGS_FRC_2026_REBUILT_WELDED},
+    std::span<const ClusterData>{},
     GetResource_2026_rebuilt_welded_json,
 };
 
@@ -2841,6 +2867,7 @@ static constexpr FieldData FIELD_FRC_2026_REBUILT_ANDY_MARK = {
     "frc/2026-rebuilt-andymark.json",
     true,
     std::span{FIELD_TAGS_FRC_2026_REBUILT_ANDY_MARK},
+    std::span<const ClusterData>{},
     GetResource_2026_rebuilt_andymark_json,
 };
 
@@ -2932,6 +2959,11 @@ Field GetField(FieldId field) {
   result.m_resourceFile = data.resourceFile;
   result.m_hasTags = data.hasTags;
   result.m_tags = data.tags;
+  result.m_clusters.reserve(data.clusters.size());
+  for (const auto& cluster : data.clusters) {
+    result.m_clusters.push_back(
+        FieldCluster{cluster.pose, {cluster.tags.begin(), cluster.tags.end()}});
+  }
   result.m_getJson = data.getJson;
   return result;
 }

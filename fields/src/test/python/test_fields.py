@@ -154,7 +154,13 @@ def test_builtin_field_metadata(field_id):
     assert parsed_json["field-dimensions"]["width"] == pytest.approx(field.get_width())
 
     assert_pose_close(field.get_origin(), Pose3d())
-    for tag in parsed_json.get("field-tags", []):
+    # Entries are single tags or clusters; check every tag either way.
+    json_tags = [
+        tag
+        for entry in parsed_json.get("field-tags", [])
+        for tag in entry.get("tags", [entry])
+    ]
+    for tag in json_tags:
         pose = field.get_tag_pose(tag["ID"])
         translation = tag["pose"]["translation"]
         assert pose.x == pytest.approx(translation["x"])
@@ -223,47 +229,48 @@ def test_field_cluster_repr():
 
 def test_cluster_tag_poses():
     field = make_cluster_field()
-    assert field.has_clusters()
-    assert len(field.get_clusters()) == 1
+    assert field.has_tags()
+    assert len(field.get_tag_clusters()) == 1
+    assert field.get_individual_tags() == []
+    assert [tag.id for tag in field.get_tags()] == [5, 6]
+    assert_pose_close(field.get_tag_pose(6), CLUSTER_TAG_6_POSE)
 
-    poses = field.get_cluster_tag_poses(6)
+    poses = field.get_target_tag_poses(6)
     assert poses is not None
     assert set(poses) == {5, 6}
     assert_pose_close(poses[5], CLUSTER_TAG_5_POSE)
     assert_pose_close(poses[6], CLUSTER_TAG_6_POSE)
 
-    assert field.get_cluster_tag_poses(99) is None
+    assert field.get_target_tag_poses(99) is None
 
 
 def test_cluster_tag_poses_use_origin():
     field = make_cluster_field()
     field.set_origin(robotpy_fields.Field.OriginPosition.BLUE_ALLIANCE_WALL_RIGHT_SIDE)
 
-    poses = field.get_cluster_tag_poses(5)
+    poses = field.get_target_tag_poses(5)
     assert_pose_close(poses[5], CLUSTER_TAG_5_POSE.relative_to(field.get_origin()))
     assert_pose_close(poses[6], CLUSTER_TAG_6_POSE.relative_to(field.get_origin()))
 
 
 def test_cluster_tag_offsets():
-    field = make_cluster_field()
-    field.set_origin(robotpy_fields.Field.OriginPosition.RED_ALLIANCE_WALL_RIGHT_SIDE)
+    cluster = make_cluster_field().get_tag_clusters()[0]
+
+    assert cluster.contains_tag(5)
+    assert not cluster.contains_tag(99)
 
     # Offsets are relative to the cluster's pose and independent of the origin.
-    offsets = field.get_cluster_tag_offsets(5)
-    assert offsets is not None
-    assert_pose_close(offsets[5], Pose3d())
-    assert_pose_close(offsets[6], Pose3d() + TAG_6_OFFSET)
-
-    assert field.get_cluster_tag_offsets(99) is None
+    offsets = cluster.get_tag_offsets()
+    assert set(offsets) == {5, 6}
+    assert offsets[5] == Transform3d()
+    assert offsets[6] == TAG_6_OFFSET
 
 
 def test_no_clusters():
     field = make_test_field()
 
-    assert not field.has_clusters()
-    assert field.get_clusters() == []
-    assert field.get_cluster_tag_poses(1) is None
-    assert field.get_cluster_tag_offsets(1) is None
+    assert field.get_tag_clusters() == []
+    assert field.get_individual_tags() == field.get_tags()
 
 
 def test_cluster_round_trip(tmp_path):
@@ -274,7 +281,9 @@ def test_cluster_round_trip(tmp_path):
     deserialized = robotpy_fields.Field(str(path))
 
     assert field == deserialized
-    assert "field-clusters" in json.loads(path.read_text(encoding="utf-8"))
+    written = json.loads(path.read_text(encoding="utf-8"))
+    assert "field-clusters" not in written
+    assert [("tags" in entry) for entry in written["field-tags"]] == [True]
 
 
 def test_2022_rapid_react_tag_poses():

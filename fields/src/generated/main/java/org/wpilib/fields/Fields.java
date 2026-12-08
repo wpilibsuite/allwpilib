@@ -283,8 +283,8 @@ public enum Fields {
   /** True if this field has tag metadata. */
   public final boolean hasTags;
 
-  private final Supplier<List<FieldTag>> m_tagsFactory;
-  private List<FieldTag> m_tags;
+  private final Supplier<List<FieldTarget>> m_tagsFactory;
+  private List<FieldTarget> m_tags;
   private String m_json;
 
   Fields(
@@ -300,7 +300,7 @@ public enum Fields {
       double width,
       String program,
       String resourceFile,
-      Supplier<List<FieldTag>> tagsFactory) {
+      Supplier<List<FieldTarget>> tagsFactory) {
     this.name = name;
     this.season = season;
     this.game = game;
@@ -360,11 +360,10 @@ public enum Fields {
         program,
         resourceFile,
         hasTags ? getCachedTags() : null,
-        this::getJson,
-        null);
+        this::getJson);
   }
 
-  private synchronized List<FieldTag> getCachedTags() {
+  private synchronized List<FieldTarget> getCachedTags() {
     if (m_tags == null) {
       m_tags = m_tagsFactory.get();
     }
@@ -382,7 +381,7 @@ public enum Fields {
     }
   }
 
-  private static List<FieldTag> createFrc2022RapidReactTags() {
+  private static List<FieldTarget> createFrc2022RapidReactTags() {
     return List.of(
             new FieldTag(
                 0,
@@ -699,7 +698,7 @@ public enum Fields {
         );
   }
 
-  private static List<FieldTag> createFrc2023ChargedUpTags() {
+  private static List<FieldTarget> createFrc2023ChargedUpTags() {
     return List.of(
             new FieldTag(
                 1,
@@ -808,7 +807,7 @@ public enum Fields {
         );
   }
 
-  private static List<FieldTag> createFrc2024CrescendoTags() {
+  private static List<FieldTarget> createFrc2024CrescendoTags() {
     return List.of(
             new FieldTag(
                 1,
@@ -1021,7 +1020,7 @@ public enum Fields {
         );
   }
 
-  private static List<FieldTag> createFrc2025ReefscapeWeldedTags() {
+  private static List<FieldTarget> createFrc2025ReefscapeWeldedTags() {
     return List.of(
             new FieldTag(
                 1,
@@ -1312,7 +1311,7 @@ public enum Fields {
         );
   }
 
-  private static List<FieldTag> createFrc2025ReefscapeAndyMarkTags() {
+  private static List<FieldTarget> createFrc2025ReefscapeAndyMarkTags() {
     return List.of(
             new FieldTag(
                 1,
@@ -1603,7 +1602,7 @@ public enum Fields {
         );
   }
 
-  private static List<FieldTag> createFrc2026RebuiltWeldedTags() {
+  private static List<FieldTarget> createFrc2026RebuiltWeldedTags() {
     return List.of(
             new FieldTag(
                 1,
@@ -2024,7 +2023,7 @@ public enum Fields {
         );
   }
 
-  private static List<FieldTag> createFrc2026RebuiltAndyMarkTags() {
+  private static List<FieldTarget> createFrc2026RebuiltAndyMarkTags() {
     return List.of(
             new FieldTag(
                 1,
