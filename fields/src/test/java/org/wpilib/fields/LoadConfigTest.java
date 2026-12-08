@@ -60,7 +60,8 @@ class LoadConfigTest {
     Assertions.assertEquals(fieldData.hasTags, field.hasTags());
     Assertions.assertEquals(fieldData.length, field.getFieldLength(), 1e-9);
     Assertions.assertEquals(fieldData.width, field.getFieldWidth(), 1e-9);
-    Assertions.assertEquals(field.getTags(), field.tags == null ? java.util.List.of() : field.tags);
+    Assertions.assertEquals(
+        field.getTargets(), field.targets == null ? java.util.List.of() : field.targets);
   }
 
   @Test

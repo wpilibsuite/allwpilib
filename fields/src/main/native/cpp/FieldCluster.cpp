@@ -4,12 +4,27 @@
 
 #include "wpi/fields/FieldCluster.hpp"
 
+#include <algorithm>
+#include <map>
 #include <utility>
 #include <vector>
 
 #include "wpi/util/json.hpp"
 
 using namespace wpi::fields;
+
+bool FieldCluster::ContainsTag(int ID) const {
+  return std::ranges::any_of(
+      tags, [ID](const FieldTag& tag) { return tag.ID == ID; });
+}
+
+std::map<int, wpi::math::Transform3d> FieldCluster::GetTagOffsets() const {
+  std::map<int, wpi::math::Transform3d> offsets;
+  for (const auto& tag : tags) {
+    offsets.insert_or_assign(tag.ID, wpi::math::Transform3d{pose, tag.pose});
+  }
+  return offsets;
+}
 
 void wpi::fields::to_json(wpi::util::json& json, const FieldCluster& cluster) {
   json = wpi::util::json::object("pose", cluster.pose, "tags", cluster.tags);

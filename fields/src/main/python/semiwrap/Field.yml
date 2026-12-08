@@ -34,16 +34,15 @@ classes:
       GetJson:
       HasTags:
       GetTags:
+      GetIndividualTags:
+      GetTagClusters:
       SetOrigin:
         overloads:
           OriginPosition:
           const wpi::math::Pose3d&:
       GetOrigin:
       GetTagPose:
-      HasClusters:
-      GetClusters:
-      GetClusterTagPoses:
-      GetClusterTagOffsets:
+      GetTargetTagPoses:
       Serialize:
     enums:
       OriginPosition:
