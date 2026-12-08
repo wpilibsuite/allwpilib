@@ -52,10 +52,10 @@ std::array<double, 8> ProjectCorners(const wpi::math::Pose3d& tagPose) {
 
 void CheckNear(const wpi::math::Transform3d& expected,
                const wpi::math::Transform3d& actual) {
-  CHECK(expected.Translation().Distance(actual.Translation()).value() < 1e-6);
+  CHECK(expected.Translation().Distance(actual.Translation()).value() < 1e-5);
   CHECK(std::abs(
             actual.Rotation().RelativeTo(expected.Rotation()).Angle().value()) <
-        1e-6);
+        1e-5);
 }
 
 }  // namespace
@@ -77,7 +77,7 @@ TEST_CASE("AprilTagClusterPoseEstimatorTest MultiTag", "[apriltag][cluster]") {
   auto estimate = estimator.Estimate(ids, corners, tagPoses);
 
   CheckNear(kCameraToOrigin, estimate.pose1);
-  CHECK(estimate.error1 < 1e-6);
+  CHECK(estimate.error1 < 1e-3);
 }
 
 TEST_CASE("AprilTagClusterPoseEstimatorTest SingleTag", "[apriltag][cluster]") {

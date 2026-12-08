@@ -9,8 +9,8 @@ classes:
       AprilTagClusterPoseEstimator:
       Estimate:
         overloads:
-          std::span<const AprilTagDetection* const>, const std::map<int, wpi::math::Pose3d>& [const]:
           std::span<const int>, std::span<const std::array<double, 8>>, const std::map<int, wpi::math::Pose3d>& [const]:
+          std::span<const AprilTagDetection * const>, const std::map<int, wpi::math::Pose3d>& [const]:
     inline_code: |
       // pybind11 hides inherited overloads of a redefined method, so re-expose
       // the single-tag AprilTagPoseEstimator::Estimate overloads here.
