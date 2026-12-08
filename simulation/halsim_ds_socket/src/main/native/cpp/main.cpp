@@ -200,23 +200,23 @@ int HALSIM_InitExtension(void) {
 
   // Before initializing, we need to set up the fake system server
   if (apiStatus == MRC_STATUS_API_VERSION_TOO_OLD) {
-    wpi::util::print(
+    wpi::util::println(
         stderr,
         "Error: MRC API version ({}) too old. Restarting app and retrying...",
         MRC_API_VERSION);
 
     std::terminate();
   } else if (apiStatus == MRC_STATUS_API_VERSION_TOO_NEW) {
-    wpi::util::print(
+    wpi::util::println(
         stderr,
         "Error: MRC API version ({}) too new. Restarting app and retrying...",
         MRC_API_VERSION);
 
     std::terminate();
   } else if (apiStatus != MRC_STATUS_SUCCESS) {
-    wpi::util::print(stderr,
-                     "Error: MRC API version check failed with status {}.\n",
-                     apiStatus);
+    wpi::util::println(stderr,
+                       "Error: MRC API version check failed with status {}.",
+                       apiStatus);
     std::terminate();
   }
 
