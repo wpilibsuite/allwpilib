@@ -1255,10 +1255,6 @@ void NetworkTablesModel::Update() {
             entry->value.IsRaw() && entry->info.type_str == "msgpack") {
           // meta topic handling
           if (entry->info.name == "$clients") {
-            // need to remove deleted entries as UpdateClients() uses GetEntry()
-            if (updateTree) {
-              std::erase(m_sortedEntries, nullptr);
-            }
             UpdateClients(entry->value.GetRaw());
             updateSubscriberOnlyEntries = true;
             updateDerivedTopicSubscribers = true;
@@ -1573,12 +1569,14 @@ void NetworkTablesModel::UpdateClients(std::span<const uint8_t> data) {
       newClient.subscribers = std::move(it->second.subscribers);
     } else {
       // initially populate
-      if (Entry* entry = GetEntry(std::format("$clientpub${}", newClient.id))) {
+      if (Entry* entry =
+              FindEntry(std::format("$clientpub${}", newClient.id))) {
         if (entry->value.IsRaw() && entry->info.type_str == "msgpack") {
           newClient.UpdatePublishers(entry->value.GetRaw());
         }
       }
-      if (Entry* entry = GetEntry(std::format("$clientsub${}", newClient.id))) {
+      if (Entry* entry =
+              FindEntry(std::format("$clientsub${}", newClient.id))) {
         if (entry->value.IsRaw() && entry->info.type_str == "msgpack") {
           newClient.UpdateSubscribers(entry->value.GetRaw());
         }
@@ -2033,8 +2031,7 @@ static void EmitEntryValueEditable(NetworkTablesModel* model,
     }
     case NT_INTEGER: {
       int64_t v = val.GetInteger();
-      if (InputExpr<int64_t>(typeStr, &v, "%" PRId64,
-                             ImGuiInputTextFlags_EnterReturnsTrue)) {
+      if (InputExpr<int64_t>(typeStr, &v, "%" PRId64)) {
         if (entry.publisher == 0) {
           entry.publisher =
               wpi::nt::Publish(entry.info.topic, NT_INTEGER, "int");
@@ -2045,8 +2042,7 @@ static void EmitEntryValueEditable(NetworkTablesModel* model,
     }
     case NT_FLOAT: {
       float v = val.GetFloat();
-      if (InputExpr<float>(typeStr, &v, "%.6f",
-                           ImGuiInputTextFlags_EnterReturnsTrue)) {
+      if (InputExpr<float>(typeStr, &v, "%.6f")) {
         if (entry.publisher == 0) {
           entry.publisher =
               wpi::nt::Publish(entry.info.topic, NT_FLOAT, "float");
@@ -2064,8 +2060,7 @@ static void EmitEntryValueEditable(NetworkTablesModel* model,
 #pragma GCC diagnostic ignored "-Wformat-nonliteral"
 #endif
       if (InputExpr<double>(typeStr, &v,
-                            std::format("%.{}f", precision).c_str(),
-                            ImGuiInputTextFlags_EnterReturnsTrue)) {
+                            std::format("%.{}f", precision).c_str())) {
         if (entry.publisher == 0) {
           entry.publisher =
               wpi::nt::Publish(entry.info.topic, NT_DOUBLE, "double");
@@ -2507,11 +2502,14 @@ static void EmitJsonValueTree(std::string_view name,
                                      : std::format("{}: {}", name, summary);
     if (TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_SpanFullWidth)) {
       if (value.is_object()) {
+        // Property names may include the "open" key used by TreeNodeEx().
+        PushStorageStack("children");
         for (auto&& [key, child] : value.get_object()) {
           PushID(key.c_str());
           EmitJsonValueTree(key, child);
           PopID();
         }
+        PopStorageStack();
       } else {
         auto&& array = value.get_array();
         for (size_t i = 0; i < array.size(); ++i) {

@@ -217,11 +217,17 @@ TEST_CASE("NetworkTablesModel ShowsExactSubscriberOnlyTopics",
   {
     wpi::glass::NetworkTablesModel model{inst};
 
-    PublishMsgpack(inst, "$clients", MakeClientsMetadata({{"client"}}));
     constexpr std::string_view topic = "/NeedsValue";
-    PublishMsgpack(inst, "$clientsub$client",
-                   MakeSubscribersMetadata(
-                       std::span<const std::string_view>{&topic, 1}, false));
+    auto clients = MakeClientsMetadata({{"client"}});
+    auto subscribers = MakeSubscribersMetadata({{topic}}, false);
+    SECTION("Client list arrives first") {
+      PublishMsgpack(inst, "$clients", clients);
+      PublishMsgpack(inst, "$clientsub$client", subscribers);
+    }
+    SECTION("Client subscriptions arrive first in the same batch") {
+      PublishMsgpack(inst, "$clientsub$client", subscribers);
+      PublishMsgpack(inst, "$clients", clients);
+    }
 
     model.Update();
 
