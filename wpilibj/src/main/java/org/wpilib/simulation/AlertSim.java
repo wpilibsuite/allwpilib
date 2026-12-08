@@ -24,8 +24,7 @@ public final class AlertSim {
           switch (info.level) {
             case AlertDataJNI.LEVEL_HIGH -> Level.HIGH;
             case AlertDataJNI.LEVEL_MEDIUM -> Level.MEDIUM;
-            case AlertDataJNI.LEVEL_LOW -> Level.LOW;
-            default -> throw new IllegalArgumentException("Unknown alert level: " + info.level);
+            default -> Level.LOW;
           };
     }
 
@@ -41,7 +40,7 @@ public final class AlertSim {
     /** The time the alert became active. 0 if not active. */
     public final long activeStartTime;
 
-    /** The level of the alert (HIGH, MEDIUM, or LOW). */
+    /** The level of the alert. Unrecognized producer levels are displayed as LOW. */
     public final Level level;
 
     /**
@@ -58,10 +57,10 @@ public final class AlertSim {
    * Gets the number of alerts. Note: this is not guaranteed to be consistent with the number of
    * alerts returned by GetAll.
    *
-   * @return the number of alerts
+   * @return the number of alerts, or zero while alert data is unavailable
    */
   public static int getCount() {
-    return AlertDataJNI.getNumAlerts();
+    return Math.max(0, AlertDataJNI.getNumAlerts());
   }
 
   /**
