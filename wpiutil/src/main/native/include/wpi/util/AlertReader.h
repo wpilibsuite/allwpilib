@@ -10,6 +10,7 @@
 #include "wpi/util/string.h"
 
 /** An independent alert observation cursor, bound to its creating backend. */
+// NOLINTNEXTLINE(modernize-use-using)
 typedef struct WPI_AlertReader* WPI_AlertReaderHandle;
 
 /** An alert operation failed. */
