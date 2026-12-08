@@ -852,8 +852,9 @@ BluetoothLEPairingResult PairBlueZDevice(
   }
 
   if (!device->device.paired) {
-    if (pairingStarted)
+    if (pairingStarted) {
       pairingStarted();
+    }
     std::string pairError;
     std::string pairErrorName;
     if (!bluez.PairDevice(device->path, &pairError, &pairErrorName, canceled) &&
@@ -875,25 +876,29 @@ BluetoothLEPairingResult PairBlueZDevice(
 
 std::string UnpairBlueZDevice(std::string_view target,
                               BluetoothAddressType type) {
-  if (!detail::ParseBluetoothAddress(target))
+  if (!detail::ParseBluetoothAddress(target)) {
     return "Select the XRP by Bluetooth address to forget its bond.";
+  }
   BlueZClient bluez;
   BlueZObjects objects;
   std::string error;
-  if (!bluez.Connect(&error) || !bluez.GetManagedObjects(&objects, &error))
+  if (!bluez.Connect(&error) || !bluez.GetManagedObjects(&objects, &error)) {
     return error;
+  }
   const BlueZDeviceInfo* paired = nullptr;
   for (auto& device : objects.devices) {
     if (device.device.paired && device.device.addressType == type &&
         wpi::util::equals_lower(device.device.target, target)) {
-      if (paired)
+      if (paired) {
         return "This XRP is paired on multiple adapters. Remove it in "
                "Bluetooth settings.";
+      }
       paired = &device;
     }
   }
-  if (paired)
+  if (paired) {
     bluez.RemoveDevice(paired->path, &error);
+  }
   return error;
 }
 

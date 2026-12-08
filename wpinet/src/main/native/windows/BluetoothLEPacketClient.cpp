@@ -1101,15 +1101,17 @@ BluetoothLEPairingResult BluetoothLEPacketClient::PairDevice(
 
 std::string BluetoothLEPacketClient::UnpairDevice(std::string_view target,
                                                   BluetoothAddressType type) {
-  if (!detail::ParseBluetoothAddress(target))
+  if (!detail::ParseBluetoothAddress(target)) {
     return "Select the XRP by Bluetooth address to forget its bond.";
+  }
   try {
     EnsureWinrtApartment();
     for (auto const& info : FindKnownBluetoothDevices()) {
       if (GetDeviceAddressType(info) != type ||
           !wpi::util::equals_lower(GetDeviceTarget(info), target) ||
-          !info.Pairing().IsPaired())
+          !info.Pairing().IsPaired()) {
         continue;
+      }
       auto status = info.Pairing().UnpairAsync().get().Status();
       if (status != dev::DeviceUnpairingResultStatus::Unpaired &&
           status != dev::DeviceUnpairingResultStatus::AlreadyUnpaired) {
