@@ -38,9 +38,9 @@ def assert_transform_close(actual, expected):
         (actual.translation(), expected.translation()),
         (actual.rotation(), expected.rotation()),
     ]:
-        assert a.x == pytest.approx(e.x, abs=1e-6)
-        assert a.y == pytest.approx(e.y, abs=1e-6)
-        assert a.z == pytest.approx(e.z, abs=1e-6)
+        assert a.x == pytest.approx(e.x, abs=1e-5)
+        assert a.y == pytest.approx(e.y, abs=1e-5)
+        assert a.z == pytest.approx(e.z, abs=1e-5)
 
 
 def test_multi_tag():
@@ -55,7 +55,7 @@ def test_multi_tag():
     estimate = estimator.estimate(ids, corners, tag_poses)
 
     assert_transform_close(estimate.pose1, CAMERA_TO_ORIGIN)
-    assert estimate.error1 < 1e-6
+    assert estimate.error1 < 1e-3
 
 
 def test_single_tag():

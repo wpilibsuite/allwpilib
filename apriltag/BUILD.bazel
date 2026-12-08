@@ -1,4 +1,3 @@
-load("@bzlmodrio-opencv//libraries/cpp/opencv:libraries.bzl", "opencv_shared_libraries")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("@rules_pkg//:mappings.bzl", "pkg_files")
 load("//apriltag:robotpy_native_build_info.bzl", "define_native_wrapper")
@@ -85,7 +84,7 @@ wpilib_cc_shared_library(
         "//tunables:shared/tunables",
         "//wpimath:shared/wpimath",
         "//wpiutil:shared/wpiutil",
-    ] + opencv_shared_libraries,
+    ],
     visibility = ["//visibility:public"],
     deps = [
         ":apriltag",
