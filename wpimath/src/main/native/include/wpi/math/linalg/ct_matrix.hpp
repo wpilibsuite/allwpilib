@@ -31,13 +31,13 @@ class ct_matrix {
    *
    * @param list The nested list of Variables.
    */
-  constexpr ct_matrix(  // NOLINT (runtime/explicit)
+  constexpr ct_matrix(  // NOLINT(google-explicit-constructor)
       std::initializer_list<std::initializer_list<Scalar>> list)
       : m_storage{list} {}
 
   template <typename Derived>
     requires std::derived_from<Derived, Eigen::MatrixBase<Derived>>
-  // NOLINTNEXTLINE (runtime/explicit)
+  // NOLINTNEXTLINE(google-explicit-constructor)
   constexpr ct_matrix(const Derived& mat) : m_storage{mat} {}
 
   /**
