@@ -5,21 +5,24 @@
 #include "Robot.hpp"
 
 #include "wpi/commands2/CommandScheduler.hpp"
+#include "wpi/commands2/Commands.hpp"
 
 Robot::Robot() {}
+
+void Robot::ConfigureBindings() {}
 
 void Robot::RobotPeriodic() {
   wpi::cmd::CommandScheduler::GetInstance().Run();
 }
 
-void Robot::DisabledInit() {}
+void Robot::DisabledStart() {}
 
 void Robot::DisabledPeriodic() {}
 
-void Robot::DisabledExit() {}
+void Robot::DisabledEnd() {}
 
-void Robot::AutonomousInit() {
-  autonomousCommand = container.GetAutonomousCommand();
+void Robot::AutonomousStart() {
+  autonomousCommand = wpi::cmd::Print("No autonomous command configured");
 
   if (autonomousCommand) {
     wpi::cmd::CommandScheduler::GetInstance().Schedule(
@@ -29,25 +32,25 @@ void Robot::AutonomousInit() {
 
 void Robot::AutonomousPeriodic() {}
 
-void Robot::AutonomousExit() {
+void Robot::AutonomousEnd() {
   if (autonomousCommand) {
     autonomousCommand->Cancel();
   }
 }
 
-void Robot::TeleopInit() {}
+void Robot::TeleopStart() {}
 
 void Robot::TeleopPeriodic() {}
 
-void Robot::TeleopExit() {}
+void Robot::TeleopEnd() {}
 
-void Robot::UtilityInit() {
+void Robot::UtilityStart() {
   wpi::cmd::CommandScheduler::GetInstance().CancelAll();
 }
 
 void Robot::UtilityPeriodic() {}
 
-void Robot::UtilityExit() {}
+void Robot::UtilityEnd() {}
 
 #ifndef RUNNING_WPILIB_TESTS
 int main() {

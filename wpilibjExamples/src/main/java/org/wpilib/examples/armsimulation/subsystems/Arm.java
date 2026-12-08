@@ -91,12 +91,12 @@ public class Arm implements AutoCloseable {
     encoderSim.setDistance(armSim.getAngle());
     // SimBattery estimates loaded battery voltages
     RoboRioSim.setVInVoltage(
-        BatterySim.calculateDefaultBatteryLoadedVoltage(armSim.getCurrentDraw()));
+        BatterySim.calculateDefaultBatteryLoadedVoltage(armSim.getSupplyCurrent()));
 
     // Update the Mechanism Arm angle based on the simulated arm angle
     arm.setAngle(radiansToDegrees(armSim.getAngle()));
 
-    // Put Mechanism 2d to SmartDashboard
+    // Put Mechanism 2d to dashboards
     Telemetry.log("Arm Sim", mech2d);
   }
 

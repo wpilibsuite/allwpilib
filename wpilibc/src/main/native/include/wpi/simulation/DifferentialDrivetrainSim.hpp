@@ -4,12 +4,18 @@
 
 #pragma once
 
+#include <array>
+
+#include <Eigen/Core>
+
 #include "wpi/math/geometry/Pose2d.hpp"
 #include "wpi/math/geometry/Rotation2d.hpp"
 #include "wpi/math/linalg/EigenCore.hpp"
 #include "wpi/math/system/DCMotor.hpp"
 #include "wpi/math/system/LinearSystem.hpp"
+#include "wpi/units/current.hpp"
 #include "wpi/units/length.hpp"
+#include "wpi/units/mass.hpp"
 #include "wpi/units/moment_of_inertia.hpp"
 #include "wpi/units/time.hpp"
 #include "wpi/units/velocity.hpp"
@@ -172,19 +178,34 @@ class DifferentialDrivetrainSim {
   }
 
   /**
-   * Returns the currently drawn current for the right side.
+   * Returns the current drawn by the right side drivetrain motors from their
+   * motor controllers. A positive value corresponds to torque output in the
+   * positive (forward) direction, while a negative value corresponds to torque
+   * output in the negative (reverse) direction.
+   *
+   * @return The right drivetrain motors current draw.
    */
-  wpi::units::ampere_t GetRightCurrentDraw() const;
+  wpi::units::ampere_t GetRightMotorCurrent() const;
 
   /**
-   * Returns the currently drawn current for the left side.
+   * Returns the current drawn by the left side drivetrain motors from their
+   * motor controllers. A positive value corresponds to torque output in the
+   * positive (forward) direction, while a negative value corresponds to torque
+   * output in the negative (reverse) direction.
+   *
+   * @return The left drivetrain motors current draw.
    */
-  wpi::units::ampere_t GetLeftCurrentDraw() const;
+  wpi::units::ampere_t GetLeftMotorCurrent() const;
 
   /**
-   * Returns the currently drawn current.
+   * Returns the current drawn by the drivetrain motor controllers from the
+   * battery. A positive value corresponds to current being drawn from the
+   * battery, while a negative value corresponds to current being regenerated
+   * into the battery.
+   *
+   * @return The drivetrain motor controllers current draw.
    */
-  wpi::units::ampere_t GetCurrentDraw() const;
+  wpi::units::ampere_t GetSupplyCurrent() const;
 
   /**
    * Sets the system state.
@@ -268,10 +289,10 @@ class DifferentialDrivetrainSim {
         wpi::math::DCMotor::Falcon500(2);
     /// One NEO motor per drive side.
     static constexpr wpi::math::DCMotor SINGLE_NEO_PER_SIDE =
-        wpi::math::DCMotor::NEO(1);
+        wpi::math::DCMotor::Neo(1);
     /// Two NEO motors per drive side.
     static constexpr wpi::math::DCMotor DUAL_NEO_PER_SIDE =
-        wpi::math::DCMotor::NEO(2);
+        wpi::math::DCMotor::Neo(2);
   };
 
   /**

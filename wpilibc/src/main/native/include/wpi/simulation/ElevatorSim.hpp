@@ -5,12 +5,20 @@
 #pragma once
 
 #include <array>
+#include <concepts>
 
+#include "wpi/math/linalg/EigenCore.hpp"
 #include "wpi/math/system/DCMotor.hpp"
+#include "wpi/math/system/LinearSystem.hpp"
 #include "wpi/simulation/LinearSystemSim.hpp"
+#include "wpi/units/angle.hpp"
+#include "wpi/units/base.hpp"
+#include "wpi/units/current.hpp"
 #include "wpi/units/length.hpp"
 #include "wpi/units/mass.hpp"
+#include "wpi/units/time.hpp"
 #include "wpi/units/velocity.hpp"
+#include "wpi/units/voltage.hpp"
 
 namespace wpi::sim {
 /**
@@ -32,7 +40,8 @@ class ElevatorSim : public LinearSystemSim<2, 1, 2> {
    * Constructs a simulated elevator mechanism.
    *
    * @param plant The linear system that represents the elevator. This system
-   *     can be created with wpi::math::Models::ElevatorFromPhysicalConstants().
+   *     can be created with
+   *     wpi::math::Models::LinearPositionFromPhysicalConstants().
    * @param gearbox The type of and number of motors in your elevator gearbox.
    * @param minHeight The minimum allowed height of the elevator.
    * @param maxHeight The maximum allowed height of the elevator.
@@ -145,11 +154,24 @@ class ElevatorSim : public LinearSystemSim<2, 1, 2> {
   wpi::units::meters_per_second_t GetVelocity() const;
 
   /**
-   * Returns the elevator current draw.
+   * Returns the current drawn by the elevator motor from its motor controller.
+   * A positive value corresponds to torque output in the positive (forward)
+   * direction, while a negative value corresponds to torque output in the
+   * negative (reverse) direction.
    *
-   * @return The elevator current draw.
+   * @return The elevator motor current draw.
    */
-  wpi::units::ampere_t GetCurrentDraw() const;
+  wpi::units::ampere_t GetMotorCurrent() const;
+
+  /**
+   * Returns the current drawn by the elevator motor controller from the
+   * battery. A positive value corresponds to current being drawn from the
+   * battery, while a negative value corresponds to current being regenerated
+   * into the battery.
+   *
+   * @return The elevator motor controller current draw.
+   */
+  wpi::units::ampere_t GetSupplyCurrent() const;
 
   /**
    * Sets the input voltage for the elevator.

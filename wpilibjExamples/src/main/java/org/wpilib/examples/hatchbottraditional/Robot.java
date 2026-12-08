@@ -6,9 +6,23 @@ package org.wpilib.examples.hatchbottraditional;
 
 import org.wpilib.command2.Command;
 import org.wpilib.command2.CommandScheduler;
+import org.wpilib.command2.button.CommandDualShock4Controller;
 import org.wpilib.driverstation.DriverStation;
+import org.wpilib.examples.hatchbottraditional.Constants.AutoConstants;
+import org.wpilib.examples.hatchbottraditional.Constants.OIConstants;
+import org.wpilib.examples.hatchbottraditional.commands.ComplexAuto;
+import org.wpilib.examples.hatchbottraditional.commands.DefaultDrive;
+import org.wpilib.examples.hatchbottraditional.commands.DriveDistance;
+import org.wpilib.examples.hatchbottraditional.commands.GrabHatch;
+import org.wpilib.examples.hatchbottraditional.commands.HalveDriveVelocity;
+import org.wpilib.examples.hatchbottraditional.commands.ReleaseHatch;
+import org.wpilib.examples.hatchbottraditional.subsystems.DriveSubsystem;
+import org.wpilib.examples.hatchbottraditional.subsystems.HatchSubsystem;
 import org.wpilib.framework.TimedRobot;
 import org.wpilib.system.DataLogManager;
+import org.wpilib.telemetry.Telemetry;
+import org.wpilib.tunable.Selectable;
+import org.wpilib.tunable.Tunables;
 
 /**
  * The methods in this class are called automatically corresponding to each mode, as described in
@@ -18,16 +32,49 @@ import org.wpilib.system.DataLogManager;
 public class Robot extends TimedRobot {
   private Command autonomousCommand;
 
-  private final RobotContainer robotContainer;
+  // The robot's subsystems
+  private final DriveSubsystem robotDrive = new DriveSubsystem();
+  private final HatchSubsystem hatchSubsystem = new HatchSubsystem();
+
+  // The autonomous routines
+
+  // A simple auto routine that drives forward a specified distance, and then stops.
+  private final Command simpleAuto =
+      new DriveDistance(
+          AutoConstants.AUTO_DRIVE_DISTANCE_INCHES, AutoConstants.AUTO_DRIVE_VELOCITY, robotDrive);
+
+  // A complex auto routine that drives forward, drops a hatch, and then drives backward.
+  private final Command complexAuto = new ComplexAuto(robotDrive, hatchSubsystem);
+
+  // A chooser for autonomous commands
+  private final Selectable<Command> chooser = new Selectable<>();
+
+  // The driver's controller
+  CommandDualShock4Controller driverController =
+      new CommandDualShock4Controller(OIConstants.DRIVER_CONTROLLER_PORT);
 
   /**
    * This function is run when the robot is first started up and should be used for any
    * initialization code.
    */
   public Robot() {
-    // Instantiate our RobotContainer.  This will perform all our button bindings, and put our
-    // autonomous chooser on the dashboard.
-    robotContainer = new RobotContainer();
+    // Configure the button bindings
+    configureButtonBindings();
+
+    // Configure default commands
+    // Set the default drive command to split-stick arcade drive
+    robotDrive.setDefaultCommand(
+        // A split-stick arcade command, with forward/backward controlled by the left
+        // hand, and turning controlled by the right.
+        new DefaultDrive(
+            robotDrive, () -> -driverController.getLeftY(), () -> -driverController.getRightX()));
+
+    // Add commands to the autonomous command chooser
+    chooser.addDefault("Simple Auto", simpleAuto);
+    chooser.add("Complex Auto", complexAuto);
+
+    // Put the chooser on the dashboard
+    Tunables.publish("Autonomous", chooser);
 
     // Start recording to data log
     DataLogManager.start();
@@ -38,11 +85,24 @@ public class Robot extends TimedRobot {
   }
 
   /**
+   * Use this method to define your button->command mappings. Buttons can be created by using the
+   * button factories on a {@link CommandDualShock4Controller}.
+   */
+  private void configureButtonBindings() {
+    // Grab the hatch when the Cross button is pressed.
+    driverController.cross().onTrue(new GrabHatch(hatchSubsystem));
+    // Release the hatch when the Circle button is pressed.
+    driverController.circle().onTrue(new ReleaseHatch(hatchSubsystem));
+    // While holding R1, drive at half velocity
+    driverController.R1().whileTrue(new HalveDriveVelocity(robotDrive));
+  }
+
+  /**
    * This function is called every 20 ms, no matter the mode. Use this for items like diagnostics
    * that you want ran during disabled, autonomous, teleoperated and utility.
    *
-   * <p>This runs after the mode specific periodic functions, but before LiveWindow and
-   * SmartDashboard integrated updating.
+   * <p>This runs after the mode specific periodic functions, but before Tunable integrated
+   * updating.
    */
   @Override
   public void robotPeriodic() {
@@ -52,21 +112,22 @@ public class Robot extends TimedRobot {
     // block in order for anything in the Command-based framework to work.
     CommandScheduler.getInstance().run();
 
-    // Put telemetry.
-    robotContainer.updateTelemetry();
+    // Update subsystem telemetry.
+    Telemetry.log("Drivetrain", robotDrive);
+    Telemetry.log("HatchSubsystem", hatchSubsystem);
   }
 
-  /** This function is called once each time the robot enters Disabled mode. */
+  /** This function is called each time Disabled mode starts. */
   @Override
-  public void disabledInit() {}
+  public void disabledStart() {}
 
   @Override
   public void disabledPeriodic() {}
 
-  /** This autonomous runs the autonomous command selected by your {@link RobotContainer} class. */
+  /** This autonomous runs the autonomous command selected by the {@link #chooser}. */
   @Override
-  public void autonomousInit() {
-    autonomousCommand = robotContainer.getAutonomousCommand();
+  public void autonomousStart() {
+    autonomousCommand = chooser.getSelected();
 
     /*
      * String autoSelected = SmartDashboard.getString("Auto Selector",
@@ -86,7 +147,7 @@ public class Robot extends TimedRobot {
   public void autonomousPeriodic() {}
 
   @Override
-  public void autonomousExit() {
+  public void autonomousEnd() {
     // This makes sure that the autonomous stops running when
     // autonomous mode ends. If you want the autonomous to
     // continue until interrupted by another command, remove
@@ -96,16 +157,16 @@ public class Robot extends TimedRobot {
     }
   }
 
-  /** This function is called once each time the robot enters operator control. */
+  /** This function is called each time teleoperated mode starts. */
   @Override
-  public void teleopInit() {}
+  public void teleopStart() {}
 
-  /** This function is called periodically during operator control. */
+  /** This function is called periodically during teleoperated mode. */
   @Override
   public void teleopPeriodic() {}
 
   @Override
-  public void utilityInit() {
+  public void utilityStart() {
     // Cancels all running commands at the start of utility mode.
     CommandScheduler.getInstance().cancelAll();
   }

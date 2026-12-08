@@ -124,6 +124,44 @@ Java_org_wpilib_datalog_DataLogJNI_bgSetFilename
 
 /*
  * Class:     org_wpilib_datalog_DataLogJNI
+ * Method:    bgSetDir
+ * Signature: (JLjava/lang/String;J)V
+ */
+JNIEXPORT void JNICALL
+Java_org_wpilib_datalog_DataLogJNI_bgSetDir
+  (JNIEnv* env, jclass, jlong impl, jstring dir, jlong maxSize)
+{
+  if (impl == 0) {
+    nullPointerEx.Throw(env, "impl is null");
+    return;
+  }
+  if (!dir) {
+    nullPointerEx.Throw(env, "dir is null");
+    return;
+  }
+  reinterpret_cast<DataLogBackgroundWriter*>(impl)->SetDir(JStringRef{env, dir},
+                                                           maxSize);
+}
+
+/*
+ * Class:     org_wpilib_datalog_DataLogJNI
+ * Method:    bgGetDir
+ * Signature: (J)Ljava/lang/String;
+ */
+JNIEXPORT jstring JNICALL
+Java_org_wpilib_datalog_DataLogJNI_bgGetDir
+  (JNIEnv* env, jclass, jlong impl)
+{
+  if (impl == 0) {
+    nullPointerEx.Throw(env, "impl is null");
+    return nullptr;
+  }
+  return MakeJString(
+      env, reinterpret_cast<DataLogBackgroundWriter*>(impl)->GetDir());
+}
+
+/*
+ * Class:     org_wpilib_datalog_DataLogJNI
  * Method:    fgCreate
  * Signature: (Ljava/lang/String;Ljava/lang/String;)J
  */
@@ -273,6 +311,23 @@ Java_org_wpilib_datalog_DataLogJNI_stop
     return;
   }
   reinterpret_cast<DataLog*>(impl)->Stop();
+}
+
+/*
+ * Class:     org_wpilib_datalog_DataLogJNI
+ * Method:    getBufferFreeSpace
+ * Signature: (J)I
+ */
+JNIEXPORT jint JNICALL
+Java_org_wpilib_datalog_DataLogJNI_getBufferFreeSpace
+  (JNIEnv* env, jclass, jlong impl)
+{
+  if (impl == 0) {
+    nullPointerEx.Throw(env, "impl is null");
+    return 0;
+  }
+  return static_cast<jint>(
+      reinterpret_cast<DataLog*>(impl)->GetBufferFreeSpace());
 }
 
 /*
@@ -586,7 +641,7 @@ Java_org_wpilib_datalog_DataLogJNI_appendIntegerArray
         entry, {reinterpret_cast<const int64_t*>(jarr.data()), jarr.size()},
         timestamp);
   } else {
-    wpi::util::SmallVector<int64_t, 16> arr;
+    std::vector<int64_t> arr;
     arr.reserve(jarr.size());
     for (auto v : jarr) {
       arr.push_back(v);

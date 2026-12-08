@@ -3,14 +3,14 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 cc_test(
     name = "romiVendordep_tests",
     size = "small",
-    srcs = glob(["cpp/**"]),
+    srcs = ["cpp/main.cpp"],
     deps = [
         "//romiVendordep",
         "//thirdparty/catch2",
     ],
 )
 
-alias(
+test_suite(
     name = "native",
-    actual = ":romiVendordep_tests",
+    tests = [":romiVendordep_tests"],
 )

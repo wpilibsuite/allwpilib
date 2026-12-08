@@ -1,7 +1,5 @@
-load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("//shared/bazel/rules:cc_rules.bzl", "third_party_cc_lib_helper", "wpilib_cc_library", "wpilib_cc_static_library")
-load("//shared/bazel/rules:imgui_test.bzl", "imgui_test_target_compatible_with")
 load("//shared/bazel/rules:packaging.bzl", "package_binary_cc_project", "package_static_cc_project")
 load("//shared/bazel/rules:publishing.bzl", "host_architectures")
 load("//shared/bazel/rules/gen:gen-resources.bzl", "generate_resources")
@@ -17,7 +15,7 @@ third_party_cc_lib_helper(
 wpilib_cc_library(
     name = "glass",
     srcs = glob(["src/lib/native/cpp/**/*.cpp"]),
-    hdrs = glob(["src/lib/native/include/**"]),
+    hdrs = glob(["src/lib/native/include/**/*.hpp"]),
     hdrs_pkg_root = "src/lib/native/include",
     srcs_pkg_root = "src/lib/native/cpp",
     strip_include_prefix = "src/lib/native/include",
@@ -52,29 +50,6 @@ wpilib_cc_static_library(
     ],
 )
 
-cc_library(
-    name = "glass_for_tests",
-    testonly = True,
-    srcs = glob(["src/lib/native/cpp/**/*.cpp"]) + [
-        ":mrccomm-srcs",
-    ],
-    hdrs = glob(["src/lib/native/include/**"]),
-    strip_include_prefix = "src/lib/native/include",
-    tags = [
-        "wpi-cpp-gui",
-    ],
-    target_compatible_with = imgui_test_target_compatible_with(),
-    visibility = ["//visibility:public"],
-    deps = [
-        ":mrccomm-headers",
-        "//fields",
-        "//fields:fieldimages",
-        "//wpigui:wpigui_for_tests",
-        "//wpimath",
-        "//wpiutil",
-    ],
-)
-
 wpilib_cc_library(
     name = "glassnt",
     srcs = glob(["src/libnt/native/cpp/*.cpp"]),
@@ -104,23 +79,6 @@ wpilib_cc_static_library(
     ],
 )
 
-cc_library(
-    name = "glassnt_for_tests",
-    testonly = True,
-    srcs = glob(["src/libnt/native/cpp/*.cpp"]),
-    hdrs = glob(["src/libnt/native/include/**/*.hpp"]),
-    strip_include_prefix = "src/libnt/native/include",
-    tags = [
-        "wpi-cpp-gui",
-    ],
-    target_compatible_with = imgui_test_target_compatible_with(),
-    visibility = ["//visibility:public"],
-    deps = [
-        ":glass_for_tests",
-        "//ntcore",
-    ],
-)
-
 generate_version_file(
     name = "generate-version",
     output_file = "WPILibVersion.cpp",
@@ -132,13 +90,16 @@ generate_resources(
     name = "generate-resources",
     namespace = "wpi::glass",
     prefix = "GLASS",
-    resource_files = glob(["src/app/native/resources/*"]),
+    resource_files = glob(["src/app/native/resources/*.png"]),
     visibility = ["//glass/src/test/native/imgui:__pkg__"],
 )
 
 filegroup(
     name = "app-native-srcs",
-    srcs = glob(["src/app/native/cpp/**"]),
+    srcs = glob([
+        "src/app/native/cpp/*.cpp",
+        "src/app/native/cpp/*.hpp",
+    ]),
     visibility = ["//glass/src/test/native/imgui:__pkg__"],
 )
 
@@ -147,7 +108,10 @@ cc_binary(
     srcs = [
         ":generate-resources",
         ":generate-version",
-    ] + glob(["src/app/native/cpp/**"]),
+    ] + glob([
+        "src/app/native/cpp/*.cpp",
+        "src/app/native/cpp/*.hpp",
+    ]),
     linkopts = select({
         "@platforms//os:windows": ["-SUBSYSTEM:WINDOWS"],
         "//conditions:default": [],

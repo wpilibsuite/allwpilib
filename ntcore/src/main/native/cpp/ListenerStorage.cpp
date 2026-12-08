@@ -363,7 +363,7 @@ void ListenerStorage::Reset() {
     if (m_resetting) {
       return;
     }
-    // A callback may be running; wait for it to complete.
+    // Prevent new threads and new callback registrations.
     m_resetting = true;
   }
 
@@ -371,10 +371,6 @@ void ListenerStorage::Reset() {
   m_thread.Join();
 
   std::scoped_lock lock{m_mutex};
-  DoReset();
-}
-
-void ListenerStorage::DoReset() {
   m_pollers.clear();
   m_listeners.clear();
   m_connListeners.clear();

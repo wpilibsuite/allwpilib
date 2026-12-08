@@ -22,31 +22,43 @@ public class Robot extends TimedRobot {
   public void robotPeriodic() {}
 
   @Override
-  public void autonomousInit() {}
+  public void autonomousStart() {}
 
   @Override
   public void autonomousPeriodic() {}
 
   @Override
-  public void teleopInit() {}
+  public void autonomousEnd() {}
+
+  @Override
+  public void teleopStart() {}
 
   @Override
   public void teleopPeriodic() {}
 
   @Override
-  public void disabledInit() {}
+  public void teleopEnd() {}
+
+  @Override
+  public void disabledStart() {}
 
   @Override
   public void disabledPeriodic() {}
 
   @Override
-  public void utilityInit() {}
+  public void disabledEnd() {}
+
+  @Override
+  public void utilityStart() {}
 
   @Override
   public void utilityPeriodic() {}
 
   @Override
-  public void simulationInit() {}
+  public void utilityEnd() {}
+
+  @Override
+  public void simulationStart() {}
 
   @Override
   public void simulationPeriodic() {}

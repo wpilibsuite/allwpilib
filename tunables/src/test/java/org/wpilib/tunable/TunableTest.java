@@ -5,6 +5,7 @@
 package org.wpilib.tunable;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -21,6 +22,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -72,6 +75,14 @@ class TunableTest {
     CustomThingTunable(CustomThing initialValue, TunableConfig config) {
       super(config);
       m_innerTunable = TunableInt.createConfig(initialValue.value(), config);
+    }
+
+    CustomThingTunable(
+        Supplier<CustomThing> getter, Consumer<CustomThing> setter, TunableConfig config) {
+      super(config);
+      m_innerTunable =
+          TunableInt.createConfig(
+              () -> getter.get().value(), value -> setter.accept(new CustomThing(value)), config);
     }
 
     @Override
@@ -1549,6 +1560,79 @@ class TunableTest {
   }
 
   @Test
+  void testCustomGetterSetterTunable() {
+    List<String> warnings = new ArrayList<>();
+    TunableRegistry.setReportWarning(warnings::add);
+    TunableRegistry.registerTypeHandler(
+        CustomThing.class,
+        new TunableRegistry.TypeHandler<>() {
+          @Override
+          public Tunable<CustomThing> createTunable(
+              CustomThing initialValue, TunableConfig config) {
+            return new CustomThingTunable(initialValue, config);
+          }
+
+          @Override
+          public Tunable<CustomThing> createTunable(
+              Supplier<CustomThing> getter, Consumer<CustomThing> setter, TunableConfig config) {
+            return new CustomThingTunable(getter, setter, config);
+          }
+        });
+    AtomicReference<CustomThing> value = new AtomicReference<>(new CustomThing(1));
+    AtomicInteger calls = new AtomicInteger();
+    Tunable<CustomThing> tunable =
+        Tunables.publishValue(
+            "customGetterSetter",
+            value::get,
+            value::set,
+            CustomThing.class,
+            new TunableConfig().withProperty("max", "10").withOnTune(calls::incrementAndGet));
+
+    assertEquals(1, m_mock.getInteger("/customGetterSetter"));
+    assertEquals(TunableConfig.Polling.ALWAYS_GET, tunable.getConfig().getPolling());
+    assertEquals("{\"max\":10}", tunable.getProperties());
+
+    value.set(new CustomThing(2));
+    TunableRegistry.update();
+    assertEquals(new CustomThing(2), tunable.get());
+    assertEquals(2, m_mock.getInteger("/customGetterSetter"));
+
+    tunable.set(new CustomThing(3));
+    assertEquals(new CustomThing(3), value.get());
+    assertEquals(0, calls.get());
+
+    m_mock.setInt("/customGetterSetter", 4);
+    TunableRegistry.update();
+    assertEquals(new CustomThing(4), value.get());
+    assertEquals(new CustomThing(4), tunable.get());
+    assertEquals(1, calls.get());
+    assertEquals(1, TunableRegistry.getTuneRevision(tunable));
+    assertTrue(warnings.isEmpty());
+  }
+
+  @Test
+  void testCustomHandlerWithoutGetterSetterSupportFallsBack() {
+    List<String> warnings = new ArrayList<>();
+    TunableRegistry.setReportWarning(warnings::add);
+    TunableRegistry.registerTypeHandler(CustomThing.class, CustomThingTunable::new);
+    AtomicReference<CustomThing> value = new AtomicReference<>(new CustomThing(1));
+
+    Tunable<CustomThing> tunable = Tunable.create(value::get, value::set, CustomThing.class);
+
+    assertEquals(new CustomThing(1), tunable.get());
+    value.set(new CustomThing(2));
+    assertEquals(new CustomThing(2), tunable.get());
+    tunable.set(new CustomThing(3));
+    assertEquals(new CustomThing(3), value.get());
+    assertTrue(
+        warnings.stream()
+            .anyMatch(
+                warning ->
+                    warning.contains(CustomThing.class.getName())
+                        && warning.contains("does not support getter/setter tunables")));
+  }
+
+  @Test
   void testGenericTunableCreationModesAndArrayCopies() {
     final Tunable<StructThing> struct = Tunable.create(new StructThing(1));
     final Tunable<StructThing[]> structArray =
@@ -1618,6 +1702,110 @@ class TunableTest {
     assertEquals(4, struct.get().value);
     assertEquals(5, structArray.get()[0].value);
     assertEquals(6, proto.get().value);
+  }
+
+  @Test
+  void testCloseRemovesPublishedTunableFromAllPaths() {
+    final TunableDouble tunable = TunableDouble.create(1.0);
+    Tunables.publish("value/a", tunable);
+    Tunables.publish("value/b", tunable);
+
+    assertEquals(1.0, m_mock.getDouble("/value/a"));
+    assertEquals(1.0, m_mock.getDouble("/value/b"));
+
+    tunable.close();
+
+    assertThrows(IllegalArgumentException.class, () -> m_mock.getDouble("/value/a"));
+    assertThrows(IllegalArgumentException.class, () -> m_mock.getDouble("/value/b"));
+  }
+
+  @Test
+  void testCloseRemovesPublishedComplexTunableFromAllPaths() {
+    final UpdatingComplex tunable = new UpdatingComplex();
+    Tunables.publish("value/a", tunable);
+    Tunables.publish("value/b", tunable);
+
+    assertEquals(0, m_mock.getInteger("/value/a/counter"));
+    assertEquals(0, m_mock.getInteger("/value/b/counter"));
+
+    tunable.close();
+
+    assertThrows(IllegalArgumentException.class, () -> m_mock.getInteger("/value/a/counter"));
+    assertThrows(IllegalArgumentException.class, () -> m_mock.getInteger("/value/b/counter"));
+  }
+
+  @Test
+  void testCloseComplexTunableRemovesChildrenFromAllBackends() {
+    final MockTunableBackend childBackend = new MockTunableBackend();
+    TunableRegistry.registerBackend("/complex/counter", childBackend);
+    UpdatingComplex complex = new UpdatingComplex();
+    Tunables.publish("complex", complex);
+
+    assertEquals(0, childBackend.getInteger("/complex/counter"));
+
+    complex.close();
+    TunableRegistry.update();
+
+    assertEquals(0, complex.m_updateCount);
+    assertThrows(IllegalArgumentException.class, () -> childBackend.getInteger("/complex/counter"));
+  }
+
+  @Test
+  void testCloseUnpublishedTunableDoesNotThrow() {
+    final TunableDouble tunable = TunableDouble.create(1.0);
+    assertDoesNotThrow(() -> tunable.close());
+  }
+
+  @Test
+  void testClosePublishedTunableOnlyClosesTarget() {
+    final TunableDouble tunableA = TunableDouble.create(1.0);
+    final TunableDouble tunableB = TunableDouble.create(2.0);
+    Tunables.publish("value/a", tunableA);
+    Tunables.publish("value/b", tunableB);
+
+    assertEquals(1.0, m_mock.getDouble("/value/a"));
+    assertEquals(2.0, m_mock.getDouble("/value/b"));
+
+    tunableA.close();
+
+    assertThrows(IllegalArgumentException.class, () -> m_mock.getDouble("/value/a"));
+    assertDoesNotThrow(() -> m_mock.getDouble("/value/b"));
+  }
+
+  @Test
+  void testClosePublishedCustomTunableClosesInnerTunable() {
+    final CustomThingTunable custom = new CustomThingTunable(new CustomThing(1), null);
+    Tunables.publish("custom", custom);
+
+    assertEquals(1, m_mock.getInteger("/custom"));
+
+    custom.close();
+
+    assertThrows(IllegalArgumentException.class, () -> m_mock.getInteger("/custom"));
+  }
+
+  @Test
+  void testClosedTunableIsPublishable() {
+    final TunableDouble tunable = Tunables.addDouble("value", 1.0);
+    tunable.close();
+    Tunables.publish("value", tunable);
+    assertEquals(1.0, m_mock.getDouble("/value"));
+  }
+
+  @Test
+  void testClosePublishedTunableDoesNotRemoveNested() {
+    final TunableDouble outer = TunableDouble.create(1.0);
+    final TunableDouble nested = TunableDouble.create(2.0);
+    Tunables.publish("outer", outer);
+    Tunables.publish("outer/nested", nested);
+
+    outer.close();
+
+    assertThrows(IllegalArgumentException.class, () -> m_mock.getDouble("/outer"));
+    assertDoesNotThrow(() -> m_mock.getDouble("/outer/nested"));
+
+    nested.close();
+    assertThrows(IllegalArgumentException.class, () -> m_mock.getDouble("/outer/nested"));
   }
 
   private static TunableConfig.Polling getPolling(TunableBase tunable) {

@@ -6,16 +6,17 @@ package org.wpilib.templates.commandv2skeleton;
 
 import org.wpilib.command2.Command;
 import org.wpilib.command2.CommandScheduler;
+import org.wpilib.command2.Commands;
 import org.wpilib.framework.TimedRobot;
 
 public class Robot extends TimedRobot {
   private Command autonomousCommand;
 
-  private final RobotContainer robotContainer;
-
   public Robot() {
-    robotContainer = new RobotContainer();
+    configureBindings();
   }
+
+  private void configureBindings() {}
 
   @Override
   public void robotPeriodic() {
@@ -23,17 +24,17 @@ public class Robot extends TimedRobot {
   }
 
   @Override
-  public void disabledInit() {}
+  public void disabledStart() {}
 
   @Override
   public void disabledPeriodic() {}
 
   @Override
-  public void disabledExit() {}
+  public void disabledEnd() {}
 
   @Override
-  public void autonomousInit() {
-    autonomousCommand = robotContainer.getAutonomousCommand();
+  public void autonomousStart() {
+    autonomousCommand = Commands.print("No autonomous command configured");
 
     if (autonomousCommand != null) {
       CommandScheduler.getInstance().schedule(autonomousCommand);
@@ -44,23 +45,23 @@ public class Robot extends TimedRobot {
   public void autonomousPeriodic() {}
 
   @Override
-  public void autonomousExit() {
+  public void autonomousEnd() {
     if (autonomousCommand != null) {
       autonomousCommand.cancel();
     }
   }
 
   @Override
-  public void teleopInit() {}
+  public void teleopStart() {}
 
   @Override
   public void teleopPeriodic() {}
 
   @Override
-  public void teleopExit() {}
+  public void teleopEnd() {}
 
   @Override
-  public void utilityInit() {
+  public void utilityStart() {
     CommandScheduler.getInstance().cancelAll();
   }
 
@@ -68,5 +69,5 @@ public class Robot extends TimedRobot {
   public void utilityPeriodic() {}
 
   @Override
-  public void utilityExit() {}
+  public void utilityEnd() {}
 }

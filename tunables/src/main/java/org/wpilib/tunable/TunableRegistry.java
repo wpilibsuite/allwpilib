@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.wpilib.tunable.util.PathUtil;
 import org.wpilib.util.collections.PrefixMap;
 import org.wpilib.util.collections.prefixmap.StringPrefixMap;
@@ -39,6 +40,18 @@ public final class TunableRegistry {
      * @return tunable
      */
     Tunable<T> createTunable(T initialValue, TunableConfig config);
+
+    /**
+     * Create tunable with custom handlers.
+     *
+     * @param getter the getter
+     * @param setter the setter
+     * @param config tunable configuration
+     * @return tunable
+     */
+    default Tunable<T> createTunable(Supplier<T> getter, Consumer<T> setter, TunableConfig config) {
+      return null;
+    }
   }
 
   /**
@@ -420,6 +433,27 @@ public final class TunableRegistry {
   }
 
   /**
+   * Gets the handler for logging an object of a particular class or interface. Should generally
+   * only be used by Tunable.
+   *
+   * @param <T> class
+   * @param cls class value
+   * @return handler or null if no match
+   */
+  public static <T> TypeHandler<T> getTypeHandler(Class<T> cls) {
+    synchronized (s_typeHandlers) {
+      for (TypeHandlerData<?> entry : s_typeHandlers) {
+        if (entry.cls.isAssignableFrom(cls)) {
+          @SuppressWarnings("unchecked")
+          TypeHandler<T> handler = (TypeHandler<T>) entry.handler;
+          return handler;
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
    * Gets the backend for creating a tunable. Should generally only be used internally or by custom
    * backends.
    *
@@ -784,6 +818,38 @@ public final class TunableRegistry {
     }
   }
 
+  /**
+   * Removes every tracked publication for a tunable, without removing tunables on nested paths.
+   *
+   * @param tunable tunable to remove
+   */
+  public static void remove(TunableBase tunable) {
+    var target = getDeepestInnerTunable(tunable);
+    synchronized (s_backends) {
+      for (String path : getPaths(target)) {
+        removeExact(path);
+      }
+    }
+  }
+
+  /**
+   * Removes a tunable, without removing tunables at nested paths.
+   *
+   * @param path normalized path
+   */
+  private static void removeExact(String path) {
+    // Backends may have changed since publishing, so remove from all backends
+    synchronized (s_backends) {
+      for (var entry : s_backends.values()) {
+        entry.remove(path);
+      }
+    }
+    synchronized (s_complexPathsMutex) {
+      s_complexChildrenByPath.remove(path);
+      removeRevisionParentLink(path);
+    }
+  }
+
   /** Updates all tunable values from backends. */
   public static void update() {
     synchronized (s_backends) {
@@ -1085,5 +1151,23 @@ public final class TunableRegistry {
       }
       return List.copyOf(paths);
     }
+  }
+
+  @SuppressWarnings("PMD.CompareObjectsWithEquals")
+  private static List<String> getPaths(TunableBase tunable) {
+    synchronized (s_complexPathsMutex) {
+      return s_complexChildrenByPath.entrySet().stream()
+          .filter(entry -> entry.getValue() == tunable)
+          .map(Map.Entry::getKey)
+          .toList();
+    }
+  }
+
+  private static TunableBase getDeepestInnerTunable(TunableBase tunable) {
+    TunableBase deepest = tunable;
+    while (deepest instanceof Tunable.CustomTunable t) {
+      deepest = t.getInnerTunable();
+    }
+    return deepest;
   }
 }

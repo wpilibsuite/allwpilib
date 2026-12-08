@@ -3,7 +3,7 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 cc_test(
     name = "sysid_tests",
     size = "medium",
-    srcs = glob(["cpp/**"]),
+    srcs = glob(["cpp/**/*.cpp"]),
     tags = [
         "no-asan",
     ],
@@ -13,7 +13,7 @@ cc_test(
     ],
 )
 
-alias(
+test_suite(
     name = "native",
-    actual = ":sysid_tests",
+    tests = [":sysid_tests"],
 )

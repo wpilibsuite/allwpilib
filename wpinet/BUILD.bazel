@@ -1,19 +1,19 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("@rules_pkg//:mappings.bzl", "pkg_files")
 load("//shared/bazel/rules:cc_rules.bzl", "third_party_cc_lib_helper", "wpilib_cc_library", "wpilib_cc_shared_library", "wpilib_cc_static_library")
-load("//shared/bazel/rules:jni_rules.bzl", "wpilib_jni_cc_library", "wpilib_jni_java_library")
+load("//shared/bazel/rules:jni_rules.bzl", "wpilib_jni_cc_library")
 load("//shared/bazel/rules:objectivec_rules.bzl", "wpilib_objc_library")
 load("//shared/bazel/rules:packaging.bzl", "package_default_jni_project")
-load("//shared/bazel/rules/robotpy:build_info_gen.bzl", "generate_robotpy_native_wrapper_build_info", "generate_robotpy_pybind_build_info")
+load("//shared/bazel/rules/robotpy:build_info_gen.bzl", "generate_robotpy_native_wrapper_build_info")
 load(":robotpy_native_build_info.bzl", "define_native_wrapper")
-load(":robotpy_pybind_build_info.bzl", "define_pybind_library", "wpinet_extension")
 
 filegroup(
     name = "doxygen-files",
     srcs = glob([
-        "src/main/native/include/**/*",
-        "src/main/native/thirdparty/ada/include/**/*",
-        "src/main/native/thirdparty/tcpsockets/include/**/*",
+        "src/main/native/include/**/*.h",
+        "src/main/native/include/**/*.hpp",
+        "src/main/native/thirdparty/ada/include/**/*.h",
+        "src/main/native/thirdparty/tcpsockets/include/**/*.h",
     ]),
     visibility = ["//visibility:public"],
 )
@@ -31,7 +31,7 @@ cc_library(
     name = "ada",
     srcs = ["src/main/native/thirdparty/ada/src/ada.cpp"],
     hdrs = glob([
-        "src/main/native/thirdparty/ada/src/**/*.cpp",
+        "src/main/native/thirdparty/ada/src/*.cpp",
     ]),
     strip_include_prefix = "src/main/native/thirdparty/ada/src",
     visibility = ["//wpinet:__subpackages__"],
@@ -40,13 +40,13 @@ cc_library(
 
 pkg_files(
     name = "thirdparty-ada-hdr-pkg",
-    srcs = glob(["src/main/native/thirdparty/ada/include/**"]),
+    srcs = glob(["src/main/native/thirdparty/ada/include/**/*.h"]),
     strip_prefix = "src/main/native/thirdparty/ada/include",
 )
 
 pkg_files(
     name = "thirdparty-ada-src-pkg",
-    srcs = glob(["src/main/native/thirdparty/ada/src/**"]),
+    srcs = glob(["src/main/native/thirdparty/ada/src/*.cpp"]),
     strip_prefix = "src/main/native/thirdparty/ada/src",
 )
 
@@ -77,16 +77,22 @@ third_party_cc_lib_helper(
 filegroup(
     name = "native-srcs",
     srcs = select({
-        "@platforms//os:linux": glob(["src/main/native/linux/*"]),
+        "@platforms//os:linux": glob([
+            "src/main/native/linux/*.cpp",
+            "src/main/native/linux/*.hpp",
+        ]),
         "@platforms//os:osx": glob(["src/main/native/macOS/*.cpp"]),
-        "@platforms//os:windows": glob(["src/main/native/windows/*"]),
+        "@platforms//os:windows": glob(["src/main/native/windows/*.cpp"]),
     }),
 )
 
 wpilib_objc_library(
     name = "wpinet-mac-bluetooth",
-    srcs = glob(["src/main/native/macOS/**/*.mm"]),
-    hdrs = glob(["src/main/native/include/**/*"]),
+    srcs = ["src/main/native/macOS/BluetoothLEPacketClient.mm"],
+    hdrs = glob([
+        "src/main/native/include/**/*.h",
+        "src/main/native/include/**/*.hpp",
+    ]),
     includes = [
         "src/main/native/include",
     ],
@@ -110,13 +116,16 @@ cc_library(
 
 wpilib_cc_library(
     name = "wpinet",
-    srcs = glob(
-        ["src/main/native/cpp/**"],
-        exclude = ["src/main/native/cpp/jni/**"],
-    ) + ["native-srcs"],
-    hdrs = glob(["src/main/native/include/**/*"]),
+    srcs = glob([
+        "src/main/native/cpp/*.cpp",
+        "src/main/native/cpp/uv/*.cpp",
+    ]) + ["native-srcs"],
+    hdrs = glob([
+        "src/main/native/include/**/*.h",
+        "src/main/native/include/**/*.hpp",
+    ]),
     copts = select({
-        "@platforms//os:windows": [],
+        "@rules_cc//cc/compiler:msvc-cl": [],
         "//conditions:default": [
             "-Wno-error=pedantic",
             "-Wno-error=format",
@@ -129,7 +138,7 @@ wpilib_cc_library(
     extra_src_pkg_files = [
         ":thirdparty-ada-src-pkg",
         ":thirdparty-libuv-src-pkg",
-        ":wpinet-java-jni-hdrs-pkg",
+        "//wpinet/src/main/java:wpinet-java-jni-hdrs-pkg",
     ],
     includes = ["src/main/native/include"],
     linkopts = select({
@@ -201,11 +210,8 @@ wpilib_cc_static_library(
 
 wpilib_jni_cc_library(
     name = "wpinetjni",
-    srcs = glob([
-        "src/main/native/cpp/jni/**",
-        "src/main/native/cpp/**/*.hpp",
-    ]),
-    java_dep = ":wpinet-java",
+    srcs = ["src/main/native/cpp/jni/WPINetJNI.cpp"],
+    java_dep = "//wpinet/src/main/java:wpinet-java",
     visibility = ["//visibility:public"],
     deps = [
         ":wpinet",
@@ -222,18 +228,6 @@ wpilib_cc_shared_library(
     use_debug_name = False,
     visibility = ["//visibility:public"],
     deps = [":wpinetjni"],
-)
-
-wpilib_jni_java_library(
-    name = "wpinet-java",
-    srcs = glob(["src/main/java/**/*.java"]),
-    maven_artifact_name = "wpinet-java",
-    maven_group_id = "org.wpilib.wpinet",
-    native_libs = [":shared/wpinetjni"],
-    visibility = ["//visibility:public"],
-    deps = [
-        "//wpiutil:wpiutil-java",
-    ],
 )
 
 cc_binary(
@@ -261,7 +255,7 @@ generate_robotpy_native_wrapper_build_info(
     module_include_targets = {
         "@libuv//:include_files": "include",
     },
-    pyproject_toml = "src/main/python/native-pyproject.toml",
+    pyproject_toml = "src/main/native/pyproject.toml",
     third_party_dirs = [
         "ada",
         "llhttp",
@@ -271,33 +265,7 @@ generate_robotpy_native_wrapper_build_info(
 
 define_native_wrapper(
     name = "robotpy-native-wpinet",
-    pyproject_toml = "src/main/python/native-pyproject.toml",
-)
-
-PYBIND_PKGCFG_DEPS = [
-    "//wpinet:native/wpinet/robotpy-native-wpinet.pc",
-    "//wpiutil:native/wpiutil/robotpy-native-wpiutil.pc",
-    "//wpiutil:robotpy-wpiutil.generated_pkgcfg_files",
-]
-
-generate_robotpy_pybind_build_info(
-    name = "robotpy-wpinet-generator",
-    additional_srcs = [":robotpy-native-wpinet.copy_headers"],
-    package_root_file = "src/main/python/wpinet/__init__.py",
-    pkgcfgs = PYBIND_PKGCFG_DEPS,
-    yaml_files = glob(["src/main/python/semiwrap/*.yml"]),
-)
-
-wpinet_extension(
-    srcs = ["src/main/python/wpinet/src/main.cpp"],
-    includes = [
-        "src/main/python/wpinet/",
-    ],
-)
-
-define_pybind_library(
-    name = "robotpy-wpinet",
-    pkgcfgs = PYBIND_PKGCFG_DEPS,
+    pyproject_toml = "src/main/native/pyproject.toml",
 )
 
 package_default_jni_project(

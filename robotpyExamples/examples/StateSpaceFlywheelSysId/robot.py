@@ -42,7 +42,7 @@ class MyRobot(wpilib.TimedRobot):
         # Outputs (what we can measure): [velocity], in radians per second.
         #
         # The Kv and Ka constants are found using the SysID tool.
-        self.flywheel_plant = wpimath.Models.flywheel_from_sys_id(
+        self.flywheel_plant = wpimath.Models.angular_velocity_from_sys_id(
             FLYWHEEL_KV, FLYWHEEL_KA
         )
 
@@ -79,7 +79,7 @@ class MyRobot(wpilib.TimedRobot):
         self.encoder.set_distance_per_pulse(math.tau / 4096)
 
     @override
-    def teleop_init(self) -> None:
+    def teleop_start(self) -> None:
         self.loop.reset([self.encoder.get_rate()])
 
     @override
