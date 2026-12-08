@@ -418,6 +418,7 @@ class BluetoothLEPacketClient::Impl
       m_status.addressType = config.addressType;
       m_status.targetConfigured = true;
       m_status.connecting = true;
+      m_status.pairing = false;
       m_status.connected = false;
       m_status.transport = BluetoothPacketTransport::NONE;
       m_status.error.clear();
@@ -534,6 +535,7 @@ class BluetoothLEPacketClient::Impl
     m_cancelConnect = true;
     uint64_t generation = m_connectGeneration++;
     m_status.connecting = false;
+    m_status.pairing = false;
     m_status.connected = false;
     m_status.transport = BluetoothPacketTransport::NONE;
     return generation;
@@ -612,6 +614,47 @@ class BluetoothLEPacketClient::Impl
           return;
         }
 
+        if (config.pairOnConnect) {
+          auto pairing = device.DeviceInformation().Pairing();
+          if (!pairing.IsPaired()) {
+            UpdateStatus([&](auto& status) {
+              if (!IsConnectCanceled(generation)) {
+                status.pairing = true;
+                status.status = "Pairing";
+              }
+            });
+            auto operation = pairing.PairAsync(
+                dev::DevicePairingProtectionLevel::Encryption);
+            // Disconnect or a replacement attempt cancels a pending OS prompt.
+            while (operation.Status() == foundation::AsyncStatus::Started) {
+              std::unique_lock lock{m_statusMutex};
+              if (m_connectCv.wait_for(
+                      lock, std::chrono::milliseconds{100},
+                      [&] { return IsConnectCanceled(generation); })) {
+                lock.unlock();
+                operation.Cancel();
+                return;
+              }
+            }
+            auto result = operation.GetResults();
+            if (IsConnectCanceled(generation)) {
+              return;
+            }
+            if (result.Status() != dev::DevicePairingResultStatus::Paired &&
+                result.Status() !=
+                    dev::DevicePairingResultStatus::AlreadyPaired) {
+              FailGeneration("Bluetooth pairing failed", generation);
+              return;
+            }
+            UpdateStatus([&](auto& status) {
+              if (!IsConnectCanceled(generation)) {
+                status.pairing = false;
+                status.status = "Connecting (GATT)";
+              }
+            });
+          }
+        }
+
         auto servicesResult =
             device
                 .GetGattServicesForUuidAsync(serviceUuid,
@@ -679,6 +722,12 @@ class BluetoothLEPacketClient::Impl
 
       auto controlCharacteristic = controlResult.Characteristics().GetAt(0);
       auto statusCharacteristic = statusResult.Characteristics().GetAt(0);
+      if (config.pairOnConnect) {
+        controlCharacteristic.ProtectionLevel(
+            gatt::GattProtectionLevel::EncryptionRequired);
+        statusCharacteristic.ProtectionLevel(
+            gatt::GattProtectionLevel::EncryptionRequired);
+      }
 
       if (IsConnectCanceled(generation)) {
         return;
@@ -840,6 +889,7 @@ class BluetoothLEPacketClient::Impl
       m_status.error = error;
       m_status.status = error;
       m_status.connecting = false;
+      m_status.pairing = false;
       m_status.connected = false;
       m_status.transport = BluetoothPacketTransport::NONE;
       snapshot = m_status;
@@ -1047,6 +1097,33 @@ BluetoothLEPairingResult BluetoothLEPacketClient::PairDevice(
     result.error = std::format("Bluetooth pairing failed: {}", ToString(error));
   }
   return result;
+}
+
+std::string BluetoothLEPacketClient::UnpairDevice(std::string_view target,
+                                                  BluetoothAddressType type) {
+  if (!detail::ParseBluetoothAddress(target))
+    return "Select the XRP by Bluetooth address to forget its bond.";
+  try {
+    EnsureWinrtApartment();
+    for (auto const& info : FindKnownBluetoothDevices()) {
+      if (GetDeviceAddressType(info) != type ||
+          !wpi::util::equals_lower(GetDeviceTarget(info), target) ||
+          !info.Pairing().IsPaired())
+        continue;
+      auto status = info.Pairing().UnpairAsync().get().Status();
+      if (status != dev::DeviceUnpairingResultStatus::Unpaired &&
+          status != dev::DeviceUnpairingResultStatus::AlreadyUnpaired) {
+        return std::format(
+            "Windows could not forget the Bluetooth device (status {}).",
+            static_cast<int>(status));
+      }
+      return {};
+    }
+    return {};
+  } catch (winrt::hresult_error const& error) {
+    return std::format("Windows could not forget the Bluetooth device: {}",
+                       ToString(error));
+  }
 }
 
 bool BluetoothLEPacketClient::Connect(BluetoothLEPacketClientConfig config) {

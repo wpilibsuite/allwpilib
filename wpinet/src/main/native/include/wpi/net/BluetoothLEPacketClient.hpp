@@ -81,6 +81,8 @@ struct BluetoothLEPacketConnectionStatus {
   /** Stays true after disconnect so callers can still display the target. */
   bool targetConfigured = false;
   bool connecting = false;
+  /** A native pairing request is awaiting completion on Linux or Windows. */
+  bool pairing = false;
   /** The packet transport is ready. For GATT, notifications are enabled. */
   bool connected = false;
   BluetoothPacketTransport transport = BluetoothPacketTransport::NONE;
@@ -134,6 +136,12 @@ struct BluetoothLEPacketClientConfig {
    * negotiated size.
    */
   size_t minReceivePacketSize = 0;
+  /**
+   * Establish an OS bond during connection on Linux and Windows and use
+   * encrypted packet transport. On macOS the peripheral must require
+   * encryption on the notification subscription to trigger system pairing.
+   */
+  bool pairOnConnect = false;
 
   /**
    * Compares all connection settings.
@@ -212,6 +220,15 @@ class BluetoothLEPacketClient {
    * @return pairing result.
    */
   static BluetoothLEPairingResult PairDevice(std::string_view target);
+
+  /**
+   * Forgets the local bond for the specified device. Run on a worker thread.
+   * @param target device address from discovery.
+   * @param type Bluetooth address type from discovery.
+   * @return empty on success, or an error or platform-specific instructions.
+   */
+  static std::string UnpairDevice(std::string_view target,
+                                  BluetoothAddressType type);
 
   /**
    * Starts connecting to a Bluetooth LE packet transport.

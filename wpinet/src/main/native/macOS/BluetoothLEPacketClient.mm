@@ -1162,6 +1162,10 @@ BluetoothLEPairingResult BluetoothLEPacketClient::PairDevice(
   return result;
 }
 
+std::string BluetoothLEPacketClient::UnpairDevice(std::string_view, BluetoothAddressType) {
+  return "In System Settings > Bluetooth, choose Forget This Device for the XRP.";
+}
+
 bool BluetoothLEPacketClient::Connect(BluetoothLEPacketClientConfig config) {
   return m_impl->Connect(std::move(config));
 }

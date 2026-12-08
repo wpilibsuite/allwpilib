@@ -229,8 +229,8 @@ TEST_CASE("Bluetooth status callbacks discard stale snapshots", "[bluetooth]") {
   CHECK(errors[0] == expectedError);
 }
 
-#if defined(_WIN32) || defined(__APPLE__)
-TEST_CASE("Bluetooth initial status callback can supersede a connection",
+#if defined(_WIN32) || defined(__APPLE__) || defined(__linux__)
+TEST_CASE("Bluetooth initial status callback can supersede pairing on connect",
           "[bluetooth]") {
   bool replace = false;
   bool rejectConfig = false;
@@ -251,6 +251,7 @@ TEST_CASE("Bluetooth initial status callback can supersede a connection",
   BluetoothLEPacketClientConfig config;
   config.address = "AA:BB:CC:DD:EE:01";
   config.preferL2CAP = false;
+  config.pairOnConnect = true;
   config.gattServiceUuid = "00000000-0000-0000-0000-000000000001";
   config.gattControlCharacteristicUuid = "00000000-0000-0000-0000-000000000002";
   config.gattStatusCharacteristicUuid = "00000000-0000-0000-0000-000000000003";

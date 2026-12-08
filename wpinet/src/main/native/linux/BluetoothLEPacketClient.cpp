@@ -58,6 +58,7 @@ constexpr int BLUETOOTH_PROTOCOL_L2CAP = 0;
 constexpr int WPI_SOL_BLUETOOTH = 274;
 constexpr int WPI_BT_SECURITY = 4;
 constexpr uint8_t WPI_BT_SECURITY_LOW = 1;
+constexpr uint8_t WPI_BT_SECURITY_MEDIUM = 2;
 constexpr uint8_t WPI_BDADDR_LE_PUBLIC = 0x01;
 constexpr uint8_t WPI_BDADDR_LE_RANDOM = 0x02;
 constexpr uint16_t WPI_L2CAP_CID_ATT = 0x0004;
@@ -545,6 +546,52 @@ class BluetoothLEPacketClient::Impl
     m_gattUuids = uuids;
     m_remoteAddress = remoteAddress;
 
+    if (config.pairOnConnect) {
+      if (!SetConnecting("Checking Bluetooth pairing")) {
+        return;
+      }
+      // BlueZ dispatches agent requests while Pair waits for user input.
+      // Keep that work off the loop and discard results from canceled attempts.
+      std::thread{[weak = weak_from_this(), config, remoteAddress, generation,
+                   request] {
+        auto result = linuxbluetooth::PairBlueZDevice(
+            config.address, false,
+            [&] {
+              auto self = weak.lock();
+              return !self || request != self->m_requestGeneration;
+            },
+            [&] {
+              if (auto self = weak.lock()) {
+                self->m_exec->Send([self, request, generation] {
+                  if (request == self->m_requestGeneration &&
+                      generation == self->m_connectGeneration) {
+                    self->SetConnecting("Pairing", true);
+                  }
+                });
+              }
+            });
+        if (auto self = weak.lock()) {
+          self->m_exec->Send([self, config, remoteAddress, generation, request,
+                              result = std::move(result)] {
+            if (request != self->m_requestGeneration ||
+                generation != self->m_connectGeneration) {
+              return;
+            }
+            if (!result.paired) {
+              self->FailConnection(result.error);
+              return;
+            }
+            self->OpenPacketTransport(config, remoteAddress, generation);
+          });
+        }
+      }}.detach();
+      return;
+    }
+    OpenPacketTransport(config, remoteAddress, generation);
+  }
+
+  void OpenPacketTransport(const BluetoothLEPacketClientConfig& config,
+                           const bdaddr_t& remoteAddress, uint64_t generation) {
     if (config.preferL2CAP) {
       ConnectL2CAPOnLoop(config, remoteAddress, generation);
     } else {
@@ -559,7 +606,8 @@ class BluetoothLEPacketClient::Impl
     }
 
     bt_security security{};
-    security.level = WPI_BT_SECURITY_LOW;
+    security.level =
+        m_config.pairOnConnect ? WPI_BT_SECURITY_MEDIUM : WPI_BT_SECURITY_LOW;
     if (::setsockopt(fd, WPI_SOL_BLUETOOTH, WPI_BT_SECURITY, &security,
                      sizeof(security)) < 0) {
       SetError(ErrnoString("Failed to configure Bluetooth security"));
@@ -1054,6 +1102,7 @@ class BluetoothLEPacketClient::Impl
     CloseSocket();
     std::scoped_lock lock{m_statusMutex};
     m_status.connecting = false;
+    m_status.pairing = false;
     m_status.connected = false;
     m_status.transport = BluetoothPacketTransport::NONE;
   }
@@ -1121,6 +1170,7 @@ class BluetoothLEPacketClient::Impl
     StopConnectTimer();
     UpdateStatus([](auto& status) {
       status.connecting = false;
+      status.pairing = false;
       status.connected = true;
       status.transport = BluetoothPacketTransport::L2CAP;
       status.status = "Connected (L2CAP)";
@@ -1533,6 +1583,7 @@ class BluetoothLEPacketClient::Impl
     StopConnectTimer();
     UpdateStatus([](auto& status) {
       status.connecting = false;
+      status.pairing = false;
       status.connected = true;
       status.transport = BluetoothPacketTransport::GATT;
       status.status = "Connected (GATT)";
@@ -1734,11 +1785,12 @@ class BluetoothLEPacketClient::Impl
     SendPdu(pending, BluetoothPacketSendMode::QUEUED);
   }
 
-  bool SetConnecting(std::string_view text) {
+  bool SetConnecting(std::string_view text, bool pairing = false) {
     return UpdateConnectionStatus([&](auto& status) {
       status.connecting = true;
       status.connected = false;
       status.status = text;
+      status.pairing = pairing;
       status.transport = BluetoothPacketTransport::NONE;
     });
   }
@@ -1767,6 +1819,7 @@ class BluetoothLEPacketClient::Impl
       status.error = error;
       status.status = error;
       status.connecting = false;
+      status.pairing = false;
       status.connected = false;
       status.transport = BluetoothPacketTransport::NONE;
     });
@@ -1899,7 +1952,12 @@ BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
 
 BluetoothLEPairingResult BluetoothLEPacketClient::PairDevice(
     std::string_view target) {
-  return linuxbluetooth::PairBlueZDevice(target);
+  return linuxbluetooth::PairBlueZDevice(target, true);
+}
+
+std::string BluetoothLEPacketClient::UnpairDevice(std::string_view target,
+                                                  BluetoothAddressType type) {
+  return linuxbluetooth::UnpairBlueZDevice(target, type);
 }
 
 bool BluetoothLEPacketClient::Connect(BluetoothLEPacketClientConfig config) {

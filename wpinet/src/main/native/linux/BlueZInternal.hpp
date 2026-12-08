@@ -5,6 +5,7 @@
 #pragma once
 
 #include <chrono>
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -26,7 +27,12 @@ DBusHandlerResult CreateBlueZPairingReply(DBusMessage* message,
                                           DBusMessagePtr* reply);
 
 BluetoothLEDeviceScanResult ScanBlueZDevices(std::chrono::milliseconds timeout);
-BluetoothLEPairingResult PairBlueZDevice(std::string_view target);
+BluetoothLEPairingResult PairBlueZDevice(
+    std::string_view target, bool markTrusted,
+    const std::function<bool()>& canceled = {},
+    const std::function<void()>& pairingStarted = {});
+std::string UnpairBlueZDevice(std::string_view target,
+                              BluetoothAddressType type);
 bool DisconnectBlueZDevice(std::string_view target, std::string* error);
 
 }  // namespace wpi::net::linuxbluetooth
