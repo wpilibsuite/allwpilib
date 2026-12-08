@@ -7,6 +7,8 @@ package org.wpilib.templates.xrpcommandv2;
 import org.wpilib.command2.Command;
 import org.wpilib.command2.CommandScheduler;
 import org.wpilib.framework.TimedRobot;
+import org.wpilib.templates.xrpcommandv2.commands.ExampleCommand;
+import org.wpilib.templates.xrpcommandv2.subsystems.XRPDrivetrain;
 
 /**
  * The methods in this class are called automatically corresponding to each mode, as described in
@@ -16,24 +18,32 @@ import org.wpilib.framework.TimedRobot;
 public class Robot extends TimedRobot {
   private Command autonomousCommand;
 
-  private final RobotContainer robotContainer;
+  private final XRPDrivetrain xrpDrivetrain = new XRPDrivetrain();
 
   /**
    * This function is run when the robot is first started up and should be used for any
    * initialization code.
    */
   public Robot() {
-    // Instantiate our RobotContainer.  This will perform all our button bindings, and put our
-    // autonomous chooser on the dashboard.
-    robotContainer = new RobotContainer();
+    // Configure the button bindings
+    configureButtonBindings();
   }
+
+  /**
+   * Use this method to define your trigger->command mappings. Triggers can be created via the
+   * {@link Trigger#Trigger(java.util.function.BooleanSupplier)} constructor with an arbitrary
+   * predicate, or via the named factories in {@link org.wpilib.command2.button.CommandGenericHID}'s
+   * subclasses for {@link CommandGamepad Gamepad} gamepads or {@link
+   * org.wpilib.command2.button.CommandJoystick Flight joysticks}.
+   */
+  private void configureButtonBindings() {}
 
   /**
    * This function is called every 20 ms, no matter the mode. Use this for items like diagnostics
    * that you want ran during disabled, autonomous, teleoperated and utility.
    *
-   * <p>This runs after the mode specific periodic functions, but before LiveWindow and
-   * SmartDashboard integrated updating.
+   * <p>This runs after the mode specific periodic functions, but before Tunable integrated
+   * updating.
    */
   @Override
   public void robotPeriodic() {
@@ -44,17 +54,18 @@ public class Robot extends TimedRobot {
     CommandScheduler.getInstance().run();
   }
 
-  /** This function is called once each time the robot enters Disabled mode. */
+  /** This function is called each time Disabled mode starts. */
   @Override
-  public void disabledInit() {}
+  public void disabledStart() {}
 
   @Override
   public void disabledPeriodic() {}
 
-  /** This autonomous runs the autonomous command selected by your {@link RobotContainer} class. */
+  /** This autonomous runs your autonomous command. */
   @Override
-  public void autonomousInit() {
-    autonomousCommand = robotContainer.getAutonomousCommand();
+  public void autonomousStart() {
+    // An ExampleCommand will run in autonomous
+    autonomousCommand = new ExampleCommand(xrpDrivetrain);
 
     // schedule the autonomous command (example)
     if (autonomousCommand != null) {
@@ -67,7 +78,7 @@ public class Robot extends TimedRobot {
   public void autonomousPeriodic() {}
 
   @Override
-  public void autonomousExit() {
+  public void autonomousEnd() {
     // This makes sure that the autonomous stops running when
     // autonomous mode ends. If you want the autonomous to
     // continue until interrupted by another command, remove
@@ -77,16 +88,16 @@ public class Robot extends TimedRobot {
     }
   }
 
-  /** This function is called once each time the robot enters operator control. */
+  /** This function is called each time teleoperated mode starts. */
   @Override
-  public void teleopInit() {}
+  public void teleopStart() {}
 
-  /** This function is called periodically during operator control. */
+  /** This function is called periodically during teleoperated mode. */
   @Override
   public void teleopPeriodic() {}
 
   @Override
-  public void utilityInit() {
+  public void utilityStart() {
     // Cancels all running commands at the start of utility mode.
     CommandScheduler.getInstance().cancelAll();
   }

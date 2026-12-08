@@ -214,13 +214,13 @@ model {
                         include '**/*.cpp'
                     }
                     exportedHeaders {
-                        srcDirs 'src/generated/test/native/cpp'
+                        srcDirs 'src/generated/test/native/include'
                     }
                 }
             }
             it.sources.each {
                 it.exportedHeaders {
-                    srcDirs 'src/test/native/include', 'src/generated/test/native/cpp'
+                    srcDirs 'src/test/native/include', 'src/generated/test/native/include'
                 }
             }
         }
@@ -243,6 +243,13 @@ model {
             lib(new JniSystemDependencySet(jniHeaderLocations, project))
         }
     }
+}
+
+tasks.withType(JavaCompile) {
+    // This is only necessary while wpiutil contains @CustomAdapter annotations without any @Json annotations
+    options.compilerArgs += [
+        "-Ajsonb.generateComponentFirstRound=true"
+    ]
 }
 
 dependencies {

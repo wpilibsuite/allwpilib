@@ -20,13 +20,7 @@ public class Robot extends TimedRobot {
 
   @Override
   public void teleopPeriodic() {
-    // Gets the raw instantaneous measured value from the analog input, without
-    // applying any calibration and ignoring oversampling and averaging
-    // settings.
-    analog.getValue();
-
     // Gets the instantaneous measured voltage from the analog input.
-    // Oversampling and averaging settings are ignored
     analog.getVoltage();
   }
 }

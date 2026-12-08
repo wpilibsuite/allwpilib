@@ -216,7 +216,8 @@
     "description": "Communicates with external devices (such as an Arduino) using the roboRIO's DIO.",
     "tags": [
       "Hardware",
-      "Digital Output"
+      "Digital Output",
+      "UnitTests"
     ],
     "foldername": "digitalcommunication",
     "gradlebase": "java",
@@ -277,7 +278,8 @@
     "description": "Communicate with external devices (such as an Arduino) using the roboRIO's I2C port.",
     "tags": [
       "Hardware",
-      "I2C"
+      "I2C",
+      "UnitTests"
     ],
     "foldername": "i2ccommunication",
     "gradlebase": "java",
@@ -366,6 +368,26 @@
       "Joystick"
     ],
     "foldername": "mecanumdrive",
+    "gradlebase": "java",
+    "robotclass": "Robot"
+  },
+  {
+    "name": "Game Data 2026",
+    "description": "Demonstrate the use of game data for the 2026 season.",
+    "tags": [
+      "Driver Station"
+    ],
+    "foldername": "gamedata2026",
+    "gradlebase": "java",
+    "robotclass": "Robot"
+  },
+  {
+    "name": "DataLogCustom",
+    "description": "Log custom robot data to the WPILib data log.",
+    "tags": [
+      "DataLog"
+    ],
+    "foldername": "datalogcustom",
     "gradlebase": "java",
     "robotclass": "Robot"
   }

@@ -6,12 +6,18 @@
 
 #include <array>
 
+#include "wpi/math/linalg/EigenCore.hpp"
 #include "wpi/math/system/DCMotor.hpp"
+#include "wpi/math/system/LinearSystem.hpp"
 #include "wpi/simulation/LinearSystemSim.hpp"
 #include "wpi/units/angle.hpp"
+#include "wpi/units/angular_velocity.hpp"
+#include "wpi/units/current.hpp"
 #include "wpi/units/length.hpp"
 #include "wpi/units/mass.hpp"
 #include "wpi/units/moment_of_inertia.hpp"
+#include "wpi/units/time.hpp"
+#include "wpi/units/voltage.hpp"
 
 namespace wpi::sim {
 /**
@@ -23,7 +29,7 @@ class SingleJointedArmSim : public LinearSystemSim<2, 1, 2> {
    * Creates a simulated arm mechanism.
    *
    * @param system The system representing this arm. This system can be created
-   *     with wpi::math::Models::SingleJointedArmFromPhysicalConstants().
+   *     with wpi::math::Models::AngularPositionFromPhysicalConstants().
    * @param gearbox The type and number of motors on the arm gearbox.
    * @param gearing The gear ratio of the arm (numbers greater than 1 represent
    *     reductions).
@@ -125,11 +131,24 @@ class SingleJointedArmSim : public LinearSystemSim<2, 1, 2> {
   wpi::units::radians_per_second_t GetVelocity() const;
 
   /**
-   * Returns the arm current draw.
+   * Returns the current drawn by the arm motor from its motor controller. A
+   * positive value corresponds to torque output in the positive (forward)
+   * direction, while a negative value corresponds to torque output in the
+   * negative (reverse) direction.
    *
-   * @return The arm current draw.
+   * @return The arm motor current draw.
    */
-  wpi::units::ampere_t GetCurrentDraw() const;
+  wpi::units::ampere_t GetMotorCurrent() const;
+
+  /**
+   * Returns the current drawn by the arm motor controller from the battery. A
+   * positive value corresponds to current being drawn from the battery, while
+   * a negative value corresponds to current being regenerated into the
+   * battery.
+   *
+   * @return The arm motor controller current draw.
+   */
+  wpi::units::ampere_t GetSupplyCurrent() const;
 
   /**
    * Sets the input voltage for the arm.

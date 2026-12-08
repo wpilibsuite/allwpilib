@@ -69,7 +69,6 @@ void InitializeHAL() {
   InitializeAnalogInData();
   InitializeCanData();
   InitializeCANAPI();
-  InitializeDigitalPWMData();
   InitializeDutyCycleData();
   InitializeDIOData();
   InitializeDriverStationData();
@@ -166,10 +165,6 @@ void HALSIM_SetRuntimeType(HAL_RuntimeType type) {
 
 void HAL_GetSerialNumber(struct WPI_String* serialNumber) {
   HALSIM_GetRoboRioSerialNumber(serialNumber);
-}
-
-void HAL_GetComments(struct WPI_String* comments) {
-  HALSIM_GetRoboRioComments(comments);
 }
 
 int32_t HAL_GetTeamNumber(void) {

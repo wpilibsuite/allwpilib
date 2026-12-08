@@ -1,7 +1,8 @@
+load("@allwpilib_pip_deps//:requirements.bzl", "requirement")
 load("@bazel_lib//lib:copy_file.bzl", "copy_file")
 load("@pybind11_bazel//:build_defs.bzl", "pybind_extension", "pybind_library")
 load("@rules_pycross//pycross:defs.bzl", "pycross_wheel_library")
-load("@rules_python//python:defs.bzl", "py_library")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library")
 load("@rules_python//python:packaging.bzl", "py_wheel")
 load("//shared/bazel/rules/robotpy:compatibility_select.bzl", "robotpy_compatibility_select")
 
@@ -55,28 +56,6 @@ def create_pybind_library(
         srcs = extra_srcs + generated_srcs,
         deps = [":{}_pybind_library".format(name)] + semiwrap_header,
         dynamic_deps = dynamic_deps,
-        copts = select({
-            "@bazel_tools//src/conditions:darwin": [
-                "-Wno-deprecated-declarations",
-                "-Wno-overloaded-virtual",
-                "-Wno-pessimizing-move",
-                "-Wno-unused-value",
-            ],
-            "@bazel_tools//src/conditions:linux_x86_64": [
-                "-Wno-attributes",
-                "-Wno-unused-value",
-                "-Wno-deprecated",
-                "-Wno-deprecated-declarations",
-                "-Wno-unused-parameter",
-                "-Wno-redundant-move",
-                "-Wno-unused-but-set-variable",
-                "-Wno-unused-variable",
-                "-Wno-pessimizing-move",
-                "-Wno-overloaded-virtual",
-            ],
-            "@bazel_tools//src/conditions:windows": [
-            ],
-        }),
         target_compatible_with = robotpy_compatibility_select(),
         local_defines = local_defines,
         tags = ["robotpy"],
@@ -86,6 +65,8 @@ def robotpy_library(
         name,
         deps = [],
         data = [],
+        pyi_srcs = [],
+        pyi_deps = [],
         strip_path_prefixes = None,
         distribution = None,
         summary = None,
@@ -104,10 +85,27 @@ def robotpy_library(
         <name> - The python library
         <name>-wheel - A wheel for the library
     """
+    if pyi_srcs:
+        py_binary(
+            name = name + ".make_pyi_runner",
+            srcs = ["//shared/bazel/rules/robotpy:wrapper.py"],
+            main = "//shared/bazel/rules/robotpy:wrapper.py",
+            data = data,
+            deps = deps + pyi_deps + [
+                "//shared/bazel/rules/robotpy:hack_pkgcfgs",
+                requirement("numpy"),
+                requirement("semiwrap"),
+            ],
+            tags = ["manual", "robotpy"],
+            target_compatible_with = robotpy_compatibility_select(),
+        )
+
     py_library(
         name = name + "-lib",
         data = data,
         deps = deps,
+        pyi_deps = pyi_deps,
+        pyi_srcs = pyi_srcs,
         tags = ["robotpy"],
         **kwargs
     )
@@ -180,7 +178,7 @@ def copy_native_file(name, library, base_path):
     )
 
 def generate_native_files(name, pyproject_toml, pc_deps, libinit_files, pc_files):
-    pyproject_toml = pyproject_toml or "src/main/python/native-pyproject.toml"
+    pyproject_toml = pyproject_toml or "src/main/native/pyproject.toml"
 
     cmd = "$(locations //shared/bazel/rules/robotpy/hatchlib_native_port:generate_native_lib_files) "
     cmd += "  $(location " + pyproject_toml + ")"

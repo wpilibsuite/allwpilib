@@ -92,6 +92,7 @@ class MotorSafety {
    */
   static void CheckMotors();
 
+ protected:
   /**
    * Called to stop the motor when the timeout expires.
    */
@@ -113,7 +114,7 @@ class MotorSafety {
   // True if motor safety is enabled for this motor
   bool m_enabled = false;
 
-  // The FPGA clock value when the motor has expired
+  // The monotonic clock value when the motor has expired
   wpi::units::second_t m_stopTime = Timer::GetMonotonicTimestamp();
 
   mutable wpi::util::mutex m_thisMutex;

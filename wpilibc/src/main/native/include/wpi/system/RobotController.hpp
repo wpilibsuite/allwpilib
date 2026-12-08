@@ -28,22 +28,11 @@ class RobotController {
   RobotController() = delete;
 
   /**
-   * Return the serial number of the roboRIO.
+   * Return the serial number of the Systemcore.
    *
-   * @return The serial number of the roboRIO.
+   * @return The serial number of the Systemcore.
    */
   static std::string GetSerialNumber();
-
-  /**
-   * Return the comments from the roboRIO web interface.
-   *
-   * The comments string is cached after the first call to this function on the
-   * RoboRIO - restart the robot code to reload the comments string after
-   * changing it in the web interface.
-   *
-   * @return The comments from the roboRIO web interface.
-   */
-  static std::string GetComments();
 
   /**
    * Returns the team number configured for the robot controller.
@@ -85,12 +74,12 @@ class RobotController {
   static wpi::units::volt_t GetBatteryVoltage();
 
   /**
-   * Check if the FPGA outputs are enabled.
+   * Check if the outputs are enabled.
    *
    * The outputs may be disabled if the robot is disabled or e-stopped, the
-   * watchdog has expired, or if the roboRIO browns out.
+   * watchdog has expired, or if the Systemcore browns out.
    *
-   * @return True if the FPGA outputs are enabled.
+   * @return True if the outputs are enabled.
    */
   static bool IsSysActive();
 

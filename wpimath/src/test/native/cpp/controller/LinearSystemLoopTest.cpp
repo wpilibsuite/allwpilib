@@ -18,6 +18,7 @@
 #include "wpi/math/system/LinearSystem.hpp"
 #include "wpi/math/system/Models.hpp"
 #include "wpi/math/trajectory/TrapezoidProfile.hpp"
+#include "wpi/math/trajectory/TrapezoidProfileSample.hpp"
 #include "wpi/units/acceleration.hpp"
 #include "wpi/units/length.hpp"
 #include "wpi/units/mass.hpp"
@@ -36,7 +37,7 @@ std::normal_distribution<double> distribution{0.0, 1.0};
 
 TEST_CASE("LinearSystemLoopTest StateSpaceEnabled", "[wpimath]") {
   wpi::math::LinearSystem<2, 1, 2> plant{
-      wpi::math::Models::ElevatorFromPhysicalConstants(
+      wpi::math::Models::LinearPositionFromPhysicalConstants(
           wpi::math::DCMotor::Vex775Pro(2), 5_kg, 0.0181864_m, 1.0)};
 
   wpi::math::LinearSystem<2, 1, 1> slicedPlant{plant.Slice(0)};
@@ -54,18 +55,21 @@ TEST_CASE("LinearSystemLoopTest StateSpaceEnabled", "[wpimath]") {
   wpi::math::Vectord<2> references{2.0, 0.0};
   loop.SetNextR(references);
 
-  wpi::math::TrapezoidProfile<wpi::units::meters>::Constraints constraints{
-      4_mps, 3_mps_sq};
-  wpi::math::TrapezoidProfile<wpi::units::meters> profile{constraints};
+  using Constraints =
+      wpi::math::TrapezoidProfile<wpi::units::meters>::Constraints;
+  using Sample = wpi::math::TrapezoidProfileSample<wpi::units::meters>;
 
-  wpi::math::TrapezoidProfile<wpi::units::meters>::State state{
-      wpi::units::meter_t{loop.Xhat(0)},
-      wpi::units::meters_per_second_t{loop.Xhat(1)}};
+  Constraints constraints{4_mps, 3_mps_sq};
+
+  Sample sample{0_s, wpi::units::meter_t{loop.Xhat(0)},
+                wpi::units::meters_per_second_t{loop.Xhat(1)}, 0_mps_sq};
   for (int i = 0; i < 1000; ++i) {
-    state = profile.Calculate(DT, state,
-                              {wpi::units::meter_t{references(0)},
-                               wpi::units::meters_per_second_t{references(1)}});
-    loop.SetNextR({state.position.value(), state.velocity.value()});
+    auto profile = wpi::math::TrapezoidProfile<wpi::units::meters>::Generate(
+        constraints, {sample.position, sample.velocity},
+        {wpi::units::meter_t{references(0)},
+         wpi::units::meters_per_second_t{references(1)}});
+    sample = profile.SampleAt(DT);
+    loop.SetNextR({sample.position.value(), sample.velocity.value()});
 
     wpi::math::Matrixd<1, 1> y{
         slicedPlant.CalculateY(loop.Xhat(), loop.U()) +
@@ -86,8 +90,8 @@ TEST_CASE("LinearSystemLoopTest StateSpaceEnabled", "[wpimath]") {
 
 TEST_CASE("LinearSystemLoopTest FlywheelEnabled", "[wpimath]") {
   wpi::math::LinearSystem<1, 1, 1> plant{
-      wpi::math::Models::FlywheelFromPhysicalConstants(
-          wpi::math::DCMotor::NEO(2), 0.00289_kg_sq_m, 1.0)};
+      wpi::math::Models::AngularVelocityFromPhysicalConstants(
+          wpi::math::DCMotor::Neo(2), 0.00289_kg_sq_m, 1.0)};
 
   wpi::math::KalmanFilter<1, 1, 1> observer{
       plant, {1.0}, {POSITION_STDDEV}, DT};
@@ -127,7 +131,7 @@ TEST_CASE("LinearSystemLoopTest FlywheelEnabled", "[wpimath]") {
 
 TEST_CASE("LinearSystemLoopTest AtReference", "[wpimath]") {
   wpi::math::LinearSystem<2, 1, 2> plant{
-      wpi::math::Models::ElevatorFromPhysicalConstants(
+      wpi::math::Models::LinearPositionFromPhysicalConstants(
           wpi::math::DCMotor::Vex775Pro(2), 5_kg, 0.0181864_m, 1.0)};
 
   wpi::math::LinearSystem<2, 1, 1> slicedPlant{plant.Slice(0)};

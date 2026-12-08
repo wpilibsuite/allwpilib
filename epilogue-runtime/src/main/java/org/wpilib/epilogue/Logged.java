@@ -20,7 +20,7 @@ import java.lang.annotation.Target;
  * will be ignored.
  *
  * <p>Epilogue can log all primitive types, arrays of primitive types (except char and short),
- * Strings, arrays of Strings, sendable objects, objects with a struct serializer, and arrays of
+ * Strings, arrays of Strings, telemetry objects, objects with a struct serializer, and arrays of
  * objects with struct serializers.
  */
 @Retention(RetentionPolicy.RUNTIME)

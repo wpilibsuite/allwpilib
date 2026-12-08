@@ -5,21 +5,53 @@
 #include "Robot.hpp"
 
 #include "wpi/commands2/CommandScheduler.hpp"
+#include "wpi/commands2/Commands.hpp"
 
-Robot::Robot() {}
+Robot::Robot() {
+  ConfigureBindings();
+}
+
+void Robot::ConfigureBindings() {
+  drive.SetDefaultCommand(drive.ArcadeDriveCommand(
+      [this] { return -driverController.GetLeftY(); },
+      [this] { return -driverController.GetRightX(); }));
+
+  // Using bumpers as a modifier and combining it with the buttons so that we
+  // can have both sets of bindings at once
+  (driverController.FaceDown() && driverController.RightBumper())
+      .WhileTrue(drive.SysIdQuasistatic(wpi::cmd::sysid::Direction::FORWARD));
+  (driverController.FaceRight() && driverController.RightBumper())
+      .WhileTrue(drive.SysIdQuasistatic(wpi::cmd::sysid::Direction::REVERSE));
+  (driverController.FaceLeft() && driverController.RightBumper())
+      .WhileTrue(drive.SysIdDynamic(wpi::cmd::sysid::Direction::FORWARD));
+  (driverController.FaceUp() && driverController.RightBumper())
+      .WhileTrue(drive.SysIdDynamic(wpi::cmd::sysid::Direction::REVERSE));
+
+  shooter.SetDefaultCommand(shooter.RunShooterCommand(
+      [this] { return driverController.GetLeftTrigger(); }));
+
+  (driverController.FaceDown() && driverController.LeftBumper())
+      .WhileTrue(shooter.SysIdQuasistatic(wpi::cmd::sysid::Direction::FORWARD));
+  (driverController.FaceRight() && driverController.LeftBumper())
+      .WhileTrue(shooter.SysIdQuasistatic(wpi::cmd::sysid::Direction::REVERSE));
+  (driverController.FaceLeft() && driverController.LeftBumper())
+      .WhileTrue(shooter.SysIdDynamic(wpi::cmd::sysid::Direction::FORWARD));
+  (driverController.FaceUp() && driverController.LeftBumper())
+      .WhileTrue(shooter.SysIdDynamic(wpi::cmd::sysid::Direction::REVERSE));
+}
 
 void Robot::RobotPeriodic() {
   wpi::cmd::CommandScheduler::GetInstance().Run();
 }
 
-void Robot::DisabledInit() {}
+void Robot::DisabledStart() {}
 
 void Robot::DisabledPeriodic() {}
 
-void Robot::DisabledExit() {}
+void Robot::DisabledEnd() {}
 
-void Robot::AutonomousInit() {
-  autonomousCommand = container.GetAutonomousCommand();
+void Robot::AutonomousStart() {
+  autonomousCommand = drive.Run([] {});
 
   if (autonomousCommand) {
     wpi::cmd::CommandScheduler::GetInstance().Schedule(
@@ -29,25 +61,25 @@ void Robot::AutonomousInit() {
 
 void Robot::AutonomousPeriodic() {}
 
-void Robot::AutonomousExit() {
+void Robot::AutonomousEnd() {
   if (autonomousCommand) {
     autonomousCommand->Cancel();
   }
 }
 
-void Robot::TeleopInit() {}
+void Robot::TeleopStart() {}
 
 void Robot::TeleopPeriodic() {}
 
-void Robot::TeleopExit() {}
+void Robot::TeleopEnd() {}
 
-void Robot::UtilityInit() {
+void Robot::UtilityStart() {
   wpi::cmd::CommandScheduler::GetInstance().CancelAll();
 }
 
 void Robot::UtilityPeriodic() {}
 
-void Robot::UtilityExit() {}
+void Robot::UtilityEnd() {}
 
 #ifndef RUNNING_WPILIB_TESTS
 int main() {

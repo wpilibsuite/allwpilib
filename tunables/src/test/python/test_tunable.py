@@ -623,7 +623,7 @@ class Second:
         second_descriptor_seen.set()
         return "Second"
 
-    def publish_tunables(self, table):
+    def publish_tunable(self, table):
         raise AssertionError("rejected publisher callback must not run")
 
 
@@ -938,7 +938,7 @@ def test_tune_revision_propagates_from_complex_children(backend):
             self.dynamic = tunables.Tunable(2.0)
             self.table: tunables.TunableTable | None = None
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             self.table = table
             table.publish("initial", self.initial)
 
@@ -974,14 +974,14 @@ def test_tune_revision_finds_nested_python_complex_tunable(backend):
         def __init__(self) -> None:
             self.value = tunables.Tunable(1.0)
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             table.publish("value", self.value)
 
     class ParentComplex:
         def __init__(self) -> None:
             self.child = ChildComplex()
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             table.publish("child", self.child)
 
     parent = ParentComplex()
@@ -1005,7 +1005,7 @@ def test_tune_revision_is_shared_across_python_complex_aliases(backend):
         def __init__(self) -> None:
             self.value = tunables.Tunable(1.0)
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             table.publish("value", self.value)
 
     value = AliasedComplex()
@@ -1033,7 +1033,7 @@ def test_tune_revision_survives_python_complex_unpublish_republish(backend):
         def __init__(self) -> None:
             self.value = tunables.Tunable(1.0)
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             table.publish("value", self.value)
 
     value = RepublishedComplex()
@@ -1084,7 +1084,7 @@ class Complex:
     def __init__(self):
         self.value = tunables.Tunable(1.0)
 
-    def publish_tunables(self, table):
+    def publish_tunable(self, table):
         self.table = table
         table.publish("value", self.value)
 
@@ -1134,7 +1134,7 @@ def test_tune_revision_supports_non_weakrefable_python_complex(backend):
         def __init__(self) -> None:
             self.value = tunables.Tunable(1.0)
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             table.publish("value", self.value)
 
     value = SlottedComplex()
@@ -1172,7 +1172,7 @@ def test_non_weakrefable_complex_is_released(backend, publication):
     class SlottedComplex:
         __slots__ = ()
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             table.add("value", 1.0)
 
         def __del__(self):
@@ -1182,7 +1182,7 @@ def test_non_weakrefable_complex_is_released(backend, publication):
         def __init__(self, child):
             self.child = child
 
-        def publish_tunables(self, table):
+        def publish_tunable(self, table):
             table.publish("child", self.child)
 
     value = SlottedComplex()
@@ -1672,10 +1672,10 @@ def test_complex_tunable_publishes_members_and_updates(backend):
             self.value = tunables.Tunable(0)
             self.update_count = 0
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             table.publish("value", self.value)
 
-        def update_tunables(self) -> None:
+        def update_tunable(self) -> None:
             self.update_count += 1
             self.value.set(self.value.get() + 1)
 
@@ -1702,14 +1702,14 @@ def test_reentrant_global_complex_replacement_retains_newer_value(backend):
         def __init__(self) -> None:
             self.update_count = 0
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             table.add_int("value", 11)
 
-        def update_tunables(self) -> None:
+        def update_tunable(self) -> None:
             self.update_count += 1
 
     class ReentrantComplex:
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             replacement = Replacement()
             replacement_refs.append(weakref.ref(replacement))
             tunables.remove("same")
@@ -1738,24 +1738,24 @@ def test_reentrant_owner_scoped_complex_replacement_retains_newer_value(backend)
         def __init__(self) -> None:
             self.update_count = 0
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             table.add_int("value", 12)
 
-        def update_tunables(self) -> None:
+        def update_tunable(self) -> None:
             self.update_count += 1
 
     class ReentrantChild:
         def __init__(self, parent_table: tunables.TunableTable) -> None:
             self.parent_table = parent_table
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             replacement = Replacement()
             replacement_refs.append(weakref.ref(replacement))
             self.parent_table.remove("child")
             assert self.parent_table.publish("child", replacement) is True
 
     class Parent:
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             obsolete = ReentrantChild(table)
             obsolete_refs.append(weakref.ref(obsolete))
             assert table.publish("child", obsolete) is True
@@ -1777,10 +1777,10 @@ def test_remove_complex_tunable_removes_members(backend):
             self.value = tunables.Tunable(1)
             self.update_count = 0
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             table.publish("value", self.value)
 
-        def update_tunables(self) -> None:
+        def update_tunable(self) -> None:
             self.update_count += 1
 
     value = RemovedComplex()
@@ -1800,10 +1800,10 @@ def test_registry_remove_complex_tunable_by_object(backend):
             self.value = tunables.Tunable(1)
             self.update_count = 0
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             table.publish("value", self.value)
 
-        def update_tunables(self) -> None:
+        def update_tunable(self) -> None:
             self.update_count += 1
 
     value = RemovedComplex()
@@ -1842,7 +1842,7 @@ def test_table_remove_releases_complex_tunables(backend):
         def __init__(self) -> None:
             self.value = tunables.Tunable(1)
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             table.publish("value", self.value)
 
     table = tunables.get_table("child")
@@ -1866,7 +1866,7 @@ def test_remove_normalized_complex_tunable_releases_storage(backend):
             self.value = 1
             self.calls = 0
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             table.publish_int("/value", self._get_value, self._set_value)
 
         def _get_value(self) -> int:
@@ -1899,7 +1899,7 @@ def test_retained_duck_complex_table_rejects_remove_after_parent_removal(backend
         def __init__(self) -> None:
             self.table: tunables.TunableTable | None = None
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             self.table = table
 
     value = RetainingComplex()
@@ -1931,7 +1931,7 @@ def test_manual_table_in_weakref_callback_does_not_inherit_owner(backend):
         def __init__(self) -> None:
             self.table: tunables.TunableTable | None = None
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             self.table = table
 
     owner = RetainingComplex()
@@ -1964,7 +1964,7 @@ def test_stale_duck_table_is_not_revived_by_path_reuse(backend):
         def __init__(self) -> None:
             self.table: tunables.TunableTable | None = None
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             self.table = table
 
     first = RetainingComplex()
@@ -1991,7 +1991,7 @@ def test_stale_duck_table_is_not_revived_by_path_reuse(backend):
 @pytest.mark.parametrize("nested", [False, True])
 def test_removed_complex_alias_table_stays_invalid(backend, publication, nested):
     class RetainingComplex:
-        def publish_tunables(self, table):
+        def publish_tunable(self, table):
             self.table = table
 
     parent = RetainingComplex()
@@ -2036,7 +2036,7 @@ def test_reentrant_complex_alias_removal_invalidates_its_table(backend):
         def __init__(self):
             self.tables = {}
 
-        def publish_tunables(self, table):
+        def publish_tunable(self, table):
             self.tables[table.get_path()] = table
             if table.get_path() == "/removed/":
                 tunables.remove("removed")
@@ -2070,7 +2070,7 @@ def test_complex_table_remove_releases_published_value_child(backend):
             self.child = ChildValue()
             self.table: tunables.TunableTable | None = None
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             self.table = table
             table.publish_int("value", self.child.get, self.child.set)
 
@@ -2111,7 +2111,7 @@ def test_complex_table_remove_releases_nested_complex_child(backend):
         def __init__(self) -> None:
             self.value = ChildValue()
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             table.publish_int("value", self.value.get, self.value.set)
 
     class RemovingComplex(tunables.ComplexTunable):
@@ -2119,7 +2119,7 @@ def test_complex_table_remove_releases_nested_complex_child(backend):
             self.child = NestedComplex()
             self.table: tunables.TunableTable | None = None
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             self.table = table
             table.publish("child", self.child)
 
@@ -2148,10 +2148,10 @@ def test_register_backend_migrates_complex_tunables(backend):
             self.value = tunables.Tunable(2)
             self.update_count = 0
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             table.publish("value", self.value)
 
-        def update_tunables(self) -> None:
+        def update_tunable(self) -> None:
             self.update_count += 1
 
     value = MigratedComplex()
@@ -2178,7 +2178,7 @@ def test_migrated_complex_publish_value_refreshes_once(backend):
             self.value = 2
             self.getter_calls = 0
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             table.publish_int("value", self._get_value, self._set_value)
 
         def _get_value(self) -> int:
@@ -2209,7 +2209,7 @@ def test_more_specific_child_backend_keeps_migrated_complex_child(backend):
         def __init__(self) -> None:
             self.value = tunables.Tunable(2)
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             table.publish("value", self.value)
 
     leaf_backend = tunables.MockTunableBackend()
@@ -2239,7 +2239,7 @@ def test_complex_tunable_publish_descriptor_is_reused_for_initial_publish(backen
             self.publish_count = 0
 
         @property
-        def publish_tunables(self):
+        def publish_tunable(self):
             self.lookup_count += 1
 
             def publish(table: tunables.TunableTable) -> None:
@@ -2260,7 +2260,7 @@ def test_complex_tunable_publish_descriptor_is_reused_for_initial_publish(backen
 def test_complex_tunable_publish_lookup_error_is_reported(backend):
     class BrokenLookup:
         def __getattr__(self, name: str):
-            if name == "publish_tunables":
+            if name == "publish_tunable":
                 raise RuntimeError("broken descriptor")
             raise AttributeError(name)
 
@@ -2356,7 +2356,7 @@ def test_complex_tunable_direct_struct_publish_value(backend):
         def __init__(self) -> None:
             self.point = TunablePoint(1, 2)
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             table.publish_value("point", lambda: self.point, self._set_point)
 
         def _set_point(self, value: TunablePoint) -> None:
@@ -2376,7 +2376,7 @@ def test_complex_tunable_direct_publish_value_refreshes_before_update(backend):
         def __init__(self) -> None:
             self.value = 1
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             table.publish_int("value", lambda: self.value, self._set_value)
 
         def _set_value(self, value: int) -> None:
@@ -2395,7 +2395,7 @@ def test_complex_tunable_getter_can_mutate_top_level_storage_during_refresh(
     backend,
 ):
     class EmptyComplex(tunables.ComplexTunable):
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             pass
 
     class MutatingComplex(tunables.ComplexTunable):
@@ -2404,7 +2404,7 @@ def test_complex_tunable_getter_can_mutate_top_level_storage_during_refresh(
             self.calls = 0
             self.value = 1
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             table.publish_int("value", self._get_value, self._set_value)
 
         def _get_value(self) -> int:
@@ -2439,7 +2439,7 @@ def test_complex_tunable_wrapped_struct_member(backend):
         def __init__(self) -> None:
             self.point = tunables.Tunable(TunablePoint(1, 2))
 
-        def publish_tunables(self, table: tunables.TunableTable) -> None:
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
             table.publish("point", self.point)
 
     value = WrappedStructComplex()
@@ -2472,6 +2472,7 @@ def test_selectable_returns_selected(
     backend.set_string(f"/{name}/selected", str(value))
     tunables.TunableRegistry.update()
 
+    assert str(value) == chooser.get_selected_name()
     assert value == chooser.get_selected()
     tunables.remove(name)
 
@@ -2480,6 +2481,7 @@ def test_selectable_default_is_returned_on_no_select(
     chooser: tunables.Selectable[int],
 ):
     chooser.add_default("4", 4)
+    assert "4" == chooser.get_selected_name()
     assert 4 == chooser.get_selected()
 
 
@@ -2494,6 +2496,7 @@ def test_selectable_default_is_returned_on_unknown_select(
     backend.set_string("/UnknownDefaultChooser/selected", "missing")
     tunables.TunableRegistry.update()
 
+    assert chooser.get_selected_name() == "one"
     assert chooser.get_selected() == 1
     tunables.remove("UnknownDefaultChooser")
 
@@ -2501,6 +2504,7 @@ def test_selectable_default_is_returned_on_unknown_select(
 def test_selectable_default_constructable_is_returned_on_no_select_and_no_default(
     chooser: tunables.Selectable[int],
 ):
+    assert chooser.get_selected_name() is None
     assert chooser.get_selected() is None
 
 
@@ -2508,9 +2512,11 @@ def test_selectable_change_listener(
     backend: tunables.MockTunableBackend,
     chooser: tunables.Selectable[int],
 ):
+    current_key = [""]
     current_val = [0]
 
-    def on_change(val):
+    def on_change(key, val):
+        current_key[0] = key
         current_val[0] = val
 
     chooser.on_change(on_change)
@@ -2518,6 +2524,7 @@ def test_selectable_change_listener(
     backend.set_string("/ChangeListenerChooser/selected", "3")
     tunables.TunableRegistry.update()
 
+    assert "3" == current_key[0]
     assert 3 == current_val[0]
     tunables.remove("ChangeListenerChooser")
 
@@ -2528,13 +2535,20 @@ def test_selectable_change_listener_uses_default_when_selection_is_unknown(
     chooser = tunables.Selectable()
     chooser.add_default("one", 1)
     chooser.add("two", 2)
+    current_key = [""]
     current_val = [0]
-    chooser.on_change(lambda value: current_val.__setitem__(0, value))
+
+    def on_change(key, val):
+        current_key[0] = key
+        current_val[0] = val
+
+    chooser.on_change(on_change)
 
     tunables.publish("ChangeListenerUnknownDefaultChooser", chooser)
     backend.set_string("/ChangeListenerUnknownDefaultChooser/selected", "missing")
     tunables.TunableRegistry.update()
 
+    assert current_key[0] == "one"
     assert current_val[0] == 1
     tunables.remove("ChangeListenerUnknownDefaultChooser")
 
@@ -2547,6 +2561,7 @@ def test_selectable_publishes_metadata_and_ignores_remote_metadata_writes(
     chooser.add_default("two", 2)
 
     assert chooser.get_tunable_type() == "Selectable"
+    assert chooser.get_selected_name() == "two"
     assert chooser.get_selected() == 2
 
     tunables.publish("MetadataChooser", chooser)
@@ -2562,6 +2577,7 @@ def test_selectable_publishes_metadata_and_ignores_remote_metadata_writes(
 
     assert backend.get_value("/MetadataChooser/default") == "two"
     assert backend.get_value("/MetadataChooser/options") == ["one", "two"]
+    assert chooser.get_selected_name() == "one"
     assert chooser.get_selected() == 1
     tunables.remove("MetadataChooser")
 
@@ -2571,6 +2587,7 @@ def test_selectable_listener_is_not_called_for_unknown_selection(
 ):
     chooser = tunables.Selectable()
     chooser.add("one", 1)
+    current_key = [""]
     current_val = [0]
     chooser.on_change(lambda value: current_val.__setitem__(0, value))
 
@@ -2578,7 +2595,9 @@ def test_selectable_listener_is_not_called_for_unknown_selection(
     backend.set_string("/UnknownSelectionChooser/selected", "missing")
     tunables.TunableRegistry.update()
 
+    assert current_key[0] == ""
     assert current_val[0] == 0
+    assert chooser.get_selected_name() is None
     assert chooser.get_selected() is None
     tunables.remove("UnknownSelectionChooser")
 
@@ -2588,15 +2607,28 @@ def test_selectable_listener_replacement_uses_latest_listener(
 ):
     chooser = tunables.Selectable()
     chooser.add("one", 1)
+    firstKey = [""]
+    secondKey = [""]
     first = [0]
     second = [0]
-    chooser.on_change(lambda value: first.__setitem__(0, value))
-    chooser.on_change(lambda value: second.__setitem__(0, value))
+
+    def on_change_1(key, val):
+        firstKey[0] = key
+        first[0] = val
+
+    def on_change_2(key, val):
+        secondKey[0] = key
+        second[0] = val
+
+    chooser.on_change(on_change_1)
+    chooser.on_change(on_change_2)
 
     tunables.publish("ListenerReplacementChooser", chooser)
     backend.set_string("/ListenerReplacementChooser/selected", "one")
     tunables.TunableRegistry.update()
 
+    assert firstKey[0] == ""
+    assert secondKey[0] == "one"
     assert first[0] == 0
     assert second[0] == 1
     tunables.remove("ListenerReplacementChooser")
@@ -2614,14 +2646,17 @@ def test_selectable_duplicate_option_and_clear(
 
     backend.set_string("/DuplicateChooser/selected", "mode")
     tunables.TunableRegistry.update()
+    assert chooser.get_selected_name() == "mode"
     assert chooser.get_selected() == 2
 
     chooser.clear()
     assert backend.get_value("/DuplicateChooser/default") == ""
     assert backend.get_value("/DuplicateChooser/options") == []
+    assert chooser.get_selected_name() is None
     assert chooser.get_selected() is None
 
     chooser.add("mode", 22)
+    assert chooser.get_selected_name() == "mode"
     assert chooser.get_selected() == 22
     tunables.remove("DuplicateChooser")
 
@@ -2641,17 +2676,21 @@ def test_selectable_remove_option(
     chooser.remove("one")
     assert backend.get_value("/RemoveChooser/default") == ""
     assert backend.get_value("/RemoveChooser/options") == ["two", "three"]
+    assert chooser.get_selected_name() == "two"
     assert chooser.get_selected() == 2
 
     chooser.remove("two")
     assert backend.get_value("/RemoveChooser/options") == ["three"]
+    assert chooser.get_selected_name() is None
     assert chooser.get_selected() is None
 
     chooser.add("two", 22)
     assert backend.get_value("/RemoveChooser/options") == ["three", "two"]
+    assert chooser.get_selected_name() == "two"
     assert chooser.get_selected() == 22
 
     chooser.remove("missing")
     assert backend.get_value("/RemoveChooser/options") == ["three", "two"]
+    assert chooser.get_selected_name() == "two"
     assert chooser.get_selected() == 22
     tunables.remove("RemoveChooser")
