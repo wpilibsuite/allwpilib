@@ -65,6 +65,12 @@ wpilib_cc_library(
     hdrs = glob(["src/main/native/include/**/*.hpp"]),
     extra_hdr_pkg_files = [":thirdparty-apriltag-src-pkg"],
     extra_src_pkg_files = ["//apriltag/src/main/java:apriltag-java-jni-hdrs-pkg"],
+    # OpenCV is linked statically, so its Windows system dependencies
+    # (CoCreateGuid in cv::tempfile) must be linked explicitly.
+    linkopts = select({
+        "@platforms//os:windows": ["Ole32.lib"],
+        "//conditions:default": [],
+    }),
     local_defines = ["WPILIB_EXPORTS"],
     strip_include_prefix = "src/main/native/include",
     visibility = ["//visibility:public"],
