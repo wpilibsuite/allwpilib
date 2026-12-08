@@ -32,8 +32,7 @@ class FieldTagPoseSetOriginTest {
                     2,
                     new Pose3d(
                         new Translation3d(feetToMeters(4.0), feetToMeters(4), feetToMeters(4)),
-                        new Rotation3d(0, 0, degreesToRadians(180))))),
-            null);
+                        new Rotation3d(0, 0, degreesToRadians(180))))));
     assertEquals(Pose3d.ZERO, field.getOrigin());
     assertEquals(Pose3d.ZERO, field.getTagPose(1).orElseThrow());
 

@@ -4,6 +4,8 @@
 
 #include "wpi/fields/FieldCluster.hpp"
 
+#include <map>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -25,12 +27,14 @@ const wpi::math::Pose3d kClusterPose{
 const wpi::math::Transform3d kTag6Offset{
     0_m, 0.3_m, 0_m, wpi::math::Rotation3d{0_deg, 0_deg, 10_deg}};
 
-// Tag poses are relative to the field.
+// Cluster tag poses are field-relative, like standalone tags.
 const FieldCluster kCluster{
     kClusterPose,
     {FieldTag{5, kClusterPose}, FieldTag{6, kClusterPose + kTag6Offset}}};
 
-Field MakeClusterField() {
+const FieldTag kStandaloneTag{1, wpi::math::Pose3d{}};
+
+Field MakeField() {
   return Field{"2027 FRC Cluster Field",
                "2027",
                "Cluster Field",
@@ -38,29 +42,75 @@ Field MakeClusterField() {
                54_ft,
                27_ft,
                "frc",
-               {},
+               std::vector{kStandaloneTag},
                std::vector{kCluster}};
+}
+
+Field Parse(std::string_view text) {
+  return wpi::util::json::parse(text).value().get<Field>();
 }
 
 }  // namespace
 
-TEST_CASE("FieldClusterTest DeserializeMatches", "[field-cluster][json]") {
-  auto field = MakeClusterField();
+TEST_CASE("FieldClusterTest ClustersSerializeIntoFieldTags",
+          "[field-cluster][json]") {
+  auto field = MakeField();
 
   wpi::util::json json = field;
-  CHECK(json.contains("field-clusters"));
-  CHECK_FALSE(json.contains("field-tags"));
+  CHECK_FALSE(json.contains("field-clusters"));
+  REQUIRE(json.contains("field-tags"));
+  const auto& entries = json.at("field-tags").get_array();
+  REQUIRE(entries.size() == 2);
+  CHECK(entries[0].contains("ID"));
+  CHECK(entries[1].contains("tags"));
 
   Field deserialized;
   CHECK_NOTHROW(deserialized = json.get<Field>());
   CHECK(field == deserialized);
-  CHECK(deserialized.HasClusters());
-  CHECK(deserialized.GetClusters() == std::vector{kCluster});
+  CHECK(deserialized.GetTagClusters() == std::vector{kCluster});
+}
+
+TEST_CASE("FieldClusterTest ParsesClusterEntry", "[field-cluster][json]") {
+  auto field = Parse(R"({
+    "name": "Cluster", "season": "2027", "game": "Test", "program": "frc",
+    "field-dimensions": {"length": 16.0, "width": 8.0},
+    "field-tags": [
+      {"pose": {"translation": {"x": 1.0, "y": 0.0, "z": 0.0},
+                "rotation": {"quaternion": {"W": 1.0, "X": 0.0, "Y": 0.0, "Z": 0.0}}},
+       "tags": [{"ID": 4,
+                 "pose": {"translation": {"x": 1.0, "y": 0.5, "z": 0.0},
+                          "rotation": {"quaternion": {"W": 1.0, "X": 0.0, "Y": 0.0, "Z": 0.0}}}}]}
+    ]
+  })");
+
+  CHECK(field.HasTags());
+  CHECK(field.GetIndividualTags().empty());
+  REQUIRE(field.GetTagClusters().size() == 1);
+  CHECK(field.GetTagPose(4) ==
+        wpi::math::Pose3d{1_m, 0.5_m, 0_m, wpi::math::Rotation3d{}});
+}
+
+TEST_CASE("FieldClusterTest RejectsAmbiguousEntries", "[field-cluster][json]") {
+  CHECK_THROWS_AS(Parse(R"({
+    "name": "Bad", "season": "2027", "game": "Test", "program": "frc",
+    "field-dimensions": {"length": 16.0, "width": 8.0},
+    "field-tags": [{"ID": 1, "tags": [],
+                    "pose": {"translation": {"x": 0.0, "y": 0.0, "z": 0.0},
+                             "rotation": {"quaternion": {"W": 1.0, "X": 0.0, "Y": 0.0, "Z": 0.0}}}}]
+  })"),
+                  std::invalid_argument);
+  CHECK_THROWS_AS(Parse(R"({
+    "name": "Bad", "season": "2027", "game": "Test", "program": "frc",
+    "field-dimensions": {"length": 16.0, "width": 8.0},
+    "field-tags": [{"pose": {"translation": {"x": 0.0, "y": 0.0, "z": 0.0},
+                             "rotation": {"quaternion": {"W": 1.0, "X": 0.0, "Y": 0.0, "Z": 0.0}}}}]
+  })"),
+                  std::invalid_argument);
 }
 
 TEST_CASE("FieldClusterTest DeserializeWithoutClusters",
           "[field-cluster][json]") {
-  auto json = wpi::util::json::parse(R"({
+  auto field = Parse(R"({
     "name": "2027 FRC Clusterless Field",
     "season": "2027",
     "game": "Clusterless Field",
@@ -69,70 +119,77 @@ TEST_CASE("FieldClusterTest DeserializeWithoutClusters",
       "width": 2.0
     },
     "program": "frc"
-  })")
-                  .value();
+  })");
 
-  Field field;
-  CHECK_NOTHROW(field = json.get<Field>());
-  CHECK_FALSE(field.HasClusters());
-  CHECK(field.GetClusters().empty());
-  CHECK_FALSE(field.GetClusterTagPoses(1));
-  CHECK_FALSE(field.GetClusterTagOffsets(1));
+  CHECK_FALSE(field.HasTags());
+  CHECK(field.GetTagClusters().empty());
+  CHECK_FALSE(field.GetTargetTagPoses(1));
 }
 
-TEST_CASE("FieldClusterTest ClusterTagPoses", "[field-cluster][pose]") {
-  auto field = MakeClusterField();
+TEST_CASE("FieldClusterTest TagGetters", "[field-cluster]") {
+  auto field = MakeField();
 
-  auto poses = field.GetClusterTagPoses(6);
-  REQUIRE(poses);
-  CHECK(poses->size() == 2);
-  CHECK(poses->at(5) == kCluster.tags[0].pose);
-  CHECK(poses->at(6) == kCluster.tags[1].pose);
-
-  CHECK_FALSE(field.GetClusterTagPoses(99));
+  CHECK(field.GetTags() ==
+        std::vector{kStandaloneTag, kCluster.tags[0], kCluster.tags[1]});
+  REQUIRE(field.GetIndividualTags().size() == 1);
+  CHECK(field.GetIndividualTags()[0] == kStandaloneTag);
+  CHECK(field.GetTagPose(6) == kCluster.tags[1].pose);
 }
 
-TEST_CASE("FieldClusterTest ClusterTagPosesUseOrigin",
-          "[field-cluster][pose]") {
-  auto field = MakeClusterField();
+TEST_CASE("FieldClusterTest TargetTagPoses", "[field-cluster][pose]") {
+  auto field = MakeField();
+
+  auto clusterPoses = field.GetTargetTagPoses(6);
+  REQUIRE(clusterPoses);
+  CHECK(*clusterPoses ==
+        std::map<int, wpi::math::Pose3d>{{5, kCluster.tags[0].pose},
+                                         {6, kCluster.tags[1].pose}});
+
+  auto singlePoses = field.GetTargetTagPoses(1);
+  REQUIRE(singlePoses);
+  CHECK(*singlePoses ==
+        std::map<int, wpi::math::Pose3d>{{1, kStandaloneTag.pose}});
+
+  CHECK_FALSE(field.GetTargetTagPoses(99));
+}
+
+TEST_CASE("FieldClusterTest TargetTagPosesUseOrigin", "[field-cluster][pose]") {
+  auto field = MakeField();
   field.SetOrigin(Field::OriginPosition::BLUE_ALLIANCE_WALL_RIGHT_SIDE);
 
-  auto poses = field.GetClusterTagPoses(5);
+  auto poses = field.GetTargetTagPoses(5);
   REQUIRE(poses);
   CHECK(poses->at(5) == kCluster.tags[0].pose.RelativeTo(field.GetOrigin()));
   CHECK(poses->at(6) == kCluster.tags[1].pose.RelativeTo(field.GetOrigin()));
 }
 
-TEST_CASE("FieldClusterTest ClusterTagOffsets", "[field-cluster][pose]") {
-  auto field = MakeClusterField();
-  field.SetOrigin(Field::OriginPosition::RED_ALLIANCE_WALL_RIGHT_SIDE);
+TEST_CASE("FieldClusterTest TagOffsets", "[field-cluster][pose]") {
+  CHECK(kCluster.ContainsTag(5));
+  CHECK_FALSE(kCluster.ContainsTag(1));
 
-  auto offsets = field.GetClusterTagOffsets(5);
-  REQUIRE(offsets);
-  // Offsets are relative to the cluster's pose and independent of the origin.
-  CHECK(offsets->at(5) == wpi::math::Pose3d{});
-  CHECK(offsets->at(6) == wpi::math::Pose3d{} + kTag6Offset);
-
-  CHECK_FALSE(field.GetClusterTagOffsets(99));
+  auto offsets = kCluster.GetTagOffsets();
+  REQUIRE(offsets.size() == 2);
+  CHECK(offsets.at(5) == wpi::math::Transform3d{});
+  CHECK(offsets.at(6) == kTag6Offset);
 }
 
 TEST_CASE("FieldClusterTest CopyKeepsClusters", "[field-cluster]") {
-  auto field = MakeClusterField();
+  auto field = MakeField();
   Field copy{field};
 
-  CHECK(copy.HasClusters());
-  CHECK(copy.GetClusters() == field.GetClusters());
+  CHECK(copy.GetTagClusters() == field.GetTagClusters());
+  CHECK(copy == field);
 }
 
 TEST_CASE("FieldClusterTest MovedFromClustersAreEmpty", "[field-cluster]") {
-  auto field = MakeClusterField();
+  auto field = MakeField();
   {
     Field moved{std::move(field)};
-    CHECK(moved.HasClusters());
-    CHECK(moved.GetClusters().size() == 1);
+    CHECK(moved.HasTags());
+    CHECK(moved.GetTagClusters().size() == 1);
   }
 
-  CHECK_FALSE(field.HasClusters());
-  CHECK(field.GetClusters().empty());
-  CHECK_FALSE(field.GetClusterTagPoses(5));
+  CHECK_FALSE(field.HasTags());
+  CHECK(field.GetTagClusters().empty());
+  CHECK_FALSE(field.GetTargetTagPoses(5));
 }
