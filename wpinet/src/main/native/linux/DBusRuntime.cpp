@@ -56,9 +56,12 @@ void* DBusApi::LoadSymbol(const char* name, std::string* error) {
 }
 
 bool DBusApi::Load(std::string* error) {
-  m_handle = dlopen("libdbus-1.so.3", RTLD_NOW | RTLD_LOCAL);
+  // libdbus caches messages and locks for the lifetime of the process. Keep
+  // those caches reachable across dlclose and available to other D-Bus users.
+  constexpr int FLAGS = RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE;
+  m_handle = dlopen("libdbus-1.so.3", FLAGS);
   if (m_handle == nullptr) {
-    m_handle = dlopen("libdbus-1.so", RTLD_NOW | RTLD_LOCAL);
+    m_handle = dlopen("libdbus-1.so", FLAGS);
   }
   if (m_handle == nullptr) {
     *error = std::format("Failed to load libdbus-1: {}", dlerror());

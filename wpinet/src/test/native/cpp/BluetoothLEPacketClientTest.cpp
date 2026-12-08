@@ -304,12 +304,9 @@ TEST_CASE("Bluetooth initial status callback can supersede pairing on connect",
   loop->Run();
   auto status = client->GetStatus();
 
+  deadline->Close();
   client.reset();
-  loop->Walk([](auto& handle) {
-    if (!handle.IsClosing()) {
-      handle.Close();
-    }
-  });
+  // The client schedules its shutdown on the loop and closes its own handles.
   loop->Run();
 
   CHECK(firstAccepted);
