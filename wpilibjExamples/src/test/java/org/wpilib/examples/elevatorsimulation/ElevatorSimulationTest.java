@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.hardware.hal.RobotMode;
+import org.wpilib.networktables.NetworkTableInstance;
 import org.wpilib.simulation.DriverStationSim;
 import org.wpilib.simulation.EncoderSim;
 import org.wpilib.simulation.JoystickSim;
@@ -31,6 +32,7 @@ class ElevatorSimulationTest {
 
   @BeforeEach
   void startThread() {
+    NetworkTableInstance.getDefault().startLocal();
     HAL.initialize();
     SimHooks.pauseTiming();
     SimHooks.setProgramStarted(false);
