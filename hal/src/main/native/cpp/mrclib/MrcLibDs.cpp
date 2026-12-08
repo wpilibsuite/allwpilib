@@ -315,17 +315,21 @@ MrcLibDsImpl::MrcLibDsImpl() {
   if (apiStatus == MRC_STATUS_API_VERSION_TOO_OLD) {
     wpi::util::print(
         stderr,
-        "Error: MRC API version ({}) too old. Restarting app and retrying...", MRC_API_VERSION);
+        "Error: MRC API version ({}) too old. Restarting app and retrying...",
+        MRC_API_VERSION);
 
     std::terminate();
   } else if (apiStatus == MRC_STATUS_API_VERSION_TOO_NEW) {
     wpi::util::print(
         stderr,
-        "Error: MRC API version ({}) too new. Restarting app and retrying...", MRC_API_VERSION);
+        "Error: MRC API version ({}) too new. Restarting app and retrying...",
+        MRC_API_VERSION);
 
     std::terminate();
   } else if (apiStatus != MRC_STATUS_SUCCESS) {
-    wpi::util::print(stderr, "Error: MRC API version check failed with status {}.\n", apiStatus);
+    wpi::util::print(stderr,
+                     "Error: MRC API version check failed with status {}.\n",
+                     apiStatus);
     std::terminate();
   }
 
