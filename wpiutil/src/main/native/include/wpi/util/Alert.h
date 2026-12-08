@@ -14,6 +14,10 @@ typedef WPI_Handle WPI_AlertHandle;  // NOLINT(modernize-use-using)
 #define WPI_ALERT_ALREADY_ALLOCATED -2
 #define WPI_ALERT_HANDLE_TYPE 23
 
+#define ALERT_ERROR WPI_ALERT_ERROR
+#define ALERT_ALREADY_ALLOCATED WPI_ALERT_ALREADY_ALLOCATED
+#define ALERT_HANDLE_TYPE WPI_ALERT_HANDLE_TYPE
+
 #ifdef __cplusplus
 extern "C" {
 #endif

@@ -10,13 +10,15 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <format>
 #include <memory>
+#include <new>
 #include <string>
 #include <unordered_set>
 #include <vector>
 
-#include "wpi/util/MemAlloc.hpp"
+#include "wpi/util/AlertReader.hpp"
 #include "wpi/util/UidVector.hpp"
 #include "wpi/util/mutex.hpp"
 #include "wpi/util/print.hpp"
@@ -307,29 +309,24 @@ int32_t DefaultReadAlertEvents(void* reader, WPI_AlertEvents* result) {
   auto& manager = GetManager();
   std::scoped_lock lock{manager.mutex};
   auto& impl = *static_cast<DefaultReader*>(reader);
-  result->reset = impl.reset;
-  result->historyLost = impl.historyLost;
-  size_t count = impl.replacement.size() + impl.changes.size();
-  if (count != 0) {
-    result->events = static_cast<WPI_AlertEvent*>(
-        wpi::util::safe_calloc(count, sizeof(WPI_AlertEvent)));
+  if (!detail::AllocateAlertEvents(
+          *result, impl.replacement.size() + impl.changes.size())) {
+    return WPI_ALERT_ERROR;
   }
   for (const auto* events : {&impl.replacement, &impl.changes}) {
     for (const auto& event : *events) {
       const auto& alert = event.alert;
-      auto& out = result->events[result->count++];
-      out.kind = event.kind;
-      out.timestamp = event.timestamp;
-      out.alert.key = wpi::util::alloc_wpi_string(alert.key);
-      out.alert.group = wpi::util::alloc_wpi_string(alert.group);
-      out.alert.id = wpi::util::alloc_wpi_string(alert.id);
-      out.alert.text = wpi::util::alloc_wpi_string(alert.text);
-      out.alert.activeStartTime = alert.activeStartTime;
-      out.alert.level = alert.level;
-      out.alert.fields =
-          WPI_ALERT_OBSERVATION_HAS_TEXT | WPI_ALERT_OBSERVATION_HAS_ACTIVE;
+      if (!detail::AppendAlertEvent(
+              *result, event.kind, event.timestamp, alert.key, alert.group,
+              alert.id, alert.text, alert.activeStartTime, alert.level,
+              WPI_ALERT_OBSERVATION_HAS_TEXT |
+                  WPI_ALERT_OBSERVATION_HAS_ACTIVE)) {
+        return WPI_ALERT_ERROR;
+      }
     }
   }
+  result->reset = impl.reset;
+  result->historyLost = impl.historyLost;
   // Consume both queues and pending flags only after the entire copy succeeds.
   impl.reset = false;
   impl.historyLost = false;
@@ -445,6 +442,51 @@ Alert::Level Alert::GetLevel() const {
   WPI_GetAlertLevel(m_handle, &level);
   return static_cast<Level>(level);
 }
+
+namespace wpi::util::detail {
+
+bool AllocateAlertEvents(WPI_AlertEvents& result, size_t count) {
+  if (count == 0) {
+    return true;
+  }
+  result.events =
+      static_cast<WPI_AlertEvent*>(std::calloc(count, sizeof(WPI_AlertEvent)));
+  return result.events != nullptr;
+}
+
+static bool CopyString(WPI_String& dest, std::string_view src) {
+  if (src.empty()) {
+    return true;
+  }
+  auto* data = static_cast<char*>(std::malloc(src.size()));
+  if (!data) {
+    return false;
+  }
+  std::memcpy(data, src.data(), src.size());
+  dest = {data, src.size()};
+  return true;
+}
+
+bool AppendAlertEvent(WPI_AlertEvents& result, int32_t kind, int64_t timestamp,
+                      std::string_view key, std::string_view group,
+                      std::string_view id, std::string_view text,
+                      int64_t activeStartTime, int32_t level, uint32_t fields) {
+  auto& event = result.events[result.count++];
+  auto& alert = event.alert;
+  if (!CopyString(alert.key, key) || !CopyString(alert.group, group) ||
+      !CopyString(alert.id, id) || !CopyString(alert.text, text)) {
+    WPI_FreeAlertEvents(&result);
+    return false;
+  }
+  event.kind = kind;
+  event.timestamp = timestamp;
+  alert.activeStartTime = activeStartTime;
+  alert.level = level;
+  alert.fields = fields;
+  return true;
+}
+
+}  // namespace wpi::util::detail
 
 extern "C" {
 
@@ -566,15 +608,19 @@ int32_t WPI_CreateAlertReader(size_t capacity, WPI_AlertReaderHandle* reader) {
       !b->readAlertEvents) {
     return WPI_ALERT_ERROR;
   }
-  auto result = std::make_unique<WPI_AlertReader>();
-  int32_t status = b->createAlertReader(capacity, &result->reader);
-  if (status != 0) {
-    return status;
+  try {
+    auto result = std::make_unique<WPI_AlertReader>();
+    int32_t status = b->createAlertReader(capacity, &result->reader);
+    if (status != 0) {
+      return status;
+    }
+    result->destroy = b->destroyAlertReader;
+    result->read = b->readAlertEvents;
+    *reader = result.release();
+    return 0;
+  } catch (const std::bad_alloc&) {
+    return WPI_ALERT_ERROR;
   }
-  result->destroy = b->destroyAlertReader;
-  result->read = b->readAlertEvents;
-  *reader = result.release();
-  return 0;
 }
 
 void WPI_DestroyAlertReader(WPI_AlertReaderHandle reader) {

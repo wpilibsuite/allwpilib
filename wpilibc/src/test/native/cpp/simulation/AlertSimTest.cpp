@@ -283,6 +283,17 @@ TEST_CASE_METHOD(
 }
 
 TEST_CASE_METHOD(AlertSimTest,
+                 "AlertSimTest UnknownProducerLevelUsesLowPriority",
+                 "[wpilibc][simulation]") {
+  wpi::util::Alert alert{"group", "vendor", "message",
+                         static_cast<wpi::util::Alert::Level>(255)};
+  alert.Set(true);
+  auto active = AlertSim::GetActive();
+  REQUIRE(active.size() == 1u);
+  CHECK(active[0].level == wpi::util::Alert::Level::LOW);
+}
+
+TEST_CASE_METHOD(AlertSimTest,
                  "AlertSimTest SnapshotAndResetPreserveReaderHistory",
                  "[wpilibc][simulation]") {
   AlertSim::ResetData();

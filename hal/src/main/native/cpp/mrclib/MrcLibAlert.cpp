@@ -6,12 +6,12 @@
 #include <memory>
 #include <new>
 #include <string>
-#include <string_view>
 
 #include "mrclib/Alert.h"
 #include "mrclib/AlertReader.h"
 #include "mrclib/MrcString.hpp"
 #include "wpi/util/Alert.h"
+#include "wpi/util/AlertReader.hpp"
 #include "wpi/util/MemAlloc.hpp"
 #include "wpi/util/UidVector.hpp"
 #include "wpi/util/mutex.hpp"
@@ -262,45 +262,62 @@ struct AlertEvents {
   ~AlertEvents() { MRC_AlertReader_FreeEvents(&value); }
 };
 
+struct MrcLibReader {
+  wpi::util::mutex mutex;
+  MRC_AlertReaderHandle handle = nullptr;
+  AlertEvents pending;
+
+  ~MrcLibReader() {
+    if (handle) {
+      (void)MRC_AlertReader_Destroy(handle);
+    }
+  }
+};
+
 static int32_t MrcLibCreateAlertReader(size_t capacity, void** reader) {
-  return MRC_AlertReader_Create(capacity, reader) == MRC_STATUS_SUCCESS
-             ? 0
-             : WPI_ALERT_ERROR;
+  auto impl = std::make_unique<MrcLibReader>();
+  if (MRC_AlertReader_Create(capacity, &impl->handle) != MRC_STATUS_SUCCESS) {
+    return WPI_ALERT_ERROR;
+  }
+  *reader = impl.release();
+  return 0;
 }
 
 static void MrcLibDestroyAlertReader(void* reader) {
-  (void)MRC_AlertReader_Destroy(reader);
+  delete static_cast<MrcLibReader*>(reader);
 }
 
 static int32_t MrcLibReadAlertEvents(void* reader, WPI_AlertEvents* events) {
-  AlertEvents ownedResult;
-  auto& result = ownedResult.value;
-  auto status = MRC_AlertReader_ReadEvents(reader, &result);
-  if (status != MRC_STATUS_SUCCESS) {
-    return status == MRC_STATUS_NO_VALUE ? WPI_ALERT_NO_VALUE : WPI_ALERT_ERROR;
+  auto& impl = *static_cast<MrcLibReader*>(reader);
+  std::scoped_lock lock{impl.mutex};
+  auto& batch = impl.pending.value;
+  // MRC consumes the batch on read. Keep it until the WPI copy succeeds.
+  if (batch.count == 0) {
+    auto status = MRC_AlertReader_ReadEvents(impl.handle, &batch);
+    if (status != MRC_STATUS_SUCCESS) {
+      return status == MRC_STATUS_NO_VALUE ? WPI_ALERT_NO_VALUE
+                                           : WPI_ALERT_ERROR;
+    }
   }
-  events->reset = result.reset;
-  events->historyLost = result.historyLost;
-  events->count = result.count;
-  if (result.count != 0) {
-    events->events = static_cast<WPI_AlertEvent*>(
-        wpi::util::safe_malloc(result.count * sizeof(WPI_AlertEvent)));
+  if (!wpi::util::detail::AllocateAlertEvents(*events, batch.count)) {
+    return WPI_ALERT_ERROR;
   }
-  for (size_t i = 0; i < result.count; ++i) {
-    const auto& event = result.events[i];
+  for (size_t i = 0; i < batch.count; ++i) {
+    const auto& event = batch.events[i];
     const auto& alert = event.alert;
-    events->events[i] = {event.kind,
-                         event.timestamp,
-                         {wpi::util::alloc_wpi_string(
-                              std::string_view{alert.key.str, alert.key.len}),
-                          wpi::util::alloc_wpi_string(std::string_view{
-                              alert.group.str, alert.group.len}),
-                          wpi::util::alloc_wpi_string(std::string_view{
-                              alert.uniqueId.str, alert.uniqueId.len}),
-                          wpi::util::alloc_wpi_string(
-                              std::string_view{alert.text.str, alert.text.len}),
-                          alert.lastActiveTime, alert.level, alert.fields}};
+    if (!wpi::util::detail::AppendAlertEvent(
+            *events, event.kind, event.timestamp,
+            mrclib::to_string_view(&alert.key),
+            mrclib::to_string_view(&alert.group),
+            mrclib::to_string_view(&alert.uniqueId),
+            mrclib::to_string_view(&alert.text), alert.lastActiveTime,
+            alert.level, alert.fields)) {
+      return WPI_ALERT_ERROR;
+    }
   }
+  events->reset = batch.reset;
+  events->historyLost = batch.historyLost;
+  MRC_AlertReader_FreeEvents(&batch);
   return 0;
 }
 
@@ -360,16 +377,16 @@ struct Snapshot {
     for (size_t i = 0; i < events.count; ++i) {
       const auto& event = events.events[i];
       const auto& alert = event.alert;
-      std::string key{alert.key.str, alert.key.len};
+      std::string key{mrclib::to_string_view(&alert.key)};
       if (event.kind == MRC_ALERT_EVENT_REMOVED) {
         alerts.erase(key);
       } else {
         alerts.insert_or_assign(
             key,
-            ObservedAlert{std::string{alert.group.str, alert.group.len},
-                          std::string{alert.uniqueId.str, alert.uniqueId.len},
+            ObservedAlert{std::string{mrclib::to_string_view(&alert.group)},
+                          std::string{mrclib::to_string_view(&alert.uniqueId)},
                           (alert.fields & MRC_ALERT_OBSERVATION_HAS_TEXT)
-                              ? std::string{alert.text.str, alert.text.len}
+                              ? std::string{mrclib::to_string_view(&alert.text)}
                               : std::string{},
                           (alert.fields & MRC_ALERT_OBSERVATION_HAS_ACTIVE)
                               ? alert.lastActiveTime

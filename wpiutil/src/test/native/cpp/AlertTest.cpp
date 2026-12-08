@@ -742,6 +742,21 @@ TEST_CASE_METHOD(AlertTest,
   }
 }
 
+TEST_CASE_METHOD(AlertTest,
+                 "AlertTest ReaderPreservesEmptyFieldsAndProducerLevel",
+                 "[wpiutil]") {
+  Alert alert{"", "vendor", "", static_cast<Alert::Level>(255)};
+  Reader reader{1};
+  AlertEvents result;
+  result.Read(reader);
+  REQUIRE(result.value.count == 1u);
+  const auto& observation = result.value.events[0].alert;
+  CHECK(observation.group.len == 0u);
+  CHECK(observation.text.len == 0u);
+  CHECK((observation.fields & WPI_ALERT_OBSERVATION_HAS_TEXT) != 0);
+  CHECK(observation.level == 255);
+}
+
 TEST_CASE_METHOD(AlertTest, "AlertTest ReaderBaselineIsFrozenBeforeFirstRead",
                  "[wpiutil]") {
   ScopedNowImpl now{123};
