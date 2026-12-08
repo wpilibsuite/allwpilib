@@ -102,6 +102,8 @@ import org.wpilib.util.protobuf.ProtobufSerializable;
  * SchedulerEvent} for all event types). These events are emitted immediately and can be used to
  * detect lifecycle events for all commands, including one-shots that would be invisible to the
  * protobuf serializer. However, it is up to the user to log those events themselves.
+ *
+ * <p>This class is provided by the Commands v3 VendorDep
  */
 public final class Scheduler implements ProtobufSerializable {
   /**
@@ -303,8 +305,8 @@ public final class Scheduler implements ProtobufSerializable {
    * <pre>{@code
    * scheduler.addPeriodic(() -> leds.setData(ledDataBuffer));
    * scheduler.addPeriodic(() -> {
-   *   SmartDashboard.putNumber("X", getX());
-   *   SmartDashboard.putNumber("Y", getY());
+   *   Telemetry.log("X", getX());
+   *   Telemetry.log("Y", getY());
    * });
    * }</pre>
    *
@@ -363,6 +365,18 @@ public final class Scheduler implements ProtobufSerializable {
       default boolean successful() {
         return true;
       }
+
+      /**
+       * Gets the run ID assigned to the scheduled command when it was scheduled. If a successful
+       * scheduling result is created when checking if a command can be scheduled - but without
+       * actually scheduling that command - this will always return {@code 0}. Otherwise, a nonzero
+       * run ID will always be returned for a successfully scheduled command, even a one-shot
+       * command, guaranteeing that user code can always observe a run ID even if {@link
+       * Scheduler#runId(Command)} returns {@code 0} for that command.
+       *
+       * @return the run ID assigned to the scheduled command
+       */
+      int runId();
     }
 
     /** Common interface for failed scheduling attempts. */
@@ -377,34 +391,25 @@ public final class Scheduler implements ProtobufSerializable {
      * A successful scheduling attempt.
      *
      * @param command the command that was successfully scheduled
+     * @param runId the run ID assigned to the scheduled command
      */
-    record Success(Command command) implements Successful {
-      /**
-       * A successful scheduling attempt is always successful.
-       *
-       * @return true
-       */
-      @Override
-      public boolean successful() {
-        return true;
-      }
-    }
+    record Success(Command command, int runId) implements Successful {}
 
     /**
      * A scheduling attempt that was redundant because the command was already running.
      *
      * @param command the command that was attempted to be scheduled
+     * @param runId the run ID assigned to the command when it was originally scheduled
      */
-    record AlreadyRunning(Command command) implements Successful {
+    record AlreadyRunning(Command command, int runId) implements Successful {
       /**
-       * A scheduling attempt that was redundant because the command was already running is always
-       * successful.
+       * Gets the run ID assigned to the command when it was originally scheduled.
        *
-       * @return true
+       * @return the run ID assigned to the scheduled command
        */
       @Override
-      public boolean successful() {
-        return true;
+      public int runId() {
+        return runId;
       }
     }
 
@@ -446,7 +451,9 @@ public final class Scheduler implements ProtobufSerializable {
    * <ul>
    *   <li>{@link AlreadyRunning} if the command is already scheduled or running.
    *   <li>{@link Success} if the command is not already scheduled or running and does not conflict
-   *       with any other scheduled or running commands.
+   *       with any other scheduled or running commands. The associated {@link
+   *       ScheduleResult.Successful#runId() run ID} will be 0, rather than an actual run ID,
+   *       because the command will not have actually been scheduled and received an ID.
    *   <li>{@link LowerPriorityThanRunningCommand} if the command has a lower priority than a
    *       running command that shares requirements
    *   <li>{@link LowerPriorityThanQueuedCommand} if the command has a lower priority than a queued
@@ -462,27 +469,25 @@ public final class Scheduler implements ProtobufSerializable {
   public ScheduleResult isSchedulable(Command command) {
     ErrorMessages.requireNonNullParam(command, "command", "isSchedulable");
 
-    if (isScheduledOrRunning(command)) {
-      return new AlreadyRunning(command);
+    int id = runId(command);
+    if (id != 0) {
+      return new AlreadyRunning(command, id);
     }
 
     if (!RobotStateFetcher.getFetcher().isEnabled()) {
-      var uncontrollables =
-          command.requirements().stream()
-              .filter(mechanism -> !mechanism.controllableDuringDisabled())
-              .collect(Collectors.toSet());
+      Set<Mechanism> uncontrollables = new HashSet<>();
+      for (var mechanism : command.requirements()) {
+        if (!mechanism.controllableDuringDisabled()) {
+          uncontrollables.add(mechanism);
+        }
+      }
 
       if (!uncontrollables.isEmpty()) {
         return new RequiresUnsafeMechanisms(command, uncontrollables);
       }
     }
 
-    Set<Command> ancestry = new HashSet<>();
-    for (var state = currentState(); state != null; state = m_runningCommands.get(state.parent())) {
-      ancestry.add(state.command());
-    }
-
-    return isSchedulableFromPriority(command, ancestry);
+    return isSchedulableFromPriority(command, currentState());
   }
 
   // similar to isSchedulable(Command), but used internally for processing bindings
@@ -490,8 +495,9 @@ public final class Scheduler implements ProtobufSerializable {
   private ScheduleResult isSchedulable(Binding binding) {
     var command = binding.command();
 
-    if (isScheduledOrRunning(command)) {
-      return new AlreadyRunning(command);
+    int id = runId(command);
+    if (id != 0) {
+      return new AlreadyRunning(command, id);
     }
 
     if (!RobotStateFetcher.getFetcher().isEnabled()) {
@@ -505,38 +511,28 @@ public final class Scheduler implements ProtobufSerializable {
       }
     }
 
-    Set<Command> ancestry = new HashSet<>();
-    if (binding.scope() instanceof BindingScope.ForCommand(Scheduler _, Command parent)) {
-      for (var state = m_runningCommands.get(parent);
-          state != null;
-          state = m_runningCommands.get(state.parent())) {
-        ancestry.add(state.command());
-      }
-    } else {
-      for (var state = currentState();
-          state != null;
-          state = m_runningCommands.get(state.parent())) {
-        ancestry.add(state.command());
-      }
-    }
+    CommandState parentState =
+        (binding.scope() instanceof BindingScope.ForCommand(Scheduler _, Command parent))
+            ? m_runningCommands.get(parent)
+            : currentState();
 
-    return isSchedulableFromPriority(command, ancestry);
+    return isSchedulableFromPriority(command, parentState);
   }
 
   private Scheduler.ScheduleResult isSchedulableFromPriority(
-      Command command, Set<Command> ancestry) {
+      Command command, CommandState parentState) {
     var running = m_runningCommands.values();
-    Command conflict = lowerPriorityThanConflictingCommands(command, ancestry, running);
+    Command conflict = lowerPriorityThanConflictingCommands(command, parentState, running);
     if (conflict != null) {
       return new LowerPriorityThanRunningCommand(command, conflict);
     }
 
-    conflict = lowerPriorityThanConflictingCommands(command, ancestry, m_queuedToRun);
+    conflict = lowerPriorityThanConflictingCommands(command, parentState, m_queuedToRun);
     if (conflict != null) {
       return new LowerPriorityThanQueuedCommand(command, conflict);
     }
 
-    return new Success(command);
+    return new Success(command, 0);
   }
 
   /**
@@ -612,21 +608,29 @@ public final class Scheduler implements ProtobufSerializable {
     // If the binding is scoped to a particular command, that command is the parent. If we're in the
     // middle of a run cycle and running commands, the parent is whatever command is currently
     // running. Otherwise, there is no parent command.
-    var parentCommand =
+    var parentState =
         binding.scope() instanceof BindingScope.ForCommand scope
-            ? scope.command()
-            : currentCommand();
-    var state = new CommandState(command, parentCommand, buildCoroutine(command), binding);
+            ? m_runningCommands.get(scope.command())
+            : currentState();
+    var state = new CommandState(command, parentState, buildCoroutine(command), binding);
 
     emitScheduledEvent(command);
 
-    if (currentState() != null) {
+    var current = currentState();
+    if (current != null) {
       // Scheduling a child command while running. Start it immediately instead of waiting a full
       // cycle. This prevents issues with deeply nested command groups taking many scheduler cycles
       // to start running the commands that actually _do_ things
       evictConflictingRunningCommands(state);
       m_runningCommands.put(command, state);
       runCommand(state);
+
+      // The command may have had a descendant fail to fork or have been manually canceled by
+      // a descendant. That cancellation will have removed this one from the running set, but
+      // we need to manually halt it to ensure it doesn't continue running.
+      if (!m_runningCommands.containsKey(current.command()) && current.coroutine().isMounted()) {
+        current.coroutine().requestCancellation();
+      }
     } else {
       // Scheduling outside a command, add it to the pending set. If it's not overridden by another
       // conflicting command being scheduled in the same scheduler loop, it'll be promoted and
@@ -634,7 +638,7 @@ public final class Scheduler implements ProtobufSerializable {
       m_queuedToRun.add(state);
     }
 
-    return result;
+    return new Success(command, state.id());
   }
 
   /**
@@ -643,43 +647,29 @@ public final class Scheduler implements ProtobufSerializable {
    *
    * @return The conflicting command, or null if there is no conflict
    */
+  @SuppressWarnings("PMD.CompareObjectsWithEquals")
   private Command lowerPriorityThanConflictingCommands(
-      Command command, Collection<Command> ancestry, Collection<CommandState> checkAgainst) {
-    int maxAncestorPriority = command.priority();
-    for (Command ancestor : ancestry) {
-      maxAncestorPriority = Math.max(maxAncestorPriority, ancestor.priority());
-    }
+      Command command, CommandState parentState, Collection<CommandState> checkAgainst) {
+    int maxAncestorPriority =
+        (parentState != null)
+            ? Math.max(command.priority(), parentState.effectivePriority())
+            : command.priority();
 
     // Check for conflicts with the commands that are already running
     for (var state : checkAgainst) {
-      if (ancestry.contains(state.command())) {
+      if (parentState != null
+          && (state.command() == parentState.command() || parentState.hasAncestor(state))) {
         // Can't conflict with an ancestor command
         continue;
       }
 
       var c = state.command();
-      if (c.conflictsWith(command) && maxAncestorPriority < effectivePriority(state)) {
+      if (c.conflictsWith(command) && maxAncestorPriority < state.effectivePriority()) {
         return c;
       }
     }
 
     return null;
-  }
-
-  /**
-   * Calculates the effective priority of a command, taking into account the priorities of its
-   * ancestors.
-   *
-   * @param state The command state to check
-   * @return The effective priority of the command
-   */
-  private int effectivePriority(CommandState state) {
-    int max = state.command().priority();
-    for (var parent = state.parent(); parent != null; parent = state.parent()) {
-      state = m_runningCommands.get(parent);
-      max = Math.max(max, parent.priority());
-    }
-    return max;
   }
 
   private void evictConflictingOnDeckCommands(Command command) {
@@ -704,56 +694,62 @@ public final class Scheduler implements ProtobufSerializable {
   @SuppressWarnings("PMD.CompareObjectsWithEquals")
   private void evictConflictingRunningCommands(CommandState incomingState) {
     // The set of root states with which the incoming state conflicts but does not inherit from
-    Set<CommandState> conflictingRootStates =
-        m_runningCommands.values().stream()
-            .filter(state -> incomingState.command().conflictsWith(state.command()))
-            .filter(state -> !isAncestorOf(state.command(), incomingState))
-            .map(
-                state -> {
-                  // Find the highest level ancestor of the conflicting command from which the
-                  // incoming state does _not_ inherit. If they're totally unrelated, this will
-                  // get the very root ancestor; otherwise, it'll return a direct sibling of the
-                  // incoming command
-                  CommandState root = state;
-                  while (root.parent() != null && root.parent() != incomingState.parent()) {
-                    root = m_runningCommands.get(root.parent());
-                  }
-                  return root;
-                })
-            .collect(Collectors.toSet());
+    Set<CommandState> conflictingRootStates = new HashSet<>();
+    for (CommandState state : m_runningCommands.values()) {
+      if (!incomingState.command().conflictsWith(state.command())) {
+        continue;
+      }
+      if (state.command() == incomingState.command() || incomingState.hasAncestor(state)) {
+        // Ancestors of the incoming state will not be canceled
+        continue;
+      }
+
+      // Find the highest level ancestor of the conflicting command from which the
+      // incoming state does _not_ inherit. If they're totally unrelated, this will
+      // get the very root ancestor; otherwise, it'll return a direct sibling of the
+      // incoming command
+      if (incomingState.root() != state.root()) {
+        // Completely separate compositions. Flag the conflicting root state; when we cancel it,
+        // all its descendants will be canceled too.
+        CommandState rootState = m_runningCommands.get(state.root());
+        if (rootState != null) {
+          conflictingRootStates.add(rootState);
+        }
+      } else {
+        // They share the same root. Find the highest non-shared ancestor in state's ancestry.
+        int commonDepth = 0;
+        int minDepth = Math.min(incomingState.depth(), state.depth());
+        var incomingAncestors = incomingState.ancestors();
+        var stateAncestors = state.ancestors();
+
+        for (int i = 1; i <= minDepth; i++) {
+          CommandState incoming =
+              (i < incomingState.depth()) ? incomingAncestors[i] : incomingState;
+          CommandState stCmd = (i < state.depth()) ? stateAncestors[i] : state;
+          if (incoming == stCmd) {
+            commonDepth = i;
+          } else {
+            break;
+          }
+        }
+
+        int branchDepth = commonDepth + 1;
+        if (branchDepth < state.depth()) {
+          CommandState branchState = stateAncestors[branchDepth];
+          if (branchState != null) {
+            conflictingRootStates.add(branchState);
+          }
+        } else {
+          conflictingRootStates.add(state);
+        }
+      }
+    }
 
     // Cancel the root commands
     for (var conflictingState : conflictingRootStates) {
       emitInterruptedEvent(conflictingState.command(), incomingState.command());
       cancel(conflictingState.command());
     }
-  }
-
-  /**
-   * Checks if a particular command is an ancestor of another.
-   *
-   * @param ancestor the potential ancestor for which to search
-   * @param state the state to check
-   * @return true if {@code ancestor} is the direct parent or indirect ancestor, false if not
-   */
-  @SuppressWarnings({"PMD.CompareObjectsWithEquals", "PMD.SimplifyBooleanReturns"})
-  private boolean isAncestorOf(Command ancestor, CommandState state) {
-    if (state.parent() == null) {
-      // No parent, cannot inherit
-      return false;
-    }
-    if (!m_runningCommands.containsKey(ancestor)) {
-      // The given ancestor isn't running
-      return false;
-    }
-    if (state.parent() == ancestor) {
-      // Direct child
-      return true;
-    }
-    // Check if the command's parent inherits from the given ancestor
-    return m_runningCommands.values().stream()
-        .filter(s -> state.parent() == s.command())
-        .anyMatch(s -> isAncestorOf(ancestor, s));
   }
 
   /**
@@ -773,15 +769,20 @@ public final class Scheduler implements ProtobufSerializable {
       return;
     }
 
-    boolean running = isRunning(command);
+    CommandState state = m_runningCommands.remove(command);
+    boolean running = state != null;
 
     // Evict the command. The next call to run() will schedule the default command for all its
     // required mechanisms, unless another command requiring those mechanisms is scheduled between
     // calling cancel() and calling run()
-    m_runningCommands.remove(command);
-    boolean queued = m_queuedToRun.removeIf(state -> state.command() == command);
+    boolean queued = m_queuedToRun.removeIf(s -> s.command() == command);
 
     if (running) {
+      CommandState parentState = m_runningCommands.get(state.parent());
+      if (parentState != null) {
+        parentState.removeChild(state);
+      }
+
       // Only run the hooks if the command was running. If it was on deck or not
       // even in the scheduler at the time, then there's nothing to do
       // Always run onExit first, in case cancellation has special behavior that overrides
@@ -796,7 +797,7 @@ public final class Scheduler implements ProtobufSerializable {
     }
 
     // Clean up any orphaned child commands; their lifespan must not exceed the parent's
-    removeOrphanedChildren(command);
+    removeOrphanedChildren(state);
   }
 
   /**
@@ -899,7 +900,7 @@ public final class Scheduler implements ProtobufSerializable {
         continue;
       }
 
-      commandsToCancel.add(getRoot(command));
+      commandsToCancel.add(runningState.root());
     }
 
     for (var queuedState : m_queuedToRun) {
@@ -970,6 +971,11 @@ public final class Scheduler implements ProtobufSerializable {
 
       // Update periodic callbacks
       Coroutine coroutine = callback.coroutine();
+      if (coroutine.inUnmountableState()) {
+        // Nothing to do
+        continue;
+      }
+
       coroutine.mount();
       try {
         coroutine.runToYieldPoint();
@@ -1007,6 +1013,11 @@ public final class Scheduler implements ProtobufSerializable {
   private void runCommand(CommandState state) {
     final var command = state.command();
     final var coroutine = state.coroutine();
+
+    if (coroutine.inUnmountableState()) {
+      // Nothing to do
+      return;
+    }
 
     if (!m_runningCommands.containsKey(command)) {
       // Probably canceled by an owning composition, do not run
@@ -1046,8 +1057,8 @@ public final class Scheduler implements ProtobufSerializable {
       cancel(command);
     } else if (coroutine.isDone()) {
       handleCommandCompletion(command);
-    } else if (coroutine.isInterruptRequested()) {
-      handleCoroutineIRQ(coroutine, command);
+    } else if (coroutine.getForkResult() != null) {
+      handleCoroutineIRQ(coroutine.getForkResult(), command);
     } else {
       // Yielded
       emitYieldedEvent(command);
@@ -1057,16 +1068,22 @@ public final class Scheduler implements ProtobufSerializable {
   private void handleCommandCompletion(Command command) {
     command.onExit();
     emitCompletedEvent(command);
-    m_runningCommands.remove(command);
-    removeOrphanedChildren(command);
+    var state = m_runningCommands.remove(command);
+    if (state != null) {
+      if (state.parent() != null) {
+        CommandState parentState = m_runningCommands.get(state.parent());
+        if (parentState != null) {
+          parentState.removeChild(state);
+        }
+      }
+      removeOrphanedChildren(state);
+    }
   }
 
-  private void handleCoroutineIRQ(Coroutine coroutine, Command command) {
+  private void handleCoroutineIRQ(Coroutine.ForkResult failure, Command command) {
     Command root = getRoot(command); // capture the root command before modifying scheduler state
-    m_currentCommandAncestry.clear();
-    emitForkFailureEvent(command, coroutine.getForkResult().getFailedCommands());
+    emitForkFailureEvent(command, failure.getFailedCommands());
     cancel(root);
-    Continuation.mountContinuation(null);
   }
 
   /**
@@ -1085,10 +1102,16 @@ public final class Scheduler implements ProtobufSerializable {
 
     // Fetch the root command
     // (needs to be done before removing the failed command from the running set)
-    final Command root = getRoot(command);
+    final Command root = state.root();
 
     // Remove it from the running set.
     m_runningCommands.remove(command);
+    if (state.parent() != null) {
+      CommandState parentState = m_runningCommands.get(state.parent());
+      if (parentState != null) {
+        parentState.removeChild(state);
+      }
+    }
 
     // Intercept the exception, inject stack frames from the schedule site, and rethrow it
     var binding = state.binding();
@@ -1099,7 +1122,7 @@ public final class Scheduler implements ProtobufSerializable {
 
     // Clean up child commands after emitting the event so child Canceled events are emitted
     // after the parent's CompletedWithError
-    removeOrphanedChildren(command);
+    removeOrphanedChildren(state);
 
     // Bubble up to the root and cancel all commands between the root and this one
     // Note: Because we remove the command from the running set above, we still need to
@@ -1197,14 +1220,40 @@ public final class Scheduler implements ProtobufSerializable {
    * Removes all commands descended from a parent command. This is used to ensure that any command
    * scheduled within a composition or group cannot live longer than any ancestor.
    *
-   * @param parent the root command whose descendants to remove from the scheduler
+   * @param parentState the command state whose descendants to remove from the scheduler
    */
+  private void removeOrphanedChildren(CommandState parentState) {
+    if (parentState == null || parentState.children().isEmpty()) {
+      return;
+    }
+    var currentState = currentState();
+    CommandState childContainingCurrentCommand = null;
+
+    var children = List.copyOf(parentState.children());
+
+    // Defer cancellation of the child containing the currently mounted command.
+    // This avoids issues where a mounted command canceling its parent (or further ancestor)
+    // would get cleaned up, but not its siblings.
+    for (CommandState child : children) {
+      if (childContainingCurrentCommand == null && containsCurrentCommand(child, currentState)) {
+        childContainingCurrentCommand = child;
+      } else {
+        cancel(child.command());
+      }
+    }
+
+    if (childContainingCurrentCommand != null) {
+      cancel(childContainingCurrentCommand.command());
+    }
+  }
+
   @SuppressWarnings("PMD.CompareObjectsWithEquals")
-  private void removeOrphanedChildren(Command parent) {
-    m_runningCommands.entrySet().stream()
-        .filter(e -> e.getValue().parent() == parent)
-        .toList() // copy to an intermediate list to avoid concurrent modification
-        .forEach(e -> cancel(e.getKey()));
+  private boolean containsCurrentCommand(CommandState child, CommandState currentState) {
+    if (currentState == null) {
+      return false;
+    }
+
+    return child.command() == currentState.command() || currentState.hasAncestor(child);
   }
 
   /**
@@ -1236,7 +1285,13 @@ public final class Scheduler implements ProtobufSerializable {
    */
   @SuppressWarnings("PMD.CompareObjectsWithEquals")
   public boolean isScheduled(Command command) {
-    return m_queuedToRun.stream().anyMatch(state -> state.command() == command);
+    for (CommandState queued : m_queuedToRun) {
+      if (queued.command() == command) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   /**
@@ -1267,9 +1322,14 @@ public final class Scheduler implements ProtobufSerializable {
    * @return the currently running commands that require the mechanism.
    */
   public List<Command> getRunningCommandsFor(Mechanism mechanism) {
-    return m_runningCommands.keySet().stream()
-        .filter(command -> command.requires(mechanism))
-        .toList();
+    List<Command> runningCommands = new ArrayList<>();
+    m_runningCommands.forEach(
+        (command, state) -> {
+          if (command.requires(mechanism)) {
+            runningCommands.add(command);
+          }
+        });
+    return runningCommands;
   }
 
   /**
@@ -1316,18 +1376,23 @@ public final class Scheduler implements ProtobufSerializable {
    */
   @NoDiscard
   public Collection<Command> getQueuedCommands() {
-    return m_queuedToRun.stream().map(CommandState::command).toList();
+    List<Command> queuedCommands = new ArrayList<>();
+    m_queuedToRun.forEach(state -> queuedCommands.add(state.command()));
+    return queuedCommands;
   }
 
+  @SuppressWarnings("PMD.CompareObjectsWithEquals")
   private Command getRoot(Command command) {
-    Command root = command;
-    Command parent = getParentOf(command);
-    while (parent != null) {
-      root = parent;
-      parent = getParentOf(parent);
+    var state = m_runningCommands.get(command);
+    if (state != null) {
+      return state.root();
     }
-
-    return root;
+    for (var queued : m_queuedToRun) {
+      if (queued.command() == command) {
+        return queued.root();
+      }
+    }
+    return command;
   }
 
   /**

@@ -27,7 +27,6 @@
 #include "wpi/net/uv/Work.hpp"
 #include "wpi/net/uv/util.hpp"
 #include "wpi/util/MemoryBuffer.hpp"
-#include "wpi/util/SmallString.hpp"
 #include "wpi/util/StringExtras.hpp"
 #include "wpi/util/fs.hpp"
 #include "wpi/util/mutex.hpp"
@@ -169,11 +168,10 @@ void NetworkServer::ServerConnection4::ProcessWsUpgrade() {
   }
   DEBUG4("path: '{}'", path);
 
-  wpi::util::SmallString<128> nameBuf;
-  std::string_view name;
+  std::string name;
   bool err = false;
   if (auto uri = wpi::util::remove_prefix(path, "/nt/")) {
-    name = wpi::net::UnescapeURI(*uri, nameBuf, &err);
+    name = wpi::net::UnescapeURI(*uri, &err);
   }
   if (err || name.empty()) {
     INFO("invalid path '{}' (from {}), must match /nt/[clientId], closing",
@@ -283,6 +281,8 @@ NetworkServer::~NetworkServer() {
   m_loopRunner.ExecAsync([this](uv::Loop&) { m_shutdown = true; });
   m_localStorage.ClearNetwork();
   m_connList.ClearConnections();
+  // shut down loop here to avoid race
+  m_loopRunner.Stop();
 }
 
 void NetworkServer::FlushLocal() {
@@ -306,12 +306,12 @@ void NetworkServer::LoadPersistent() {
   // check if SavePersistent was interrupted and left a backup file;
   // if so, try to restore it
   auto bak = std::format("{}.bck", m_persistentFilename);
-  if (!fs::exists(m_persistentFilename) && fs::exists(bak)) {
+  std::error_code ec;
+  if (!fs::exists(m_persistentFilename, ec) && fs::exists(bak, ec)) {
     INFO(
         "restoring persistent file from backup '{}', since original '{}' is "
         "missing",
         bak, m_persistentFilename);
-    std::error_code ec;
     fs::rename(bak, m_persistentFilename, ec);
     if (ec.value() != 0) {
       INFO("failed to restore backup: {}", ec.message());
@@ -355,7 +355,7 @@ void NetworkServer::SavePersistent(std::string_view filename,
   os << data;
   os.close();
   if (os.has_error()) {
-    fs::remove(tmp);
+    fs::remove(tmp, ec);
     return;
   }
 

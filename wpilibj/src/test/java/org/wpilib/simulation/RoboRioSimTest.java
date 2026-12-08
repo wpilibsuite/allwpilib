@@ -178,30 +178,11 @@ class RoboRioSimTest {
     assertEquals(SERIAL_NUMBER, RoboRioSim.getSerialNumber());
     assertEquals(SERIAL_NUMBER, RobotController.getSerialNumber());
 
-    // Make sure it truncates at 8 characters properly
-    final String SERIAL_NUMBER_OVERFLOW = "SerialNumber";
-    final String SERIAL_NUMBER_TRUNCATED = SERIAL_NUMBER_OVERFLOW.substring(0, 8);
+    // Make sure it truncates at 16 characters properly
+    final String SERIAL_NUMBER_OVERFLOW = "SerialNumberIsTooLong";
+    final String SERIAL_NUMBER_TRUNCATED = SERIAL_NUMBER_OVERFLOW.substring(0, 16);
     RoboRioSim.setSerialNumber(SERIAL_NUMBER_OVERFLOW);
     assertEquals(SERIAL_NUMBER_TRUNCATED, RoboRioSim.getSerialNumber());
     assertEquals(SERIAL_NUMBER_TRUNCATED, RobotController.getSerialNumber());
-  }
-
-  @Test
-  void testComments() {
-    RoboRioSim.resetData();
-
-    final String COMMENTS = "Hello! These are comments in the roboRIO web interface!";
-
-    RoboRioSim.setComments(COMMENTS);
-    assertEquals(COMMENTS, RoboRioSim.getComments());
-    assertEquals(COMMENTS, RobotController.getComments());
-
-    final String COMMENTS_OVERFLOW =
-        "Hello! These are comments in the roboRIO web interface!"
-            + " This comment exceeds 64 characters!";
-    final String COMMENTS_TRUNCATED = COMMENTS_OVERFLOW.substring(0, 64);
-    RoboRioSim.setComments(COMMENTS_OVERFLOW);
-    assertEquals(COMMENTS_TRUNCATED, RoboRioSim.getComments());
-    assertEquals(COMMENTS_TRUNCATED, RobotController.getComments());
   }
 }

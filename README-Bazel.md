@@ -20,7 +20,7 @@ Consequences worth knowing about:
 To build the entire repository, simply run `bazel build //...`. To run all of the unit tests, run `bazel test //...`
 Other examples:
 - `bazel build //wpimath/...` - Builds every target in the wpimath folder
-- `bazel test //wpiutil:wpiutil-cpp-test` - Runs only the cpp test target in the wpiutil folder
+- `bazel test //wpiutil/src/test/native` - Runs only the cpp test target in the wpiutil folder
 - `bazel coverage //wpiutil/...` - (*Nix only) - Runs a code coverage report for both C++ and Java on all the targets under wpiutil
 
 ## Optional ImGui GUI tests
@@ -31,12 +31,12 @@ To enable the tests, pass `--config=imgui_tests` or the underlying build setting
 The ImGui GUI test macro transitions an internal hook flag for the generated C++ test binary so the ImGui test-engine macros apply only to the GUI test dependency graph, not to ordinary GUI executables built under `--config=imgui_tests`.
 
 The ImGui GUI test targets are:
-- `//glass:glass-imgui-test`
-- `//simulation/halsim_gui:halsim_gui-imgui-test`
-- `//tools/datalogtool:datalogtool-imgui-test`
-- `//tools/outlineviewer:outlineviewer-imgui-test`
-- `//tools/sysid:sysid-imgui-test`
-- `//tools/wpical:wpical-imgui-test`
+- `//glass/src/test/native/imgui`
+- `//simulation/halsim_gui/src/test/native/imgui`
+- `//tools/datalogtool/src/test/native/imgui`
+- `//tools/outlineviewer/src/test/native/imgui`
+- `//tools/sysid/src/test/native/imgui`
+- `//tools/wpical/src/test/native/imgui`
 
 These tests run headless by default using SDL's dummy video driver, the software SDL renderer, and `WPIGUI_FORCE_RENDERER=2d`.
 
@@ -52,7 +52,7 @@ Examples:
   ```
 Bazel's RAM usage estimation is simplistic and hardcoded, so limiting the allowed number of CPU cores is the best way to reduce memory usage if it becomes a problem.
 
-The default settings build all the release artifact variants relevant for your platform.  The overall list of options ends up being, essentially, all the variants of (linux, osx, windows) x (debug, release) x (static, shared) x (aarch64, x86).  OSX and Windows are hard to compile for from any other OS, so we by default build for your local OS and the system core, with all the variants.
+The default settings build all the release artifact variants relevant for your platform.  The overall list of options ends up being, essentially, all the variants of (linux, osx, windows) x (debug, release) x (static, shared) x (aarch64, x86), although static and shared can reuse the same object files and only differ in linking.  OSX and Windows are hard to compile for from any other OS, so we by default build for your local OS and the system core, with all the variants.
 
 This can be a bit expensive.  If you would like to build a subset, you can specify the repo environmental variable, `WPI_PUBLISH_CLASSIFIER_FILTER`, and pick what you build for.  The default is, in the .bazelrc file,
 ```

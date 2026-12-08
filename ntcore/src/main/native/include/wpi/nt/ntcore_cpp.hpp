@@ -22,8 +22,6 @@
 
 namespace wpi::util {
 class json;
-template <typename T>
-class SmallVectorImpl;
 }  // namespace wpi::util
 
 namespace wpi::log {
@@ -128,6 +126,14 @@ struct ConnectionInfo {
   /** The port number of the remote node. */
   unsigned int remote_port{0};
 
+  /** The IP address we connected to the remote server using. Empty if this
+   * NetworkTable instance is a server */
+  std::string local_ip;
+
+  /** The port number we connected to the remote server using. Zero if this
+   * NetworkTable instance is a server */
+  unsigned int local_port{0};
+
   /**
    * The last time any update was received from the remote node (same scale as
    * returned by wpi::nt::Now()).
@@ -145,6 +151,8 @@ struct ConnectionInfo {
     swap(first.remote_id, second.remote_id);
     swap(first.remote_ip, second.remote_ip);
     swap(first.remote_port, second.remote_port);
+    swap(first.local_ip, second.local_ip);
+    swap(first.local_port, second.local_port);
     swap(first.last_update, second.last_update);
     swap(first.protocol_version, second.protocol_version);
   }
@@ -416,13 +424,16 @@ NT_Inst CreateInstance();
 /**
  * Reset the internals of an instance. Every handle previously associated
  * with this instance will no longer be valid, except for the instance
- * handle.
+ * handle. This should not be called from a listener callback.
  */
 void ResetInstance(NT_Inst inst);
 
 /**
  * Destroy an instance.
  * The default instance cannot be destroyed.
+ * This should not be called from a listener callback.
+ * The behavior of concurrent calls of this function on the same instance is
+ * undefined.
  *
  * @param inst Instance handle
  */
@@ -1531,7 +1542,7 @@ struct SubscriberOptions {
  */
 struct TopicPublisher {
   std::string client;
-  uint64_t pubuid = 0;
+  int64_t pubuid = 0;
 };
 
 /**
@@ -1539,7 +1550,7 @@ struct TopicPublisher {
  */
 struct TopicSubscriber {
   std::string client;
-  uint64_t subuid = 0;
+  int64_t subuid = 0;
   SubscriberOptions options;
 };
 

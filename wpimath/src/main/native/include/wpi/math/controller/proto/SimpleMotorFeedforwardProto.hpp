@@ -6,9 +6,9 @@
 
 #include "pb.h"
 #include "wpi/math/controller/SimpleMotorFeedforward.hpp"
+#include "wpi/math/protobuf/controller.npb.h"
 #include "wpi/units/length.hpp"
 #include "wpi/util/protobuf/Protobuf.hpp"
-#include "wpimath/protobuf/controller.npb.h"
 
 // Everything is converted into units for
 // wpi::math::SimpleMotorFeedforward<wpi::units::meters> or
@@ -40,7 +40,6 @@ struct wpi::util::Protobuf<wpi::math::SimpleMotorFeedforward<Distance>> {
         wpi::units::volt_t{msg.ks},
         wpi::units::unit_t<typename BaseFeedforward::kv_unit>{msg.kv},
         wpi::units::unit_t<typename BaseFeedforward::ka_unit>{msg.ka},
-        wpi::units::second_t{msg.dt},
     };
   }
 
@@ -58,7 +57,6 @@ struct wpi::util::Protobuf<wpi::math::SimpleMotorFeedforward<Distance>> {
         .ka =
             wpi::units::unit_t<typename BaseFeedforward::ka_unit>{value.GetKa()}
                 .value(),
-        .dt = wpi::units::second_t{value.GetDt()}.value(),
     };
     return stream.Encode(msg);
   }

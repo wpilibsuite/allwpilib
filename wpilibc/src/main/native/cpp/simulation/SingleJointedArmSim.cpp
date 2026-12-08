@@ -39,8 +39,8 @@ SingleJointedArmSim::SingleJointedArmSim(
     bool simulateGravity, wpi::units::radian_t startingAngle,
     const std::array<double, 2>& measurementStdDevs)
     : SingleJointedArmSim(
-          wpi::math::Models::SingleJointedArmFromPhysicalConstants(gearbox, moi,
-                                                                   gearing),
+          wpi::math::Models::AngularPositionFromPhysicalConstants(gearbox, moi,
+                                                                  gearing),
           gearbox, gearing, armLength, minAngle, maxAngle, simulateGravity,
           startingAngle, measurementStdDevs) {}
 
@@ -76,12 +76,20 @@ wpi::units::radians_per_second_t SingleJointedArmSim::GetVelocity() const {
   return wpi::units::radians_per_second_t{m_x(1)};
 }
 
-wpi::units::ampere_t SingleJointedArmSim::GetCurrentDraw() const {
+wpi::units::ampere_t SingleJointedArmSim::GetMotorCurrent() const {
   // Reductions are greater than 1, so a reduction of 10:1 would mean the motor
   // is spinning 10x faster than the output
   wpi::units::radians_per_second_t motorVelocity{m_x(1) * m_gearing};
-  return m_gearbox.Current(motorVelocity, wpi::units::volt_t{m_u(0)}) *
-         wpi::util::sgn(m_u(0));
+  return m_gearbox.Current(motorVelocity, wpi::units::volt_t{m_u(0)});
+}
+
+wpi::units::ampere_t SingleJointedArmSim::GetSupplyCurrent() const {
+  // I_supply = I_stator * duty cycle
+  const auto supplyVoltage = wpi::RobotController::GetBatteryVoltage();
+  if (supplyVoltage < 1e-6_V) {
+    return 0_A;
+  }
+  return GetMotorCurrent() * (wpi::units::volt_t{m_u(0)} / supplyVoltage);
 }
 
 void SingleJointedArmSim::SetInputVoltage(wpi::units::volt_t voltage) {

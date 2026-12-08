@@ -6,7 +6,7 @@ package org.wpilib.framework;
 
 import static org.wpilib.units.Units.Seconds;
 
-import org.wpilib.driverstation.internal.DriverStationBackend;
+import org.wpilib.driverstation.RobotState;
 import org.wpilib.hardware.hal.NotifierJNI;
 import org.wpilib.internal.PeriodicPriorityQueue;
 import org.wpilib.system.RobotController;
@@ -81,12 +81,12 @@ public class TimedRobot extends IterativeRobotBase {
   @Override
   public void startCompetition() {
     if (isSimulation()) {
-      simulationInit();
+      simulationStart();
     }
 
     // Tell the DS that the robot is ready to be enabled
     System.out.println("********** Robot program startup complete **********");
-    DriverStationBackend.observeUserProgramStarting();
+    RobotState.observeUserProgramStarting();
 
     // Loop forever, calling the appropriate mode-dependent function
     while (true) {
@@ -123,7 +123,7 @@ public class TimedRobot extends IterativeRobotBase {
    * @param period The period at which to run the callback in seconds.
    */
   public final void addPeriodic(Runnable callback, double period) {
-    addPeriodic(callback, period, period);
+    addPeriodic(callback, period, 0);
   }
 
   /**

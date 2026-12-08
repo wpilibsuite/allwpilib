@@ -16,13 +16,56 @@ import static org.wpilib.command3.SchedulerEvent.Yielded;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.wpilib.annotation.NoDiscard;
 import org.wpilib.annotation.PostConstructionInitializer;
 
 @SuppressWarnings("PMD.CompareObjectsWithEquals")
 class StateMachineTest extends CommandTestBase {
+  @Nested
+  // We're testing POD attributes and don't need fully configured state machine objects
+  @SuppressWarnings(PostConstructionInitializer.SUPPRESSION_KEY)
+  class CommandAttributes {
+    @Test
+    void name() {
+      var sm = new StateMachine("State Machine");
+      assertEquals("State Machine", sm.name());
+    }
+
+    @Test
+    void defaultPriorityIsZero() {
+      var sm = new StateMachine("State Machine");
+      assertEquals(Command.DEFAULT_PRIORITY, sm.priority());
+    }
+
+    @Test
+    void setPriorityIsRespected() {
+      var sm = new StateMachine("State Machine");
+      sm.setPriority(Command.HIGHEST_PRIORITY);
+      assertEquals(Command.HIGHEST_PRIORITY, sm.priority());
+    }
+
+    @Test
+    void requirementsEmptyByDefault() {
+      var sm = new StateMachine("State Machine");
+      assertEquals(Set.of(), sm.requirements());
+    }
+
+    @Test
+    @SuppressWarnings(NoDiscard.SUPPRESSION_KEY)
+    void requirementsAreNotInherited() {
+      var mech = new DummyMechanism("Mechanism", m_scheduler);
+      var command = mech.run(Coroutine::park).named("Command");
+      var sm = new StateMachine("State Machine");
+      sm.addState(command);
+      assertEquals(Set.of(), sm.requirements());
+    }
+  }
+
   @Test
   @SuppressWarnings(PostConstructionInitializer.SUPPRESSION_KEY)
   void errorsWithoutInitialState() {
@@ -65,6 +108,71 @@ class StateMachineTest extends CommandTestBase {
     assertTrue(m_scheduler.isRunning(stateMachine), "State machine should be running");
     assertTrue(m_scheduler.isRunning(command2), "Command 2 should be running as the initial state");
     assertFalse(m_scheduler.isRunning(command1), "Command 1 should not be running");
+  }
+
+  @Test
+  void unsafeInitialStateExitsWhenStartingInDisabled() {
+    m_enabled = false;
+
+    var unsafeMech = new DummyMechanism("Mechanism", m_scheduler);
+    var unsafeCommand = unsafeMech.run(Coroutine::park).named("Unsafe Command");
+    var unsafeWrapper =
+        Command.noRequirements(co -> co.await(unsafeCommand)).named("Unsafe Wrapper");
+
+    StateMachine stateMachine = new StateMachine("State Machine");
+    var state = stateMachine.addState(unsafeWrapper);
+    stateMachine.setInitialState(state);
+
+    m_scheduler.addEventListener(System.out::println);
+    m_scheduler.schedule(stateMachine);
+    m_scheduler.run();
+    assertEquals(List.of(), m_scheduler.getRunningCommands());
+  }
+
+  @Test
+  @SuppressWarnings("PMD.CompareObjectsWithEquals")
+  void delayedForkFailureInDisabledCancelsStateMachine() {
+    m_enabled = false;
+
+    var unsafeMech = new DummyMechanism("Mechanism", m_scheduler);
+    var unsafeCommand = unsafeMech.run(Coroutine::park).named("Unsafe Command");
+
+    StateMachine stateMachine = new StateMachine("State Machine");
+    Command delayedWrapper =
+        Command.noRequirements(
+                co -> {
+                  co.yield();
+                  co.await(unsafeCommand);
+                })
+            .named("Delayed Unsafe Wrapper");
+
+    var state = stateMachine.addState(delayedWrapper);
+    stateMachine.setInitialState(state);
+
+    m_scheduler.schedule(stateMachine);
+    m_scheduler.run(); // Cycle 1: starts state machine and child wrapper
+    assertEquals(
+        List.of(stateMachine, delayedWrapper),
+        m_scheduler.getRunningCommands(),
+        "State machine and delayed wrapper should be running after cycle 1");
+
+    m_scheduler.run(); // Cycle 2: child wrapper attempts to await unsafe command and fails
+    assertEquals(
+        List.of(),
+        m_scheduler.getRunningCommands(),
+        "State Machine should not be running after fork failure");
+    assertSchedulerEvent(
+        Canceled.class,
+        e -> e.command() == stateMachine,
+        "State Machine should have been canceled");
+    assertSchedulerEvent(
+        SchedulerEvent.ForkFailure.class,
+        e -> {
+          return e.command() == delayedWrapper
+              && e.failures().size() == 1
+              && e.failures().getFirst().command() == unsafeCommand;
+        },
+        "Delayed wrapper should have failed to fork the unsafe command");
   }
 
   @Test
@@ -188,7 +296,7 @@ class StateMachineTest extends CommandTestBase {
     assertTrue(m_scheduler.isRunning(stateMachine), "State machine should still be running");
     assertEquals(2, initCount.get(), "Command should have reinitialized");
 
-    assertEquals(14, m_events.size());
+    assertEquals(12, m_events.size());
     assertAll(
         // First run
         () -> assertTrue(m_events.get(0) instanceof Scheduled s && s.command() == stateMachine),
@@ -197,15 +305,13 @@ class StateMachineTest extends CommandTestBase {
         () -> assertTrue(m_events.get(3) instanceof Mounted m && m.command() == command),
         () -> assertTrue(m_events.get(4) instanceof Yielded y && y.command() == command),
         () -> assertTrue(m_events.get(5) instanceof Yielded y && y.command() == stateMachine),
-        () -> assertTrue(m_events.get(6) instanceof Mounted m && m.command() == command),
-        () -> assertTrue(m_events.get(7) instanceof Yielded y && y.command() == command),
         // Second run
-        () -> assertTrue(m_events.get(8) instanceof Mounted m && m.command() == stateMachine),
-        () -> assertTrue(m_events.get(9) instanceof Canceled c && c.command() == command),
-        () -> assertTrue(m_events.get(10) instanceof Scheduled s && s.command() == command),
-        () -> assertTrue(m_events.get(11) instanceof Mounted m && m.command() == command),
-        () -> assertTrue(m_events.get(12) instanceof Yielded y && y.command() == command),
-        () -> assertTrue(m_events.get(13) instanceof Yielded y && y.command() == stateMachine));
+        () -> assertTrue(m_events.get(6) instanceof Mounted m && m.command() == stateMachine),
+        () -> assertTrue(m_events.get(7) instanceof Canceled c && c.command() == command),
+        () -> assertTrue(m_events.get(8) instanceof Scheduled s && s.command() == command),
+        () -> assertTrue(m_events.get(9) instanceof Mounted m && m.command() == command),
+        () -> assertTrue(m_events.get(10) instanceof Yielded y && y.command() == command),
+        () -> assertTrue(m_events.get(11) instanceof Yielded y && y.command() == stateMachine));
   }
 
   @Test

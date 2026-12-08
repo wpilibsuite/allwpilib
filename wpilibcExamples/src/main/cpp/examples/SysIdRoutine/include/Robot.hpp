@@ -6,29 +6,36 @@
 
 #include <optional>
 
-#include "SysIdRoutineBot.hpp"
+#include "Constants.hpp"
+#include "subsystems/Drive.hpp"
+#include "subsystems/Shooter.hpp"
 #include "wpi/commands2/CommandPtr.hpp"
+#include "wpi/commands2/button/CommandGamepad.hpp"
 #include "wpi/framework/TimedRobot.hpp"
 
 class Robot : public wpi::TimedRobot {
  public:
   Robot();
   void RobotPeriodic() override;
-  void DisabledInit() override;
+  void DisabledStart() override;
   void DisabledPeriodic() override;
-  void DisabledExit() override;
-  void AutonomousInit() override;
+  void DisabledEnd() override;
+  void AutonomousStart() override;
   void AutonomousPeriodic() override;
-  void AutonomousExit() override;
-  void TeleopInit() override;
+  void AutonomousEnd() override;
+  void TeleopStart() override;
   void TeleopPeriodic() override;
-  void TeleopExit() override;
-  void UtilityInit() override;
+  void TeleopEnd() override;
+  void UtilityStart() override;
   void UtilityPeriodic() override;
-  void UtilityExit() override;
+  void UtilityEnd() override;
 
  private:
+  void ConfigureBindings();
   std::optional<wpi::cmd::CommandPtr> autonomousCommand;
 
-  SysIdRoutineBot container;
+  wpi::cmd::CommandGamepad driverController{
+      constants::oi::DRIVER_CONTROLLER_PORT};
+  Drive drive;
+  Shooter shooter;
 };

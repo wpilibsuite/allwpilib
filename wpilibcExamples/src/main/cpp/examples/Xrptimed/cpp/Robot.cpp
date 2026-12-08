@@ -17,12 +17,12 @@ Robot::Robot() {
  * autonomous, teleoperated and utility.
  *
  * <p> This runs after the mode specific periodic functions, but before
- * LiveWindow and SmartDashboard integrated updating.
+ * Tunable integrated updating.
  */
 void Robot::RobotPeriodic() {}
 
 // This function is only once each time Autonomous is enabled
-void Robot::AutonomousInit() {
+void Robot::AutonomousStart() {
   timer.Restart();
 }
 
@@ -38,10 +38,10 @@ void Robot::AutonomousPeriodic() {
   }
 }
 
-// This function is only once each time telop is enabled
-void Robot::TeleopInit() {}
+// This function is called each time telop is enabled
+void Robot::TeleopStart() {}
 
-// This function is called periodically during teleop mode
+// This function is called periodically during teleoperated mode
 void Robot::TeleopPeriodic() {
   drive.ArcadeDrive(-controller.GetRawAxis(2), -controller.GetRawAxis(1));
 }

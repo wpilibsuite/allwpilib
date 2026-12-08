@@ -53,8 +53,6 @@ class PromiseFactoryBase {
            std::cv_status::no_timeout;
   }
 
-  void IgnoreResult(uint64_t request);
-
   uint64_t CreateRequest();
 
   // returns true if request was pending
@@ -167,6 +165,13 @@ class PromiseFactory final : public detail::PromiseFactoryBase {
    */
   void SetValue(uint64_t request, T&& value);
 
+  /**
+   * Discards a pending request or its completed result.
+   *
+   * @param request the request id returned by CreateRequest()
+   */
+  void IgnoreResult(uint64_t request);
+
   void SetThen(uint64_t request, uint64_t outRequest, ThenFunction func);
 
   bool IsReady(uint64_t request) noexcept;
@@ -234,6 +239,13 @@ class PromiseFactory<void> final : public detail::PromiseFactoryBase {
    */
   void SetValue(uint64_t request);
 
+  /**
+   * Discards a pending request or its completed result.
+   *
+   * @param request the request id returned by CreateRequest()
+   */
+  void IgnoreResult(uint64_t request);
+
   void SetThen(uint64_t request, uint64_t outRequest, ThenFunction func);
 
   bool IsReady(uint64_t request) noexcept;
@@ -299,6 +311,12 @@ class future final {
   }
 
   future& operator=(future&& oth) noexcept {
+    if (this == &oth) {
+      return *this;
+    }
+    if (m_promises) {
+      m_promises->IgnoreResult(m_request);
+    }
     this->m_request = oth.m_request;
     this->m_promises = oth.m_promises;
     oth.m_request = 0;
@@ -426,6 +444,12 @@ class future<void> final {
   }
 
   future& operator=(future&& oth) noexcept {
+    if (this == &oth) {
+      return *this;
+    }
+    if (m_promises) {
+      m_promises->IgnoreResult(m_request);
+    }
     m_request = oth.m_request;
     m_promises = oth.m_promises;
     oth.m_request = 0;
@@ -722,6 +746,25 @@ future<T> PromiseFactory<T>::MakeReadyFuture(T&& value) {
 template <typename T>
 inline promise<T> PromiseFactory<T>::CreatePromise(uint64_t request) {
   return promise<T>{this, request};
+}
+
+template <typename T>
+void PromiseFactory<T>::IgnoreResult(uint64_t request) {
+  std::unique_lock lock(GetResultMutex());
+  if (EraseRequest(request)) {
+    return;
+  }
+  auto it =
+      std::find_if(m_results.begin(), m_results.end(),
+                   [=](const auto& result) { return result.first == request; });
+  if (it != m_results.end()) {
+    // Destroy the discarded value outside the lock; its destructor may use
+    // this factory again.
+    [[maybe_unused]]
+    auto discarded = std::move(it->second);
+    m_results.erase(it);
+    lock.unlock();
+  }
 }
 
 template <typename T>
