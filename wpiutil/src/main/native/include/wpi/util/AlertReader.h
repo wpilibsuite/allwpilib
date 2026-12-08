@@ -109,14 +109,13 @@ void WPI_DestroyAlertReader(WPI_AlertReaderHandle reader);
  * before the first read. It survives superseding baselines until a successful
  * read. Initial synchronization alone does not imply lost history.
  *
- * WPI_ALERT_NO_VALUE means unavailable or synchronizing: discard any old
- * synchronized view. Failed reads return a cleared result without allocations.
- * Allocation failure does not advance the cursor or clear pending flags. Calls
- * on a live reader are thread safe; concurrent consumers share its single
- * cursor. Free an earlier result before reusing it as output.
+ * WPI_ALERT_NO_VALUE means the backend is unavailable or synchronizing.
+ * Discard any old synchronized view when this status is returned. Calls on a
+ * live reader are thread safe. Concurrent consumers share its single cursor.
+ * Free an earlier result before reusing it as output.
  *
  * @param reader Reader to consume
- * @param[out] result Owned result; failed reads return no allocations
+ * @param[out] result Owned result, cleared when an error status is returned
  * @return 0 on success, WPI_ALERT_NO_VALUE without synchronized data, or
  * WPI_ALERT_ERROR on failure
  */

@@ -4,14 +4,12 @@
 
 #include <map>
 #include <memory>
-#include <new>
 #include <string>
 
 #include "mrclib/Alert.h"
 #include "mrclib/AlertReader.h"
 #include "mrclib/MrcString.hpp"
 #include "wpi/util/Alert.h"
-#include "wpi/util/AlertReader.hpp"
 #include "wpi/util/MemAlloc.hpp"
 #include "wpi/util/UidVector.hpp"
 #include "wpi/util/mutex.hpp"
@@ -262,62 +260,42 @@ struct AlertEvents {
   ~AlertEvents() { MRC_AlertReader_FreeEvents(&value); }
 };
 
-struct MrcLibReader {
-  wpi::util::mutex mutex;
-  MRC_AlertReaderHandle handle = nullptr;
-  AlertEvents pending;
-
-  ~MrcLibReader() {
-    if (handle) {
-      (void)MRC_AlertReader_Destroy(handle);
-    }
-  }
-};
-
 static int32_t MrcLibCreateAlertReader(size_t capacity, void** reader) {
-  auto impl = std::make_unique<MrcLibReader>();
-  if (MRC_AlertReader_Create(capacity, &impl->handle) != MRC_STATUS_SUCCESS) {
-    return WPI_ALERT_ERROR;
-  }
-  *reader = impl.release();
-  return 0;
+  return MRC_AlertReader_Create(capacity, reader) == MRC_STATUS_SUCCESS
+             ? 0
+             : WPI_ALERT_ERROR;
 }
 
 static void MrcLibDestroyAlertReader(void* reader) {
-  delete static_cast<MrcLibReader*>(reader);
+  (void)MRC_AlertReader_Destroy(reader);
 }
 
 static int32_t MrcLibReadAlertEvents(void* reader, WPI_AlertEvents* events) {
-  auto& impl = *static_cast<MrcLibReader*>(reader);
-  std::scoped_lock lock{impl.mutex};
-  auto& batch = impl.pending.value;
-  // MRC consumes the batch on read. Keep it until the WPI copy succeeds.
-  if (batch.count == 0) {
-    auto status = MRC_AlertReader_ReadEvents(impl.handle, &batch);
-    if (status != MRC_STATUS_SUCCESS) {
-      return status == MRC_STATUS_NO_VALUE ? WPI_ALERT_NO_VALUE
-                                           : WPI_ALERT_ERROR;
-    }
-  }
-  if (!wpi::util::detail::AllocateAlertEvents(*events, batch.count)) {
-    return WPI_ALERT_ERROR;
-  }
-  for (size_t i = 0; i < batch.count; ++i) {
-    const auto& event = batch.events[i];
-    const auto& alert = event.alert;
-    if (!wpi::util::detail::AppendAlertEvent(
-            *events, event.kind, event.timestamp,
-            mrclib::to_string_view(&alert.key),
-            mrclib::to_string_view(&alert.group),
-            mrclib::to_string_view(&alert.uniqueId),
-            mrclib::to_string_view(&alert.text), alert.lastActiveTime,
-            alert.level, alert.fields)) {
-      return WPI_ALERT_ERROR;
-    }
+  AlertEvents ownedBatch;
+  auto& batch = ownedBatch.value;
+  auto status = MRC_AlertReader_ReadEvents(reader, &batch);
+  if (status != MRC_STATUS_SUCCESS) {
+    return status == MRC_STATUS_NO_VALUE ? WPI_ALERT_NO_VALUE : WPI_ALERT_ERROR;
   }
   events->reset = batch.reset;
   events->historyLost = batch.historyLost;
-  MRC_AlertReader_FreeEvents(&batch);
+  events->count = batch.count;
+  if (batch.count != 0) {
+    events->events = static_cast<WPI_AlertEvent*>(
+        wpi::util::safe_calloc(batch.count, sizeof(WPI_AlertEvent)));
+  }
+  auto copyString = [](const MRC_String& str) {
+    return wpi::util::alloc_wpi_string(mrclib::to_string_view(&str));
+  };
+  for (size_t i = 0; i < batch.count; ++i) {
+    const auto& event = batch.events[i];
+    const auto& alert = event.alert;
+    events->events[i] = {event.kind,
+                         event.timestamp,
+                         {copyString(alert.key), copyString(alert.group),
+                          copyString(alert.uniqueId), copyString(alert.text),
+                          alert.lastActiveTime, alert.level, alert.fields}};
+  }
   return 0;
 }
 
@@ -342,21 +320,6 @@ struct Snapshot {
   }
 
   int32_t Update() {
-    try {
-      return UpdateImpl();
-    } catch (const std::bad_alloc&) {
-      // A consumed result may have been partially applied. Recreate the reader
-      // to establish a fresh baseline before serving another snapshot.
-      if (reader) {
-        (void)MRC_AlertReader_Destroy(reader);
-        reader = nullptr;
-      }
-      alerts.clear();
-      return WPI_ALERT_ERROR;
-    }
-  }
-
-  int32_t UpdateImpl() {
     if (!reader && MRC_AlertReader_Create(256, &reader) != MRC_STATUS_SUCCESS) {
       return WPI_ALERT_ERROR;
     }
