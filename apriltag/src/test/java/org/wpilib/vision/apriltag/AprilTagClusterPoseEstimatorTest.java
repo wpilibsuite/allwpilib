@@ -59,9 +59,7 @@ class AprilTagClusterPoseEstimatorTest {
       double translationTolerance,
       double angleTolerance) {
     assertEquals(
-        0,
-        expected.getTranslation().getDistance(actual.getTranslation()),
-        translationTolerance);
+        0, expected.getTranslation().getDistance(actual.getTranslation()), translationTolerance);
     // A rotation can come out as 2π instead of 0 depending on the quaternion's sign, so measure
     // the angle the short way round.
     double angle = Math.abs(actual.getRotation().relativeTo(expected.getRotation()).getAngle());
