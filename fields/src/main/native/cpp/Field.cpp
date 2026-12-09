@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <format>
 #include <map>
+#include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -20,6 +22,26 @@
 #include "wpi/util/raw_ostream.hpp"
 
 using namespace wpi::fields;
+
+// Tag lookups assume each ID appears once across the whole field, including
+// cluster members, so reject layouts that would resolve an ID ambiguously.
+static void CheckUniqueTagIds(std::span<const FieldTag> tags,
+                              std::span<const FieldCluster> clusters) {
+  std::set<int> seen;
+  auto check = [&seen](int ID) {
+    if (!seen.insert(ID).second) {
+      throw std::invalid_argument(std::format("duplicate tag ID {}", ID));
+    }
+  };
+  for (const auto& tag : tags) {
+    check(tag.ID);
+  }
+  for (const auto& cluster : clusters) {
+    for (const auto& tag : cluster.tags) {
+      check(tag.ID);
+    }
+  }
+}
 
 Field::Field(std::string_view path) {
   auto fileBuffer = wpi::util::MemoryBuffer::GetFile(path);
@@ -48,6 +70,7 @@ Field::Field(std::string_view name, std::string_view season,
       m_program{program},
       m_hasTags{!tags.empty() || !clusters.empty()},
       m_clusters{std::move(clusters)} {
+  CheckUniqueTagIds(tags, m_clusters);
   SetOwnedTags(std::move(tags));
 }
 
@@ -341,6 +364,7 @@ void wpi::fields::from_json(const wpi::util::json& json, Field& field) {
       }
     }
   }
+  CheckUniqueTagIds(tags, field.m_clusters);
   field.SetOwnedTags(std::move(tags));
   field.m_origin = {};
   field.m_getJson = nullptr;

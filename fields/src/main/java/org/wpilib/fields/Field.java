@@ -13,11 +13,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Rotation3d;
@@ -154,6 +156,7 @@ public final class Field {
    * @param fieldWidth Field width in meters.
    * @param program FIRST program.
    * @param targets Field tags and tag clusters, or null if this field has no tag layout.
+   * @throws IllegalArgumentException if a tag ID appears more than once across the targets.
    */
   public Field(
       String name,
@@ -188,6 +191,28 @@ public final class Field {
     this.resourceFile = resourceFile;
     this.targets = targets == null ? null : List.copyOf(targets);
     m_jsonSupplier = jsonSupplier;
+    requireUniqueTagIds(this.targets);
+  }
+
+  // Tag lookups assume each ID appears once across the whole field, including cluster members, so
+  // reject layouts that would resolve an ID ambiguously.
+  private static void requireUniqueTagIds(List<FieldTarget> targets) {
+    if (targets == null) {
+      return;
+    }
+    Set<Integer> seen = new HashSet<>();
+    for (FieldTarget target : targets) {
+      List<FieldTag> tags =
+          switch (target) {
+            case FieldTag tag -> List.of(tag);
+            case FieldCluster cluster -> cluster.getTags();
+          };
+      for (FieldTag tag : tags) {
+        if (!seen.add(tag.getID())) {
+          throw new IllegalArgumentException("duplicate tag ID " + tag.getID());
+        }
+      }
+    }
   }
 
   Field(Field other) {

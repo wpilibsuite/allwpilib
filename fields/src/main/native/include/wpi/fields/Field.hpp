@@ -86,6 +86,8 @@ class WPILIB_DLLEXPORT Field final {
    * @param program FIRST program.
    * @param tags Standalone field tags.
    * @param clusters Field tag clusters.
+   * @throws std::invalid_argument if a tag ID appears more than once across
+   *         the standalone tags and clusters.
    */
   Field(std::string_view name, std::string_view season, std::string_view game,
         std::optional<FieldImage> image, wpi::units::meter_t fieldLength,
