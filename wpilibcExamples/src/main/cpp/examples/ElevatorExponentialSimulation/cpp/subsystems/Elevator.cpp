@@ -15,7 +15,7 @@ void Elevator::SimulationPeriodic() {
   // In this method, we update our simulation of what our elevator is doing
   // First, we set our "inputs" (voltages)
   elevatorSim.SetInput(wpi::math::Vectord<1>{
-      motorSim.GetThrottle() * wpi::RobotController::GetInputVoltage()});
+      motorSim.GetThrottle() * wpi::RobotController::GetBatteryVoltage().value()});
 
   // Next, we update it. The standard loop time is 20ms.
   elevatorSim.Update(20_ms);

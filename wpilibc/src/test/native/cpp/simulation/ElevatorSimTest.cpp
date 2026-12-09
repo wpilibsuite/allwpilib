@@ -35,10 +35,10 @@ TEST_CASE("ElevatorSimTest StateSpaceSim", "[wpilibc][simulation]") {
   for (size_t i = 0; i < 100; ++i) {
     controller.SetSetpoint(2.0);
     auto nextVoltage = controller.Calculate(encoderSim.GetDistance());
-    motor.SetThrottle(nextVoltage / wpi::RobotController::GetInputVoltage());
+    motor.SetThrottle(nextVoltage / wpi::RobotController::GetBatteryVoltage().value());
 
     wpi::math::Vectord<1> u{motor.GetThrottle() *
-                            wpi::RobotController::GetInputVoltage()};
+                            wpi::RobotController::GetBatteryVoltage().value()};
     sim.SetInput(u);
     sim.Update(20_ms);
 
