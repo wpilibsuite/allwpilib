@@ -208,7 +208,7 @@ class WPILIB_DLLEXPORT Field final {
    *
    * @return The tag clusters used by this field.
    */
-  const std::vector<FieldCluster>& GetTagClusters() const;
+  std::span<const FieldCluster> GetTagClusters() const;
 
   /**
    * Sets the origin based on a predefined enumeration of coordinate frame

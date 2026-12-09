@@ -368,7 +368,7 @@ public final class Field {
         case FieldCluster cluster -> tags.addAll(cluster.getTags());
       }
     }
-    return List.copyOf(tags);
+    return tags;
   }
 
   /**
