@@ -113,8 +113,7 @@ class AprilTagClusterPoseEstimatorTest {
 
   @Test
   void nonFiniteSolveReturnsFailedEstimate() {
-    // NaN image corners make OpenCV's IPPE return NaN solutions rather than throwing, which must
-    // be reported as a failed estimate.
+    // NaN image corners can't be solved, which must be reported as a failed estimate.
     var tagPoses = Map.of(1, new Pose3d(0, 0, 0, new Rotation3d(0, Math.PI / 2, 0)));
     double[] nanCorners = new double[8];
     Arrays.fill(nanCorners, Double.NaN);
