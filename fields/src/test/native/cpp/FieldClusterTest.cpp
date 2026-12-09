@@ -4,6 +4,7 @@
 
 #include "wpi/fields/FieldCluster.hpp"
 
+#include <algorithm>
 #include <map>
 #include <stdexcept>
 #include <utility>
@@ -67,7 +68,8 @@ TEST_CASE("FieldClusterTest ClustersSerializeIntoFieldTags",
   Field deserialized;
   CHECK_NOTHROW(deserialized = json.get<Field>());
   CHECK(field == deserialized);
-  CHECK(deserialized.GetTagClusters() == std::vector{kCluster});
+  CHECK(
+      std::ranges::equal(deserialized.GetTagClusters(), std::vector{kCluster}));
 }
 
 TEST_CASE("FieldClusterTest ParsesClusterEntry", "[field-cluster][json]") {
@@ -252,7 +254,7 @@ TEST_CASE("FieldClusterTest CopyKeepsClusters", "[field-cluster]") {
   auto field = MakeField();
   Field copy{field};
 
-  CHECK(copy.GetTagClusters() == field.GetTagClusters());
+  CHECK(std::ranges::equal(copy.GetTagClusters(), field.GetTagClusters()));
   CHECK(copy == field);
 }
 

@@ -158,7 +158,7 @@ std::span<const FieldTag> Field::GetIndividualTags() const {
   return m_tags;
 }
 
-const std::vector<FieldCluster>& Field::GetTagClusters() const {
+std::span<const FieldCluster> Field::GetTagClusters() const {
   return m_clusters;
 }
 
