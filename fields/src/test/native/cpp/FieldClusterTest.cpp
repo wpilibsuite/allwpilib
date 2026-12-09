@@ -146,6 +146,50 @@ TEST_CASE("FieldClusterTest RejectsInvalidClusterMembers",
                   std::invalid_argument);
 }
 
+TEST_CASE("FieldClusterTest RejectsDuplicateTagIds", "[field-cluster]") {
+  auto make = [](std::vector<FieldTag> tags,
+                 std::vector<FieldCluster> clusters) {
+    return Field{"Bad",
+                 "2027",
+                 "Test",
+                 std::nullopt,
+                 16_m,
+                 8_m,
+                 "frc",
+                 std::move(tags),
+                 std::move(clusters)};
+  };
+  // Standalone tag and cluster member share an ID
+  CHECK_THROWS_AS(make({FieldTag{5, wpi::math::Pose3d{}}}, {kCluster}),
+                  std::invalid_argument);
+  // Two members of one cluster share an ID
+  CHECK_THROWS_AS(
+      make({}, {FieldCluster{kClusterPose,
+                             {FieldTag{5, kClusterPose},
+                              FieldTag{5, kClusterPose + kTag6Offset}}}}),
+      std::invalid_argument);
+  // Two clusters share an ID
+  CHECK_THROWS_AS(make({}, {kCluster, kCluster}), std::invalid_argument);
+  // Two standalone tags share an ID
+  CHECK_THROWS_AS(make({kStandaloneTag, kStandaloneTag}, {}),
+                  std::invalid_argument);
+
+  // Loading from JSON applies the same check
+  CHECK_THROWS_AS(Parse(R"({
+    "name": "Bad", "season": "2027", "game": "Test", "program": "frc",
+    "field-dimensions": {"length": 16.0, "width": 8.0},
+    "field-tags": [{"ID": 5,
+                    "pose": {"translation": {"x": 0.0, "y": 0.0, "z": 0.0},
+                             "rotation": {"quaternion": {"W": 1.0, "X": 0.0, "Y": 0.0, "Z": 0.0}}}},
+                   {"pose": {"translation": {"x": 0.0, "y": 0.0, "z": 0.0},
+                             "rotation": {"quaternion": {"W": 1.0, "X": 0.0, "Y": 0.0, "Z": 0.0}}},
+                    "tags": [{"ID": 5,
+                              "pose": {"translation": {"x": 0.0, "y": 0.0, "z": 0.0},
+                                       "rotation": {"quaternion": {"W": 1.0, "X": 0.0, "Y": 0.0, "Z": 0.0}}}}]}]
+  })"),
+                  std::invalid_argument);
+}
+
 TEST_CASE("FieldClusterTest DeserializeWithoutClusters",
           "[field-cluster][json]") {
   auto field = Parse(R"({

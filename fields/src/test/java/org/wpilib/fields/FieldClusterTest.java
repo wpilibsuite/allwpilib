@@ -96,12 +96,13 @@ class FieldClusterTest {
        "rotation":{"quaternion":{"W":1.0,"X":0.0,"Y":0.0,"Z":0.0}}}""";
 
   private static String fieldWithClusterMembers(String members) {
-    return """
-        {"name":"Bad","season":"2027","game":"Test","program":"frc",
-         "field-dimensions":{"length":16.0,"width":8.0},
-         "field-tags":[{"pose":%s,"tags":[%s]}]}
-        """
-        .formatted(POSE_JSON, members);
+    return "{\"name\":\"Bad\",\"season\":\"2027\",\"game\":\"Test\",\"program\":\"frc\","
+        + "\"field-dimensions\":{\"length\":16.0,\"width\":8.0},"
+        + "\"field-tags\":[{\"pose\":"
+        + POSE_JSON
+        + ",\"tags\":["
+        + members
+        + "]}]}";
   }
 
   @Test
@@ -123,6 +124,49 @@ class FieldClusterTest {
     String json = fieldWithClusterMembers("{\"pose\":%s}".formatted(POSE_JSON));
 
     assertThrows(JsonDataException.class, () -> type.fromJson(json));
+  }
+
+  private static Field fieldWithTargets(List<FieldTarget> targets) {
+    return new Field("Bad", "2027", "Test", null, 16.0, 8.0, "frc", targets);
+  }
+
+  @Test
+  void duplicateTagIdsAreRejected() {
+    // Standalone tag and cluster member share an ID
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            fieldWithTargets(
+                List.of(
+                    new FieldTag(2, Pose3d.ZERO),
+                    new FieldCluster(CLUSTER_POSE, List.of(new FieldTag(2, CLUSTER_POSE))))));
+    // Two members of one cluster share an ID
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            fieldWithTargets(
+                List.of(
+                    new FieldCluster(
+                        CLUSTER_POSE,
+                        List.of(new FieldTag(2, CLUSTER_POSE), new FieldTag(2, TAG_3_POSE))))));
+    // Two clusters share an ID
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            fieldWithTargets(
+                List.of(
+                    new FieldCluster(CLUSTER_POSE, List.of(new FieldTag(2, CLUSTER_POSE))),
+                    new FieldCluster(CLUSTER_POSE, List.of(new FieldTag(2, TAG_3_POSE))))));
+  }
+
+  @Test
+  void duplicateTagIdsInJsonAreRejected() {
+    var type = Jsonb.instance().type(Field.class);
+    String json =
+        fieldWithClusterMembers(
+            "{\"ID\":5,\"pose\":%s},{\"ID\":5,\"pose\":%s}".formatted(POSE_JSON, POSE_JSON));
+
+    assertThrows(IllegalArgumentException.class, () -> type.fromJson(json));
   }
 
   @Test
