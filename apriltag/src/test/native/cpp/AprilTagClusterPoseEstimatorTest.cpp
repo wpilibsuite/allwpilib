@@ -129,6 +129,14 @@ TEST_CASE("AprilTagClusterPoseEstimatorTest DegenerateSolveReturnsFailed",
   CHECK(std::isinf(estimate.error2));
 }
 
+TEST_CASE("AprilTagClusterPoseEstimatorTest NullDetection",
+          "[apriltag][cluster]") {
+  std::vector<const AprilTagDetection*> detections{nullptr};
+
+  AprilTagClusterPoseEstimator estimator{kConfig};
+  CHECK_THROWS_AS(estimator.Estimate(detections, {}), std::invalid_argument);
+}
+
 TEST_CASE("AprilTagClusterPoseEstimatorTest MismatchedLengths",
           "[apriltag][cluster]") {
   std::vector<int> ids{1, 2};

@@ -58,6 +58,9 @@ AprilTagPoseEstimate AprilTagClusterPoseEstimator::Estimate(
   ids.reserve(detections.size());
   corners.reserve(detections.size());
   for (const AprilTagDetection* detection : detections) {
+    if (!detection) {
+      throw std::invalid_argument("detections cannot contain null");
+    }
     ids.emplace_back(detection->GetId());
     detection->GetCorners(corners.emplace_back());
   }
