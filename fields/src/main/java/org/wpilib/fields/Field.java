@@ -370,7 +370,7 @@ public final class Field implements ProtobufSerializable {
         case FieldCluster cluster -> tags.addAll(cluster.getTags());
       }
     }
-    return List.copyOf(tags);
+    return tags;
   }
 
   /**
