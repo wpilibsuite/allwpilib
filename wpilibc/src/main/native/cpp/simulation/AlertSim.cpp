@@ -34,11 +34,14 @@ std::vector<AlertSim::AlertInfo> AlertSim::GetAll() {
   infos.reserve(count);
   for (int32_t i = 0; i < count; ++i) {
     const auto& cInfo = cInfos[i];
+    auto level = wpi::util::Alert::Level::LOW;
+    if (cInfo.level == WPI_ALERT_HIGH || cInfo.level == WPI_ALERT_MEDIUM) {
+      level = static_cast<wpi::util::Alert::Level>(cInfo.level);
+    }
     infos.emplace_back(std::string{wpi::util::to_string_view(&cInfo.group)},
                        std::string{wpi::util::to_string_view(&cInfo.id)},
                        std::string{wpi::util::to_string_view(&cInfo.text)},
-                       cInfo.activeStartTime,
-                       static_cast<wpi::util::Alert::Level>(cInfo.level));
+                       cInfo.activeStartTime, level);
   }
   WPI_FreeAlerts(cInfos, count);
   delete[] cInfos;

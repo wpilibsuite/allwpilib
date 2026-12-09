@@ -2472,6 +2472,7 @@ def test_selectable_returns_selected(
     backend.set_string(f"/{name}/selected", str(value))
     tunables.TunableRegistry.update()
 
+    assert str(value) == chooser.get_selected_name()
     assert value == chooser.get_selected()
     tunables.remove(name)
 
@@ -2480,6 +2481,7 @@ def test_selectable_default_is_returned_on_no_select(
     chooser: tunables.Selectable[int],
 ):
     chooser.add_default("4", 4)
+    assert "4" == chooser.get_selected_name()
     assert 4 == chooser.get_selected()
 
 
@@ -2494,6 +2496,7 @@ def test_selectable_default_is_returned_on_unknown_select(
     backend.set_string("/UnknownDefaultChooser/selected", "missing")
     tunables.TunableRegistry.update()
 
+    assert chooser.get_selected_name() == "one"
     assert chooser.get_selected() == 1
     tunables.remove("UnknownDefaultChooser")
 
@@ -2501,6 +2504,7 @@ def test_selectable_default_is_returned_on_unknown_select(
 def test_selectable_default_constructable_is_returned_on_no_select_and_no_default(
     chooser: tunables.Selectable[int],
 ):
+    assert chooser.get_selected_name() is None
     assert chooser.get_selected() is None
 
 
@@ -2508,9 +2512,11 @@ def test_selectable_change_listener(
     backend: tunables.MockTunableBackend,
     chooser: tunables.Selectable[int],
 ):
+    current_key = [""]
     current_val = [0]
 
-    def on_change(val):
+    def on_change(key, val):
+        current_key[0] = key
         current_val[0] = val
 
     chooser.on_change(on_change)
@@ -2518,6 +2524,7 @@ def test_selectable_change_listener(
     backend.set_string("/ChangeListenerChooser/selected", "3")
     tunables.TunableRegistry.update()
 
+    assert "3" == current_key[0]
     assert 3 == current_val[0]
     tunables.remove("ChangeListenerChooser")
 
@@ -2528,13 +2535,20 @@ def test_selectable_change_listener_uses_default_when_selection_is_unknown(
     chooser = tunables.Selectable()
     chooser.add_default("one", 1)
     chooser.add("two", 2)
+    current_key = [""]
     current_val = [0]
-    chooser.on_change(lambda value: current_val.__setitem__(0, value))
+
+    def on_change(key, val):
+        current_key[0] = key
+        current_val[0] = val
+
+    chooser.on_change(on_change)
 
     tunables.publish("ChangeListenerUnknownDefaultChooser", chooser)
     backend.set_string("/ChangeListenerUnknownDefaultChooser/selected", "missing")
     tunables.TunableRegistry.update()
 
+    assert current_key[0] == "one"
     assert current_val[0] == 1
     tunables.remove("ChangeListenerUnknownDefaultChooser")
 
@@ -2547,6 +2561,7 @@ def test_selectable_publishes_metadata_and_ignores_remote_metadata_writes(
     chooser.add_default("two", 2)
 
     assert chooser.get_tunable_type() == "Selectable"
+    assert chooser.get_selected_name() == "two"
     assert chooser.get_selected() == 2
 
     tunables.publish("MetadataChooser", chooser)
@@ -2562,6 +2577,7 @@ def test_selectable_publishes_metadata_and_ignores_remote_metadata_writes(
 
     assert backend.get_value("/MetadataChooser/default") == "two"
     assert backend.get_value("/MetadataChooser/options") == ["one", "two"]
+    assert chooser.get_selected_name() == "one"
     assert chooser.get_selected() == 1
     tunables.remove("MetadataChooser")
 
@@ -2571,6 +2587,7 @@ def test_selectable_listener_is_not_called_for_unknown_selection(
 ):
     chooser = tunables.Selectable()
     chooser.add("one", 1)
+    current_key = [""]
     current_val = [0]
     chooser.on_change(lambda value: current_val.__setitem__(0, value))
 
@@ -2578,7 +2595,9 @@ def test_selectable_listener_is_not_called_for_unknown_selection(
     backend.set_string("/UnknownSelectionChooser/selected", "missing")
     tunables.TunableRegistry.update()
 
+    assert current_key[0] == ""
     assert current_val[0] == 0
+    assert chooser.get_selected_name() is None
     assert chooser.get_selected() is None
     tunables.remove("UnknownSelectionChooser")
 
@@ -2588,15 +2607,28 @@ def test_selectable_listener_replacement_uses_latest_listener(
 ):
     chooser = tunables.Selectable()
     chooser.add("one", 1)
+    firstKey = [""]
+    secondKey = [""]
     first = [0]
     second = [0]
-    chooser.on_change(lambda value: first.__setitem__(0, value))
-    chooser.on_change(lambda value: second.__setitem__(0, value))
+
+    def on_change_1(key, val):
+        firstKey[0] = key
+        first[0] = val
+
+    def on_change_2(key, val):
+        secondKey[0] = key
+        second[0] = val
+
+    chooser.on_change(on_change_1)
+    chooser.on_change(on_change_2)
 
     tunables.publish("ListenerReplacementChooser", chooser)
     backend.set_string("/ListenerReplacementChooser/selected", "one")
     tunables.TunableRegistry.update()
 
+    assert firstKey[0] == ""
+    assert secondKey[0] == "one"
     assert first[0] == 0
     assert second[0] == 1
     tunables.remove("ListenerReplacementChooser")
@@ -2614,14 +2646,17 @@ def test_selectable_duplicate_option_and_clear(
 
     backend.set_string("/DuplicateChooser/selected", "mode")
     tunables.TunableRegistry.update()
+    assert chooser.get_selected_name() == "mode"
     assert chooser.get_selected() == 2
 
     chooser.clear()
     assert backend.get_value("/DuplicateChooser/default") == ""
     assert backend.get_value("/DuplicateChooser/options") == []
+    assert chooser.get_selected_name() is None
     assert chooser.get_selected() is None
 
     chooser.add("mode", 22)
+    assert chooser.get_selected_name() == "mode"
     assert chooser.get_selected() == 22
     tunables.remove("DuplicateChooser")
 
@@ -2641,17 +2676,21 @@ def test_selectable_remove_option(
     chooser.remove("one")
     assert backend.get_value("/RemoveChooser/default") == ""
     assert backend.get_value("/RemoveChooser/options") == ["two", "three"]
+    assert chooser.get_selected_name() == "two"
     assert chooser.get_selected() == 2
 
     chooser.remove("two")
     assert backend.get_value("/RemoveChooser/options") == ["three"]
+    assert chooser.get_selected_name() is None
     assert chooser.get_selected() is None
 
     chooser.add("two", 22)
     assert backend.get_value("/RemoveChooser/options") == ["three", "two"]
+    assert chooser.get_selected_name() == "two"
     assert chooser.get_selected() == 22
 
     chooser.remove("missing")
     assert backend.get_value("/RemoveChooser/options") == ["three", "two"]
+    assert chooser.get_selected_name() == "two"
     assert chooser.get_selected() == 22
     tunables.remove("RemoveChooser")

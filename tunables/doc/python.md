@@ -180,11 +180,11 @@ class UpdatingComplex(tunables.ComplexTunable):
 chooser = tunables.Selectable[int]()
 chooser.add("one", 1)
 chooser.add_default("two", 2)
-chooser.on_change(lambda value: print(value))
+chooser.on_change(lambda key, value: print(key + str(value)))
 tunables.publish("auto", chooser)
 ```
 
-`get_selected()` returns the selected value, falling back to the default, or `None` if neither name maps to a current option. Removing an option clears the default only if that option was the default; it does not change the selected option name.
+`get_selected()` returns the selected value, falling back to the default, or `None` if neither name maps to a current option. `get_selected_name()` does the same except it returns the selected value's name instead. Removing an option clears the default only if that option was the default; it does not change the selected option name.
 
 ## Thread Safety and Secondary Threads
 
