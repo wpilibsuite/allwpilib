@@ -45,8 +45,8 @@ class WPILIB_DLLEXPORT AprilTagClusterPoseEstimator
    * camera. This returns one or two possible poses, along with the
    * reprojection error of each.
    *
-   * Detections whose IDs are not in tagPoses are ignored. If only one tag is
-   * used, IPPE is used to solve for the pose; otherwise, SQPnP is used.
+   * Detections whose IDs are not in tagPoses are ignored. The pose is solved
+   * with SQPnP.
    *
    * @param detections Tag detections
    * @param tagPoses Map of tag IDs to tag poses
@@ -63,8 +63,8 @@ class WPILIB_DLLEXPORT AprilTagClusterPoseEstimator
    * camera. This returns one or two possible poses, along with the
    * reprojection error of each.
    *
-   * Tags whose IDs are not in tagPoses are ignored. If only one tag is used,
-   * IPPE is used to solve for the pose; otherwise, SQPnP is used.
+   * Tags whose IDs are not in tagPoses are ignored. The pose is solved with
+   * SQPnP.
    *
    * @param ids Tag IDs
    * @param corners Corner point arrays for each tag (X and Y for each corner in

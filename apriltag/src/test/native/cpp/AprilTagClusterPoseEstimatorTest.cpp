@@ -132,8 +132,8 @@ TEST_CASE("AprilTagClusterPoseEstimatorTest SingleTagFarFromOrigin",
 
 TEST_CASE("AprilTagClusterPoseEstimatorTest NonFiniteSolveReturnsFailed",
           "[apriltag][cluster]") {
-  // NaN image corners make OpenCV's IPPE return NaN solutions rather than
-  // throwing, which must be reported as a failed estimate.
+  // NaN image corners can't be solved, which must be reported as a failed
+  // estimate.
   std::map<int, wpi::math::Pose3d> tagPoses{
       {1, wpi::math::Pose3d{0_m, 0_m, 0_m,
                             wpi::math::Rotation3d{0_deg, 90_deg, 0_deg}}}};

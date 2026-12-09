@@ -112,13 +112,15 @@ AprilTagPoseEstimate AprilTagClusterPoseEstimator::Estimate(
   std::vector<cv::Mat> tvecs;
   cv::Mat reprojectionError;
 
-  cv::SolvePnPMethod method =
-      objectPoints.size() == 4 ? cv::SOLVEPNP_IPPE : cv::SOLVEPNP_SQPNP;
+  // SQPnP is used even when only one tag is visible: IPPE can return a wrong
+  // pose when the camera looks exactly straight at a tag, and which wrong pose
+  // depends on the platform.
   int solutions;
   try {
-    solutions = cv::solvePnPGeneric(
-        objectPoints, imagePoints, cameraMatrix, cv::noArray(), rvecs, tvecs,
-        false, method, cv::noArray(), cv::noArray(), reprojectionError);
+    solutions = cv::solvePnPGeneric(objectPoints, imagePoints, cameraMatrix,
+                                    cv::noArray(), rvecs, tvecs, false,
+                                    cv::SOLVEPNP_SQPNP, cv::noArray(),
+                                    cv::noArray(), reprojectionError);
   } catch (const cv::Exception&) {
     // OpenCV rejects degenerate inputs (e.g., coincident image points) by
     // throwing; report those like any other failed solve.
@@ -135,9 +137,8 @@ AprilTagPoseEstimate AprilTagClusterPoseEstimator::Estimate(
     errors.assign(errors64.begin<double>(), errors64.end<double>());
   }
 
-  // Degenerate inputs (e.g., a camera looking exactly straight at a single
-  // tag) can make OpenCV return NaN solutions instead of failing, so drop any
-  // candidate whose pose or error isn't finite.
+  // Guard against OpenCV returning a non-finite solution instead of failing:
+  // drop any candidate whose pose or error isn't finite.
   struct Candidate {
     wpi::math::Transform3d pose;
     double error;
