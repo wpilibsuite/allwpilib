@@ -7,18 +7,14 @@ package org.wpilib.vision.apriltag;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
-import java.io.IOException;
+import java.util.Arrays;
 import java.util.Map;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.opencv.core.Core;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Transform3d;
 import org.wpilib.math.geometry.Translation3d;
-import org.wpilib.util.runtime.RuntimeLoader;
 
 class AprilTagClusterPoseEstimatorTest {
   private static final AprilTagPoseEstimator.Config kConfig =
@@ -27,20 +23,6 @@ class AprilTagClusterPoseEstimatorTest {
   // Transform from the camera to the tag poses' coordinate frame
   private static final Transform3d kCameraToOrigin =
       new Transform3d(new Translation3d(0.1, -0.05, 3), new Rotation3d(0.1, -0.2, 0.05));
-
-  @BeforeAll
-  static void beforeAll() {
-    try {
-      RuntimeLoader.loadLibrary(Core.NATIVE_LIBRARY_NAME);
-    } catch (IOException e) {
-      try {
-        // Try adding a debug postfix
-        RuntimeLoader.loadLibrary(Core.NATIVE_LIBRARY_NAME + "d");
-      } catch (IOException ex) {
-        fail(ex);
-      }
-    }
-  }
 
   private static double[] projectCorners(Pose3d tagPose) {
     double h = kConfig.tagSize / 2;
@@ -104,6 +86,23 @@ class AprilTagClusterPoseEstimatorTest {
   void noKnownTags() {
     var estimator = new AprilTagClusterPoseEstimator(kConfig);
     var estimate = estimator.estimate(new int[] {1}, new double[][] {new double[8]}, Map.of());
+
+    assertTrue(Double.isInfinite(estimate.error1));
+    assertTrue(Double.isInfinite(estimate.error2));
+  }
+
+  @Test
+  void degenerateSolveReturnsFailedEstimate() {
+    // Coincident image corners make OpenCV's SQPnP reject the input
+    var tagPoses =
+        Map.of(
+            1, new Pose3d(0, 0, 0, new Rotation3d(0, Math.PI / 2, 0)),
+            2, new Pose3d(0.5, 0, 0, new Rotation3d(0, Math.PI / 2, 0)));
+    double[] point = new double[8];
+    Arrays.fill(point, 100);
+
+    var estimator = new AprilTagClusterPoseEstimator(kConfig);
+    var estimate = estimator.estimate(new int[] {1, 2}, new double[][] {point, point}, tagPoses);
 
     assertTrue(Double.isInfinite(estimate.error1));
     assertTrue(Double.isInfinite(estimate.error2));
