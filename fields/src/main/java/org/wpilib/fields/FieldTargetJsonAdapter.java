@@ -10,7 +10,7 @@ import io.avaje.json.JsonReader;
 import io.avaje.json.JsonWriter;
 import io.avaje.jsonb.CustomAdapter;
 import io.avaje.jsonb.Jsonb;
-import io.avaje.jsonb.Types;
+import java.util.ArrayList;
 import java.util.List;
 import org.wpilib.math.geometry.Pose3d;
 
@@ -27,7 +27,6 @@ import org.wpilib.math.geometry.Pose3d;
 @CustomAdapter
 public final class FieldTargetJsonAdapter implements JsonAdapter<FieldTarget> {
   private final JsonAdapter<Pose3d> m_poseAdapter;
-  private final JsonAdapter<List<FieldTag>> m_clusterTagsAdapter;
   private final JsonAdapter<FieldTag> m_tagAdapter;
   private final JsonAdapter<FieldCluster> m_clusterAdapter;
 
@@ -38,7 +37,6 @@ public final class FieldTargetJsonAdapter implements JsonAdapter<FieldTarget> {
    */
   public FieldTargetJsonAdapter(Jsonb jsonb) {
     m_poseAdapter = jsonb.adapter(Pose3d.class);
-    m_clusterTagsAdapter = jsonb.adapter(Types.listOf(FieldTag.class));
     m_tagAdapter = jsonb.adapter(FieldTag.class);
     m_clusterAdapter = jsonb.adapter(FieldCluster.class);
   }
@@ -65,7 +63,7 @@ public final class FieldTargetJsonAdapter implements JsonAdapter<FieldTarget> {
       switch (fieldName) {
         case "ID" -> id = reader.readInt();
         case "pose" -> pose = m_poseAdapter.fromJson(reader);
-        case "tags" -> tags = m_clusterTagsAdapter.fromJson(reader);
+        case "tags" -> tags = readClusterTags(reader);
         default -> {
           reader.unmappedField(fieldName);
           reader.skipValue();
@@ -90,5 +88,42 @@ public final class FieldTargetJsonAdapter implements JsonAdapter<FieldTarget> {
               + reader.location());
     }
     return new FieldTag(id, pose);
+  }
+
+  // Decodes cluster members field by field rather than with the generated FieldTag adapter, which
+  // would silently skip a nested "tags" key and default a missing "ID" to 0.
+  private List<FieldTag> readClusterTags(JsonReader reader) {
+    List<FieldTag> tags = new ArrayList<>();
+    reader.beginArray();
+    while (reader.hasNextElement()) {
+      Integer id = null;
+      Pose3d pose = null;
+
+      reader.beginObject();
+      while (reader.hasNextField()) {
+        String fieldName = reader.nextField();
+        switch (fieldName) {
+          case "ID" -> id = reader.readInt();
+          case "pose" -> pose = m_poseAdapter.fromJson(reader);
+          case "tags" ->
+              throw new JsonDataException("clusters cannot be nested at " + reader.location());
+          default -> {
+            reader.unmappedField(fieldName);
+            reader.skipValue();
+          }
+        }
+      }
+      reader.endObject();
+
+      if (id == null) {
+        throw new JsonDataException("cluster tag needs \"ID\" at " + reader.location());
+      }
+      if (pose == null) {
+        throw new JsonDataException("cluster tag is missing \"pose\" at " + reader.location());
+      }
+      tags.add(new FieldTag(id, pose));
+    }
+    reader.endArray();
+    return tags;
   }
 }

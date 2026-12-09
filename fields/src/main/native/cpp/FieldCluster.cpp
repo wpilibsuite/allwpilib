@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <map>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -35,6 +36,12 @@ void wpi::fields::from_json(const wpi::util::json& json,
   cluster.pose = json.at("pose").get<wpi::math::Pose3d>();
   std::vector<FieldTag> tags;
   for (auto&& jtag : json.at("tags").get_array()) {
+    if (jtag.contains("tags")) {
+      throw std::invalid_argument("clusters cannot be nested");
+    }
+    if (!jtag.contains("ID")) {
+      throw std::invalid_argument("cluster tag needs \"ID\"");
+    }
     tags.emplace_back(jtag.get<FieldTag>());
   }
   cluster.tags = std::move(tags);
