@@ -82,6 +82,12 @@ def test_mismatched_lengths():
         estimator.estimate([1, 2], [[0] * 8], {})
 
 
+def test_none_detection():
+    estimator = robotpy_apriltag.AprilTagClusterPoseEstimator(CONFIG)
+    with pytest.raises(ValueError):
+        estimator.estimate([None], {})
+
+
 def test_is_pose_estimator():
     estimator = robotpy_apriltag.AprilTagClusterPoseEstimator(CONFIG)
     assert isinstance(estimator, robotpy_apriltag.AprilTagPoseEstimator)

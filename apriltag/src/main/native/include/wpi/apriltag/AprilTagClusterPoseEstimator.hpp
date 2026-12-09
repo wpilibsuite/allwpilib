@@ -52,6 +52,7 @@ class WPILIB_DLLEXPORT AprilTagClusterPoseEstimator
    * @param tagPoses Map of tag IDs to tag poses
    * @return Initial and (possibly) second pose estimates, or an estimate with
    *     infinite error if no detections have a known pose or the solve fails
+   * @throws std::invalid_argument if detections contains a null pointer
    */
   AprilTagPoseEstimate Estimate(
       std::span<const AprilTagDetection* const> detections,
