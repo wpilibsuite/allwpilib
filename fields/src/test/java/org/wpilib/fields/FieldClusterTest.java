@@ -6,8 +6,10 @@ package org.wpilib.fields;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.avaje.json.JsonDataException;
 import io.avaje.jsonb.Jsonb;
 import java.util.List;
 import java.util.Map;
@@ -86,6 +88,41 @@ class FieldClusterTest {
     assertEquals(
         List.of(new FieldTag(4, new Pose3d(1, 0.5, 0, Rotation3d.ZERO))), cluster.getTags());
     assertEquals(new Pose3d(1, 0.5, 0, Rotation3d.ZERO), field.getTagPose(4).orElseThrow());
+  }
+
+  private static final String POSE_JSON =
+      """
+      {"translation":{"x":0.0,"y":0.0,"z":0.0},
+       "rotation":{"quaternion":{"W":1.0,"X":0.0,"Y":0.0,"Z":0.0}}}""";
+
+  private static String fieldWithClusterMembers(String members) {
+    return """
+        {"name":"Bad","season":"2027","game":"Test","program":"frc",
+         "field-dimensions":{"length":16.0,"width":8.0},
+         "field-tags":[{"pose":%s,"tags":[%s]}]}
+        """
+        .formatted(POSE_JSON, members);
+  }
+
+  @Test
+  void nestedClustersAreRejected() {
+    var type = Jsonb.instance().type(Field.class);
+    String nested =
+        fieldWithClusterMembers(
+            "{\"pose\":%s,\"tags\":[{\"ID\":5,\"pose\":%s}]}".formatted(POSE_JSON, POSE_JSON));
+    String ambiguous =
+        fieldWithClusterMembers("{\"ID\":5,\"tags\":[],\"pose\":%s}".formatted(POSE_JSON));
+
+    assertThrows(JsonDataException.class, () -> type.fromJson(nested));
+    assertThrows(JsonDataException.class, () -> type.fromJson(ambiguous));
+  }
+
+  @Test
+  void clusterMemberWithoutIdIsRejected() {
+    var type = Jsonb.instance().type(Field.class);
+    String json = fieldWithClusterMembers("{\"pose\":%s}".formatted(POSE_JSON));
+
+    assertThrows(JsonDataException.class, () -> type.fromJson(json));
   }
 
   @Test

@@ -108,6 +108,44 @@ TEST_CASE("FieldClusterTest RejectsAmbiguousEntries", "[field-cluster][json]") {
                   std::invalid_argument);
 }
 
+TEST_CASE("FieldClusterTest RejectsInvalidClusterMembers",
+          "[field-cluster][json]") {
+  // Nested cluster
+  CHECK_THROWS_AS(Parse(R"({
+    "name": "Bad", "season": "2027", "game": "Test", "program": "frc",
+    "field-dimensions": {"length": 16.0, "width": 8.0},
+    "field-tags": [{"pose": {"translation": {"x": 0.0, "y": 0.0, "z": 0.0},
+                             "rotation": {"quaternion": {"W": 1.0, "X": 0.0, "Y": 0.0, "Z": 0.0}}},
+                    "tags": [{"pose": {"translation": {"x": 0.0, "y": 0.0, "z": 0.0},
+                                       "rotation": {"quaternion": {"W": 1.0, "X": 0.0, "Y": 0.0, "Z": 0.0}}},
+                              "tags": [{"ID": 5,
+                                        "pose": {"translation": {"x": 0.0, "y": 0.0, "z": 0.0},
+                                                 "rotation": {"quaternion": {"W": 1.0, "X": 0.0, "Y": 0.0, "Z": 0.0}}}}]}]}]
+  })"),
+                  std::invalid_argument);
+  // Member with both "ID" and "tags"
+  CHECK_THROWS_AS(Parse(R"({
+    "name": "Bad", "season": "2027", "game": "Test", "program": "frc",
+    "field-dimensions": {"length": 16.0, "width": 8.0},
+    "field-tags": [{"pose": {"translation": {"x": 0.0, "y": 0.0, "z": 0.0},
+                             "rotation": {"quaternion": {"W": 1.0, "X": 0.0, "Y": 0.0, "Z": 0.0}}},
+                    "tags": [{"ID": 5, "tags": [],
+                              "pose": {"translation": {"x": 0.0, "y": 0.0, "z": 0.0},
+                                       "rotation": {"quaternion": {"W": 1.0, "X": 0.0, "Y": 0.0, "Z": 0.0}}}}]}]
+  })"),
+                  std::invalid_argument);
+  // Member without "ID"
+  CHECK_THROWS_AS(Parse(R"({
+    "name": "Bad", "season": "2027", "game": "Test", "program": "frc",
+    "field-dimensions": {"length": 16.0, "width": 8.0},
+    "field-tags": [{"pose": {"translation": {"x": 0.0, "y": 0.0, "z": 0.0},
+                             "rotation": {"quaternion": {"W": 1.0, "X": 0.0, "Y": 0.0, "Z": 0.0}}},
+                    "tags": [{"pose": {"translation": {"x": 0.0, "y": 0.0, "z": 0.0},
+                                       "rotation": {"quaternion": {"W": 1.0, "X": 0.0, "Y": 0.0, "Z": 0.0}}}}]}]
+  })"),
+                  std::invalid_argument);
+}
+
 TEST_CASE("FieldClusterTest DeserializeWithoutClusters",
           "[field-cluster][json]") {
   auto field = Parse(R"({
