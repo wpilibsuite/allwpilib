@@ -12,7 +12,7 @@ class BooleanSource;
 class DoubleSource;
 class IntegerSource;
 
-class RoboRioRailModel : public Model {
+class SystemcoreRailModel : public Model {
  public:
   virtual DoubleSource* GetVoltageData() = 0;
   virtual DoubleSource* GetCurrentData() = 0;
@@ -25,9 +25,9 @@ class RoboRioRailModel : public Model {
   virtual void SetFaults(int val) = 0;
 };
 
-class RoboRioModel : public Model {
+class SystemcoreModel : public Model {
  public:
-  virtual RoboRioRailModel* GetUser3V3Rail() = 0;
+  virtual SystemcoreRailModel* GetUser3V3Rail() = 0;
 
   virtual DoubleSource* GetVInVoltageData() = 0;
   virtual DoubleSource* GetBrownoutVoltage() = 0;
@@ -38,6 +38,6 @@ class RoboRioModel : public Model {
   virtual void SetBrownoutRecoveryVoltage(double val) = 0;
 };
 
-void DisplayRoboRio(RoboRioModel* model);
+void DisplaySystemcore(SystemcoreModel* model);
 
 }  // namespace wpi::glass

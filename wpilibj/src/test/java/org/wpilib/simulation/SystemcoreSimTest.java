@@ -16,45 +16,46 @@ import org.wpilib.simulation.testutils.DoubleCallback;
 import org.wpilib.simulation.testutils.IntCallback;
 import org.wpilib.system.RobotController;
 
-class RoboRioSimTest {
+class SystemcoreSimTest {
   @Test
   void testSetVin() {
-    RoboRioSim.resetData();
+    SystemcoreSim.resetData();
 
     DoubleCallback voltageCallback = new DoubleCallback();
-    try (CallbackStore voltageCb = RoboRioSim.registerVInVoltageCallback(voltageCallback, false)) {
+    try (CallbackStore voltageCb =
+        SystemcoreSim.registerVInVoltageCallback(voltageCallback, false)) {
       final double TEST_VOLTAGE = 1.91;
 
-      RoboRioSim.setVInVoltage(TEST_VOLTAGE);
+      SystemcoreSim.setVInVoltage(TEST_VOLTAGE);
       assertTrue(voltageCallback.wasTriggered());
       assertEquals(TEST_VOLTAGE, voltageCallback.getSetValue());
-      assertEquals(TEST_VOLTAGE, RoboRioSim.getVInVoltage());
+      assertEquals(TEST_VOLTAGE, SystemcoreSim.getVInVoltage());
       assertEquals(TEST_VOLTAGE, RobotController.getInputVoltage());
     }
   }
 
   @Test
   void testSetBrownout() {
-    RoboRioSim.resetData();
+    SystemcoreSim.resetData();
 
     DoubleCallback brownoutVoltageCallback = new DoubleCallback();
     DoubleCallback recoveryVoltageCallback = new DoubleCallback();
     double[] recoveryVoltageDuringBrownoutCallback = {0.0};
     double[] brownoutVoltageDuringRecoveryCallback = {0.0};
     try (CallbackStore brownoutVoltageCb =
-            RoboRioSim.registerBrownoutVoltageCallback(brownoutVoltageCallback, false);
+            SystemcoreSim.registerBrownoutVoltageCallback(brownoutVoltageCallback, false);
         CallbackStore recoveryVoltageCb =
-            RoboRioSim.registerBrownoutRecoveryVoltageCallback(recoveryVoltageCallback, false);
+            SystemcoreSim.registerBrownoutRecoveryVoltageCallback(recoveryVoltageCallback, false);
         CallbackStore brownoutConsistencyCb =
-            RoboRioSim.registerBrownoutVoltageCallback(
+            SystemcoreSim.registerBrownoutVoltageCallback(
                 (name, value) ->
                     recoveryVoltageDuringBrownoutCallback[0] =
-                        RoboRioSim.getBrownoutRecoveryVoltage(),
+                        SystemcoreSim.getBrownoutRecoveryVoltage(),
                 false);
         CallbackStore recoveryConsistencyCb =
-            RoboRioSim.registerBrownoutRecoveryVoltageCallback(
+            SystemcoreSim.registerBrownoutRecoveryVoltageCallback(
                 (name, value) ->
-                    brownoutVoltageDuringRecoveryCallback[0] = RoboRioSim.getBrownoutVoltage(),
+                    brownoutVoltageDuringRecoveryCallback[0] = SystemcoreSim.getBrownoutVoltage(),
                 false)) {
       final double REQUESTED_BROWNOUT_VOLTAGE = 7.5004;
       final double REQUESTED_RECOVERY_VOLTAGE = 8.0003;
@@ -68,8 +69,8 @@ class RoboRioSimTest {
       assertEquals(EXPECTED_RECOVERY_VOLTAGE, recoveryVoltageCallback.getSetValue());
       assertEquals(EXPECTED_RECOVERY_VOLTAGE, recoveryVoltageDuringBrownoutCallback[0]);
       assertEquals(EXPECTED_BROWNOUT_VOLTAGE, brownoutVoltageDuringRecoveryCallback[0]);
-      assertEquals(EXPECTED_BROWNOUT_VOLTAGE, RoboRioSim.getBrownoutVoltage());
-      assertEquals(EXPECTED_RECOVERY_VOLTAGE, RoboRioSim.getBrownoutRecoveryVoltage());
+      assertEquals(EXPECTED_BROWNOUT_VOLTAGE, SystemcoreSim.getBrownoutVoltage());
+      assertEquals(EXPECTED_RECOVERY_VOLTAGE, SystemcoreSim.getBrownoutRecoveryVoltage());
     }
   }
 
@@ -80,109 +81,111 @@ class RoboRioSimTest {
     double[][] invalidPairs = {{4.99, 7.0}, {6.5, 8.51}, {6.5, 6.99}};
 
     for (double[] pair : invalidPairs) {
-      RoboRioSim.resetData();
+      SystemcoreSim.resetData();
 
       assertThrows(
           UncleanStatusException.class,
           () -> RobotController.setBrownoutVoltages(pair[0], pair[1]));
-      assertEquals(DEFAULT_BROWNOUT_VOLTAGE, RoboRioSim.getBrownoutVoltage());
-      assertEquals(DEFAULT_RECOVERY_VOLTAGE, RoboRioSim.getBrownoutRecoveryVoltage());
+      assertEquals(DEFAULT_BROWNOUT_VOLTAGE, SystemcoreSim.getBrownoutVoltage());
+      assertEquals(DEFAULT_RECOVERY_VOLTAGE, SystemcoreSim.getBrownoutRecoveryVoltage());
     }
   }
 
   @Test
   void test3V3() {
-    RoboRioSim.resetData();
+    SystemcoreSim.resetData();
 
     DoubleCallback voltageCallback = new DoubleCallback();
     DoubleCallback currentCallback = new DoubleCallback();
     BooleanCallback activeCallback = new BooleanCallback();
     IntCallback faultCallback = new IntCallback();
     try (CallbackStore voltageCb =
-            RoboRioSim.registerUserVoltage3V3Callback(voltageCallback, false);
+            SystemcoreSim.registerUserVoltage3V3Callback(voltageCallback, false);
         CallbackStore currentCb =
-            RoboRioSim.registerUserCurrent3V3Callback(currentCallback, false);
-        CallbackStore activeCb = RoboRioSim.registerUserActive3V3Callback(activeCallback, false);
-        CallbackStore faultsCb = RoboRioSim.registerUserFaults3V3Callback(faultCallback, false)) {
+            SystemcoreSim.registerUserCurrent3V3Callback(currentCallback, false);
+        CallbackStore activeCb =
+            SystemcoreSim.registerUserActive3V3Callback(activeCallback, false);
+        CallbackStore faultsCb =
+            SystemcoreSim.registerUserFaults3V3Callback(faultCallback, false)) {
       final double TEST_VOLTAGE = 22.9;
       final double TEST_CURRENT = 174;
       final int TEST_FAULTS = 229;
 
-      RoboRioSim.setUserVoltage3V3(TEST_VOLTAGE);
+      SystemcoreSim.setUserVoltage3V3(TEST_VOLTAGE);
       assertTrue(voltageCallback.wasTriggered());
       assertEquals(TEST_VOLTAGE, voltageCallback.getSetValue());
-      assertEquals(TEST_VOLTAGE, RoboRioSim.getUserVoltage3V3());
+      assertEquals(TEST_VOLTAGE, SystemcoreSim.getUserVoltage3V3());
       assertEquals(TEST_VOLTAGE, RobotController.getVoltage3V3());
 
-      RoboRioSim.setUserCurrent3V3(TEST_CURRENT);
+      SystemcoreSim.setUserCurrent3V3(TEST_CURRENT);
       assertTrue(currentCallback.wasTriggered());
       assertEquals(TEST_CURRENT, currentCallback.getSetValue());
-      assertEquals(TEST_CURRENT, RoboRioSim.getUserCurrent3V3());
+      assertEquals(TEST_CURRENT, SystemcoreSim.getUserCurrent3V3());
       assertEquals(TEST_CURRENT, RobotController.getCurrent3V3());
 
-      RoboRioSim.setUserActive3V3(false);
+      SystemcoreSim.setUserActive3V3(false);
       assertTrue(activeCallback.wasTriggered());
       assertFalse(activeCallback.getSetValue());
-      assertFalse(RoboRioSim.getUserActive3V3());
+      assertFalse(SystemcoreSim.getUserActive3V3());
       assertFalse(RobotController.getEnabled3V3());
 
-      RoboRioSim.setUserFaults3V3(TEST_FAULTS);
+      SystemcoreSim.setUserFaults3V3(TEST_FAULTS);
       assertTrue(faultCallback.wasTriggered());
       assertEquals(TEST_FAULTS, faultCallback.getSetValue());
-      assertEquals(TEST_FAULTS, RoboRioSim.getUserFaults3V3());
+      assertEquals(TEST_FAULTS, SystemcoreSim.getUserFaults3V3());
       assertEquals(TEST_FAULTS, RobotController.getFaultCount3V3());
     }
   }
 
   @Test
   void testCPUTemp() {
-    RoboRioSim.resetData();
+    SystemcoreSim.resetData();
 
     DoubleCallback callback = new DoubleCallback();
 
-    try (CallbackStore cb = RoboRioSim.registerCPUTempCallback(callback, false)) {
+    try (CallbackStore cb = SystemcoreSim.registerCPUTempCallback(callback, false)) {
       final double CPU_TEMP = 100.0;
 
-      RoboRioSim.setCPUTemp(CPU_TEMP);
+      SystemcoreSim.setCPUTemp(CPU_TEMP);
       assertTrue(callback.wasTriggered());
       assertEquals(CPU_TEMP, callback.getSetValue());
-      assertEquals(CPU_TEMP, RoboRioSim.getCPUTemp());
+      assertEquals(CPU_TEMP, SystemcoreSim.getCPUTemp());
       assertEquals(CPU_TEMP, RobotController.getCPUTemp());
     }
   }
 
   @Test
   void testTeamNumber() {
-    RoboRioSim.resetData();
+    SystemcoreSim.resetData();
 
     IntCallback callback = new IntCallback();
 
-    try (CallbackStore cb = RoboRioSim.registerTeamNumberCallback(callback, false)) {
+    try (CallbackStore cb = SystemcoreSim.registerTeamNumberCallback(callback, false)) {
       final int TEAM_NUMBER = 9999;
 
-      RoboRioSim.setTeamNumber(TEAM_NUMBER);
+      SystemcoreSim.setTeamNumber(TEAM_NUMBER);
       assertTrue(callback.wasTriggered());
       assertEquals(TEAM_NUMBER, callback.getSetValue());
-      assertEquals(TEAM_NUMBER, RoboRioSim.getTeamNumber());
+      assertEquals(TEAM_NUMBER, SystemcoreSim.getTeamNumber());
       assertEquals(TEAM_NUMBER, RobotController.getTeamNumber());
     }
   }
 
   @Test
   void testSerialNumber() {
-    RoboRioSim.resetData();
+    SystemcoreSim.resetData();
 
     final String SERIAL_NUMBER = "Hello";
 
-    RoboRioSim.setSerialNumber(SERIAL_NUMBER);
-    assertEquals(SERIAL_NUMBER, RoboRioSim.getSerialNumber());
+    SystemcoreSim.setSerialNumber(SERIAL_NUMBER);
+    assertEquals(SERIAL_NUMBER, SystemcoreSim.getSerialNumber());
     assertEquals(SERIAL_NUMBER, RobotController.getSerialNumber());
 
     // Make sure it truncates at 16 characters properly
     final String SERIAL_NUMBER_OVERFLOW = "SerialNumberIsTooLong";
     final String SERIAL_NUMBER_TRUNCATED = SERIAL_NUMBER_OVERFLOW.substring(0, 16);
-    RoboRioSim.setSerialNumber(SERIAL_NUMBER_OVERFLOW);
-    assertEquals(SERIAL_NUMBER_TRUNCATED, RoboRioSim.getSerialNumber());
+    SystemcoreSim.setSerialNumber(SERIAL_NUMBER_OVERFLOW);
+    assertEquals(SERIAL_NUMBER_TRUNCATED, SystemcoreSim.getSerialNumber());
     assertEquals(SERIAL_NUMBER_TRUNCATED, RobotController.getSerialNumber());
   }
 }

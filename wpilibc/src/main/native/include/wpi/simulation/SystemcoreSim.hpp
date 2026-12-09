@@ -16,9 +16,9 @@
 namespace wpi::sim {
 
 /**
- * A utility class to control a simulated RoboRIO.
+ * A utility class to control a simulated Systemcore.
  */
-class RoboRioSim {
+class SystemcoreSim {
  public:
   /**
    * Register a callback to be run whenever the Vin voltage changes.

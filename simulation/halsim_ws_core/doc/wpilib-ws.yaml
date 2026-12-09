@@ -52,7 +52,7 @@ components:
             - $ref: "#/components/schemas/pcmData"
             - $ref: "#/components/schemas/pwmData"
             - $ref: "#/components/schemas/solenoidData"
-            - $ref: "#/components/schemas/roborioData"
+            - $ref: "#/components/schemas/systemcoreData"
             - $ref: "#/components/schemas/canmotorData"
             - $ref: "#/components/schemas/canencoderData"
             - $ref: "#/components/schemas/cangyroData"
@@ -475,7 +475,7 @@ components:
               type: boolean
               description: "The state of the solenoid"
 
-    roborioData:
+    systemcoreData:
       type: object
       required:
       - type
@@ -484,13 +484,13 @@ components:
         type:
           type: string
           description: Device Type (e.g. DIO/AI/PWM/Encoder etc)
-          const: RoboRIO
+          const: Systemcore
         device:
           type: string
           description: Should be left blank
         data:
           type: object
-          description: "RoboRIO Data (type: RoboRIO)"
+          description: "Systemcore Data (type: Systemcore)"
           properties:
             ">vin_voltage":
               type: number

@@ -6,7 +6,7 @@
 
 namespace halsimgui {
 
-class RoboRioSimGui {
+class SystemcoreSimGui {
  public:
   static void Initialize();
 };

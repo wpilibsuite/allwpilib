@@ -85,7 +85,7 @@ class Arm:
         # Finally, we set our simulated encoder's readings and simulated battery voltage
         self.encoder_sim.set_distance(self.arm_sim.get_angle())
         # SimBattery estimates loaded battery voltages
-        wpilib.simulation.RoboRioSim.set_vin_voltage(
+        wpilib.simulation.SystemcoreSim.set_vin_voltage(
             wpilib.simulation.BatterySim.calculate([self.arm_sim.get_supply_current()])
         )
 
