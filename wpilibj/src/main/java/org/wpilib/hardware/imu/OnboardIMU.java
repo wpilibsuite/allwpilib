@@ -8,6 +8,7 @@ import org.wpilib.hardware.hal.IMUJNI;
 import org.wpilib.math.geometry.Quaternion;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.util.UsageReporting;
 
 /** Systemcore onboard IMU. */
 public class OnboardIMU {
@@ -28,6 +29,8 @@ public class OnboardIMU {
    */
   public OnboardIMU(MountOrientation mountOrientation) {
     m_mountOrientation = mountOrientation;
+
+    UsageReporting.reportUsage("OnboardIMU", "");
   }
 
   /**

@@ -52,7 +52,7 @@ class SwerveDriveOdometry3d
       const Pose3d& initialPose = Pose3d{})
       : SwerveDriveOdometry3d::Odometry3d(kinematics, gyroAngle,
                                           modulePositions, initialPose) {
-    wpi::util::ReportUsage("SwerveDriveOdometry3d", "");
+    wpi::util::ReportUsage("Odometry", "SwerveDriveOdometry3d");
   }
 };
 

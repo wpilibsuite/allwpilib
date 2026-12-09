@@ -18,6 +18,7 @@ import org.wpilib.math.linalg.VecBuilder;
 import org.wpilib.math.numbers.N1;
 import org.wpilib.math.numbers.N3;
 import org.wpilib.math.util.MathSharedStore;
+import org.wpilib.util.UsageReporting;
 
 /**
  * This class wraps {@link TwoDeadWheelOdometry Double Follower Wheel Odometry} to fuse
@@ -129,6 +130,8 @@ public class TwoDeadWheelPoseEstimator {
       m_q[i] = stateStdDevs.get(i, 0) * stateStdDevs.get(i, 0);
     }
     setVisionMeasurementStdDevs(visionMeasurementStdDevs);
+
+    UsageReporting.reportUsage("PoseEstimator", "TwoDeadWheelPoseEstimator");
   }
 
   /**

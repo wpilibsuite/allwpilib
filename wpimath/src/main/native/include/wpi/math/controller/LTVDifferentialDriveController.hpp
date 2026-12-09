@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <limits>
+#include <string>
 
 #include <Eigen/Core>
 
@@ -18,6 +19,7 @@
 #include "wpi/units/time.hpp"
 #include "wpi/units/velocity.hpp"
 #include "wpi/util/SymbolExports.hpp"
+#include "wpi/util/UsageReporting.hpp"
 #include "wpi/util/array.hpp"
 
 namespace wpi::math {
@@ -62,7 +64,11 @@ class WPILIB_DLLEXPORT LTVDifferentialDriveController {
         m_B{plant.B()},
         m_Q{wpi::math::CostMatrix(Qelems)},
         m_R{wpi::math::CostMatrix(Relems)},
-        m_dt{dt} {}
+        m_dt{dt} {
+    ++instances;
+    wpi::util::ReportUsage("LTVDifferentialDriveController",
+                           std::to_string(instances));
+  }
 
   /**
    * Move constructor.
@@ -147,6 +153,8 @@ class WPILIB_DLLEXPORT LTVDifferentialDriveController {
   }
 
  private:
+  inline static int instances = 0;
+
   wpi::units::meter_t m_trackwidth;
 
   // Continuous velocity dynamics
