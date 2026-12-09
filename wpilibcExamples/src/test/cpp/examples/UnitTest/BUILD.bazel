@@ -17,7 +17,6 @@ cc_test(
     ],
     defines = ["RUNNING_WPILIB_TESTS=1"],
     tags = [
-        "exclusive-if-local",
         "no-asan",
         "no-tsan",
         "no-ubsan",
