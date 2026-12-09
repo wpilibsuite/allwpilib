@@ -19,7 +19,6 @@ void InitializeSystemcoreData() {
 SystemcoreData* wpi::hal::SimSystemcoreData;
 void SystemcoreData::ResetData() {
   vInVoltage.Reset(12.0);
-  userVoltage3V3.Reset(3.3);
   userCurrent3V3.Reset(0.0);
   userActive3V3.Reset(true);
   userFaults3V3.Reset(0);
@@ -30,6 +29,10 @@ void SystemcoreData::ResetData() {
   for (auto& mode : canBusMode) {
     mode.Reset(HAL_CAN_BUS_MODE_CLASSIC);
   }
+  cpuUtilization.Reset(0.0);
+  ramAvailable.Reset(kDefaultRAMAvailable);
+  storageAvailable.Reset(kDefaultStorageAvailable);
+  brownoutCount.Reset(0);
   m_serialNumber = "";
   m_comments = "";
 }
@@ -77,7 +80,6 @@ void HALSIM_ResetSystemcoreData(void) {
                                        SimSystemcoreData, LOWERNAME)
 
 DEFINE_CAPI(double, VInVoltage, vInVoltage)
-DEFINE_CAPI(double, UserVoltage3V3, userVoltage3V3)
 DEFINE_CAPI(double, UserCurrent3V3, userCurrent3V3)
 DEFINE_CAPI(HAL_Bool, UserActive3V3, userActive3V3)
 DEFINE_CAPI(int32_t, UserFaults3V3, userFaults3V3)
@@ -85,6 +87,10 @@ DEFINE_CAPI(double, BrownoutVoltage, brownoutVoltage)
 DEFINE_CAPI(double, BrownoutRecoveryVoltage, brownoutRecoveryVoltage)
 DEFINE_CAPI(double, CPUTemp, cpuTemp)
 DEFINE_CAPI(int32_t, TeamNumber, teamNumber)
+DEFINE_CAPI(double, CPUUtilization, cpuUtilization)
+DEFINE_CAPI(int64_t, RAMAvailable, ramAvailable)
+DEFINE_CAPI(int64_t, StorageAvailable, storageAvailable)
+DEFINE_CAPI(int32_t, BrownoutCount, brownoutCount)
 
 int32_t HALSIM_RegisterSystemcoreCANBusModeCallback(int32_t busId,
                                                     HAL_NotifyCallback callback,
@@ -141,12 +147,15 @@ void HALSIM_RegisterSystemcoreAllCallbacks(HAL_NotifyCallback callback,
                                            void* param,
                                            HAL_Bool initialNotify) {
   REGISTER(vInVoltage);
-  REGISTER(userVoltage3V3);
   REGISTER(userCurrent3V3);
   REGISTER(userActive3V3);
   REGISTER(userFaults3V3);
   REGISTER(brownoutVoltage);
   REGISTER(brownoutRecoveryVoltage);
   REGISTER(cpuTemp);
+  REGISTER(cpuUtilization);
+  REGISTER(ramAvailable);
+  REGISTER(storageAvailable);
+  REGISTER(brownoutCount);
 }
 }  // extern "C"

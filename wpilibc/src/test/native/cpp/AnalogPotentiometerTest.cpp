@@ -76,30 +76,4 @@ TEST_CASE("AnalogPotentiometerTest InitializeWithChannelAndScale",
   CHECK(0.0 == pot.Get());
 }
 
-TEST_CASE("AnalogPotentiometerTest WithModifiedBatteryVoltage", "[wpilibc]") {
-  HAL_Initialize();
-  ResetAnalogPotentiometerTestData(1);
-
-  AnalogPotentiometer pot{1, 180.0, 90.0};
-  AnalogInputSim sim{1};
-
-  // Test at 3.3v
-  sim.SetVoltage(3.3);
-  CHECK(270 == pot.Get());
-
-  sim.SetVoltage(0.0);
-  CHECK(90 == pot.Get());
-
-  // Simulate a lower battery voltage
-  SystemcoreSim::SetUserVoltage3V3(wpi::units::volt_t{2.5});
-
-  sim.SetVoltage(2.5);
-  CHECK(270.0 == pot.Get());
-
-  sim.SetVoltage(2.0);
-  CHECK(234.0 == pot.Get());
-
-  sim.SetVoltage(0.0);
-  CHECK(90.0 == pot.Get());
-}
 }  // namespace wpi

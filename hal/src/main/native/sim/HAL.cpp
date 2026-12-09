@@ -187,8 +187,20 @@ int32_t HAL_GetCommsDisableCount(int32_t* status) {
   return 0;
 }
 
-HAL_Bool HAL_GetRSLState(int32_t* status) {
-  return false;
+int32_t HAL_GetBrownoutCount(int32_t* status) {
+  return SimSystemcoreData->brownoutCount;
+}
+
+double HAL_GetCPUUtilization(int32_t* status) {
+  return SimSystemcoreData->cpuUtilization;
+}
+
+int64_t HAL_GetRAMAvailable(int32_t* status) {
+  return SimSystemcoreData->ramAvailable;
+}
+
+int64_t HAL_GetStorageAvailable(int32_t* status) {
+  return SimSystemcoreData->storageAvailable;
 }
 
 HAL_Bool HAL_Initialize(void) {

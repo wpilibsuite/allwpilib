@@ -101,19 +101,43 @@ HAL_Bool HAL_GetBrownedOut(int32_t* status);
 int32_t HAL_GetCommsDisableCount(int32_t* status);
 
 /**
+ * Gets the number of times the system has entered a brownout.
+ *
+ * @param[out] status the error code, or 0 for success
+ * @return the number of brownouts
+ */
+int32_t HAL_GetBrownoutCount(int32_t* status);
+
+/**
+ * Gets the current CPU utilization.
+ *
+ * @param[out] status the error code, or 0 for success
+ * @return the CPU utilization as a percentage (0-100)
+ */
+double HAL_GetCPUUtilization(int32_t* status);
+
+/**
+ * Gets the amount of RAM currently available.
+ *
+ * @param[out] status the error code, or 0 for success
+ * @return the available RAM in bytes
+ */
+int64_t HAL_GetRAMAvailable(int32_t* status);
+
+/**
+ * Gets the amount of storage currently available.
+ *
+ * @param[out] status the error code, or 0 for success
+ * @return the available storage in bytes
+ */
+int64_t HAL_GetStorageAvailable(int32_t* status);
+
+/**
  * Reads the nanosecond-resolution monotonic timer.
  *
  * @return The current monotonic time in nanoseconds.
  */
 int64_t HAL_GetMonotonicTime(void);
-
-/**
- * Gets the current state of the Robot Signal Light (RSL).
- *
- * @param[out] status the error code, or 0 for success
- * @return The current state of the RSL- true if on, false if off
- */
-HAL_Bool HAL_GetRSLState(int32_t* status);
 
 /**
  * Gets if the system time is valid.
