@@ -5,6 +5,7 @@
 #include "wpi/apriltag/AprilTagClusterPoseEstimator.hpp"
 
 #include <array>
+#include <cmath>
 #include <limits>
 #include <map>
 #include <stdexcept>
@@ -134,13 +135,30 @@ AprilTagPoseEstimate AprilTagClusterPoseEstimator::Estimate(
     errors.assign(errors64.begin<double>(), errors64.end<double>());
   }
 
-  wpi::math::Transform3d pose1 = TransformFromPnP(rvecs[0], tvecs[0]);
-  double error1 = errors.size() > 0 ? errors[0] : 0;
-  if (solutions < 2) {
-    return {pose1, wpi::math::Transform3d{}, error1,
+  // Degenerate inputs (e.g., a camera looking exactly straight at a single
+  // tag) can make OpenCV return NaN solutions instead of failing, so drop any
+  // candidate whose pose or error isn't finite.
+  struct Candidate {
+    wpi::math::Transform3d pose;
+    double error;
+  };
+  std::vector<Candidate> candidates;
+  for (int i = 0; i < solutions && candidates.size() < 2; ++i) {
+    double error = static_cast<size_t>(i) < errors.size() ? errors[i] : 0;
+    if (!std::isfinite(error) || !cv::checkRange(rvecs[i]) ||
+        !cv::checkRange(tvecs[i])) {
+      continue;
+    }
+    candidates.push_back({TransformFromPnP(rvecs[i], tvecs[i]), error});
+  }
+
+  if (candidates.empty()) {
+    return FailedEstimate();
+  }
+  if (candidates.size() < 2) {
+    return {candidates[0].pose, wpi::math::Transform3d{}, candidates[0].error,
             std::numeric_limits<double>::infinity()};
   }
-  wpi::math::Transform3d pose2 = TransformFromPnP(rvecs[1], tvecs[1]);
-  double error2 = errors.size() > 1 ? errors[1] : 0;
-  return {pose1, pose2, error1, error2};
+  return {candidates[0].pose, candidates[1].pose, candidates[0].error,
+          candidates[1].error};
 }

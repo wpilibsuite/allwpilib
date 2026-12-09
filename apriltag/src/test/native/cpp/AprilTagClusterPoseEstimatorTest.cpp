@@ -6,10 +6,12 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <stdexcept>
 #include <vector>
 
+#include <Eigen/Core>
 #include <catch2/catch_test_macros.hpp>
 
 #include "wpi/math/geometry/Rotation3d.hpp"
@@ -30,8 +32,11 @@ const wpi::math::Transform3d kCameraToOrigin{
     wpi::math::Translation3d{0.1_m, -0.05_m, 3_m},
     wpi::math::Rotation3d{0.1_rad, -0.2_rad, 0.05_rad}};
 
-std::array<double, 8> ProjectCorners(const wpi::math::Pose3d& tagPose) {
-  auto h = kConfig.tagSize / 2;
+std::array<double, 8> ProjectCorners(
+    const wpi::math::Pose3d& tagPose,
+    const AprilTagPoseEstimator::Config& config = kConfig,
+    const wpi::math::Transform3d& cameraToOrigin = kCameraToOrigin) {
+  auto h = config.tagSize / 2;
   const std::array<wpi::math::Translation3d, 4> offsets{
       wpi::math::Translation3d{0_m, -h, -h},
       wpi::math::Translation3d{0_m, h, -h},
@@ -42,10 +47,9 @@ std::array<double, 8> ProjectCorners(const wpi::math::Pose3d& tagPose) {
   for (int i = 0; i < 4; ++i) {
     auto p = tagPose.Translation() + offsets[i].RotateBy(tagPose.Rotation());
     auto c =
-        p.RotateBy(kCameraToOrigin.Rotation()) + kCameraToOrigin.Translation();
-    corners[2 * i] = kConfig.fx * c.X().value() / c.Z().value() + kConfig.cx;
-    corners[2 * i + 1] =
-        kConfig.fy * c.Y().value() / c.Z().value() + kConfig.cy;
+        p.RotateBy(cameraToOrigin.Rotation()) + cameraToOrigin.Translation();
+    corners[2 * i] = config.fx * c.X().value() / c.Z().value() + config.cx;
+    corners[2 * i + 1] = config.fy * c.Y().value() / c.Z().value() + config.cy;
   }
   return corners;
 }
@@ -94,6 +98,55 @@ TEST_CASE("AprilTagClusterPoseEstimatorTest SingleTag", "[apriltag][cluster]") {
 
   CheckNear(kCameraToOrigin, estimate.pose1);
   CHECK(estimate.error1 <= estimate.error2);
+}
+
+TEST_CASE("AprilTagClusterPoseEstimatorTest SingleTagFarFromOrigin",
+          "[apriltag][cluster]") {
+  // A 20 cm upright tag far from the origin, yawed 90° so it faces +Y, with
+  // the camera 2 m in front of it looking straight at it.
+  const AprilTagPoseEstimator::Config config{0.2_m, 600.0, 600.0, 320.0, 240.0};
+  std::map<int, wpi::math::Pose3d> tagPoses{
+      {1, wpi::math::Pose3d{6.5_m, 1.1_m, 1.3_m,
+                            wpi::math::Rotation3d{0_deg, 0_deg, 90_deg}}},
+  };
+  // The camera is at (6.5, 3.1, 1.3) facing -Y. Its axes (OpenCV convention:
+  // X right, Y down, Z forward) are -X, -Z and -Y in field coordinates.
+  Eigen::Matrix3d fieldToCamera;
+  fieldToCamera << -1, 0, 0,  //
+      0, 0, -1,               //
+      0, -1, 0;
+  const wpi::math::Transform3d cameraToOrigin{
+      wpi::math::Translation3d{6.5_m, 1.3_m, 3.1_m},
+      wpi::math::Rotation3d{fieldToCamera}};
+
+  std::vector<int> ids{1};
+  std::vector<std::array<double, 8>> corners{
+      ProjectCorners(tagPoses[1], config, cameraToOrigin)};
+
+  AprilTagClusterPoseEstimator estimator{config};
+  auto estimate = estimator.Estimate(ids, corners, tagPoses);
+
+  CheckNear(cameraToOrigin, estimate.pose1);
+  CHECK(estimate.error1 < 1e-3);
+}
+
+TEST_CASE("AprilTagClusterPoseEstimatorTest NonFiniteSolveReturnsFailed",
+          "[apriltag][cluster]") {
+  // NaN image corners make OpenCV's IPPE return NaN solutions rather than
+  // throwing, which must be reported as a failed estimate.
+  std::map<int, wpi::math::Pose3d> tagPoses{
+      {1, wpi::math::Pose3d{0_m, 0_m, 0_m,
+                            wpi::math::Rotation3d{0_deg, 90_deg, 0_deg}}}};
+  std::array<double, 8> nanCorners;
+  nanCorners.fill(std::numeric_limits<double>::quiet_NaN());
+  std::vector<int> ids{1};
+  std::vector<std::array<double, 8>> corners{nanCorners};
+
+  AprilTagClusterPoseEstimator estimator{kConfig};
+  auto estimate = estimator.Estimate(ids, corners, tagPoses);
+
+  CHECK(std::isinf(estimate.error1));
+  CHECK(std::isinf(estimate.error2));
 }
 
 TEST_CASE("AprilTagClusterPoseEstimatorTest NoKnownTags",
