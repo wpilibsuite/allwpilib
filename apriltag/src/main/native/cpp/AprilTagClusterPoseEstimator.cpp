@@ -110,9 +110,16 @@ AprilTagPoseEstimate AprilTagClusterPoseEstimator::Estimate(
 
   cv::SolvePnPMethod method =
       objectPoints.size() == 4 ? cv::SOLVEPNP_IPPE : cv::SOLVEPNP_SQPNP;
-  int solutions = cv::solvePnPGeneric(
-      objectPoints, imagePoints, cameraMatrix, cv::noArray(), rvecs, tvecs,
-      false, method, cv::noArray(), cv::noArray(), reprojectionError);
+  int solutions;
+  try {
+    solutions = cv::solvePnPGeneric(
+        objectPoints, imagePoints, cameraMatrix, cv::noArray(), rvecs, tvecs,
+        false, method, cv::noArray(), cv::noArray(), reprojectionError);
+  } catch (const cv::Exception&) {
+    // OpenCV rejects degenerate inputs (e.g., coincident image points) by
+    // throwing; report those like any other failed solve.
+    return FailedEstimate();
+  }
   if (solutions < 1) {
     return FailedEstimate();
   }

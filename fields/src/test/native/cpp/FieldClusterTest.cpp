@@ -149,15 +149,8 @@ TEST_CASE("FieldClusterTest RejectsInvalidClusterMembers",
 TEST_CASE("FieldClusterTest RejectsDuplicateTagIds", "[field-cluster]") {
   auto make = [](std::vector<FieldTag> tags,
                  std::vector<FieldCluster> clusters) {
-    return Field{"Bad",
-                 "2027",
-                 "Test",
-                 std::nullopt,
-                 16_m,
-                 8_m,
-                 "frc",
-                 std::move(tags),
-                 std::move(clusters)};
+    return Field{"Bad", "2027", "Test",          std::nullopt,       16_m,
+                 8_m,   "frc",  std::move(tags), std::move(clusters)};
   };
   // Standalone tag and cluster member share an ID
   CHECK_THROWS_AS(make({FieldTag{5, wpi::math::Pose3d{}}}, {kCluster}),

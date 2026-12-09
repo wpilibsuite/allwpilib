@@ -108,6 +108,27 @@ TEST_CASE("AprilTagClusterPoseEstimatorTest NoKnownTags",
   CHECK(std::isinf(estimate.error2));
 }
 
+TEST_CASE("AprilTagClusterPoseEstimatorTest DegenerateSolveReturnsFailed",
+          "[apriltag][cluster]") {
+  // Coincident image corners make OpenCV's SQPnP reject the input
+  std::map<int, wpi::math::Pose3d> tagPoses{
+      {1, wpi::math::Pose3d{0_m, 0_m, 0_m,
+                            wpi::math::Rotation3d{0_deg, 90_deg, 0_deg}}},
+      {2, wpi::math::Pose3d{0.5_m, 0_m, 0_m,
+                            wpi::math::Rotation3d{0_deg, 90_deg, 0_deg}}}};
+  std::array<double, 8> point;
+  point.fill(100);
+  std::vector<int> ids{1, 2};
+  std::vector<std::array<double, 8>> corners{point, point};
+
+  AprilTagClusterPoseEstimator estimator{kConfig};
+  AprilTagPoseEstimate estimate;
+  REQUIRE_NOTHROW(estimate = estimator.Estimate(ids, corners, tagPoses));
+
+  CHECK(std::isinf(estimate.error1));
+  CHECK(std::isinf(estimate.error2));
+}
+
 TEST_CASE("AprilTagClusterPoseEstimatorTest MismatchedLengths",
           "[apriltag][cluster]") {
   std::vector<int> ids{1, 2};
