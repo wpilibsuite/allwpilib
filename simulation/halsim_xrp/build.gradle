@@ -12,7 +12,6 @@ ext {
 apply plugin: 'google-test-test-suite'
 apply from: "${rootDir}/shared/catch2.gradle"
 apply from: "${rootDir}/shared/plugins/setupBuild.gradle"
-apply from: "${rootDir}/shared/libsdlgpu.gradle"
 
 model {
     testSuites {
@@ -46,10 +45,10 @@ model {
             lib project: ':hal', library: 'hal', linkage: 'shared'
             lib project: ':wpinet', library: 'wpinet', linkage: 'shared'
             lib project: ':wpiutil', library: 'wpiutil', linkage: 'shared'
+            lib project: ':simulation:halsim_gui', library: 'halsim_gui', linkage: 'api'
             lib project: ':glass', library: 'glass', linkage: 'static'
             lib project: ':wpigui', library: 'wpigui', linkage: 'static'
             lib project: ':thirdparty:imgui_suite', library: 'imguiSuite', linkage: 'static'
-            project.addLibSdlGpuDependency(it)
         }
     }
 }

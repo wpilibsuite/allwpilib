@@ -18,6 +18,7 @@ wpilib_cc_library(
     deps = [
         "//glass",
         "//hal:wpiHal",
+        "//simulation/halsim_gui:headers",
         "//thirdparty/imgui_suite",
         "//wpigui",
         "//wpinet",
@@ -42,6 +43,7 @@ wpilib_cc_library(
     deps = [
         "//glass",
         "//hal:wpiHal",
+        "//simulation/halsim_gui:headers",
         "//thirdparty/imgui_suite",
         "//wpigui",
         "//wpinet",

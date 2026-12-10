@@ -32,7 +32,9 @@
 #include "wpi/glass/Storage.hpp"
 #include "wpi/glass/WindowManager.hpp"
 #include "wpi/glass/support/ExtraGuiWidgets.hpp"
+#include "wpi/gui/wpigui.hpp"
 #include "wpi/hal/Extensions.h"
+#include "wpi/halsim/gui/HALSimGuiExt.hpp"
 #include "wpi/halsim/xrp/HALSimXRP.hpp"
 #include "wpi/net/BluetoothLEPacketClient.hpp"
 
@@ -41,15 +43,6 @@ using namespace std::chrono_literals;
 
 namespace {
 
-constexpr std::string_view ADD_GUI_LATE_EXECUTE_NAME =
-    "halsimgui::AddGuiLateExecute";
-constexpr std::string_view ADD_MAIN_MENU_NAME = "halsimgui::AddMainMenu";
-constexpr std::string_view GET_IMGUI_CONTEXT_NAME =
-    "halsimgui::GetImguiContext";
-constexpr std::string_view GET_IMPLOT_CONTEXT_NAME =
-    "halsimgui::GetImPlotContext";
-constexpr std::string_view GET_GLASS_CONTEXT_NAME =
-    "halsimgui::GetGlassContext";
 constexpr std::string_view XRP_DEVICE_NAME_PREFIX = "WPIXRP-";
 constexpr size_t XRP_DEVICE_NAME_SUFFIX_MAX_LENGTH =
     CONTROL_DEVICE_NAME_MAX_LENGTH - XRP_DEVICE_NAME_PREFIX.size();
@@ -68,12 +61,6 @@ constexpr std::string_view XRP_BLUETOOTH_WINDOW_NAME = "XRP Bluetooth";
 constexpr std::string_view XRP_CONTROL_WINDOW_NAME = "XRP Control";
 constexpr std::string_view XRP_STATUS_WINDOW_NAME = "XRP Status";
 constexpr ImWchar FONT_AWESOME_BLUETOOTH_CODEPOINT = 0xf294;
-
-using AddGuiLateExecuteFn = void (*)(std::function<void()> execute);
-using AddMainMenuFn = void (*)(std::function<void()> menu);
-using GetImguiContextFn = ImGuiContext* (*)();
-using GetImPlotContextFn = ImPlotContext* (*)();
-using GetGlassContextFn = wpi::glass::Context* (*)();
 
 class XRPWindowManager : public wpi::glass::WindowManager {
  public:
@@ -157,9 +144,10 @@ struct GuiState {
 };
 
 static std::weak_ptr<HALSimXRP> gSimXRP;
-static GetImguiContextFn gGetImguiContext = nullptr;
-static GetImPlotContextFn gGetImPlotContext = nullptr;
-static GetGlassContextFn gGetGlassContext = nullptr;
+static halsimgui::GetImguiContextFn gGetImguiContext = nullptr;
+static halsimgui::GetImPlotContextFn gGetImPlotContext = nullptr;
+static halsimgui::GetGuiContextFn gGetGuiContext = nullptr;
+static halsimgui::GetGlassContextFn gGetGlassContext = nullptr;
 static bool gListenerRegistered = false;
 static bool gLateExecuteRegistered = false;
 static bool gMainMenuRegistered = false;
@@ -178,16 +166,21 @@ static void WithGuiContexts(Func&& func) {
 
   ImPlotContext* plotContext =
       gGetImPlotContext ? gGetImPlotContext() : nullptr;
+  wpi::gui::Context* wpiGuiContext =
+      gGetGuiContext ? gGetGuiContext() : nullptr;
   wpi::glass::Context* glassContext =
       gGetGlassContext ? gGetGlassContext() : nullptr;
   ImGuiContext* previousContext = ImGui::GetCurrentContext();
   ImPlotContext* previousPlotContext = ImPlot::GetCurrentContext();
+  wpi::gui::Context* previousWpiGuiContext = wpi::gui::GetCurrentContext();
   wpi::glass::Context* previousGlassContext = wpi::glass::GetCurrentContext();
   ImGui::SetCurrentContext(guiContext);
   ImPlot::SetCurrentContext(plotContext);
+  wpi::gui::SetCurrentContext(wpiGuiContext);
   wpi::glass::SetCurrentContext(glassContext);
   std::forward<Func>(func)();
   wpi::glass::SetCurrentContext(previousGlassContext);
+  wpi::gui::SetCurrentContext(previousWpiGuiContext);
   ImPlot::SetCurrentContext(previousPlotContext);
   ImGui::SetCurrentContext(previousContext);
 }
@@ -1747,20 +1740,23 @@ static void DrawGui() {
 
 static void ExtensionListener(void*, const char* name, void* data) {
   std::string_view nameView{name};
-  if (nameView == ADD_GUI_LATE_EXECUTE_NAME && !gLateExecuteRegistered) {
-    auto addGuiLateExecute = reinterpret_cast<AddGuiLateExecuteFn>(data);
+  if (nameView == HALSIMGUI_EXT_ADDGUILATEEXECUTE && !gLateExecuteRegistered) {
+    auto addGuiLateExecute =
+        reinterpret_cast<halsimgui::AddGuiLateExecuteFn>(data);
     addGuiLateExecute(DrawGui);
     gLateExecuteRegistered = true;
-  } else if (nameView == ADD_MAIN_MENU_NAME && !gMainMenuRegistered) {
-    auto addMainMenu = reinterpret_cast<AddMainMenuFn>(data);
+  } else if (nameView == HALSIMGUI_EXT_ADDMAINMENU && !gMainMenuRegistered) {
+    auto addMainMenu = reinterpret_cast<halsimgui::AddMainMenuFn>(data);
     addMainMenu(DrawXRPMainMenu);
     gMainMenuRegistered = true;
-  } else if (nameView == GET_IMGUI_CONTEXT_NAME) {
-    gGetImguiContext = reinterpret_cast<GetImguiContextFn>(data);
-  } else if (nameView == GET_IMPLOT_CONTEXT_NAME) {
-    gGetImPlotContext = reinterpret_cast<GetImPlotContextFn>(data);
-  } else if (nameView == GET_GLASS_CONTEXT_NAME) {
-    gGetGlassContext = reinterpret_cast<GetGlassContextFn>(data);
+  } else if (nameView == HALSIMGUI_EXT_GETIMGUICONTEXT) {
+    gGetImguiContext = reinterpret_cast<halsimgui::GetImguiContextFn>(data);
+  } else if (nameView == HALSIMGUI_EXT_GETIMPLOTCONTEXT) {
+    gGetImPlotContext = reinterpret_cast<halsimgui::GetImPlotContextFn>(data);
+  } else if (nameView == HALSIMGUI_EXT_GETGUICONTEXT) {
+    gGetGuiContext = reinterpret_cast<halsimgui::GetGuiContextFn>(data);
+  } else if (nameView == HALSIMGUI_EXT_GETGLASSCONTEXT) {
+    gGetGlassContext = reinterpret_cast<halsimgui::GetGlassContextFn>(data);
   }
 }
 
