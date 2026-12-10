@@ -148,6 +148,7 @@ static halsimgui::GetImguiContextFn gGetImguiContext = nullptr;
 static halsimgui::GetImPlotContextFn gGetImPlotContext = nullptr;
 static halsimgui::GetGuiContextFn gGetGuiContext = nullptr;
 static halsimgui::GetGlassContextFn gGetGlassContext = nullptr;
+static bool gImguiAllocatorsSet = false;
 static bool gListenerRegistered = false;
 static bool gLateExecuteRegistered = false;
 static bool gMainMenuRegistered = false;
@@ -155,7 +156,7 @@ static GuiState gGui;
 
 template <typename Func>
 static void WithGuiContexts(Func&& func) {
-  if (!gGetImguiContext) {
+  if (!gGetImguiContext || !gImguiAllocatorsSet) {
     return;
   }
 
@@ -1749,6 +1750,16 @@ static void ExtensionListener(void*, const char* name, void* data) {
     auto addMainMenu = reinterpret_cast<halsimgui::AddMainMenuFn>(data);
     addMainMenu(DrawXRPMainMenu);
     gMainMenuRegistered = true;
+  } else if (nameView == HALSIMGUI_EXT_GETIMGUIALLOCATORFUNCTIONS &&
+             !gImguiAllocatorsSet) {
+    auto getAllocators =
+        reinterpret_cast<halsimgui::GetImguiAllocatorFunctionsFn>(data);
+    ImGuiMemAllocFunc allocFunc;
+    ImGuiMemFreeFunc freeFunc;
+    void* userData;
+    getAllocators(&allocFunc, &freeFunc, &userData);
+    ImGui::SetAllocatorFunctions(allocFunc, freeFunc, userData);
+    gImguiAllocatorsSet = true;
   } else if (nameView == HALSIMGUI_EXT_GETIMGUICONTEXT) {
     gGetImguiContext = reinterpret_cast<halsimgui::GetImguiContextFn>(data);
   } else if (nameView == HALSIMGUI_EXT_GETIMPLOTCONTEXT) {
