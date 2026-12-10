@@ -131,7 +131,7 @@ class SerialPort {
    *
    * @param buffer Pointer to the buffer to read the bytes from.
    * @param count  The maximum number of bytes to write.
-   * @return The number of bytes actually written into the port.
+   * @return The number of bytes accepted for transmission.
    */
   int Write(const char* buffer, int count);
 
@@ -142,7 +142,7 @@ class SerialPort {
    * the string.
    *
    * @param buffer the buffer to read the bytes from.
-   * @return The number of bytes actually written into the port.
+   * @return The number of bytes accepted for transmission.
    */
   int Write(std::string_view buffer);
 

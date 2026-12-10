@@ -43,7 +43,7 @@ int HAL_GetSerialFD(HAL_SerialPortHandle handle, int32_t* status);
 /**
  * Sets the baud rate of a serial port.
  *
- * Any value between 0 and 0xFFFFFFFF may be used. Default is 9600.
+ * The default is 9600. Supported rates depend on the platform and device.
  *
  * @param[in] handle  the serial port handle
  * @param[in] baud    the baud rate to set
@@ -100,8 +100,8 @@ void HAL_SetSerialStopBits(HAL_SerialPortHandle handle, int32_t stopBits,
  * Sets the write mode on a serial port.
  *
  * Valid values are:
- *   1: Flush on access
- *   2: Flush when full (default)
+ *   1: Flush on access (default)
+ *   2: Flush when full
  *
  * @param[in] handle  the serial port handle
  * @param[in] mode    the mode to set (see remarks for valid values)
@@ -208,7 +208,7 @@ int32_t HAL_ReadSerial(HAL_SerialPortHandle handle, char* buffer, int32_t count,
  * @param[in] buffer  the buffer to write
  * @param[in] count   the number of bytes to write from the buffer
  * @param[out] status the error code, or 0 for success
- * @return the number of bytes actually written
+ * @return the number of bytes accepted for transmission
  */
 int32_t HAL_WriteSerial(HAL_SerialPortHandle handle, const char* buffer,
                         int32_t count, int32_t* status);
@@ -222,7 +222,7 @@ int32_t HAL_WriteSerial(HAL_SerialPortHandle handle, const char* buffer,
 void HAL_FlushSerial(HAL_SerialPortHandle handle, int32_t* status);
 
 /**
- * Clears the receive buffer of the serial port.
+ * Clears the receive and transmit buffers of the serial port.
  *
  * @param[in] handle  the serial port handle
  * @param[out] status the error code, or 0 for success

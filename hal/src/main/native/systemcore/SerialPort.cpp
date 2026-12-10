@@ -7,17 +7,21 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/ioctl.h>
-#include <termios.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <span>
+#include <vector>
+
+#include <asm/termbits.h>
 
 #include "HALInitializer.hpp"
 #include "wpi/hal/Errors.h"
@@ -26,6 +30,8 @@
 using namespace wpi::hal;
 
 namespace {
+
+using Clock = std::chrono::steady_clock;
 
 struct SerialPortStorage {
   explicit SerialPortStorage(int fd) : fd{fd} {}
@@ -37,6 +43,8 @@ struct SerialPortStorage {
   bool terminationEnabled = false;
   char terminator = '\n';
   bool flushOnAccess = true;
+  size_t writeBufferSize = 1024;
+  std::vector<char> writeBuffer;
   std::mutex mutex;
 };
 
@@ -52,146 +60,32 @@ std::shared_ptr<SerialPortStorage> GetSerialPort(HAL_SerialPortHandle handle,
   return port;
 }
 
-bool GetBaudRate(int32_t baud, speed_t* speed) {
-  switch (baud) {
-    case 50:
-      *speed = B50;
-      return true;
-    case 75:
-      *speed = B75;
-      return true;
-    case 110:
-      *speed = B110;
-      return true;
-    case 134:
-      *speed = B134;
-      return true;
-    case 150:
-      *speed = B150;
-      return true;
-    case 200:
-      *speed = B200;
-      return true;
-    case 300:
-      *speed = B300;
-      return true;
-    case 600:
-      *speed = B600;
-      return true;
-    case 1200:
-      *speed = B1200;
-      return true;
-    case 1800:
-      *speed = B1800;
-      return true;
-    case 2400:
-      *speed = B2400;
-      return true;
-    case 4800:
-      *speed = B4800;
-      return true;
-    case 9600:
-      *speed = B9600;
-      return true;
-    case 19200:
-      *speed = B19200;
-      return true;
-    case 38400:
-      *speed = B38400;
-      return true;
-    case 57600:
-      *speed = B57600;
-      return true;
-    case 115200:
-      *speed = B115200;
-      return true;
-    case 230400:
-      *speed = B230400;
-      return true;
-#ifdef B460800
-    case 460800:
-      *speed = B460800;
-      return true;
-#endif
-#ifdef B500000
-    case 500000:
-      *speed = B500000;
-      return true;
-#endif
-#ifdef B576000
-    case 576000:
-      *speed = B576000;
-      return true;
-#endif
-#ifdef B921600
-    case 921600:
-      *speed = B921600;
-      return true;
-#endif
-#ifdef B1000000
-    case 1000000:
-      *speed = B1000000;
-      return true;
-#endif
-#ifdef B1152000
-    case 1152000:
-      *speed = B1152000;
-      return true;
-#endif
-#ifdef B1500000
-    case 1500000:
-      *speed = B1500000;
-      return true;
-#endif
-#ifdef B2000000
-    case 2000000:
-      *speed = B2000000;
-      return true;
-#endif
-#ifdef B2500000
-    case 2500000:
-      *speed = B2500000;
-      return true;
-#endif
-#ifdef B3000000
-    case 3000000:
-      *speed = B3000000;
-      return true;
-#endif
-#ifdef B3500000
-    case 3500000:
-      *speed = B3500000;
-      return true;
-#endif
-#ifdef B4000000
-    case 4000000:
-      *speed = B4000000;
-      return true;
-#endif
-    default:
-      return false;
-  }
-}
-
-bool ApplyTermios(SerialPortStorage& port, termios& settings, int32_t* status) {
-  if (tcsetattr(port.fd, TCSANOW, &settings) != 0) {
+// Use termios2 for every settings change so custom speeds are preserved.
+bool ApplyTermios(SerialPortStorage& port, const termios2& settings,
+                  int32_t* status) {
+  if (ioctl(port.fd, TCSETS2, &settings) != 0) {
     *status = HAL_SERIAL_PORT_ERROR;
     return false;
   }
   return true;
 }
 
-bool GetTermios(SerialPortStorage& port, termios* settings, int32_t* status) {
-  if (tcgetattr(port.fd, settings) != 0) {
+bool GetTermios(SerialPortStorage& port, termios2* settings, int32_t* status) {
+  if (ioctl(port.fd, TCGETS2, settings) != 0) {
     *status = HAL_SERIAL_PORT_ERROR;
     return false;
   }
   return true;
 }
 
-int GetPollTimeout(std::chrono::steady_clock::time_point deadline) {
-  auto remaining = deadline - std::chrono::steady_clock::now();
-  if (remaining <= std::chrono::steady_clock::duration::zero()) {
+Clock::time_point GetDeadline(const SerialPortStorage& port) {
+  return Clock::now() + std::chrono::duration_cast<Clock::duration>(
+                            std::chrono::duration<double>{port.timeout});
+}
+
+int GetPollTimeout(Clock::time_point deadline) {
+  auto remaining = deadline - Clock::now();
+  if (remaining <= Clock::duration::zero()) {
     return 0;
   }
 
@@ -212,6 +106,58 @@ int Poll(int fd, short events, int timeout) {
     return -1;
   }
   return result;
+}
+
+size_t WriteBytes(int fd, std::span<const char> data,
+                  Clock::time_point deadline, int32_t* status) {
+  size_t total = 0;
+  while (total < data.size()) {
+    int pollResult = Poll(fd, POLLOUT, GetPollTimeout(deadline));
+    if (pollResult == 0) {
+      break;
+    }
+    if (pollResult < 0) {
+      *status = HAL_SERIAL_PORT_ERROR;
+      break;
+    }
+
+    ssize_t written = write(fd, data.data() + total, data.size() - total);
+    if (written < 0 &&
+        (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+      continue;
+    }
+    if (written <= 0) {
+      *status = HAL_SERIAL_PORT_ERROR;
+      break;
+    }
+    total += static_cast<size_t>(written);
+  }
+  return total;
+}
+
+bool WritePending(SerialPortStorage& port, Clock::time_point deadline,
+                  int32_t* status) {
+  auto& buffer = port.writeBuffer;
+  size_t written = WriteBytes(port.fd, buffer, deadline, status);
+  buffer.erase(buffer.begin(), buffer.begin() + written);
+  return buffer.empty();
+}
+
+bool DrainOutput(int fd, int32_t* status) {
+  // Linux implements tcdrain() as TCSBRK with a nonzero argument.
+  if (ioctl(fd, TCSBRK, 1) != 0) {
+    *status = HAL_SERIAL_PORT_ERROR;
+    return false;
+  }
+  return true;
+}
+
+bool FlushOutput(SerialPortStorage& port, int32_t* status) {
+  if (!WritePending(port, GetDeadline(port), status)) {
+    *status = HAL_SERIAL_PORT_ERROR;
+    return false;
+  }
+  return DrainOutput(port.fd, status);
 }
 
 }  // namespace
@@ -243,17 +189,22 @@ HAL_SerialPortHandle HAL_InitializeSerialPort(const char* portName,
   }
 
   auto port = std::make_shared<SerialPortStorage>(fd);
-  termios settings;
+  termios2 settings;
   if (!GetTermios(*port, &settings, status)) {
     return HAL_INVALID_HANDLE;
   }
 
-  cfmakeraw(&settings);
-  settings.c_cflag |= CLOCAL | CREAD;
-  settings.c_cflag &= ~CSIZE;
-  settings.c_cflag |= CS8;
-  cfsetispeed(&settings, B9600);
-  cfsetospeed(&settings, B9600);
+  // Raw mode with flow control explicitly disabled, even on a reused tty.
+  settings.c_iflag &= ~(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR |
+                        ICRNL | IXON | IXOFF | IXANY);
+  settings.c_oflag &= ~OPOST;
+  settings.c_lflag &= ~(ECHO | ECHONL | ICANON | ISIG | IEXTEN);
+  settings.c_cflag &= ~(CSIZE | PARENB | CRTSCTS | CBAUD | CIBAUD);
+  settings.c_cflag |= CLOCAL | CREAD | CS8 | B9600;
+  settings.c_ispeed = 9600;
+  settings.c_ospeed = 9600;
+  settings.c_cc[VMIN] = 1;
+  settings.c_cc[VTIME] = 0;
   if (!ApplyTermios(*port, settings, status)) {
     return HAL_INVALID_HANDLE;
   }
@@ -281,19 +232,21 @@ void HAL_SetSerialBaudRate(HAL_SerialPortHandle handle, int32_t baud,
     return;
   }
 
-  speed_t speed;
-  if (!GetBaudRate(baud, &speed)) {
+  if (baud < 0) {
     *status = HAL_PARAMETER_OUT_OF_RANGE;
     return;
   }
 
   std::scoped_lock lock{port->mutex};
-  termios settings;
+  termios2 settings;
   if (!GetTermios(*port, &settings, status)) {
     return;
   }
-  cfsetispeed(&settings, speed);
-  cfsetospeed(&settings, speed);
+  // Clear the input selector so the input rate follows the output rate.
+  settings.c_cflag &= ~(CBAUD | CIBAUD);
+  settings.c_cflag |= baud == 0 ? B0 : BOTHER;
+  settings.c_ispeed = baud;
+  settings.c_ospeed = baud;
   ApplyTermios(*port, settings, status);
 }
 
@@ -324,7 +277,7 @@ void HAL_SetSerialDataBits(HAL_SerialPortHandle handle, int32_t bits,
   }
 
   std::scoped_lock lock{port->mutex};
-  termios settings;
+  termios2 settings;
   if (!GetTermios(*port, &settings, status)) {
     return;
   }
@@ -353,7 +306,7 @@ void HAL_SetSerialParity(HAL_SerialPortHandle handle, int32_t parity,
 #endif
 
   std::scoped_lock lock{port->mutex};
-  termios settings;
+  termios2 settings;
   if (!GetTermios(*port, &settings, status)) {
     return;
   }
@@ -393,7 +346,7 @@ void HAL_SetSerialStopBits(HAL_SerialPortHandle handle, int32_t stopBits,
   }
 
   std::scoped_lock lock{port->mutex};
-  termios settings;
+  termios2 settings;
   if (!GetTermios(*port, &settings, status)) {
     return;
   }
@@ -417,7 +370,11 @@ void HAL_SetSerialWriteMode(HAL_SerialPortHandle handle, int32_t mode,
   }
 
   std::scoped_lock lock{port->mutex};
-  port->flushOnAccess = mode == 1;
+  bool flushOnAccess = mode == 1;
+  if (flushOnAccess && !port->flushOnAccess && !FlushOutput(*port, status)) {
+    return;
+  }
+  port->flushOnAccess = flushOnAccess;
 }
 
 void HAL_SetSerialFlowControl(HAL_SerialPortHandle handle, int32_t flow,
@@ -432,7 +389,7 @@ void HAL_SetSerialFlowControl(HAL_SerialPortHandle handle, int32_t flow,
   }
 
   std::scoped_lock lock{port->mutex};
-  termios settings;
+  termios2 settings;
   if (!GetTermios(*port, &settings, status)) {
     return;
   }
@@ -496,12 +453,21 @@ void HAL_SetSerialReadBufferSize(HAL_SerialPortHandle handle, int32_t size,
 
 void HAL_SetSerialWriteBufferSize(HAL_SerialPortHandle handle, int32_t size,
                                   int32_t* status) {
-  if (!GetSerialPort(handle, status)) {
+  auto port = GetSerialPort(handle, status);
+  if (!port) {
     return;
   }
   if (size < 1) {
     *status = HAL_PARAMETER_OUT_OF_RANGE;
+    return;
   }
+
+  std::scoped_lock lock{port->mutex};
+  auto newSize = static_cast<size_t>(size);
+  if (port->writeBuffer.size() >= newSize && !FlushOutput(*port, status)) {
+    return;
+  }
+  port->writeBufferSize = newSize;
 }
 
 int32_t HAL_GetSerialBytesReceived(HAL_SerialPortHandle handle,
@@ -536,10 +502,7 @@ int32_t HAL_ReadSerial(HAL_SerialPortHandle handle, char* buffer, int32_t count,
   }
 
   std::scoped_lock lock{port->mutex};
-  auto deadline =
-      std::chrono::steady_clock::now() +
-      std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-          std::chrono::duration<double>{port->timeout});
+  auto deadline = GetDeadline(*port);
   int32_t total = 0;
   while (total < count) {
     int pollResult = Poll(port->fd, POLLIN, GetPollTimeout(deadline));
@@ -587,38 +550,44 @@ int32_t HAL_WriteSerial(HAL_SerialPortHandle handle, const char* buffer,
     return -1;
   }
 
+  if (count == 0) {
+    return 0;
+  }
+
   std::scoped_lock lock{port->mutex};
-  auto deadline =
-      std::chrono::steady_clock::now() +
-      std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-          std::chrono::duration<double>{port->timeout});
-  int32_t total = 0;
-  while (total < count) {
-    int pollResult = Poll(port->fd, POLLOUT, GetPollTimeout(deadline));
-    if (pollResult == 0) {
-      break;
+  auto deadline = GetDeadline(*port);
+  auto data = std::span{buffer, static_cast<size_t>(count)};
+  size_t accepted = 0;
+  int32_t writeStatus = 0;
+  if (port->flushOnAccess) {
+    accepted = WriteBytes(port->fd, data, deadline, &writeStatus);
+    if (writeStatus == 0) {
+      DrainOutput(port->fd, &writeStatus);
     }
-    if (pollResult < 0) {
-      *status = HAL_SERIAL_PORT_ERROR;
-      return total == 0 ? -1 : total;
-    }
-
-    ssize_t bytesWritten = write(port->fd, buffer + total, count - total);
-    if (bytesWritten < 0) {
-      if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
-        continue;
+  } else {
+    auto& pending = port->writeBuffer;
+    while (true) {
+      if (pending.size() == port->writeBufferSize &&
+          !WritePending(*port, deadline, &writeStatus)) {
+        break;
       }
-      *status = HAL_SERIAL_PORT_ERROR;
-      return total == 0 ? -1 : total;
+      if (accepted == data.size()) {
+        break;
+      }
+      size_t chunk = std::min(data.size() - accepted,
+                              port->writeBufferSize - pending.size());
+      auto next = data.subspan(accepted, chunk);
+      pending.insert(pending.end(), next.begin(), next.end());
+      accepted += chunk;
     }
-    total += static_cast<int32_t>(bytesWritten);
   }
-
-  if (port->flushOnAccess && tcdrain(port->fd) != 0) {
-    *status = HAL_SERIAL_PORT_ERROR;
-    return total == 0 ? -1 : total;
+  if (writeStatus != 0) {
+    *status = writeStatus;
+    if (accepted == 0) {
+      return -1;
+    }
   }
-  return total;
+  return static_cast<int32_t>(accepted);
 }
 
 void HAL_FlushSerial(HAL_SerialPortHandle handle, int32_t* status) {
@@ -628,9 +597,7 @@ void HAL_FlushSerial(HAL_SerialPortHandle handle, int32_t* status) {
   }
 
   std::scoped_lock lock{port->mutex};
-  if (tcdrain(port->fd) != 0) {
-    *status = HAL_SERIAL_PORT_ERROR;
-  }
+  FlushOutput(*port, status);
 }
 
 void HAL_ClearSerial(HAL_SerialPortHandle handle, int32_t* status) {
@@ -640,7 +607,8 @@ void HAL_ClearSerial(HAL_SerialPortHandle handle, int32_t* status) {
   }
 
   std::scoped_lock lock{port->mutex};
-  if (tcflush(port->fd, TCIOFLUSH) != 0) {
+  port->writeBuffer.clear();
+  if (ioctl(port->fd, TCFLSH, TCIOFLUSH) != 0) {
     *status = HAL_SERIAL_PORT_ERROR;
   }
 }
