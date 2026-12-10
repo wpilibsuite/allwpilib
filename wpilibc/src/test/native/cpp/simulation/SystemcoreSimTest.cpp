@@ -198,8 +198,8 @@ TEST_CASE("SystemcoreSimTest SetCPUUtilization", "[wpilibc][simulation]") {
   SystemcoreSim::ResetData();
 
   DoubleCallback callback;
-  auto cbHandle =
-      SystemcoreSim::RegisterCPUUtilizationCallback(callback.GetCallback(), false);
+  auto cbHandle = SystemcoreSim::RegisterCPUUtilizationCallback(
+      callback.GetCallback(), false);
   constexpr double CPU_UTILIZATION = 42.5;
 
   SystemcoreSim::SetCPUUtilization(CPU_UTILIZATION);
@@ -213,8 +213,8 @@ TEST_CASE("SystemcoreSimTest SetRAMAvailable", "[wpilibc][simulation]") {
   SystemcoreSim::ResetData();
 
   LongCallback callback;
-  auto cbHandle =
-      SystemcoreSim::RegisterRAMAvailableCallback(callback.GetCallback(), false);
+  auto cbHandle = SystemcoreSim::RegisterRAMAvailableCallback(
+      callback.GetCallback(), false);
   // Larger than 32 bits, like the free RAM on a real Systemcore.
   constexpr int64_t RAM_AVAILABLE = 3692871680;
 
@@ -244,8 +244,8 @@ TEST_CASE("SystemcoreSimTest SetBrownoutCount", "[wpilibc][simulation]") {
   SystemcoreSim::ResetData();
 
   IntCallback callback;
-  auto cbHandle =
-      SystemcoreSim::RegisterBrownoutCountCallback(callback.GetCallback(), false);
+  auto cbHandle = SystemcoreSim::RegisterBrownoutCountCallback(
+      callback.GetCallback(), false);
   constexpr int BROWNOUT_COUNT = 3;
 
   SystemcoreSim::SetBrownoutCount(BROWNOUT_COUNT);
