@@ -4,6 +4,7 @@
 
 #include <jni.h>
 
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -18,7 +19,6 @@
 #include "wpi/net/UsbDeviceDetector.hpp"
 #include "wpi/net/WebServer.hpp"
 #include "wpi/util/DenseMap.hpp"
-#include "wpi/util/UidVector.hpp"
 #include "wpi/util/jni_util.hpp"
 #include "wpi/util/scope"
 
@@ -88,34 +88,47 @@ struct UsbDeviceDetectorJniStore {
     }
   }
 
+  bool Start() {
+    std::scoped_lock lock{lifecycleMutex};
+    return !closed && detector->Start();
+  }
+
+  void Stop() {
+    std::scoped_lock lock{lifecycleMutex};
+    if (!closed) {
+      detector->Stop();
+    }
+  }
+
   void Free(JNIEnv* env) {
-    std::shared_ptr<wpi::net::UsbDeviceDetector> detectorToFree;
     {
-      std::scoped_lock lock{mutex};
-      detectorToFree = std::move(detector);
+      std::scoped_lock lock{lifecycleMutex};
+      if (closed) {
+        return;
+      }
+      closed = true;
     }
-    if (detectorToFree) {
-      detectorToFree->Stop();
-    }
+    // Startup is finished and cannot restart the detector. Stop joins the
+    // callback thread before either of its JNI references can be released.
+    detector->Stop();
     m_connected.free(env);
     m_disconnected.free(env);
   }
 
-  std::shared_ptr<wpi::net::UsbDeviceDetector> GetDetector() {
-    std::scoped_lock lock{mutex};
-    return detector;
-  }
-
-  std::mutex mutex;
+  std::mutex lifecycleMutex;
+  bool closed = false;
   JGlobal<jobject> m_connected;
   JGlobal<jobject> m_disconnected;
-  std::shared_ptr<wpi::net::UsbDeviceDetector> detector;
+  // Set before the store is published. Status queries can run from callbacks
+  // without taking the lifecycle mutex, including while Stop() is joining them.
+  std::unique_ptr<wpi::net::UsbDeviceDetector> detector;
 };
 
 struct UsbDeviceDetectorJniManager {
   std::mutex mutex;
-  wpi::util::UidVector<int, 8> handleIds;
-  wpi::util::DenseMap<size_t, std::shared_ptr<UsbDeviceDetectorJniStore>>
+  // Never reuse a handle: an operation already in flight may still have it.
+  jint nextHandle = 0;
+  wpi::util::DenseMap<jint, std::shared_ptr<UsbDeviceDetectorJniStore>>
       detectors;
 };
 
@@ -140,12 +153,10 @@ void ShutdownUsbDeviceDetectors(JNIEnv* env) {
   std::vector<std::shared_ptr<UsbDeviceDetectorJniStore>> detectors;
   {
     std::scoped_lock lock{manager.mutex};
-    for (auto&& [handle, detector] : manager.detectors) {
-      if (detector) {
-        detectors.emplace_back(std::move(detector));
-        manager.handleIds.erase(handle);
-      }
+    for (auto&& entry : manager.detectors) {
+      detectors.emplace_back(std::move(entry.second));
     }
+    manager.detectors.clear();
   }
   for (auto&& detector : detectors) {
     detector->Free(env);
@@ -535,7 +546,7 @@ Java_org_wpilib_net_WPINetJNI_createUsbDeviceDetector
   store->m_connected = JGlobal<jobject>{env, connected};
   store->m_disconnected = JGlobal<jobject>{env, disconnected};
   auto storePtr = store.get();
-  store->detector = std::make_shared<wpi::net::UsbDeviceDetector>(
+  store->detector = std::make_unique<wpi::net::UsbDeviceDetector>(
       port,
       [storePtr](wpi::net::UsbDevice device) {
         storePtr->Notify(true, device);
@@ -545,10 +556,18 @@ Java_org_wpilib_net_WPINetJNI_createUsbDeviceDetector
       });
 
   auto& manager = GetUsbDeviceDetectorJniManager();
-  std::scoped_lock lock{manager.mutex};
-  size_t index = manager.handleIds.emplace_back(1);
-  manager.detectors[index] = std::move(store);
-  return static_cast<jint>(index);
+  std::unique_lock lock{manager.mutex};
+  if (manager.nextHandle == std::numeric_limits<jint>::max()) {
+    lock.unlock();
+    store->Free(env);
+    JClass illegalStateCls{env, "java/lang/IllegalStateException"};
+    env->ThrowNew(illegalStateCls, "USB device detector handles exhausted");
+    illegalStateCls.free(env);
+    return -1;
+  }
+  jint handle = manager.nextHandle++;
+  manager.detectors.try_emplace(handle, std::move(store));
+  return handle;
 }
 
 /*
@@ -565,11 +584,11 @@ Java_org_wpilib_net_WPINetJNI_freeUsbDeviceDetector
     auto& manager = GetUsbDeviceDetectorJniManager();
     std::scoped_lock lock{manager.mutex};
     auto found = manager.detectors.find(handle);
-    if (found == manager.detectors.end() || !found->second) {
+    if (found == manager.detectors.end()) {
       return;
     }
     store = std::move(found->second);
-    manager.handleIds.erase(handle);
+    manager.detectors.erase(found);
   }
   store->Free(env);
 }
@@ -584,11 +603,7 @@ Java_org_wpilib_net_WPINetJNI_startUsbDeviceDetector
   (JNIEnv* env, jclass, jint handle)
 {
   auto store = GetUsbDeviceDetectorJniStore(handle);
-  if (!store) {
-    return false;
-  }
-  auto detector = store->GetDetector();
-  return detector && detector->Start();
+  return store && store->Start();
 }
 
 /*
@@ -601,12 +616,8 @@ Java_org_wpilib_net_WPINetJNI_stopUsbDeviceDetector
   (JNIEnv* env, jclass, jint handle)
 {
   auto store = GetUsbDeviceDetectorJniStore(handle);
-  if (!store) {
-    return;
-  }
-  auto detector = store->GetDetector();
-  if (detector) {
-    detector->Stop();
+  if (store) {
+    store->Stop();
   }
 }
 
@@ -620,11 +631,7 @@ Java_org_wpilib_net_WPINetJNI_isUsbDeviceDetectorRunning
   (JNIEnv* env, jclass, jint handle)
 {
   auto store = GetUsbDeviceDetectorJniStore(handle);
-  if (!store) {
-    return false;
-  }
-  auto detector = store->GetDetector();
-  return detector && detector->IsRunning();
+  return store && store->detector->IsRunning();
 }
 
 /*
@@ -637,11 +644,7 @@ Java_org_wpilib_net_WPINetJNI_getUsbDeviceDetectorHasImplementation
   (JNIEnv* env, jclass, jint handle)
 {
   auto store = GetUsbDeviceDetectorJniStore(handle);
-  if (!store) {
-    return false;
-  }
-  auto detector = store->GetDetector();
-  return detector && detector->HasImplementation();
+  return store && store->detector->HasImplementation();
 }
 
 }  // extern "C"

@@ -5,6 +5,7 @@
 package org.wpilib.net;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,20 @@ class UsbDeviceDetectorTest {
       assertFalse(detector.start());
       assertFalse(detector.isRunning());
       detector.stop();
+    }
+  }
+
+  @Test
+  void closedHandleDoesNotReferToANewDetector() {
+    int closed = WPINetJNI.createUsbDeviceDetector(0, device -> {}, device -> {});
+    WPINetJNI.freeUsbDeviceDetector(closed);
+
+    int active = WPINetJNI.createUsbDeviceDetector(0, device -> {}, device -> {});
+    try {
+      assertNotEquals(closed, active);
+      assertFalse(WPINetJNI.startUsbDeviceDetector(closed));
+    } finally {
+      WPINetJNI.freeUsbDeviceDetector(active);
     }
   }
 }

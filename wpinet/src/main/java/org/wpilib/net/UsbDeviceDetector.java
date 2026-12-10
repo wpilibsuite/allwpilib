@@ -5,6 +5,7 @@
 package org.wpilib.net;
 
 import java.lang.ref.Cleaner.Cleanable;
+import java.lang.ref.Reference;
 import java.util.Objects;
 import java.util.function.Consumer;
 import org.wpilib.util.cleanup.WPICleaner;
@@ -51,12 +52,20 @@ public class UsbDeviceDetector implements AutoCloseable {
    * @return true if detection started or was already running
    */
   public boolean start() {
-    return WPINetJNI.startUsbDeviceDetector(m_handle);
+    try {
+      return WPINetJNI.startUsbDeviceDetector(m_handle);
+    } finally {
+      Reference.reachabilityFence(this);
+    }
   }
 
   /** Stops device detection. */
   public void stop() {
-    WPINetJNI.stopUsbDeviceDetector(m_handle);
+    try {
+      WPINetJNI.stopUsbDeviceDetector(m_handle);
+    } finally {
+      Reference.reachabilityFence(this);
+    }
   }
 
   /**
@@ -65,7 +74,11 @@ public class UsbDeviceDetector implements AutoCloseable {
    * @return true if the detector is running
    */
   public boolean isRunning() {
-    return WPINetJNI.isUsbDeviceDetectorRunning(m_handle);
+    try {
+      return WPINetJNI.isUsbDeviceDetectorRunning(m_handle);
+    } finally {
+      Reference.reachabilityFence(this);
+    }
   }
 
   /**
@@ -74,11 +87,19 @@ public class UsbDeviceDetector implements AutoCloseable {
    * @return true if the detector has a platform implementation
    */
   public boolean hasImplementation() {
-    return WPINetJNI.getUsbDeviceDetectorHasImplementation(m_handle);
+    try {
+      return WPINetJNI.getUsbDeviceDetectorHasImplementation(m_handle);
+    } finally {
+      Reference.reachabilityFence(this);
+    }
   }
 
   @Override
   public void close() {
-    m_cleanable.clean();
+    try {
+      m_cleanable.clean();
+    } finally {
+      Reference.reachabilityFence(this);
+    }
   }
 }
