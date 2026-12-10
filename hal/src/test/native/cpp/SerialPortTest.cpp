@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <latch>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -184,6 +185,59 @@ TEST_CASE_METHOD(SerialPty, "Serial handles buffered output changes and reset",
   REQUIRE(status == 0);
   Write("ij");
   CheckOutput("ghij");
+}
+
+TEST_CASE_METHOD(SerialPty, "Serial buffered write times out on a writable tty",
+                 "[serial]") {
+  OpenSerial();
+  int32_t status = 0;
+  HAL_SetSerialTimeout(m_serial, 0.02, &status);
+  HAL_SetSerialWriteBufferSize(m_serial, 1, &status);
+  HAL_SetSerialWriteMode(m_serial, 2, &status);
+  REQUIRE(status == 0);
+
+  constexpr int32_t size = 200'000;
+  std::string input(size, 'x');
+  std::latch ready{1};
+  std::jthread receiver{
+      [fd = static_cast<int>(m_master), &ready](std::stop_token stop) {
+        std::array<char, 4096> buffer;
+        pollfd descriptor{fd, POLLIN, 0};
+        ready.count_down();
+        while (!stop.stop_requested()) {
+          if (poll(&descriptor, 1, 10) == 1) {
+            auto count = read(fd, buffer.data(), buffer.size());
+            if (count == 0 || (count < 0 && errno != EINTR && errno != EAGAIN &&
+                               errno != EWOULDBLOCK)) {
+              break;
+            }
+          }
+        }
+      }};
+  ready.wait();
+
+  auto start = Clock::now();
+  auto count = HAL_WriteSerial(m_serial, input.data(), size, &status);
+  auto elapsed = Clock::now() - start;
+  receiver.request_stop();
+
+  CHECK(status == 0);
+  CHECK(count > 0);
+  CHECK(count < size);
+  CHECK(elapsed < 400ms);
+}
+
+TEST_CASE_METHOD(SerialPty, "Serial zero timeout still sends ready buffers",
+                 "[serial]") {
+  OpenSerial();
+  int32_t status = 0;
+  HAL_SetSerialTimeout(m_serial, 0.0, &status);
+  HAL_SetSerialWriteBufferSize(m_serial, 1, &status);
+  HAL_SetSerialWriteMode(m_serial, 2, &status);
+  REQUIRE(status == 0);
+
+  Write("abc");
+  CheckOutput("abc");
 }
 
 TEST_CASE_METHOD(SerialPty, "Serial read deadline survives interrupted polls",

@@ -88,6 +88,12 @@ Clock::time_point GetDeadline(const SerialPortStorage& port) {
   return now + std::chrono::duration_cast<Clock::duration>(timeout);
 }
 
+bool DeadlineExpired(const SerialPortStorage& port,
+                     Clock::time_point deadline) {
+  // A zero timeout allows immediate I/O without waiting for readiness.
+  return port.timeout > 0.0 && Clock::now() >= deadline;
+}
+
 int GetPollTimeout(Clock::time_point deadline) {
   auto remaining = deadline - Clock::now();
   if (remaining <= Clock::duration::zero()) {
@@ -120,11 +126,11 @@ int Poll(int fd, int16_t events, Clock::time_point deadline) {
   return std::max(0, result);
 }
 
-size_t WriteBytes(int fd, std::span<const char> data,
+size_t WriteBytes(SerialPortStorage& port, std::span<const char> data,
                   Clock::time_point deadline, int32_t* status) {
   size_t total = 0;
-  while (total < data.size()) {
-    int pollResult = Poll(fd, POLLOUT, deadline);
+  while (total < data.size() && !DeadlineExpired(port, deadline)) {
+    int pollResult = Poll(port.fd, POLLOUT, deadline);
     if (pollResult == 0) {
       break;
     }
@@ -133,7 +139,7 @@ size_t WriteBytes(int fd, std::span<const char> data,
       break;
     }
 
-    ssize_t written = write(fd, data.data() + total, data.size() - total);
+    ssize_t written = write(port.fd, data.data() + total, data.size() - total);
     if (written < 0 &&
         (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
       if (Clock::now() >= deadline) {
@@ -153,7 +159,7 @@ size_t WriteBytes(int fd, std::span<const char> data,
 bool WritePending(SerialPortStorage& port, Clock::time_point deadline,
                   int32_t* status) {
   auto& buffer = port.writeBuffer;
-  size_t written = WriteBytes(port.fd, buffer, deadline, status);
+  size_t written = WriteBytes(port, buffer, deadline, status);
   buffer.erase(buffer.begin(), buffer.begin() + written);
   return buffer.empty();
 }
@@ -535,7 +541,7 @@ int32_t HAL_ReadSerial(HAL_SerialPortHandle handle, char* buffer, int32_t count,
   std::scoped_lock lock{port->mutex};
   auto deadline = GetDeadline(*port);
   int32_t total = 0;
-  while (total < count) {
+  while (total < count && !DeadlineExpired(*port, deadline)) {
     int pollResult = Poll(port->fd, POLLIN, deadline);
     if (pollResult == 0) {
       break;
@@ -562,10 +568,7 @@ int32_t HAL_ReadSerial(HAL_SerialPortHandle handle, char* buffer, int32_t count,
     }
 
     total += static_cast<int32_t>(bytesRead);
-    // Ready data can keep poll succeeding even after a positive timeout.
-    // A zero timeout still drains available data without waiting for more.
-    if ((port->timeout > 0.0 && Clock::now() >= deadline) ||
-        (port->terminationEnabled && buffer[total - 1] == port->terminator)) {
+    if (port->terminationEnabled && buffer[total - 1] == port->terminator) {
       break;
     }
   }
@@ -597,16 +600,18 @@ int32_t HAL_WriteSerial(HAL_SerialPortHandle handle, const char* buffer,
   size_t accepted = 0;
   int32_t writeStatus = 0;
   if (port->flushOnAccess) {
-    accepted = WriteBytes(port->fd, data, deadline, &writeStatus);
+    accepted = WriteBytes(*port, data, deadline, &writeStatus);
     if (writeStatus == 0) {
       DrainOutput(port->fd, deadline, &writeStatus);
     }
   } else {
     auto& pending = port->writeBuffer;
-    while (true) {
-      if (pending.size() == port->writeBufferSize &&
-          !WritePending(*port, deadline, &writeStatus)) {
-        break;
+    while (!DeadlineExpired(*port, deadline)) {
+      if (pending.size() == port->writeBufferSize) {
+        if (!WritePending(*port, deadline, &writeStatus)) {
+          break;
+        }
+        continue;
       }
       if (accepted == data.size()) {
         break;
