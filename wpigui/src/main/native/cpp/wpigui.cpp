@@ -14,7 +14,6 @@
 #include <cstring>
 #include <limits>
 #include <string>
-#include <utility>
 
 #define SDL_MAIN_HANDLED
 #include <IconsFontAwesome6.h>
@@ -49,8 +48,6 @@ void ConfigureMetalSwapchain(SDL_Window* window);
 #endif
 
 namespace wpi {
-
-Context* gui::gContext;
 
 namespace {
 enum class RendererBackend { NONE, GPU, SDL_RENDERER };
@@ -949,14 +946,6 @@ void gui::DestroyContext() {
   gContext = nullptr;
 }
 
-Context* gui::GetCurrentContext() {
-  return gContext;
-}
-
-void gui::SetCurrentContext(Context* context) {
-  gContext = context;
-}
-
 ImFont* Context::FontMaker::GetFont() const {
   if (!font) {
     auto& io = ImGui::GetIO();
@@ -1581,73 +1570,6 @@ void gui::DeleteTexture(ImTextureID texture) {
   }
 }
 
-void gui::Exit() {
-  if (!gContext) {
-    return;
-  }
-  gContext->exit = true;
-}
-
-void gui::AddInit(std::function<void()> initialize) {
-  if (initialize) {
-    gContext->initializers.emplace_back(std::move(initialize));
-  }
-}
-
-void gui::AddWindowScaler(std::function<void(float scale)> windowScaler) {
-  if (windowScaler) {
-    gContext->windowScalers.emplace_back(std::move(windowScaler));
-  }
-}
-
-void gui::AddExit(std::function<void()> shutdown) {
-  if (shutdown) {
-    gContext->exitHandlers.emplace_back(std::move(shutdown));
-  }
-}
-
-void gui::AddEarlyExecute(std::function<void()> execute) {
-  if (execute) {
-    gContext->earlyExecutors.emplace_back(std::move(execute));
-  }
-}
-
-void gui::AddLateExecute(std::function<void()> execute) {
-  if (execute) {
-    gContext->lateExecutors.emplace_back(std::move(execute));
-  }
-}
-
-void gui::AddPreSwap(std::function<void()> execute) {
-  if (execute) {
-    gContext->preSwapExecutors.emplace_back(std::move(execute));
-  }
-}
-
-void gui::AddPostSwap(std::function<void()> execute) {
-  if (execute) {
-    gContext->postSwapExecutors.emplace_back(std::move(execute));
-  }
-}
-
-void gui::AddEventHandler(std::function<void(SDL_Event& event)> handler) {
-  if (handler) {
-    gContext->eventHandlers.emplace_back(std::move(handler));
-  }
-}
-
-void gui::ConfigureCustomSaveSettings(std::function<void()> load,
-                                      std::function<void()> loadIni,
-                                      std::function<void(bool)> save) {
-  gContext->loadSettings = load;
-  gContext->loadIniSettings = loadIni;
-  gContext->saveSettings = save;
-}
-
-SDL_Window* gui::GetSystemWindow() {
-  return gContext->window;
-}
-
 bool gui::AddIcon(const unsigned char* data, int len) {
   // Load from memory
   int width;
@@ -1680,15 +1602,6 @@ bool gui::AddIcon(const unsigned char* data, int len) {
   stbi_image_free(pixels);
   gContext->icons.emplace_back(surface);
   return true;
-}
-
-void gui::AddDefaultFont(
-    const char* name,
-    std::function<ImFont*(ImGuiIO& io, float size, const ImFontConfig* cfg)>
-        makeFont) {
-  if (makeFont) {
-    gContext->makeFonts.emplace_back(name, std::move(makeFont));
-  }
 }
 
 // https://github.com/ocornut/imgui/issues/707#issuecomment-917151020
@@ -2098,33 +2011,6 @@ void gui::SetStyle(Style style) {
 
 void gui::SetFPS(int fps) {
   SetFPSInternal(fps);
-}
-
-std::string gui::GetPlatformSaveFileDir() {
-#if defined(_MSC_VER)
-  const char* env = std::getenv("APPDATA");
-  if (env) {
-    return env + std::string("/");
-  }
-#elif defined(__APPLE__)
-  const char* env = std::getenv("HOME");
-  if (env) {
-    return env + std::string("/Library/Preferences/");
-  }
-#else
-  const char* xdg = std::getenv("XDG_CONFIG_HOME");
-  const char* env = std::getenv("HOME");
-  if (xdg) {
-    return xdg + std::string("/");
-  } else if (env) {
-    return env + std::string("/.config/");
-  }
-#endif
-  return "";
-}
-
-void gui::ConfigurePlatformSaveFile(const std::string& name) {
-  gContext->iniPath = GetPlatformSaveFileDir() + name;
 }
 
 void gui::EmitRendererInfo() {
