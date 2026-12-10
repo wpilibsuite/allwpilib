@@ -127,7 +127,7 @@ void HAL_SetSerialFlowControl(HAL_SerialPortHandle handle, int32_t flow,
                               int32_t* status);
 
 /**
- * Sets the minimum serial read timeout of a port.
+ * Sets the timeout for serial I/O transactions.
  *
  * @param[in] handle   the serial port handle
  * @param[in] timeout  the timeout in seconds
@@ -214,7 +214,7 @@ int32_t HAL_WriteSerial(HAL_SerialPortHandle handle, const char* buffer,
                         int32_t count, int32_t* status);
 
 /**
- * Flushes the serial write buffer out to the port.
+ * Flushes the serial write buffer out to the port within the I/O timeout.
  *
  * @param[in] handle  the serial port handle
  * @param[out] status the error code, or 0 for success

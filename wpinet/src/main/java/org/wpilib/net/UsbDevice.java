@@ -46,57 +46,101 @@ public class UsbDevice {
     m_serialNumber = serialNumber;
   }
 
-  /** Returns the physical USB port index (0-3). */
+  /**
+   * Gets the physical USB port associated with the device.
+   *
+   * @return the port index (0-3)
+   */
   public int getPort() {
     return m_port;
   }
 
-  /** Returns the sysfs path of the device that generated the event. */
+  /**
+   * Gets the sysfs path of the device that generated the event.
+   *
+   * @return the event device's sysfs path
+   */
   public String getSyspath() {
     return m_syspath;
   }
 
-  /** Returns the sysfs path of the physical USB device. */
+  /**
+   * Gets the sysfs path of the physical USB device.
+   *
+   * @return the USB device's sysfs path
+   */
   public String getUsbSyspath() {
     return m_usbSyspath;
   }
 
-  /** Returns the kernel subsystem for the device that generated the event. */
+  /**
+   * Gets the kernel subsystem for the device that generated the event.
+   *
+   * @return the subsystem name
+   */
   public String getSubsystem() {
     return m_subsystem;
   }
 
-  /** Returns the kernel device type, or an empty string if unavailable. */
+  /**
+   * Gets the kernel device type.
+   *
+   * @return the device type, or an empty string if unavailable
+   */
   public String getDeviceType() {
     return m_deviceType;
   }
 
-  /** Returns the device node, or an empty string if unavailable. */
+  /**
+   * Gets the path to the device node, such as {@code /dev/ttyUSB0}.
+   *
+   * @return the device node path, or an empty string if unavailable
+   */
   public String getDeviceNode() {
     return m_deviceNode;
   }
 
-  /** Returns the USB vendor ID, or an empty string if unavailable. */
+  /**
+   * Gets the USB vendor ID.
+   *
+   * @return the vendor ID, or an empty string if unavailable
+   */
   public String getVendorId() {
     return m_vendorId;
   }
 
-  /** Returns the USB product ID, or an empty string if unavailable. */
+  /**
+   * Gets the USB product ID.
+   *
+   * @return the product ID, or an empty string if unavailable
+   */
   public String getProductId() {
     return m_productId;
   }
 
-  /** Returns the USB manufacturer name, or an empty string if unavailable. */
+  /**
+   * Gets the USB manufacturer's name.
+   *
+   * @return the manufacturer name, or an empty string if unavailable
+   */
   public String getManufacturer() {
     return m_manufacturer;
   }
 
-  /** Returns the USB product name, or an empty string if unavailable. */
+  /**
+   * Gets the USB product name.
+   *
+   * @return the product name, or an empty string if unavailable
+   */
   public String getProduct() {
     return m_product;
   }
 
-  /** Returns the USB serial number, or an empty string if unavailable. */
+  /**
+   * Gets the USB serial number.
+   *
+   * @return the serial number, or an empty string if unavailable
+   */
   public String getSerialNumber() {
     return m_serialNumber;
   }

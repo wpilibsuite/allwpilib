@@ -12,20 +12,29 @@
 #include <unistd.h>
 
 #include <array>
+#include <chrono>
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <stop_token>
 #include <string>
 #include <string_view>
+#include <thread>
 
 #include <asm/termbits.h>
 #include <catch2/catch_test_macros.hpp>
+#include <pthread.h>
 
+#include "wpi/hal/Errors.h"
 #include "wpi/util/Handle.hpp"
+#include "wpi/util/scope"
 
 namespace {
 
 using Fd = wpi::util::Handle<int, close, -1>;
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
 
 termios2 GetSettings(int fd) {
   termios2 settings{};
@@ -174,6 +183,81 @@ TEST_CASE_METHOD(SerialPty, "Serial handles buffered output changes and reset",
   REQUIRE(status == 0);
   Write("ij");
   CheckOutput("ghij");
+}
+
+TEST_CASE_METHOD(SerialPty, "Serial read deadline survives interrupted polls",
+                 "[serial]") {
+  OpenSerial();
+  int32_t status = 0;
+  HAL_SetSerialTimeout(m_serial, 0.1, &status);
+  REQUIRE(status == 0);
+
+  struct sigaction action{};
+  action.sa_handler = +[](int) {};
+  REQUIRE(sigemptyset(&action.sa_mask) == 0);
+  struct sigaction previousAction{};
+  REQUIRE(sigaction(SIGUSR1, &action, &previousAction) == 0);
+  wpi::util::scope_exit restoreAction{
+      [&] { sigaction(SIGUSR1, &previousAction, nullptr); }};
+
+  sigset_t signals;
+  REQUIRE(sigemptyset(&signals) == 0);
+  REQUIRE(sigaddset(&signals, SIGUSR1) == 0);
+  sigset_t previousMask;
+  REQUIRE(pthread_sigmask(SIG_UNBLOCK, &signals, &previousMask) == 0);
+  wpi::util::scope_exit restoreMask{
+      [&] { pthread_sigmask(SIG_SETMASK, &previousMask, nullptr); }};
+
+  auto reader = pthread_self();
+  std::jthread interrupter{[reader](std::stop_token stop) {
+    for (int i = 0; i < 30; ++i) {
+      std::this_thread::sleep_for(20ms);
+      if (stop.stop_requested()) {
+        break;
+      }
+      pthread_kill(reader, SIGUSR1);
+    }
+  }};
+
+  char byte;
+  auto start = Clock::now();
+  auto read = HAL_ReadSerial(m_serial, &byte, 1, &status);
+  auto elapsed = Clock::now() - start;
+  interrupter.request_stop();
+
+  CHECK(read == 0);
+  CHECK(status == 0);
+  CHECK(elapsed >= 100ms);
+  CHECK(elapsed < 400ms);
+}
+
+TEST_CASE_METHOD(SerialPty, "Serial flush times out on stalled output",
+                 "[serial]") {
+  OpenSerial();
+  int32_t status = 0;
+  HAL_SetSerialTimeout(m_serial, 0.1, &status);
+  HAL_SetSerialWriteMode(m_serial, 2, &status);
+  int fd = HAL_GetSerialFD(m_serial, &status);
+  REQUIRE(status == 0);
+  REQUIRE(ioctl(fd, TCXONC, TCOOFF) == 0);
+  Write("pending");
+
+  auto start = Clock::now();
+  HAL_FlushSerial(m_serial, &status);
+  auto elapsed = Clock::now() - start;
+  CHECK(status == HAL_SERIAL_PORT_ERROR);
+  CHECK(elapsed >= 100ms);
+  CHECK(elapsed < 400ms);
+  CheckNoOutput();
+
+  status = 0;
+  HAL_ClearSerial(m_serial, &status);
+  REQUIRE(status == 0);
+  REQUIRE(ioctl(fd, TCXONC, TCOON) == 0);
+  HAL_SetSerialWriteMode(m_serial, 1, &status);
+  REQUIRE(status == 0);
+  Write("new");
+  CheckOutput("new");
 }
 
 }  // namespace

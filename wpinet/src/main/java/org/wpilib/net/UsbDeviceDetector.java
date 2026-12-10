@@ -45,7 +45,11 @@ public class UsbDeviceDetector implements AutoCloseable {
     m_cleanable = WPICleaner.register(this, cleanupAction(m_handle));
   }
 
-  /** Starts device detection. */
+  /**
+   * Starts device detection.
+   *
+   * @return true if detection started or was already running
+   */
   public boolean start() {
     return WPINetJNI.startUsbDeviceDetector(m_handle);
   }
@@ -55,12 +59,20 @@ public class UsbDeviceDetector implements AutoCloseable {
     WPINetJNI.stopUsbDeviceDetector(m_handle);
   }
 
-  /** Returns whether device detection is running. */
+  /**
+   * Checks whether device detection is running.
+   *
+   * @return true if the detector is running
+   */
   public boolean isRunning() {
     return WPINetJNI.isUsbDeviceDetectorRunning(m_handle);
   }
 
-  /** Returns whether a SystemCore implementation is available. */
+  /**
+   * Checks whether device detection is implemented on this platform.
+   *
+   * @return true if the detector has a platform implementation
+   */
   public boolean hasImplementation() {
     return WPINetJNI.getUsbDeviceDetectorHasImplementation(m_handle);
   }

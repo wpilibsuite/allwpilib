@@ -19,6 +19,7 @@
 #include <memory>
 #include <mutex>
 #include <span>
+#include <thread>
 #include <vector>
 
 #include <asm/termbits.h>
@@ -79,8 +80,12 @@ bool GetTermios(SerialPortStorage& port, termios2* settings, int32_t* status) {
 }
 
 Clock::time_point GetDeadline(const SerialPortStorage& port) {
-  return Clock::now() + std::chrono::duration_cast<Clock::duration>(
-                            std::chrono::duration<double>{port.timeout});
+  auto now = Clock::now();
+  auto timeout = std::chrono::duration<double>{port.timeout};
+  if (timeout >= Clock::time_point::max() - now) {
+    return Clock::time_point::max();
+  }
+  return now + std::chrono::duration_cast<Clock::duration>(timeout);
 }
 
 int GetPollTimeout(Clock::time_point deadline) {
@@ -94,25 +99,32 @@ int GetPollTimeout(Clock::time_point deadline) {
       std::min<int64_t>(milliseconds.count(), std::numeric_limits<int>::max()));
 }
 
-int Poll(int fd, int16_t events, int timeout) {
+int Poll(int fd, int16_t events, Clock::time_point deadline) {
   pollfd descriptor{fd, events, 0};
   int result;
   do {
-    result = poll(&descriptor, 1, timeout);
-  } while (result < 0 && errno == EINTR);
+    result = poll(&descriptor, 1, GetPollTimeout(deadline));
+    if (result < 0 && errno != EINTR) {
+      return result;
+    }
+    if (result > 0) {
+      break;
+    }
+  } while (Clock::now() < deadline);
 
   if (result > 0 && (descriptor.revents & (POLLERR | POLLHUP | POLLNVAL))) {
     errno = EIO;
     return -1;
   }
-  return result;
+  // An interrupt at or beyond the deadline is a timeout, not an I/O error.
+  return std::max(0, result);
 }
 
 size_t WriteBytes(int fd, std::span<const char> data,
                   Clock::time_point deadline, int32_t* status) {
   size_t total = 0;
   while (total < data.size()) {
-    int pollResult = Poll(fd, POLLOUT, GetPollTimeout(deadline));
+    int pollResult = Poll(fd, POLLOUT, deadline);
     if (pollResult == 0) {
       break;
     }
@@ -124,6 +136,9 @@ size_t WriteBytes(int fd, std::span<const char> data,
     ssize_t written = write(fd, data.data() + total, data.size() - total);
     if (written < 0 &&
         (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+      if (Clock::now() >= deadline) {
+        break;
+      }
       continue;
     }
     if (written <= 0) {
@@ -143,21 +158,37 @@ bool WritePending(SerialPortStorage& port, Clock::time_point deadline,
   return buffer.empty();
 }
 
-bool DrainOutput(int fd, int32_t* status) {
-  // Linux implements tcdrain() as TCSBRK with a nonzero argument.
-  if (ioctl(fd, TCSBRK, 1) != 0) {
-    *status = HAL_SERIAL_PORT_ERROR;
-    return false;
+bool DrainOutput(int fd, Clock::time_point deadline, int32_t* status) {
+  // tcdrain() can wait indefinitely on a flow-controlled tty. Poll the driver
+  // queue instead. This does not wait for bytes already in the hardware FIFO.
+  while (true) {
+    int pending;
+    if (ioctl(fd, TIOCOUTQ, &pending) == 0) {
+      if (pending == 0) {
+        return true;
+      }
+    } else if (errno != EINTR) {
+      break;
+    }
+
+    auto now = Clock::now();
+    if (now >= deadline) {
+      break;
+    }
+    std::this_thread::sleep_until(
+        std::min(deadline, now + std::chrono::milliseconds{1}));
   }
-  return true;
+  *status = HAL_SERIAL_PORT_ERROR;
+  return false;
 }
 
 bool FlushOutput(SerialPortStorage& port, int32_t* status) {
-  if (!WritePending(port, GetDeadline(port), status)) {
+  auto deadline = GetDeadline(port);
+  if (!WritePending(port, deadline, status)) {
     *status = HAL_SERIAL_PORT_ERROR;
     return false;
   }
-  return DrainOutput(port.fd, status);
+  return DrainOutput(port.fd, deadline, status);
 }
 
 }  // namespace
@@ -505,7 +536,7 @@ int32_t HAL_ReadSerial(HAL_SerialPortHandle handle, char* buffer, int32_t count,
   auto deadline = GetDeadline(*port);
   int32_t total = 0;
   while (total < count) {
-    int pollResult = Poll(port->fd, POLLIN, GetPollTimeout(deadline));
+    int pollResult = Poll(port->fd, POLLIN, deadline);
     if (pollResult == 0) {
       break;
     }
@@ -518,6 +549,9 @@ int32_t HAL_ReadSerial(HAL_SerialPortHandle handle, char* buffer, int32_t count,
     ssize_t bytesRead = read(port->fd, buffer + total, bytesToRead);
     if (bytesRead < 0) {
       if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
+        if (Clock::now() >= deadline) {
+          break;
+        }
         continue;
       }
       *status = HAL_SERIAL_PORT_ERROR;
@@ -562,7 +596,7 @@ int32_t HAL_WriteSerial(HAL_SerialPortHandle handle, const char* buffer,
   if (port->flushOnAccess) {
     accepted = WriteBytes(port->fd, data, deadline, &writeStatus);
     if (writeStatus == 0) {
-      DrainOutput(port->fd, &writeStatus);
+      DrainOutput(port->fd, deadline, &writeStatus);
     }
   } else {
     auto& pending = port->writeBuffer;

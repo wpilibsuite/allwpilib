@@ -20,6 +20,7 @@
 #include "wpi/util/DenseMap.hpp"
 #include "wpi/util/UidVector.hpp"
 #include "wpi/util/jni_util.hpp"
+#include "wpi/util/scope"
 
 using namespace wpi::util::java;
 
@@ -54,6 +55,13 @@ struct UsbDeviceDetectorJniStore {
       return;
     }
 
+    // Any JNI local references created below must be released before detaching.
+    wpi::util::scope_exit detachThread{[didAttachThread] {
+      if (didAttachThread) {
+        jvm->DetachCurrentThread();
+      }
+    }};
+
     JLocal<jstring> syspath{env, MakeJString(env, device.syspath)};
     JLocal<jstring> usbSyspath{env, MakeJString(env, device.usbSyspath)};
     JLocal<jstring> subsystem{env, MakeJString(env, device.subsystem)};
@@ -77,10 +85,6 @@ struct UsbDeviceDetectorJniStore {
     if (env->ExceptionCheck()) {
       env->ExceptionDescribe();
       env->ExceptionClear();
-    }
-
-    if (didAttachThread) {
-      jvm->DetachCurrentThread();
     }
   }
 
