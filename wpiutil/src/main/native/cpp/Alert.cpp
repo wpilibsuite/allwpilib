@@ -191,6 +191,21 @@ int32_t DefaultIsAlertActive(WPI_AlertHandle alertHandle, int32_t* active) {
   return 0;
 }
 
+int32_t DefaultSetAlertActiveTime(WPI_AlertHandle alertHandle,
+                                  int64_t timestamp) {
+  auto& manager = GetManager();
+  std::scoped_lock lock{manager.mutex};
+  auto* alert = GetAlert(manager, alertHandle);
+  if (!alert || timestamp < 0) {
+    return WPI_ALERT_ERROR;
+  }
+  if (alert->activeStartTime != timestamp) {
+    alert->activeStartTime = timestamp;
+    PushChange(manager, WPI_ALERT_EVENT_ACTIVE_CHANGED, *alert);
+  }
+  return 0;
+}
+
 int32_t DefaultSetAlertText(WPI_AlertHandle alertHandle,
                             const WPI_String* text) {
   auto& manager = GetManager();
@@ -338,11 +353,14 @@ int32_t DefaultReadAlertEvents(void* reader, WPI_AlertEvents* result) {
 }
 
 const WPI_AlertBackend defaultBackend{
-    DefaultCreateAlert,        DefaultDestroyAlert,   DefaultSetAlertActive,
-    DefaultIsAlertActive,      DefaultSetAlertText,   DefaultGetAlertText,
-    DefaultGetAlertLevel,      DefaultGetNumAlerts,   DefaultGetAlerts,
-    DefaultFreeAlerts,         DefaultResetAlertData, DefaultCreateAlertReader,
-    DefaultDestroyAlertReader, DefaultReadAlertEvents};
+    DefaultCreateAlert,        DefaultDestroyAlert,
+    DefaultSetAlertActive,     DefaultIsAlertActive,
+    DefaultSetAlertText,       DefaultGetAlertText,
+    DefaultGetAlertLevel,      DefaultGetNumAlerts,
+    DefaultGetAlerts,          DefaultFreeAlerts,
+    DefaultResetAlertData,     DefaultCreateAlertReader,
+    DefaultDestroyAlertReader, DefaultReadAlertEvents,
+    DefaultSetAlertActiveTime};
 
 std::atomic<const WPI_AlertBackend*> backend{&defaultBackend};
 std::atomic<uint64_t> nextAlertId{0};
@@ -474,6 +492,14 @@ int32_t WPI_SetAlertActive(WPI_AlertHandle alertHandle, int32_t active) {
     return WPI_ALERT_ERROR;
   }
   return b->setAlertActive(alertHandle, active);
+}
+
+int32_t WPI_SetAlertActiveTime(WPI_AlertHandle alertHandle, int64_t timestamp) {
+  auto* b = backend.load();
+  if (timestamp < 0 || !b || !b->setAlertActiveTime) {
+    return WPI_ALERT_ERROR;
+  }
+  return b->setAlertActiveTime(alertHandle, timestamp);
 }
 
 int32_t WPI_IsAlertActive(WPI_AlertHandle alertHandle, int32_t* active) {
