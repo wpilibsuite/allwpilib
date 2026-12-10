@@ -91,6 +91,10 @@ SDL_Window* GetSystemWindow() {
   return gContext->window;
 }
 
+void SetFPS(int fps) {
+  gContext->fps = fps;
+}
+
 void AddDefaultFont(
     const char* name,
     std::function<ImFont*(ImGuiIO& io, float size, const ImFontConfig* cfg)>
