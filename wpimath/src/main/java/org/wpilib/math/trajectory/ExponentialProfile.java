@@ -7,6 +7,7 @@ package org.wpilib.math.trajectory;
 import java.util.List;
 import java.util.Objects;
 import org.wpilib.math.trajectory.struct.ExponentialProfileStateStruct;
+import org.wpilib.util.UsageReporting;
 import org.wpilib.util.struct.StructSerializable;
 
 /**
@@ -41,6 +42,8 @@ import org.wpilib.util.struct.StructSerializable;
  * determine when the profile has completed by comparing against `duration()`.
  */
 public final class ExponentialProfile extends Trajectory<ExponentialProfileSample> {
+  private static int instances;
+
   private final Constraints m_constraints;
 
   /** Profile constraints. */
@@ -157,6 +160,9 @@ public final class ExponentialProfile extends Trajectory<ExponentialProfileSampl
   private ExponentialProfile(Constraints constraints, List<ExponentialProfileSample> samples) {
     super(samples);
     m_constraints = constraints;
+
+    instances++;
+    UsageReporting.reportUsage("ExponentialProfile", String.valueOf(instances));
   }
 
   /**

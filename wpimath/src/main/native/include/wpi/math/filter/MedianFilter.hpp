@@ -6,12 +6,20 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <string>
 #include <vector>
 
 #include "wpi/util/Algorithm.hpp"
+#include "wpi/util/SymbolExports.hpp"
+#include "wpi/util/UsageReporting.hpp"
 #include "wpi/util/circular_buffer.hpp"
 
 namespace wpi::math {
+namespace detail {
+WPILIB_DLLEXPORT
+int IncrementAndGetMedianFilterInstances();
+}  // namespace detail
+
 /**
  * A class that implements a moving-window median filter.  Useful for reducing
  * measurement noise, especially with processes that generate occasional,
@@ -27,7 +35,12 @@ class MedianFilter {
    * @param size The number of samples in the moving window.
    */
   constexpr explicit MedianFilter(size_t size)
-      : m_valueBuffer(size), m_size{size} {}
+      : m_valueBuffer(size), m_size{size} {
+    if !consteval {
+      int instances = detail::IncrementAndGetMedianFilterInstances();
+      wpi::util::ReportUsage("MedianFilter", std::to_string(instances));
+    }
+  }
 
   /**
    * Calculates the moving-window median for the next value of the input stream.

@@ -15,8 +15,8 @@ import org.wpilib.math.system.DCMotor;
 import org.wpilib.preferences.Preferences;
 import org.wpilib.simulation.BatterySim;
 import org.wpilib.simulation.EncoderSim;
-import org.wpilib.simulation.RoboRioSim;
 import org.wpilib.simulation.SingleJointedArmSim;
+import org.wpilib.simulation.SystemcoreSim;
 import org.wpilib.smartdashboard.Mechanism2d;
 import org.wpilib.smartdashboard.MechanismLigament2d;
 import org.wpilib.smartdashboard.MechanismRoot2d;
@@ -90,7 +90,7 @@ public class Arm implements AutoCloseable {
     // Finally, we set our simulated encoder's readings and simulated battery voltage
     encoderSim.setDistance(armSim.getAngle());
     // SimBattery estimates loaded battery voltages
-    RoboRioSim.setVInVoltage(
+    SystemcoreSim.setVInVoltage(
         BatterySim.calculateDefaultBatteryLoadedVoltage(armSim.getSupplyCurrent()));
 
     // Update the Mechanism Arm angle based on the simulated arm angle

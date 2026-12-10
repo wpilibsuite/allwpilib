@@ -163,24 +163,6 @@ public final class RobotController {
   }
 
   /**
-   * Get the input voltage to the robot controller.
-   *
-   * @return The controller input voltage value in Volts
-   */
-  public static double getInputVoltage() {
-    return PowerJNI.getVinVoltage();
-  }
-
-  /**
-   * Get the input voltage to the robot controller in a measure.
-   *
-   * @return The controller input voltage value in a measure.
-   */
-  public static Voltage getMeasureInputVoltage() {
-    return Volts.of(PowerJNI.getVinVoltage());
-  }
-
-  /**
    * Get the voltage of the 3.3V rail.
    *
    * @return The controller 3.3V rail voltage value in Volts

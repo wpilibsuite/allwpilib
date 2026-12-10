@@ -10,9 +10,12 @@ import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Transform2d;
 import org.wpilib.math.util.MathUtil;
+import org.wpilib.util.UsageReporting;
 
 /** A trajectory for spline-based path following. */
 public class DrivetrainSplineTrajectory extends Trajectory<DrivetrainSplineSample> {
+  private static int instances;
+
   /**
    * Constructs a DrivetrainSplineTrajectory.
    *
@@ -21,6 +24,9 @@ public class DrivetrainSplineTrajectory extends Trajectory<DrivetrainSplineSampl
    */
   public DrivetrainSplineTrajectory(DrivetrainSplineSample[] samples) {
     super(samples);
+
+    instances++;
+    UsageReporting.reportUsage("DrivetrainSplineTrajectory", String.valueOf(instances));
   }
 
   /**
@@ -31,6 +37,9 @@ public class DrivetrainSplineTrajectory extends Trajectory<DrivetrainSplineSampl
    */
   public DrivetrainSplineTrajectory(List<DrivetrainSplineSample> samples) {
     super(samples.toArray(DrivetrainSplineSample[]::new));
+
+    instances++;
+    UsageReporting.reportUsage("DrivetrainSplineTrajectory", String.valueOf(instances));
   }
 
   /**

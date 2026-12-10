@@ -1,3 +1,7 @@
+functions:
+  IncrementAndGetExponentialProfileInstances:
+    ignore: true
+
 classes:
   wpi::math::ExponentialProfile:
     force_no_trampoline: true

@@ -14,6 +14,7 @@
 #include "wpi/hal/DriverStation.h"
 #include "wpi/hal/monotonic_clock.hpp"
 #include "wpi/util/StringMap.hpp"
+#include "wpi/util/UsageReporting.hpp"
 #include "wpi/util/mutex.hpp"
 #include "wpi/util/string.hpp"
 
@@ -25,6 +26,10 @@ static constexpr std::string_view CLEAR_DISPLAY = "\033[0m\033[2J\033[H";
 
 namespace {
 struct DriverStationDisplayStorage {
+  DriverStationDisplayStorage() {
+    wpi::util::ReportUsage("DriverStationDisplay", "");
+  }
+
   wpi::util::mutex mutex;
   bool rawMode = false;
   wpi::util::StringMap<uint32_t> lineMap;

@@ -22,7 +22,7 @@
 #include "PHSimGui.hpp"
 #include "PWMSimGui.hpp"
 #include "PowerDistributionSimGui.hpp"
-#include "RoboRioSimGui.hpp"
+#include "SystemcoreSimGui.hpp"
 #include "TimingGui.hpp"
 #include "wpi/glass/Context.hpp"
 #include "wpi/glass/ContextInternal.hpp"
@@ -142,7 +142,7 @@ int HALSIM_InitExtension(void) {
   PowerDistributionSimGui::Initialize();
   PWMSimGui::Initialize();
   PHSimGui::Initialize();
-  RoboRioSimGui::Initialize();
+  SystemcoreSimGui::Initialize();
   TimingGui::Initialize();
 
   HALSimGui::halProvider->RegisterModel(

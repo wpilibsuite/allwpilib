@@ -83,7 +83,7 @@ public class MecanumDriveKinematics
     setInverseKinematics(frontLeftWheel, frontRightWheel, rearLeftWheel, rearRightWheel);
     m_forwardKinematics = m_inverseKinematics.pseudoInverse();
 
-    UsageReporting.reportUsage("MecanumDriveKinematics", "");
+    UsageReporting.reportUsage("Kinematics", "MecanumDriveKinematics");
   }
 
   /**

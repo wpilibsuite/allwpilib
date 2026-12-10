@@ -4,6 +4,7 @@
 
 #include "wpi/system/Notifier.hpp"
 
+#include <atomic>
 #include <utility>
 
 #include "wpi/hal/DriverStation.hpp"
@@ -11,8 +12,15 @@
 #include "wpi/hal/Threads.h"
 #include "wpi/system/Errors.hpp"
 #include "wpi/util/Synchronization.h"
+#include "wpi/util/UsageReporting.hpp"
 
 using namespace wpi;
+
+namespace {
+
+std::atomic<int> notifierInstances{0};
+
+}  // namespace
 
 Notifier::Notifier(int priority, std::function<void()> callback) {
   if (!callback) {
@@ -68,6 +76,8 @@ Notifier::Notifier(int priority, std::function<void()> callback) {
       WPILIB_CheckErrorStatus(status, "AcknowledgeNotifier");
     }
   });
+  int instance = notifierInstances.fetch_add(1, std::memory_order_relaxed) + 1;
+  wpi::util::ReportUsage("Notifier", instance, "");
 }
 
 Notifier::~Notifier() {

@@ -102,6 +102,13 @@ std::vector<uint8_t> MakeSubscribersMetadata(
   return writer.Finish();
 }
 
+std::vector<uint8_t> MakeEmptySubscribersMetadata() {
+  MsgpackWriter writer;
+  mpack::mpack_start_array(&writer, 0);
+  mpack::mpack_finish_array(&writer);
+  return writer.Finish();
+}
+
 std::vector<uint8_t> MakeTopicPublishersMetadata(
     std::span<const TopicPublisherMetadata> publishers) {
   MsgpackWriter writer;
@@ -153,6 +160,19 @@ NT_Publisher PublishMsgpack(wpi::nt::NetworkTableInstance inst,
   return publisher;
 }
 
+bool TreeContainsEntry(
+    const std::vector<wpi::glass::NetworkTablesModel::TreeNode>& nodes,
+    std::string_view name) {
+  for (auto&& node : nodes) {
+    if (node.entry && node.entry->info.name == name) {
+      return true;
+    }
+    if (TreeContainsEntry(node.children, name)) {
+      return true;
+    }
+  }
+  return false;
+}
 }  // namespace
 
 TEST_CASE("NetworkTablesModel DecodesMsgpackNilInContainers",
@@ -191,6 +211,159 @@ TEST_CASE("NetworkTablesModel DecodesMsgpackNilInContainers",
   wpi::nt::NetworkTableInstance::Destroy(inst);
 }
 
+TEST_CASE("NetworkTablesModel ShowsExactSubscriberOnlyTopics",
+          "[networktables]") {
+  auto inst = wpi::nt::NetworkTableInstance::Create();
+  {
+    wpi::glass::NetworkTablesModel model{inst};
+
+    constexpr std::string_view topic = "/NeedsValue";
+    auto clients = MakeClientsMetadata({{"client"}});
+    auto subscribers = MakeSubscribersMetadata({{topic}}, false);
+    SECTION("Client list arrives first") {
+      PublishMsgpack(inst, "$clients", clients);
+      PublishMsgpack(inst, "$clientsub$client", subscribers);
+    }
+    SECTION("Client subscriptions arrive first in the same batch") {
+      PublishMsgpack(inst, "$clientsub$client", subscribers);
+      PublishMsgpack(inst, "$clients", clients);
+    }
+
+    model.Update();
+
+    auto* entry = model.GetEntry(topic);
+    REQUIRE(entry);
+    CHECK(entry->info.type == NT_UNASSIGNED);
+    CHECK_FALSE(entry->value);
+    CHECK(entry->subscriberOnly);
+    REQUIRE(entry->derivedSubscribers.size() == 1);
+    CHECK(entry->derivedSubscribers[0].client == "client");
+    CHECK(entry->derivedSubscribers[0].subuid == 1);
+    CHECK_FALSE(entry->derivedSubscribers[0].options.prefixMatch);
+    CHECK(TreeContainsEntry(model.GetTreeRoot(), topic));
+
+    PublishMsgpack(inst, "$clientsub$client", MakeEmptySubscribersMetadata());
+
+    model.Update();
+
+    CHECK(model.GetEntry(topic) == nullptr);
+    CHECK_FALSE(TreeContainsEntry(model.GetTreeRoot(), topic));
+  }
+  wpi::nt::NetworkTableInstance::Destroy(inst);
+}
+
+TEST_CASE("NetworkTablesModel KeepsPublishedTopicsWithoutValues",
+          "[networktables]") {
+  auto inst = wpi::nt::NetworkTableInstance::Create();
+  {
+    wpi::glass::NetworkTablesModel model{inst};
+
+    PublishMsgpack(inst, "$clients", MakeClientsMetadata({{"client"}}));
+    constexpr std::string_view topic = "/NeedsPublisherValue";
+    PublishMsgpack(inst, "$clientsub$client",
+                   MakeSubscribersMetadata(
+                       std::span<const std::string_view>{&topic, 1}, false));
+
+    model.Update();
+
+    auto* entry = model.GetEntry(topic);
+    REQUIRE(entry);
+    CHECK(entry->subscriberOnly);
+
+    auto publisher = wpi::nt::Publish(
+        wpi::nt::GetTopic(inst.GetHandle(), topic), NT_DOUBLE, "double");
+    REQUIRE(publisher != 0);
+
+    model.Update();
+
+    entry = model.GetEntry(topic);
+    REQUIRE(entry);
+    CHECK(entry->info.type == NT_DOUBLE);
+    CHECK_FALSE(entry->value);
+    CHECK_FALSE(entry->subscriberOnly);
+    CHECK(TreeContainsEntry(model.GetTreeRoot(), topic));
+
+    PublishMsgpack(inst, "$clientsub$client", MakeEmptySubscribersMetadata());
+
+    model.Update();
+
+    entry = model.GetEntry(topic);
+    REQUIRE(entry);
+    CHECK(entry->info.type == NT_DOUBLE);
+    CHECK_FALSE(entry->value);
+    CHECK_FALSE(entry->subscriberOnly);
+    CHECK(TreeContainsEntry(model.GetTreeRoot(), topic));
+
+    wpi::nt::Unpublish(publisher);
+
+    model.Update();
+
+    CHECK(model.GetEntry(topic) == nullptr);
+    CHECK_FALSE(TreeContainsEntry(model.GetTreeRoot(), topic));
+  }
+  wpi::nt::NetworkTableInstance::Destroy(inst);
+}
+
+TEST_CASE("NetworkTablesModel KeepsSubscribedTopicAfterUnpublish",
+          "[networktables]") {
+  auto inst = wpi::nt::NetworkTableInstance::Create();
+  {
+    wpi::glass::NetworkTablesModel model{inst};
+
+    PublishMsgpack(inst, "$clients", MakeClientsMetadata({{"client"}}));
+    constexpr std::string_view topic = "/UnpublishedSubscriber";
+    PublishMsgpack(inst, "$clientsub$client",
+                   MakeSubscribersMetadata(
+                       std::span<const std::string_view>{&topic, 1}, false));
+
+    model.Update();
+
+    auto publisher = wpi::nt::Publish(
+        wpi::nt::GetTopic(inst.GetHandle(), topic), NT_DOUBLE, "double");
+    REQUIRE(publisher != 0);
+    REQUIRE(wpi::nt::SetDouble(publisher, 1.0));
+
+    model.Update();
+
+    auto* entry = model.GetEntry(topic);
+    REQUIRE(entry);
+    CHECK(entry->value);
+    CHECK_FALSE(entry->subscriberOnly);
+
+    wpi::nt::Unpublish(publisher);
+
+    model.Update();
+
+    entry = model.GetEntry(topic);
+    REQUIRE(entry);
+    CHECK_FALSE(entry->value);
+    CHECK(entry->info.type == NT_UNASSIGNED);
+    CHECK(entry->subscriberOnly);
+    CHECK(TreeContainsEntry(model.GetTreeRoot(), topic));
+  }
+  wpi::nt::NetworkTableInstance::Destroy(inst);
+}
+
+TEST_CASE("NetworkTablesModel IgnoresPrefixSubscriberOnlyTopics",
+          "[networktables]") {
+  auto inst = wpi::nt::NetworkTableInstance::Create();
+  {
+    wpi::glass::NetworkTablesModel model{inst};
+
+    PublishMsgpack(inst, "$clients", MakeClientsMetadata({{"client"}}));
+    constexpr std::string_view prefix = "/Prefix";
+    PublishMsgpack(inst, "$clientsub$client",
+                   MakeSubscribersMetadata(
+                       std::span<const std::string_view>{&prefix, 1}, true));
+
+    model.Update();
+
+    CHECK(model.GetEntry(prefix) == nullptr);
+    CHECK_FALSE(TreeContainsEntry(model.GetTreeRoot(), prefix));
+  }
+  wpi::nt::NetworkTableInstance::Destroy(inst);
+}
+
 TEST_CASE("NetworkTablesModel TopicSubscribersUnavailableWithoutMetadata",
           "[networktables]") {
   auto inst = wpi::nt::NetworkTableInstance::Create();
@@ -211,6 +384,12 @@ TEST_CASE("NetworkTablesModel TopicSubscribersUnavailableWithoutMetadata",
     REQUIRE(model.GetServer().subscribers.size() == 1);
     REQUIRE(model.GetClients().size() == 1);
     REQUIRE(model.GetClients().at("client").subscribers.size() == 1);
+    CHECK_FALSE(entry->subscriberOnly);
+    REQUIRE(entry->derivedSubscribers.size() == 2);
+    CHECK(entry->derivedSubscribers[0].client.empty());
+    CHECK(entry->derivedSubscribers[1].client == "client");
+    CHECK(entry->derivedSubscribers[1].subuid == 1);
+    CHECK(entry->derivedSubscribers[1].options.prefixMatch);
     // Matching subscriptions do not provide per-topic metadata, including
     // subscriber lists for the meta-topics themselves.
     for (auto* topicEntry : model.GetEntries()) {

@@ -252,9 +252,9 @@ class Drivetrain:
         # simulated encoder and gyro.
         self.drivetrain_simulator.set_inputs(
             self.left_leader.get_throttle()
-            * wpilib.RobotController.get_input_voltage(),
+            * wpilib.RobotController.get_battery_voltage(),
             self.right_leader.get_throttle()
-            * wpilib.RobotController.get_input_voltage(),
+            * wpilib.RobotController.get_battery_voltage(),
         )
         self.drivetrain_simulator.update(0.02)
 

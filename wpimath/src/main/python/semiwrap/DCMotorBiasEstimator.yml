@@ -1,3 +1,7 @@
+functions:
+  IncrementAndGetDCMotorBiasEstimatorInstances:
+    ignore: true
+
 classes:
   wpi::math::DCMotorBiasEstimator:
     template_params:

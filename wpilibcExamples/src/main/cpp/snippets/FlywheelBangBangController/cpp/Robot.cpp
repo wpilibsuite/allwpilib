@@ -60,9 +60,8 @@ class Robot : public wpi::TimedRobot {
   void SimulationPeriodic() override {
     // To update our simulation, we set motor voltage inputs, update the
     // simulation, and write the simulated velocities to our simulated encoder
-    flywheelSim.SetInputVoltage(
-        flywheelMotor.GetThrottle() *
-        wpi::units::volt_t{wpi::RobotController::GetInputVoltage()});
+    flywheelSim.SetInputVoltage(flywheelMotor.GetThrottle() *
+                                wpi::RobotController::GetBatteryVoltage());
     flywheelSim.Update(20_ms);
     encoderSim.SetRate(flywheelSim.GetAngularVelocity().value());
   }
