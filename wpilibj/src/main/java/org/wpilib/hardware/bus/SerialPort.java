@@ -278,10 +278,10 @@ public class SerialPort implements AutoCloseable {
   /**
    * Specify the size of the input buffer.
    *
-   * <p>Specify the amount of data that can be stored before data from the device is returned to
-   * Read. If you want data that is received to be returned immediately, set this to 1.
+   * <p>When termination is disabled, read waits for this many bytes or the requested count,
+   * whichever is smaller. Set this to 1 to return as soon as data is available.
    *
-   * <p>It the buffer is not filled before the read timeout expires, all data that has been received
+   * <p>If the buffer is not filled before the read timeout expires, all data that has been received
    * so far will be returned.
    *
    * @param size The read buffer size.

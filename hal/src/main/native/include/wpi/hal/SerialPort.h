@@ -159,6 +159,9 @@ void HAL_DisableSerialTermination(HAL_SerialPortHandle handle, int32_t* status);
 /**
  * Sets the size of the read buffer.
  *
+ * Without termination, reads return when this many bytes are available, the
+ * requested count is reached, or the timeout expires.
+ *
  * @param[in] handle  the serial port handle
  * @param[in] size    the read buffer size
  * @param[out] status the error code, or 0 for success
@@ -189,8 +192,9 @@ int32_t HAL_GetSerialBytesReceived(HAL_SerialPortHandle handle,
 /**
  * Reads data from the serial port.
  *
- * Will wait for either timeout (if set), the termination char (if set), or the
- * count to be full. Whichever one comes first.
+ * Returns when the timeout expires, the termination character is read, or the
+ * requested count is reached. With termination disabled, the configured read
+ * buffer size can cause the read to return sooner.
  *
  * @param[in] handle  the serial port handle
  * @param[out] buffer the buffer in which to store bytes read

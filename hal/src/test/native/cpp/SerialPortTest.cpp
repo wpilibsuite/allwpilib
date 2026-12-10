@@ -74,6 +74,11 @@ class SerialPty {
     REQUIRE(status == 0);
   }
 
+  void QueueInput(std::string_view data) {
+    REQUIRE(write(m_master, data.data(), data.size()) ==
+            static_cast<ssize_t>(data.size()));
+  }
+
   void CheckNoOutput() {
     pollfd descriptor{m_master, POLLIN, 0};
     CHECK(poll(&descriptor, 1, 10) == 0);
@@ -238,6 +243,98 @@ TEST_CASE_METHOD(SerialPty, "Serial zero timeout still sends ready buffers",
 
   Write("abc");
   CheckOutput("abc");
+}
+
+TEST_CASE_METHOD(SerialPty,
+                 "Serial read returns queued bytes at buffer size one",
+                 "[serial]") {
+  OpenSerial();
+  int32_t status = 0;
+  HAL_SetSerialTimeout(m_serial, 0.5, &status);
+  HAL_SetSerialReadBufferSize(m_serial, 1, &status);
+  REQUIRE(status == 0);
+  QueueInput("abc");
+
+  std::array<char, 256> received{};
+  auto start = Clock::now();
+  auto count =
+      HAL_ReadSerial(m_serial, received.data(), received.size(), &status);
+  auto elapsed = Clock::now() - start;
+
+  CHECK(status == 0);
+  CHECK(count == 3);
+  CHECK(std::string_view(received.data(), 3) == "abc");
+  CHECK(elapsed < 400ms);
+}
+
+TEST_CASE_METHOD(SerialPty, "Serial read waits for its buffer threshold",
+                 "[serial]") {
+  OpenSerial();
+  int32_t status = 0;
+  HAL_SetSerialTimeout(m_serial, 0.5, &status);
+  HAL_SetSerialReadBufferSize(m_serial, 5, &status);
+  REQUIRE(status == 0);
+  QueueInput("ab");
+
+  ssize_t sent = 0;
+  std::jthread sender{[fd = static_cast<int>(m_master), &sent] {
+    std::this_thread::sleep_for(30ms);
+    sent = write(fd, "cde", 3);
+  }};
+  std::array<char, 256> received{};
+  auto start = Clock::now();
+  auto count =
+      HAL_ReadSerial(m_serial, received.data(), received.size(), &status);
+  auto elapsed = Clock::now() - start;
+
+  sender.join();
+  CHECK(sent == 3);
+  CHECK(status == 0);
+  CHECK(count == 5);
+  CHECK(std::string_view(received.data(), 5) == "abcde");
+  CHECK(elapsed < 400ms);
+}
+
+TEST_CASE_METHOD(SerialPty, "Serial returns a partial read below its threshold",
+                 "[serial]") {
+  OpenSerial();
+  int32_t status = 0;
+  HAL_SetSerialTimeout(m_serial, 0.05, &status);
+  HAL_SetSerialReadBufferSize(m_serial, 5, &status);
+  REQUIRE(status == 0);
+  QueueInput("ab");
+
+  std::array<char, 256> received{};
+  auto start = Clock::now();
+  auto count =
+      HAL_ReadSerial(m_serial, received.data(), received.size(), &status);
+  auto elapsed = Clock::now() - start;
+
+  CHECK(status == 0);
+  CHECK(count == 2);
+  CHECK(std::string_view(received.data(), 2) == "ab");
+  CHECK(elapsed >= 50ms);
+}
+
+TEST_CASE_METHOD(SerialPty,
+                 "Serial termination takes priority over buffer size",
+                 "[serial]") {
+  OpenSerial();
+  int32_t status = 0;
+  HAL_SetSerialTimeout(m_serial, 0.2, &status);
+  HAL_SetSerialReadBufferSize(m_serial, 1, &status);
+  HAL_EnableSerialTermination(m_serial, '\n', &status);
+  REQUIRE(status == 0);
+  QueueInput("ab\nc");
+
+  std::array<char, 16> received{};
+  CHECK(HAL_ReadSerial(m_serial, received.data(), received.size(), &status) ==
+        3);
+  CHECK(status == 0);
+  CHECK(std::string_view(received.data(), 3) == "ab\n");
+  CHECK(HAL_ReadSerial(m_serial, received.data(), 1, &status) == 1);
+  CHECK(status == 0);
+  CHECK(received[0] == 'c');
 }
 
 TEST_CASE_METHOD(SerialPty, "Serial read deadline survives interrupted polls",

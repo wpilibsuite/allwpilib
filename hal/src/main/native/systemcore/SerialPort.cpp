@@ -43,6 +43,8 @@ struct SerialPortStorage {
   double timeout = 5.0;
   bool terminationEnabled = false;
   char terminator = '\n';
+  // Without a configured threshold, reads wait for the requested count.
+  int32_t readBufferSize = std::numeric_limits<int32_t>::max();
   bool flushOnAccess = true;
   size_t writeBufferSize = 1024;
   std::vector<char> writeBuffer;
@@ -480,12 +482,17 @@ void HAL_DisableSerialTermination(HAL_SerialPortHandle handle,
 
 void HAL_SetSerialReadBufferSize(HAL_SerialPortHandle handle, int32_t size,
                                  int32_t* status) {
-  if (!GetSerialPort(handle, status)) {
+  auto port = GetSerialPort(handle, status);
+  if (!port) {
     return;
   }
   if (size < 1) {
     *status = HAL_PARAMETER_OUT_OF_RANGE;
+    return;
   }
+
+  std::scoped_lock lock{port->mutex};
+  port->readBufferSize = size;
 }
 
 void HAL_SetSerialWriteBufferSize(HAL_SerialPortHandle handle, int32_t size,
@@ -540,8 +547,11 @@ int32_t HAL_ReadSerial(HAL_SerialPortHandle handle, char* buffer, int32_t count,
 
   std::scoped_lock lock{port->mutex};
   auto deadline = GetDeadline(*port);
+  // Terminated reads still wait for a delimiter, the count, or the timeout.
+  int32_t minCount =
+      port->terminationEnabled ? count : std::min(count, port->readBufferSize);
   int32_t total = 0;
-  while (total < count && !DeadlineExpired(*port, deadline)) {
+  while (total < minCount && !DeadlineExpired(*port, deadline)) {
     int pollResult = Poll(port->fd, POLLIN, deadline);
     if (pollResult == 0) {
       break;
