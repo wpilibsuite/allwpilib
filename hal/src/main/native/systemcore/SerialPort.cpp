@@ -94,7 +94,7 @@ int GetPollTimeout(Clock::time_point deadline) {
       std::min<int64_t>(milliseconds.count(), std::numeric_limits<int>::max()));
 }
 
-int Poll(int fd, short events, int timeout) {
+int Poll(int fd, int16_t events, int timeout) {
   pollfd descriptor{fd, events, 0};
   int result;
   do {

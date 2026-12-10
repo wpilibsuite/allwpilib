@@ -514,7 +514,7 @@ Java_org_wpilib_net_WPINetJNI_getMulticastServiceResolverData
 /*
  * Class:     org_wpilib_net_WPINetJNI
  * Method:    createUsbDeviceDetector
- * Signature: (ILjava/util/function/Consumer;Ljava/util/function/Consumer;)I
+ * Signature: (ILjava/lang/Object;Ljava/lang/Object;)I
  */
 JNIEXPORT jint JNICALL
 Java_org_wpilib_net_WPINetJNI_createUsbDeviceDetector

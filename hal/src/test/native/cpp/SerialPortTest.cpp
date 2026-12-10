@@ -4,6 +4,8 @@
 
 #ifdef __FIRST_SYSTEMCORE__
 
+#include "wpi/hal/SerialPort.h"
+
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/ioctl.h>
@@ -19,7 +21,6 @@
 #include <asm/termbits.h>
 #include <catch2/catch_test_macros.hpp>
 
-#include "wpi/hal/SerialPort.h"
 #include "wpi/util/Handle.hpp"
 
 namespace {

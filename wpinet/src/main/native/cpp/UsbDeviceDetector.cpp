@@ -4,6 +4,7 @@
 
 #include "wpi/net/UsbDeviceDetector.hpp"
 
+#include <memory>
 #include <stdexcept>
 #include <utility>
 
