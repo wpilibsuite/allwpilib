@@ -15,16 +15,15 @@ template <typename T>
 struct SimpleMotorFeedforwardProtoTestData {
   using Type = SimpleMotorFeedforward<T>;
 
-  inline static const Type kTestData = {
+  inline static const Type TEST_DATA = {
       wpi::units::volt_t{0.4},
       wpi::units::volt_t{4.0} / (wpi::units::unit_t<T>{1} / 1_s),
-      wpi::units::volt_t{0.7} / (wpi::units::unit_t<T>{1} / 1_s / 1_s), 25_ms};
+      wpi::units::volt_t{0.7} / (wpi::units::unit_t<T>{1} / 1_s / 1_s)};
 
   static void CheckEq(const Type& testData, const Type& data) {
     CHECK(testData.GetKs().value() == data.GetKs().value());
     CHECK(testData.GetKv().value() == data.GetKv().value());
     CHECK(testData.GetKa().value() == data.GetKa().value());
-    CHECK(testData.GetDt().value() == data.GetDt().value());
   }
 };
 

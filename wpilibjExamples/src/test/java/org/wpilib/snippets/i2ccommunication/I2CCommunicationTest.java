@@ -19,6 +19,7 @@ import org.wpilib.driverstation.MatchState;
 import org.wpilib.hardware.hal.AllianceStationID;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.hardware.hal.RobotMode;
+import org.wpilib.networktables.NetworkTableInstance;
 import org.wpilib.simulation.CallbackStore;
 import org.wpilib.simulation.DriverStationSim;
 import org.wpilib.simulation.I2CSim;
@@ -28,12 +29,13 @@ import org.wpilib.simulation.SimHooks;
 class I2CCommunicationTest {
   private Robot robot;
   private Thread thread;
-  private final I2CSim i2c = new I2CSim(Robot.kPort.value);
+  private final I2CSim i2c = new I2CSim(Robot.PORT.value);
   private CompletableFuture<String> future;
   private CallbackStore callback;
 
   @BeforeEach
   void startThread() {
+    NetworkTableInstance.getDefault().startLocal();
     HAL.initialize();
     SimHooks.pauseTiming();
     SimHooks.setProgramStarted(false);

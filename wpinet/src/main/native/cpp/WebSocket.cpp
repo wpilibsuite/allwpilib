@@ -148,13 +148,11 @@ class WebSocket::ClientHandshakeData {
   std::weak_ptr<uv::Timer> timer;
 };
 
-static std::string_view AcceptHash(std::string_view key,
-                                   wpi::util::SmallVectorImpl<char>& buf) {
+static std::string AcceptHash(std::string_view key) {
   wpi::util::SHA1 hash;
   hash.Update(key);
   hash.Update("258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
-  wpi::util::SmallString<64> hashBuf;
-  return wpi::util::Base64Encode(hash.RawFinal(hashBuf), buf);
+  return wpi::util::Base64Encode(hash.RawFinal());
 }
 
 WebSocket::WebSocket(uv::Stream& stream, bool server, const private_init&)
@@ -290,9 +288,7 @@ void WebSocket::StartClient(std::string_view uri, std::string_view host,
           m_clientHandshake->hasConnection = true;
         } else if (wpi::util::equals_lower(name, "sec-websocket-accept")) {
           // Check against expected response
-          wpi::util::SmallString<64> acceptBuf;
-          if (!wpi::util::equals(
-                  value, AcceptHash(m_clientHandshake->key, acceptBuf))) {
+          if (!wpi::util::equals(value, AcceptHash(m_clientHandshake->key))) {
             return Terminate(1002, "invalid accept key");
           }
           m_clientHandshake->hasAccept = true;
@@ -370,8 +366,7 @@ void WebSocket::StartServer(std::string_view key, std::string_view version,
   os << "Connection: Upgrade\r\n";
 
   // accept hash
-  wpi::util::SmallString<64> acceptBuf;
-  os << "Sec-WebSocket-Accept: " << AcceptHash(key, acceptBuf) << "\r\n";
+  os << "Sec-WebSocket-Accept: " << AcceptHash(key) << "\r\n";
 
   if (!protocol.empty()) {
     os << "Sec-WebSocket-Protocol: " << protocol << "\r\n";
@@ -520,6 +515,10 @@ void WebSocket::HandleIncoming(uv::Buffer& buf, size_t size) {
           m_frameSize = (static_cast<uint16_t>(m_header[2]) << 8) |
                         static_cast<uint16_t>(m_header[3]);
         } else if (len == 127) {
+          // RFC 6455 limits payload lengths to 63 bits.
+          if ((m_header[2] & 0x80) != 0) {
+            return Fail(1002, "invalid 64-bit payload length");
+          }
           m_frameSize = (static_cast<uint64_t>(m_header[2]) << 56) |
                         (static_cast<uint64_t>(m_header[3]) << 48) |
                         (static_cast<uint64_t>(m_header[4]) << 40) |
@@ -534,8 +533,10 @@ void WebSocket::HandleIncoming(uv::Buffer& buf, size_t size) {
 
         // limit maximum size
         bool control = (m_header[0] & FLAG_CONTROL) != 0;
-        if (((control ? m_controlPayload.size() : m_payload.size()) +
-             m_frameSize) > m_maxMessageSize) {
+        size_t accumulatedSize =
+            control ? m_controlPayload.size() : m_payload.size();
+        if (accumulatedSize > m_maxMessageSize ||
+            m_frameSize > m_maxMessageSize - accumulatedSize) {
           return Fail(1009, "message too large");
         }
       }

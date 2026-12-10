@@ -6,17 +6,21 @@
 
 #include <stdint.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <format>
 #include <functional>
 #include <future>
+#include <limits>
 #include <map>
 #include <memory>
 #include <ranges>
 #include <set>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -25,13 +29,11 @@
 #include <imgui_stdlib.h>
 
 #include "App.hpp"
+#include "CsvTable.hpp"
 #include "wpi/datalog/DataLogReaderThread.hpp"
 #include "wpi/glass/Storage.hpp"
 #include "wpi/gui/portable-file-dialogs.h"
-#include "wpi/util/DenseMap.hpp"
 #include "wpi/util/MemoryBuffer.hpp"
-#include "wpi/util/SmallVector.hpp"
-#include "wpi/util/SpanExtras.hpp"
 #include "wpi/util/StringExtras.hpp"
 #include "wpi/util/fmt/raw_ostream.hpp"
 #include "wpi/util/fs.hpp"
@@ -93,18 +95,21 @@ std::atomic_int gExportCount{0};
 // must be called with gEntriesMutex held
 static void RebuildEntryTree() {
   gEntryTree.clear();
-  wpi::util::SmallVector<std::string_view, 16> parts;
+  std::vector<std::string_view> parts;
   for (auto& kv : gEntries) {
     parts.clear();
     // split on first : if one is present
     auto [prefix, mainpart] = wpi::util::split(kv.first, ':');
-    if (mainpart.empty() || wpi::util::contains(prefix, '/')) {
+    if (mainpart.empty() || prefix.contains('/')) {
       mainpart = kv.first;
     } else {
       parts.emplace_back(prefix);
     }
-    wpi::util::split(mainpart, '/', -1, false,
-                     [&](auto part) { parts.emplace_back(part); });
+    for (auto part : mainpart | std::views::split('/')) {
+      if (!part.empty()) {
+        parts.emplace_back(part);
+      }
+    }
 
     // ignore a raw "/" key
     if (parts.empty()) {
@@ -113,8 +118,7 @@ static void RebuildEntryTree() {
 
     // get to leaf
     auto nodes = &gEntryTree;
-    for (auto part :
-         wpi::util::drop_back(std::span{parts.begin(), parts.end()})) {
+    for (auto part : parts | std::views::take(parts.size() - 1)) {
       auto it =
           std::find_if(nodes->begin(), nodes->end(),
                        [&](const auto& node) { return node.name == part; });
@@ -201,6 +205,15 @@ static std::unique_ptr<InputFile> LoadDataLog(std::string_view filename) {
       std::make_unique<wpi::log::DataLogReaderThread>(std::move(reader)));
 }
 
+void AddInputFile(std::string_view filename) {
+  // Don't allow duplicates.
+  std::string stem = fs::path{filename}.stem().string();
+  if (gInputFiles.find(stem) == gInputFiles.end()) {
+    gInputFiles.emplace(std::move(stem), LoadDataLog(filename));
+    gExportCount = 0;
+  }
+}
+
 void DisplayInputFiles() {
   static std::unique_ptr<pfd::open_file> dataFileSelector;
 
@@ -263,13 +276,7 @@ void DisplayInputFiles() {
   if (dataFileSelector && dataFileSelector->ready(0)) {
     auto result = dataFileSelector->result();
     for (auto&& filename : result) {
-      // don't allow duplicates
-      std::string stem = fs::path{filename}.stem().string();
-      auto it = gInputFiles.find(stem);
-      if (it == gInputFiles.end()) {
-        gInputFiles.emplace(std::move(stem), LoadDataLog(filename));
-        gExportCount = 0;
-      }
+      AddInputFile(filename);
     }
     dataFileSelector.reset();
   }
@@ -452,7 +459,7 @@ static void PrintEscapedCsvString(wpi::util::raw_ostream& os,
       os << '"' << '"';
     }
   }
-  if (wpi::util::ends_with(str, '"')) {
+  if (str.ends_with('"')) {
     os << '"' << '"';
   }
 }
@@ -538,14 +545,15 @@ static void ValueToCsv(wpi::util::raw_ostream& os, const Entry& entry,
   wpi::util::print(os, "<invalid>");
 }
 
-static void ExportCsvFile(InputFile& f, wpi::util::raw_ostream& os, int style) {
+static void ExportCsvFile(InputFile& f, wpi::util::raw_ostream& os, int style,
+                          int64_t timestampFuzziness) {
+  int columnNum = 0;
   // header
   if (style == 0) {
     os << "Timestamp,Name,Value\n";
   } else if (style == 1) {
     // scan for exported fields for this file to print header and assign columns
     os << "Timestamp";
-    int columnNum = 0;
     for (auto&& entry : gEntries) {
       if (entry.second->selected &&
           entry.second->inputFiles.find(&f) != entry.second->inputFiles.end()) {
@@ -560,7 +568,8 @@ static void ExportCsvFile(InputFile& f, wpi::util::raw_ostream& os, int style) {
     os << '\n';
   }
 
-  wpi::util::DenseMap<int, Entry*> nameMap;
+  CsvTable table{os, static_cast<size_t>(columnNum), timestampFuzziness};
+  std::unordered_map<int, Entry*> nameMap;
   for (auto&& record : f.datalog->GetReader()) {
     if (record.IsStart()) {
       wpi::log::StartRecordData data;
@@ -583,24 +592,24 @@ static void ExportCsvFile(InputFile& f, wpi::util::raw_ostream& os, int style) {
       Entry* entry = entryIt->second;
 
       if (style == 0) {
-        wpi::util::print(os, "{},\"", record.GetTimestamp() / 1000000.0);
+        wpi::util::print(os, "{},\"", record.GetTimestamp() / 1'000'000'000.0);
         PrintEscapedCsvString(os, entry->name);
         os << '"' << ',';
         ValueToCsv(os, *entry, record);
         os << '\n';
       } else if (style == 1 && entry->column != -1) {
-        wpi::util::print(os, "{},", record.GetTimestamp() / 1000000.0);
-        for (int i = 0; i < entry->column; ++i) {
-          os << ',';
-        }
-        ValueToCsv(os, *entry, record);
-        os << '\n';
+        std::string value;
+        wpi::util::raw_string_ostream valueStream{value};
+        ValueToCsv(valueStream, *entry, record);
+        table.Add(record.GetTimestamp(), entry->column, value);
       }
     }
   }
+  table.Flush();
 }
 
-static void ExportCsv(std::string_view outputFolder, int style) {
+static void ExportCsv(std::string_view outputFolder, int style,
+                      int64_t timestampFuzziness) {
   fs::path outPath{outputFolder};
   for (auto&& f : gInputFiles) {
     if (f.second->datalog) {
@@ -616,7 +625,7 @@ static void ExportCsv(std::string_view outputFolder, int style) {
         continue;
       }
       wpi::util::raw_fd_ostream os{fs::FileToFd(of, ec, fs::OF_Text), true};
-      ExportCsvFile(*f.second, os, style);
+      ExportCsvFile(*f.second, os, style, timestampFuzziness);
     }
     ++gExportCount;
   }
@@ -624,6 +633,8 @@ static void ExportCsv(std::string_view outputFolder, int style) {
 
 void DisplayOutput(wpi::glass::Storage& storage) {
   static std::string& outputFolder = storage.GetString("outputFolder");
+  static double& timestampFuzzinessMs =
+      storage.GetDouble("timestampFuzzinessMs");
   static std::unique_ptr<pfd::select_folder> outputFolderSelector;
 
   SetNextWindowPos(ImVec2{380, 390}, ImGuiCond_FirstUseEver);
@@ -641,6 +652,29 @@ void DisplayOutput(wpi::glass::Storage& storage) {
     ImGui::Combo("Style", &style, options,
                  sizeof(options) / sizeof(const char*));
 
+    if (style == 1) {
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6);
+      ImGui::InputDouble("Timestamp fuzziness (ms)", &timestampFuzzinessMs, 0.0,
+                         0.0, "%.6f");
+      ImGui::SetItemTooltip(
+          "Group consecutive changes whose timestamps span at most this "
+          "duration.\n"
+          "Each row uses the earliest timestamp and the last value for each "
+          "field.\n"
+          "Zero merges only identical timestamps.");
+    }
+    // Truncate to whole milliseconds so conversion back to nanoseconds stays
+    // within int64_t range, even after floating-point rounding.
+    constexpr int64_t MAX_TIMESTAMP_FUZZINESS_MS =
+        std::numeric_limits<int64_t>::max() / 1'000'000;
+    if (!std::isfinite(timestampFuzzinessMs)) {
+      timestampFuzzinessMs = 0;
+    }
+    timestampFuzzinessMs =
+        std::clamp(timestampFuzzinessMs, 0.0,
+                   static_cast<double>(MAX_TIMESTAMP_FUZZINESS_MS));
+
     static std::future<void> exporter;
     if (!gInputFiles.empty() && !outputFolder.empty() &&
         ImGui::Button("Export CSV") &&
@@ -648,7 +682,9 @@ void DisplayOutput(wpi::glass::Storage& storage) {
          gExportCount == static_cast<int>(gInputFiles.size()))) {
       gExportCount = 0;
       gExportErrors.clear();
-      exporter = std::async(std::launch::async, ExportCsv, outputFolder, style);
+      exporter = std::async(
+          std::launch::async, ExportCsv, outputFolder, style,
+          static_cast<int64_t>(std::round(timestampFuzzinessMs * 1'000'000.0)));
     }
     if (exporter.valid()) {
       ImGui::SameLine();

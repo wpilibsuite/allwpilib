@@ -12,9 +12,10 @@ import org.wpilib.examples.hatchbotcmdv3.commands.Autos;
 import org.wpilib.examples.hatchbotcmdv3.mechanisms.DriveMechanism;
 import org.wpilib.examples.hatchbotcmdv3.mechanisms.HatchMechanism;
 import org.wpilib.framework.TimedRobot;
-import org.wpilib.smartdashboard.SendableChooser;
-import org.wpilib.smartdashboard.SmartDashboard;
 import org.wpilib.system.DataLogManager;
+import org.wpilib.telemetry.Telemetry;
+import org.wpilib.tunable.Selectable;
+import org.wpilib.tunable.Tunables;
 
 /**
  * The methods in this class are called automatically corresponding to each mode, as described in
@@ -26,11 +27,11 @@ public class Robot extends TimedRobot {
    * A chooser for autonomous commands. Drivers can choose between different autonomous modes on a
    * dashboard before the start of a match.
    */
-  private final SendableChooser<Command> autonomousChooser = new SendableChooser<>();
+  private final Selectable<Command> autonomousChooser = new Selectable<>();
 
   // The driver's controller
   private final CommandGamepad driverController =
-      new CommandGamepad(Constants.OIConstants.kDriverControllerPort);
+      new CommandGamepad(Constants.OIConstants.DRIVER_CONTROLLER_PORT);
 
   // The robot's mechanisms
   private final DriveMechanism robotDrive = new DriveMechanism();
@@ -51,12 +52,16 @@ public class Robot extends TimedRobot {
         robotDrive.arcadeDrive(
             () -> -driverController.getLeftY(), () -> -driverController.getRightX()));
 
+    // The hatch mechanism does nothing until the driver presses the Circle or Square button to
+    // actuate it.
+    hatchMechanism.setDefaultCommand(hatchMechanism.idle());
+
     // Add commands to the autonomous command chooser
-    autonomousChooser.setDefaultOption("Simple Auto", Autos.simpleAuto(robotDrive));
-    autonomousChooser.addOption("Complex Auto", Autos.complexAuto(robotDrive, hatchMechanism));
+    autonomousChooser.addDefault("Simple Auto", Autos.simpleAuto(robotDrive));
+    autonomousChooser.add("Complex Auto", Autos.complexAuto(robotDrive, hatchMechanism));
 
     // Put the chooser on the dashboard
-    SmartDashboard.putData("Autonomous", autonomousChooser);
+    Tunables.publish("Autonomous", autonomousChooser);
 
     // Start recording to data log
     DataLogManager.start();
@@ -81,10 +86,10 @@ public class Robot extends TimedRobot {
 
   /**
    * This function is called every 20 ms, no matter the mode. Use this for items like diagnostics
-   * that you want ran during disabled, autonomous, teleoperated and test.
+   * that you want ran during disabled, autonomous, teleoperated and utility.
    *
-   * <p>This runs after the mode specific periodic functions, but before LiveWindow and
-   * SmartDashboard integrated updating.
+   * <p>This runs after the mode specific periodic functions, but before Tunable integrated
+   * updating.
    */
   @Override
   public void robotPeriodic() {
@@ -93,18 +98,20 @@ public class Robot extends TimedRobot {
     // This must be called from the robot's periodic block in order for anything in the
     // Command-based framework to work.
     Scheduler.getDefault().run();
+    Telemetry.log("Drivetrain", robotDrive);
+    Telemetry.log("HatchMechanism", hatchMechanism);
   }
 
-  /** This function is called once each time the robot enters Disabled mode. */
+  /** This function is called each time Disabled mode starts. */
   @Override
-  public void disabledInit() {}
+  public void disabledStart() {}
 
   @Override
   public void disabledPeriodic() {}
 
   /** This autonomous runs the autonomous command selected by the {@link #autonomousChooser}. */
   @Override
-  public void autonomousInit() {
+  public void autonomousStart() {
     Command autonomousCommand = autonomousChooser.getSelected();
 
     // Schedule the autonomous command.
@@ -120,14 +127,14 @@ public class Robot extends TimedRobot {
   public void autonomousPeriodic() {}
 
   @Override
-  public void teleopInit() {}
+  public void teleopStart() {}
 
-  /** This function is called periodically during operator control. */
+  /** This function is called periodically during teleoperated mode. */
   @Override
   public void teleopPeriodic() {}
 
   @Override
-  public void utilityInit() {
+  public void utilityStart() {
     // Cancel all running commands at the start of utility mode.
     Scheduler.getDefault().cancelAll();
   }

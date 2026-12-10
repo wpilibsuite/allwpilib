@@ -10,7 +10,6 @@
 #include <imgui_stdlib.h>
 
 #include "wpi/glass/DataSource.hpp"
-#include "wpi/util/SmallString.hpp"
 
 using namespace wpi::glass;
 
@@ -94,7 +93,8 @@ void wpi::glass::DisplayDS(DSModel* model, bool editableDsAttached) {
 void wpi::glass::DisplayDSReadOnly(DSModel* model) {
   bool exists = model->Exists();
   if (!exists) {
-    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(96, 96, 96, 255));
+    ImGui::PushStyleColor(ImGuiCol_Text,
+                          ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
   }
 
   if (auto data = model->GetEStopData()) {
@@ -147,8 +147,7 @@ void wpi::glass::DisplayDSReadOnly(DSModel* model) {
   }
   if (auto data = model->GetGameData()) {
     if (exists) {
-      wpi::util::SmallString<64> gsmBuf;
-      std::string_view gsm = data->GetValue(gsmBuf);
+      std::string gsm = data->GetValue();
       ImGui::Text("Game Data: %.*s", static_cast<int>(gsm.size()), gsm.data());
     } else {
       ImGui::TextUnformatted("Game Data: ?");

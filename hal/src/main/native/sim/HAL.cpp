@@ -22,7 +22,7 @@ NtQueryTimerResolution(PULONG MinimumResolution, PULONG MaximumResolution,
 
 #include "HALInitializer.hpp"
 #include "MockHooksInternal.hpp"
-#include "mockdata/RoboRioDataInternal.hpp"
+#include "mockdata/SystemcoreDataInternal.hpp"
 #include "wpi/hal/CAN.h"
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/Extensions.h"
@@ -69,7 +69,6 @@ void InitializeHAL() {
   InitializeAnalogInData();
   InitializeCanData();
   InitializeCANAPI();
-  InitializeDigitalPWMData();
   InitializeDutyCycleData();
   InitializeDIOData();
   InitializeDriverStationData();
@@ -80,7 +79,7 @@ void InitializeHAL() {
   InitializeREVPHData();
   InitializePowerDistributionData();
   InitializePWMData();
-  InitializeRoboRioData();
+  InitializeSystemcoreData();
   InitializeSimDeviceData();
   InitializeAddressableLED();
   InitializeAnalogInput();
@@ -165,18 +164,14 @@ void HALSIM_SetRuntimeType(HAL_RuntimeType type) {
 }
 
 void HAL_GetSerialNumber(struct WPI_String* serialNumber) {
-  HALSIM_GetRoboRioSerialNumber(serialNumber);
-}
-
-void HAL_GetComments(struct WPI_String* comments) {
-  HALSIM_GetRoboRioComments(comments);
+  HALSIM_GetSystemcoreSerialNumber(serialNumber);
 }
 
 int32_t HAL_GetTeamNumber(void) {
-  return HALSIM_GetRoboRioTeamNumber();
+  return HALSIM_GetSystemcoreTeamNumber();
 }
 
-uint64_t HAL_GetMonotonicTime(void) {
+int64_t HAL_GetMonotonicTime(void) {
   return wpi::hal::GetMonotonicTime();
 }
 

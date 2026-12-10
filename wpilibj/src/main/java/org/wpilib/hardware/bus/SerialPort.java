@@ -5,8 +5,8 @@
 package org.wpilib.hardware.bus;
 
 import java.nio.charset.StandardCharsets;
-import org.wpilib.hardware.hal.HAL;
 import org.wpilib.hardware.hal.SerialPortJNI;
+import org.wpilib.util.UsageReporting;
 
 /** Driver for serial ports. */
 public class SerialPort implements AutoCloseable {
@@ -112,7 +112,7 @@ public class SerialPort implements AutoCloseable {
 
     disableTermination();
 
-    HAL.reportUsage("SerialPort[" + portName + "]", "");
+    UsageReporting.reportUsage("SerialPort[" + portName + "]", "");
   }
 
   /**

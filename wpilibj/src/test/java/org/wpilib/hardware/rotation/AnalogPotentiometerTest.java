@@ -10,11 +10,11 @@ import org.junit.jupiter.api.Test;
 import org.wpilib.hardware.discrete.AnalogInput;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.simulation.AnalogInputSim;
-import org.wpilib.simulation.RoboRioSim;
+import org.wpilib.simulation.SystemcoreSim;
 
 class AnalogPotentiometerTest {
   private static void resetAnalogPotentiometerTestData(int channel) {
-    RoboRioSim.resetData();
+    SystemcoreSim.resetData();
     new AnalogInputSim(channel).resetData();
   }
 
@@ -97,7 +97,7 @@ class AnalogPotentiometerTest {
       assertEquals(90, pot.get());
 
       // Simulate a lower battery voltage
-      RoboRioSim.setUserVoltage3V3(2.5);
+      SystemcoreSim.setUserVoltage3V3(2.5);
 
       sim.setVoltage(2.5);
       assertEquals(270, pot.get());

@@ -7,6 +7,7 @@ package org.wpilib.math.controller;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Translation3d;
 import org.wpilib.math.kinematics.ChassisVelocities;
+import org.wpilib.util.UsageReporting;
 
 /**
  * {@code AntiTipping} provides a proportional correction system to prevent the robot from tipping
@@ -42,6 +43,8 @@ import org.wpilib.math.kinematics.ChassisVelocities;
  * </ul>
  */
 public class AntiTipping {
+  private static int instances;
+
   private double m_tippingThreshold;
   private double m_maxCorrectionSpeed;
   private double m_kp;
@@ -58,6 +61,9 @@ public class AntiTipping {
     m_kp = kp;
     m_tippingThreshold = tippingThreshold;
     m_maxCorrectionSpeed = maxCorrectionSpeed;
+
+    instances++;
+    UsageReporting.reportUsage("AntiTipping", String.valueOf(instances));
   }
 
   /**
@@ -122,6 +128,10 @@ public class AntiTipping {
    *     threshold.
    */
   public ChassisVelocities calculate(Rotation3d attitude) {
+    if (attitude == null) {
+      return new ChassisVelocities(0.0, 0.0, 0.0);
+    }
+
     // To find the correction, we rotate the z axis (scaled by the P gain) by the attitude, then
     // project onto the x-y plane.
     var correction = new Translation3d(0.0, 0.0, m_kp).rotateBy(attitude).toTranslation2d();

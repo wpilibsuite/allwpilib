@@ -17,7 +17,7 @@ void Robot::SimulationPeriodic() {
   elevator.SimulationPeriodic();
 }
 
-void Robot::TeleopInit() {
+void Robot::TeleopStart() {
   // This just makes sure that our simulation code knows that the motor's off.
   elevator.Reset();
 }
@@ -25,14 +25,14 @@ void Robot::TeleopInit() {
 void Robot::TeleopPeriodic() {
   if (joystick.GetTrigger()) {
     // Here, we set the constant setpoint of 0.75 meters.
-    elevator.ReachGoal(Constants::kSetpoint);
+    elevator.ReachGoal(Constants::SETPOINT);
   } else {
     // Otherwise, we update the setpoint to 0.
-    elevator.ReachGoal(Constants::kLowerSetpoint);
+    elevator.ReachGoal(Constants::LOWER_SETPOINT);
   }
 }
 
-void Robot::DisabledInit() {
+void Robot::DisabledStart() {
   // This just makes sure that our simulation code knows that the motor's off.
   elevator.Stop();
 }

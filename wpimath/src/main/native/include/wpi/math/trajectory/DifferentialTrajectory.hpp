@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -15,6 +16,7 @@
 #include "wpi/math/trajectory/DifferentialSample.hpp"
 #include "wpi/math/trajectory/Trajectory.hpp"
 #include "wpi/util/SymbolExports.hpp"
+#include "wpi/util/UsageReporting.hpp"
 
 namespace wpi::math {
 
@@ -36,7 +38,10 @@ class WPILIB_DLLEXPORT DifferentialTrajectory
    * @throws std::invalid_argument if the vector of samples is empty.
    */
   explicit DifferentialTrajectory(std::vector<DifferentialSample> samples)
-      : Trajectory<DifferentialSample>(std::move(samples)) {}
+      : Trajectory<DifferentialSample>(std::move(samples)) {
+    ++instances;
+    wpi::util::ReportUsage("DifferentialTrajectory", std::to_string(instances));
+  }
 
   /**
    * Interpolates between two samples using numerical integration of the
@@ -84,14 +89,34 @@ class WPILIB_DLLEXPORT DifferentialTrajectory
   DifferentialTrajectory operator+(const DifferentialTrajectory& other) const {
     return Concatenate(other);
   }
+
+ private:
+  inline static int instances = 0;
 };
 
 WPILIB_DLLEXPORT
 void to_json(wpi::util::json& json, const DifferentialTrajectory& trajectory);
 
-WPILIB_DLLEXPORT
-void from_json(const wpi::util::json& json, DifferentialTrajectory& trajectory);
-
 }  // namespace wpi::math
+
+namespace wpi::util {
+
+class json;
+
+template <typename T>
+struct json_serializer;
+
+/**
+ * Deserializes a DifferentialTrajectory from JSON.
+ *
+ * @throws std::invalid_argument if the trajectory has no samples or doesn't
+ *         start at time zero.
+ */
+template <>
+struct WPILIB_DLLEXPORT json_serializer<wpi::math::DifferentialTrajectory> {
+  static wpi::math::DifferentialTrajectory from(const json& json);
+};
+
+}  // namespace wpi::util
 
 #include "proto/DifferentialTrajectoryProto.hpp"

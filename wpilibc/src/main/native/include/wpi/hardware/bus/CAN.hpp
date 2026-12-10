@@ -7,7 +7,7 @@
 #include <stdint.h>
 
 #include "wpi/hal/CANAPI.h"
-#include "wpi/hardware/bus/CANBus.hpp"
+#include "wpi/hardware/bus/CANPort.hpp"
 #include "wpi/util/Handle.hpp"
 
 namespace wpi {
@@ -16,7 +16,7 @@ namespace wpi {
  * High level class for interfacing with CAN devices conforming to
  * the standard CAN spec.
  *
- * No packets that can be sent gets blocked by the RoboRIO, so all methods
+ * No packets that can be sent gets blocked by the Systemcore, so all methods
  * work identically in all robot modes.
  *
  * All methods are thread save, however the buffer objects passed in
@@ -32,7 +32,7 @@ class CAN {
    * @param busId    The bus id
    * @param deviceId The device id
    */
-  CAN(CANBus busId, int deviceId);
+  CAN(CANPort busId, int deviceId);
 
   /**
    * Create a new CAN communication interface with a specific device ID,
@@ -44,7 +44,7 @@ class CAN {
    * @param deviceManufacturer The device manufacturer
    * @param deviceType         The device type
    */
-  CAN(CANBus busId, int deviceId, int deviceManufacturer, int deviceType);
+  CAN(CANPort busId, int deviceId, int deviceManufacturer, int deviceType);
 
   CAN(CAN&&) = default;
   CAN& operator=(CAN&&) = default;
@@ -59,8 +59,8 @@ class CAN {
 
   /**
    * Write a repeating packet to the CAN device with a specific ID. This ID is
-   * 10 bits. The RoboRIO will automatically repeat the packet at the specified
-   * interval
+   * 10 bits. The Systemcore will automatically repeat the packet at the
+   * specified interval
    *
    * @param apiId The API ID to write.
    * @param message the CAN message.
@@ -89,8 +89,8 @@ class CAN {
 
   /**
    * Write a repeating packet to the CAN device with a specific ID. This ID is
-   * 10 bits. The RoboRIO will automatically repeat the packet at the specified
-   * interval
+   * 10 bits. The Systemcore will automatically repeat the packet at the
+   * specified interval
    *
    * @param apiId The API ID to write.
    * @param message the CAN message.

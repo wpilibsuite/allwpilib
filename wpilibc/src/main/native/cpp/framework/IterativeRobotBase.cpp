@@ -4,32 +4,38 @@
 
 #include "wpi/framework/IterativeRobotBase.hpp"
 
+#include <format>
+
 #include "wpi/driverstation/RobotState.hpp"
 #include "wpi/driverstation/internal/DriverStationBackend.hpp"
-#include "wpi/hal/DriverStation.h"
+#include "wpi/hal/DriverStation.hpp"
 #include "wpi/hal/DriverStationTypes.hpp"
 #include "wpi/nt/NetworkTableInstance.hpp"
-#include "wpi/smartdashboard/SmartDashboard.hpp"
 #include "wpi/system/Errors.hpp"
+#include "wpi/tunables/TunableRegistry.hpp"
 #include "wpi/util/print.hpp"
 
 using namespace wpi;
 
 IterativeRobotBase::IterativeRobotBase(wpi::units::second_t period)
     : m_period(period),
-      m_watchdog(period, [this] { PrintLoopOverrunMessage(); }) {}
+      m_loopOverrunAlert(
+          "iterativerobot-loop-overrun",
+          std::format("Loop time of {:.6f}s overrun", m_period.value()),
+          wpi::util::Alert::Level::MEDIUM),
+      m_watchdog(period, [this] { m_loopOverrunAlert.Set(true); }) {}
 
 void IterativeRobotBase::DriverStationConnected() {}
 
-void IterativeRobotBase::SimulationInit() {}
+void IterativeRobotBase::SimulationStart() {}
 
-void IterativeRobotBase::DisabledInit() {}
+void IterativeRobotBase::DisabledStart() {}
 
-void IterativeRobotBase::AutonomousInit() {}
+void IterativeRobotBase::AutonomousStart() {}
 
-void IterativeRobotBase::TeleopInit() {}
+void IterativeRobotBase::TeleopStart() {}
 
-void IterativeRobotBase::UtilityInit() {}
+void IterativeRobotBase::UtilityStart() {}
 
 void IterativeRobotBase::RobotPeriodic() {
   static bool firstRun = true;
@@ -55,6 +61,8 @@ void IterativeRobotBase::DisabledPeriodic() {
   }
 }
 
+void IterativeRobotBase::EnabledPeriodic() {}
+
 void IterativeRobotBase::AutonomousPeriodic() {
   static bool firstRun = true;
   if (firstRun) {
@@ -79,13 +87,13 @@ void IterativeRobotBase::UtilityPeriodic() {
   }
 }
 
-void IterativeRobotBase::DisabledExit() {}
+void IterativeRobotBase::DisabledEnd() {}
 
-void IterativeRobotBase::AutonomousExit() {}
+void IterativeRobotBase::AutonomousEnd() {}
 
-void IterativeRobotBase::TeleopExit() {}
+void IterativeRobotBase::TeleopEnd() {}
 
-void IterativeRobotBase::UtilityExit() {}
+void IterativeRobotBase::UtilityEnd() {}
 
 wpi::units::second_t IterativeRobotBase::GetPeriod() const {
   return m_period;
@@ -105,32 +113,32 @@ void IterativeRobotBase::LoopFunc() {
     DriverStationConnected();
   }
 
-  // If mode changed, call mode exit and entry functions
+  // If mode changed, call mode end and start functions
   if (m_lastMode != static_cast<int>(mode)) {
-    // Call last mode's exit function
+    // Call last mode's end function
     if (m_lastMode == static_cast<int>(RobotMode::UNKNOWN)) {
-      DisabledExit();
+      DisabledEnd();
     } else if (m_lastMode == static_cast<int>(RobotMode::AUTONOMOUS)) {
-      AutonomousExit();
+      AutonomousEnd();
     } else if (m_lastMode == static_cast<int>(RobotMode::TELEOPERATED)) {
-      TeleopExit();
+      TeleopEnd();
     } else if (m_lastMode == static_cast<int>(RobotMode::UTILITY)) {
-      UtilityExit();
+      UtilityEnd();
     }
 
-    // Call current mode's entry function
+    // Call current mode's start function
     if (mode == RobotMode::UNKNOWN) {
-      DisabledInit();
-      m_watchdog.AddEpoch("DisabledInit()");
+      DisabledStart();
+      m_watchdog.AddEpoch("DisabledStart()");
     } else if (mode == RobotMode::AUTONOMOUS) {
-      AutonomousInit();
-      m_watchdog.AddEpoch("AutonomousInit()");
+      AutonomousStart();
+      m_watchdog.AddEpoch("AutonomousStart()");
     } else if (mode == RobotMode::TELEOPERATED) {
-      TeleopInit();
-      m_watchdog.AddEpoch("TeleopInit()");
+      TeleopStart();
+      m_watchdog.AddEpoch("TeleopStart()");
     } else if (mode == RobotMode::UTILITY) {
-      UtilityInit();
-      m_watchdog.AddEpoch("UtilityInit()");
+      UtilityStart();
+      m_watchdog.AddEpoch("UtilityStart()");
     }
 
     m_lastMode = static_cast<int>(mode);
@@ -138,6 +146,11 @@ void IterativeRobotBase::LoopFunc() {
 
   // Call the appropriate function depending upon the current robot mode
   HAL_ObserveUserProgram(word.GetValue());
+  if (enabled) {
+    EnabledPeriodic();
+    m_watchdog.AddEpoch("EnabledPeriodic()");
+  }
+
   if (mode == RobotMode::UNKNOWN) {
     DisabledPeriodic();
     m_watchdog.AddEpoch("DisabledPeriodic()");
@@ -155,8 +168,8 @@ void IterativeRobotBase::LoopFunc() {
   RobotPeriodic();
   m_watchdog.AddEpoch("RobotPeriodic()");
 
-  SmartDashboard::UpdateValues();
-  m_watchdog.AddEpoch("SmartDashboard::UpdateValues()");
+  wpi::tunables::TunableRegistry::Update();
+  m_watchdog.AddEpoch("TunableRegistry::Update()");
 
   if constexpr (IsSimulation()) {
     HAL_SimPeriodicBefore();
@@ -170,15 +183,12 @@ void IterativeRobotBase::LoopFunc() {
   // Flush NetworkTables
   wpi::nt::NetworkTableInstance::GetDefault().FlushLocal();
 
-  // Warn on loop time overruns
+  // Warn on loop time overruns, and clear the alert once the loop is back on
+  // time
   if (m_watchdog.IsExpired()) {
     m_watchdog.PrintEpochs();
   }
-}
-
-void IterativeRobotBase::PrintLoopOverrunMessage() {
-  WPILIB_ReportError(err::Error, "Loop time of {:.6f}s overrun",
-                     m_period.value());
+  m_loopOverrunAlert.Set(m_watchdog.IsExpired());
 }
 
 void IterativeRobotBase::PrintWatchdogEpochs() {

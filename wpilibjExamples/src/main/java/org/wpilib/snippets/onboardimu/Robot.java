@@ -28,6 +28,9 @@ public class Robot extends TimedRobot {
     // Gets the current acceleration in the Z axis
     iMU.getAccelZ();
 
+    // Gets the current yaw
+    iMU.getYawRadians();
+
     // Gets the current angle in the X axis
     iMU.getAngleX();
     // Gets the current angle in the Y axis

@@ -4,16 +4,11 @@
 
 #include "subsystems/Elevator.hpp"
 
-#include "wpi/smartdashboard/SmartDashboard.hpp"
 #include "wpi/system/RobotController.hpp"
+#include "wpi/telemetry/Telemetry.hpp"
 
 Elevator::Elevator() {
-  encoder.SetDistancePerPulse(Constants::kArmEncoderDistPerPulse);
-
-  // Put Mechanism 2d to SmartDashboard
-  // To view the Elevator visualization, select Network Tables -> SmartDashboard
-  // -> Elevator Sim
-  wpi::SmartDashboard::PutData("Elevator Sim", &mech2d);
+  encoder.SetDistancePerPulse(Constants::ARM_ENCODER_DIST_PER_PULSE);
 }
 
 void Elevator::SimulationPeriodic() {
@@ -29,20 +24,33 @@ void Elevator::SimulationPeriodic() {
   // voltage
   encoderSim.SetDistance(elevatorSim.GetPosition().value());
   // SimBattery estimates loaded battery voltages
-  wpi::sim::RoboRioSim::SetVInVoltage(
-      wpi::sim::BatterySim::Calculate({elevatorSim.GetCurrentDraw()}));
+  wpi::sim::SystemcoreSim::SetVInVoltage(
+      wpi::sim::BatterySim::Calculate({elevatorSim.GetSupplyCurrent()}));
 }
 
 void Elevator::UpdateTelemetry() {
   // Update the Elevator length based on the simulated elevator height
   elevatorMech2d->SetLength(encoder.GetDistance());
+
+  // Put Mechanism 2d to telemetry
+  // To view the Elevator visualization, select Network Tables ->
+  // Telemetry
+  // -> Elevator Sim
+  wpi::telemetry::Log("Elevator Sim", mech2d);
 }
 
 void Elevator::ReachGoal(wpi::units::meter_t goal) {
   wpi::math::ExponentialProfile<wpi::units::meters, wpi::units::volts>::State
       goalState{goal, 0_mps};
 
-  auto next = profile.Calculate(20_ms, setpoint, goalState);
+  auto sample =
+      wpi::math::ExponentialProfile<wpi::units::meters,
+                                    wpi::units::volts>::Generate(constraints,
+                                                                 setpoint,
+                                                                 goalState)
+          .SampleAt(20_ms);
+  wpi::math::ExponentialProfile<wpi::units::meters, wpi::units::volts>::State
+      next{sample.position, sample.velocity};
 
   auto pidOutput =
       controller.Calculate(encoder.GetDistance(), setpoint.position / 1_m);

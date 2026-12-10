@@ -6,6 +6,7 @@
 
 import math
 
+import telemetry
 import wpilib
 import wpilib_drivers
 import wpilib.simulation
@@ -52,6 +53,7 @@ class Drivetrain:
         # Simulation classes help us simulate our robot
         self.left_encoder_sim = wpilib.simulation.EncoderSim(self.left_encoder)
         self.right_encoder_sim = wpilib.simulation.EncoderSim(self.right_encoder)
+        self.imu_sim = wpilib.simulation.OnboardIMUSim()
         self.field_sim = wpilib.Field2d()
         self.drivetrain_system = wpimath.Models.differential_drive_from_sys_id(
             1.98, 0.2, 1.5, 0.3
@@ -87,7 +89,6 @@ class Drivetrain:
         self.right_encoder.reset()
 
         self.right_leader.set_inverted(True)
-        wpilib.SmartDashboard.put_data("Field", self.field_sim)
 
     def set_velocities(
         self, velocities: wpimath.DifferentialDriveWheelVelocities
@@ -116,6 +117,11 @@ class Drivetrain:
                 wpimath.ChassisVelocities(x_velocity, 0, rot)
             )
         )
+
+    def stop(self) -> None:
+        """Stop the drivetrain motors."""
+        self.left_leader.set_throttle(0.0)
+        self.right_leader.set_throttle(0.0)
 
     def update_odometry(self) -> None:
         """Update robot odometry."""
@@ -161,9 +167,11 @@ class Drivetrain:
             self.drivetrain_simulator.get_right_position()
         )
         self.right_encoder_sim.set_rate(self.drivetrain_simulator.get_right_velocity())
-        # self.gyro_sim.set_angle(-self.drivetrain_simulator.get_heading().degrees())
+        self.imu_sim.set_yaw(self.drivetrain_simulator.get_heading().radians())
 
     def periodic(self) -> None:
         """Update odometry - this should be run every robot loop."""
         self.update_odometry()
         self.field_sim.set_robot_pose(self.odometry.get_pose())
+
+        telemetry.log("Field", self.field_sim)

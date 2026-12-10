@@ -29,7 +29,7 @@ static std::atomic<int64_t> gNowTime;
 
 namespace wpi::nt {
 
-static constexpr unsigned int kMaxTeamNumber = 25599;
+static constexpr unsigned int MAX_TEAM_NUMBER = 25599;
 
 wpi::util::json TopicInfo::GetProperties() const {
   return wpi::util::json::parse(properties).value_or(wpi::util::json::object());
@@ -720,7 +720,7 @@ static void AddTeamServer(
     std::string_view team, unsigned int port) {
   auto parsedTeam =
       wpi::util::parse_integer<unsigned int>(wpi::util::trim(team), 10);
-  if (!parsedTeam || *parsedTeam > kMaxTeamNumber) {
+  if (!parsedTeam || *parsedTeam > MAX_TEAM_NUMBER) {
     return;
   }
 
@@ -731,17 +731,17 @@ static void AddTeamServer(
       port);
 }
 
-static INetworkClient::ServerResolver MakeSystemCoreResolver(
+static INetworkClient::ServerResolver MakeSystemcoreResolver(
     unsigned int port) {
   INetworkClient::ServerResolver resolver;
-  resolver.kind = INetworkClient::ServerResolver::Kind::kSystemCore;
+  resolver.kind = INetworkClient::ServerResolver::Kind::SYSTEMCORE;
   resolver.port = port;
   return resolver;
 }
 
-static INetworkClient::ServerResolver MakeSystemCoreResolver(
+static INetworkClient::ServerResolver MakeSystemcoreResolver(
     std::string_view team, unsigned int port) {
-  auto resolver = MakeSystemCoreResolver(port);
+  auto resolver = MakeSystemcoreResolver(port);
   resolver.team = std::string{wpi::util::trim(team)};
   return resolver;
 }
@@ -758,7 +758,7 @@ void SetServerTeam(NT_Inst inst, std::string_view team, unsigned int port) {
     AddWifiServer(servers, port);
 
     INetworkClient::ServerResolver resolver =
-        MakeSystemCoreResolver(team, port);
+        MakeSystemcoreResolver(team, port);
 
     ii->SetServers(servers, resolver);
   }
@@ -778,7 +778,7 @@ void SetServerFixed(NT_Inst inst, std::string_view team, unsigned int port) {
     // robot.local
     servers.emplace_back("robot.local", port);
 
-    INetworkClient::ServerResolver resolver = MakeSystemCoreResolver(port);
+    INetworkClient::ServerResolver resolver = MakeSystemcoreResolver(port);
 
     ii->SetServers(servers, resolver);
   }

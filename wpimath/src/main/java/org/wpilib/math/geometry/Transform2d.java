@@ -6,6 +6,7 @@ package org.wpilib.math.geometry;
 
 import static org.wpilib.units.Units.Meters;
 
+import io.avaje.jsonb.Json;
 import java.util.Objects;
 import org.wpilib.math.geometry.proto.Transform2dProto;
 import org.wpilib.math.geometry.struct.Transform2dStruct;
@@ -23,15 +24,19 @@ import org.wpilib.util.struct.StructSerializable;
  * <p>Transforms are applied intrinsically, i.e. relative to the pose's own frame rather than the
  * global frame. This is in contrast to the rotation classes, which apply rotations extrinsically.
  */
+@Json
 public final class Transform2d implements ProtobufSerializable, StructSerializable {
   /**
    * A preallocated Transform2d representing no transformation.
    *
    * <p>This exists to avoid allocations for common transformations.
    */
-  public static final Transform2d kZero = new Transform2d();
+  public static final Transform2d ZERO = new Transform2d();
 
+  @Json.Property("translation")
   private final Translation2d m_translation;
+
+  @Json.Property("rotation")
   private final Rotation2d m_rotation;
 
   /**
@@ -57,6 +62,7 @@ public final class Transform2d implements ProtobufSerializable, StructSerializab
    * @param translation Translational component of the transform.
    * @param rotation Rotational component of the transform.
    */
+  @Json.Creator
   public Transform2d(Translation2d translation, Rotation2d rotation) {
     m_translation = translation;
     m_rotation = rotation;
@@ -102,8 +108,8 @@ public final class Transform2d implements ProtobufSerializable, StructSerializab
 
   /** Constructs the identity transform -- maps an initial pose to itself. */
   public Transform2d() {
-    m_translation = Translation2d.kZero;
-    m_rotation = Rotation2d.kZero;
+    m_translation = Translation2d.ZERO;
+    m_rotation = Rotation2d.ZERO;
   }
 
   /**
@@ -134,7 +140,7 @@ public final class Transform2d implements ProtobufSerializable, StructSerializab
    * @return The composition of the two transformations.
    */
   public Transform2d plus(Transform2d other) {
-    return new Transform2d(Pose2d.kZero, Pose2d.kZero.transformBy(this).transformBy(other));
+    return new Transform2d(Pose2d.ZERO, Pose2d.ZERO.transformBy(this).transformBy(other));
   }
 
   /**

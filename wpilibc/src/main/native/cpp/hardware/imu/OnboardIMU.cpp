@@ -6,12 +6,13 @@
 
 #include "wpi/hal/IMU.h"
 #include "wpi/system/Errors.hpp"
+#include "wpi/util/UsageReporting.hpp"
 
 using namespace wpi;
 
 OnboardIMU::OnboardIMU(MountOrientation mountOrientation)
     : m_mountOrientation{mountOrientation} {
-  // TODO: usage reporting
+  wpi::util::ReportUsage("OnboardIMU", "");
 }
 
 wpi::units::radian_t OnboardIMU::GetYawNoOffset() {

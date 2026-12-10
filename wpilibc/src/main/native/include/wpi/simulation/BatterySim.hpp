@@ -5,6 +5,7 @@
 #pragma once
 
 #include <algorithm>
+#include <initializer_list>
 #include <numeric>
 #include <span>
 
@@ -21,7 +22,7 @@ class BatterySim {
  public:
   /**
    * Calculate the loaded battery voltage. Use this with
-   * RoboRioSim::SetVInVoltage(double) to set the simulated battery voltage,
+   * SystemcoreSim::SetVInVoltage(double) to set the simulated battery voltage,
    * which can then be retrieved with the RobotController::GetBatteryVoltage()
    * method.
    *
@@ -41,7 +42,7 @@ class BatterySim {
 
   /**
    * Calculate the loaded battery voltage. Use this with
-   * RoboRioSim::SetVInVoltage(double) to set the simulated battery voltage,
+   * SystemcoreSim::SetVInVoltage(double) to set the simulated battery voltage,
    * which can then be retrieved with the RobotController::GetBatteryVoltage()
    * method.
    *
@@ -61,10 +62,10 @@ class BatterySim {
 
   /**
    * Calculate the loaded battery voltage. Use this with
-   * RoboRioSimSetVInVoltage(double) to set the simulated battery voltage, which
-   * can then be retrieved with the RobotController::GetBatteryVoltage() method.
-   * This function assumes a nominal voltage of 12V and a resistance of 20
-   * milliohms (0.020 ohms).
+   * SystemcoreSimSetVInVoltage(double) to set the simulated battery voltage,
+   * which can then be retrieved with the RobotController::GetBatteryVoltage()
+   * method. This function assumes a nominal voltage of 12V and a resistance of
+   * 20 milliohms (0.020 ohms).
    *
    * @param currents The currents drawn from the battery.
    * @return The battery's voltage under load.
@@ -76,10 +77,10 @@ class BatterySim {
 
   /**
    * Calculate the loaded battery voltage. Use this with
-   * RoboRioSimSetVInVoltage(double) to set the simulated battery voltage, which
-   * can then be retrieved with the RobotController::GetBatteryVoltage() method.
-   * This function assumes a nominal voltage of 12V and a resistance of 20
-   * milliohms (0.020 ohms).
+   * SystemcoreSimSetVInVoltage(double) to set the simulated battery voltage,
+   * which can then be retrieved with the RobotController::GetBatteryVoltage()
+   * method. This function assumes a nominal voltage of 12V and a resistance of
+   * 20 milliohms (0.020 ohms).
    *
    * @param currents The currents drawn from the battery.
    * @return The battery's voltage under load.

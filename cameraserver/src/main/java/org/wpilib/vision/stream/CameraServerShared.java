@@ -4,7 +4,11 @@
 
 package org.wpilib.vision.stream;
 
-/** CameraServer shared functions. */
+/**
+ * CameraServer shared functions.
+ *
+ * <p>This class is provided by the CameraServer VendorDep
+ */
 public interface CameraServerShared {
   /**
    * get the main thread id func.
@@ -19,14 +23,6 @@ public interface CameraServerShared {
    * @param error the error to set
    */
   void reportDriverStationError(String error);
-
-  /**
-   * Report usage.
-   *
-   * @param resource the resource name
-   * @param data arbitrary string data
-   */
-  void reportUsage(String resource, String data);
 
   /**
    * Get if running on a Systemcore.

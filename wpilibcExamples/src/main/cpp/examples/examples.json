@@ -22,7 +22,7 @@
       "Arm",
       "Analog",
       "Joystick",
-      "SmartDashboard",
+      "Telemetry",
       "Mechanism2d"
     ],
     "commandversion": 2
@@ -33,7 +33,7 @@
     "tags": [
       "Hardware",
       "Encoder",
-      "SmartDashboard"
+      "Telemetry"
     ],
     "foldername": "Encoder",
     "gradlebase": "cpp",
@@ -109,9 +109,10 @@
   },
   {
     "name": "Getting Started",
-    "description": "A differential-drive robot with split-stick Xbox arcade drive with a simple time-based autonomous.",
+    "description": "A differential-drive robot with split-stick Gamepad arcade drive with a simple time-based autonomous.",
     "tags": [
-      "Basic Robot"
+      "Basic Robot",
+      "Gamepad"
     ],
     "foldername": "GettingStarted",
     "gradlebase": "cpp",
@@ -136,10 +137,12 @@
       "Commandv2",
       "Differential Drive",
       "Encoder",
-      "Sendable",
+      "Telemetry",
+      "Tunable",
       "DataLog",
       "Pneumatics",
-      "Gamepad"
+      "DualShock4Controller",
+      "FRC"
     ],
     "foldername": "HatchbotTraditional",
     "gradlebase": "cpp",
@@ -153,10 +156,12 @@
       "Commandv2",
       "Differential Drive",
       "Encoder",
-      "Sendable",
+      "Telemetry",
+      "Tunable",
       "DataLog",
       "Pneumatics",
-      "Gamepad"
+      "DualShock4Controller",
+      "FRC"
     ],
     "foldername": "HatchbotInlined",
     "gradlebase": "cpp",
@@ -177,7 +182,8 @@
       "PID",
       "Gyro",
       "Profiled PID",
-      "Gamepad"
+      "Gamepad",
+      "FRC"
     ],
     "foldername": "RapidReactCommandBot",
     "gradlebase": "cpp",
@@ -189,7 +195,7 @@
     "tags": [
       "Swerve Drive",
       "Odometry",
-      "Gamepad",
+      "XboxController",
       "Gyro",
       "Encoder"
     ],
@@ -205,7 +211,7 @@
       "Odometry",
       "Encoder",
       "Gyro",
-      "Gamepad"
+      "DualShock4Controller"
     ],
     "foldername": "MecanumBot",
     "gradlebase": "cpp",
@@ -219,14 +225,14 @@
       "Odometry",
       "Encoder",
       "Gyro",
-      "Gamepad"
+      "LogitechF310Controller"
     ],
     "foldername": "DifferentialDriveBot",
     "gradlebase": "cpp",
     "commandversion": 2
   },
   {
-    "name": "Arcade Drive Xbox Controller",
+    "name": "Arcade Drive Gamepad",
     "description": "Control a differential drive with split-stick arcade drive in teleop.",
     "tags": [
       "Basic Robot",
@@ -256,7 +262,7 @@
       "Hardware",
       "Duty Cycle",
       "Encoder",
-      "SmartDashboard"
+      "Telemetry"
     ],
     "foldername": "DutyCycleEncoder",
     "gradlebase": "cpp",
@@ -430,7 +436,9 @@
       "State-Space",
       "Simulation",
       "Mechanism2d",
-      "Profiled PID"
+      "Profiled PID",
+      "UnitTests",
+      "Joystick"
     ],
     "foldername": "ElevatorSimulation",
     "gradlebase": "cpp",
@@ -446,7 +454,8 @@
       "State-Space",
       "Simulation",
       "Mechanism2d",
-      "Profiled PID"
+      "Profiled PID",
+      "Joystick"
     ],
     "foldername": "ElevatorExponentialSimulation",
     "gradlebase": "cpp",
@@ -491,7 +500,9 @@
       "State-Space",
       "Simulation",
       "Mechanism2d",
-      "Preferences"
+      "Preferences",
+      "UnitTests",
+      "Joystick"
     ],
     "foldername": "ArmSimulation",
     "gradlebase": "cpp",
@@ -503,7 +514,9 @@
     "description": "Test a robot project with basic unit tests in simulation.",
     "tags": [
       "Intake",
-      "Pneumatics"
+      "Pneumatics",
+      "UnitTests",
+      "Joystick"
     ],
     "foldername": "UnitTest",
     "gradlebase": "cpp",
@@ -520,7 +533,7 @@
       "Path Following",
       "Trajectory",
       "Encoder",
-      "Gamepad",
+      "DualSenseController",
       "Simulation"
     ],
     "foldername": "SimpleDifferentialDriveSimulation",
@@ -548,7 +561,8 @@
     "tags": [
       "SysId",
       "Commandv2",
-      "DataLog"
+      "DataLog",
+      "Gamepad"
     ],
     "foldername": "SysIdRoutine",
     "gradlebase": "cpp",

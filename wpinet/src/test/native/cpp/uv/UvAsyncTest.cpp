@@ -29,7 +29,9 @@
 
 #include <atomic>
 #include <functional>
+#include <memory>
 #include <thread>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -39,7 +41,13 @@
 
 namespace wpi::net::uv {
 
-TEST_CASE("UvAsyncTest CallbackOnly", "[uv][async]") {
+#ifdef __clang__
+#define NO_THREAD_SAFETY_ANALYSIS [[clang::no_thread_safety_analysis]]
+#else
+#define NO_THREAD_SAFETY_ANALYSIS
+#endif
+
+NO_THREAD_SAFETY_ANALYSIS TEST_CASE("UvAsyncTest CallbackOnly", "[uv][async]") {
   std::atomic_int async_cb_called{0};
   int prepare_cb_called = 0;
   int close_cb_called = 0;
@@ -58,7 +66,7 @@ TEST_CASE("UvAsyncTest CallbackOnly", "[uv][async]") {
 
   prepare->error.connect([&](Error) { fail = true; });
   prepare->closed.connect([&] { close_cb_called++; });
-  prepare->prepare.connect([&] {
+  prepare->prepare.connect([&] NO_THREAD_SAFETY_ANALYSIS {
     if (prepare_cb_called++) {
       return;
     }
@@ -197,6 +205,27 @@ TEST_CASE("UvAsyncTest DataRef", "[uv][async]") {
   if (theThread.joinable()) {
     theThread.join();
   }
+}
+
+TEST_CASE("UvAsyncTest SendAfterLoopDestroyed", "[uv][async]") {
+  auto loop = Loop::Create();
+  REQUIRE(loop);
+  auto async = Async<std::shared_ptr<int>>::Create(loop);
+  REQUIRE(async);
+  bool called = false;
+  async->wakeup.connect([&](auto) { called = true; });
+
+  async->Close();
+  loop->Run();
+  loop.reset();
+
+  auto value = std::make_shared<int>(42);
+  std::weak_ptr<int> weakValue = value;
+  async->Send(std::move(value));
+  value.reset();
+  CHECK_FALSE(called);
+  // Dropped sends must not retain their arguments in the pending queue.
+  CHECK(weakValue.expired());
 }
 
 }  // namespace wpi::net::uv

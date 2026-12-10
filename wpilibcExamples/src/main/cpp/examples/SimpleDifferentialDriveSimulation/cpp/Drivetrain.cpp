@@ -5,6 +5,7 @@
 #include "Drivetrain.hpp"
 
 #include "wpi/system/RobotController.hpp"
+#include "wpi/telemetry/Telemetry.hpp"
 
 void Drivetrain::SetVelocities(
     const wpi::math::DifferentialDriveWheelVelocities& velocities) {
@@ -22,6 +23,11 @@ void Drivetrain::SetVelocities(
 void Drivetrain::Drive(wpi::units::meters_per_second_t xVelocity,
                        wpi::units::radians_per_second_t rot) {
   SetVelocities(kinematics.ToWheelVelocities({xVelocity, 0_mps, rot}));
+}
+
+void Drivetrain::Stop() {
+  leftLeader.SetThrottle(0.0);
+  rightLeader.SetThrottle(0.0);
 }
 
 void Drivetrain::UpdateOdometry() {
@@ -52,10 +58,11 @@ void Drivetrain::SimulationPeriodic() {
   leftEncoderSim.SetRate(drivetrainSimulator.GetLeftVelocity().value());
   rightEncoderSim.SetDistance(drivetrainSimulator.GetRightPosition().value());
   rightEncoderSim.SetRate(drivetrainSimulator.GetRightVelocity().value());
-  // gyroSim.SetAngle(-drivetrainSimulator.GetHeading().Degrees().value());
+  imuSim.SetYaw(drivetrainSimulator.GetHeading().Radians());
 }
 
 void Drivetrain::Periodic() {
   UpdateOdometry();
   fieldSim.SetRobotPose(odometry.GetPose());
+  wpi::telemetry::Log("Field", fieldSim);
 }

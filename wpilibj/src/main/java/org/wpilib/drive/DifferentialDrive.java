@@ -7,12 +7,11 @@ package org.wpilib.drive;
 import static org.wpilib.util.ErrorMessages.requireNonNullParam;
 
 import java.util.function.DoubleConsumer;
-import org.wpilib.hardware.hal.HAL;
 import org.wpilib.hardware.motor.MotorController;
 import org.wpilib.math.util.MathUtil;
-import org.wpilib.util.sendable.Sendable;
-import org.wpilib.util.sendable.SendableBuilder;
-import org.wpilib.util.sendable.SendableRegistry;
+import org.wpilib.telemetry.TelemetryLoggable;
+import org.wpilib.telemetry.TelemetryTable;
+import org.wpilib.util.UsageReporting;
 
 /**
  * A class for driving differential drive/skid-steer drive platforms such as the Kit of Parts drive
@@ -51,13 +50,11 @@ import org.wpilib.util.sendable.SendableRegistry;
  * arcadeDrive, or curvatureDrive methods should be called periodically to avoid Motor Safety
  * timeouts.
  */
-public class DifferentialDrive extends RobotDriveBase implements Sendable, AutoCloseable {
-  private static int instances;
-
+public class DifferentialDrive extends RobotDriveBase implements TelemetryLoggable {
   private final DoubleConsumer m_leftMotor;
   private final DoubleConsumer m_rightMotor;
 
-  // Used for Sendable property getters
+  // Used for telemetry
   private double m_leftOutput;
   private double m_rightOutput;
 
@@ -100,13 +97,10 @@ public class DifferentialDrive extends RobotDriveBase implements Sendable, AutoC
    * @param leftMotor Left motor.
    * @param rightMotor Right motor.
    */
-  @SuppressWarnings({"removal", "this-escape"})
   public DifferentialDrive(MotorController leftMotor, MotorController rightMotor) {
     this(
         (double output) -> leftMotor.setThrottle(output),
         (double output) -> rightMotor.setThrottle(output));
-    SendableRegistry.addChild(this, leftMotor);
-    SendableRegistry.addChild(this, rightMotor);
   }
 
   /**
@@ -119,29 +113,25 @@ public class DifferentialDrive extends RobotDriveBase implements Sendable, AutoC
    * @param leftMotor Left motor setter.
    * @param rightMotor Right motor setter.
    */
-  @SuppressWarnings("this-escape")
   public DifferentialDrive(DoubleConsumer leftMotor, DoubleConsumer rightMotor) {
     requireNonNullParam(leftMotor, "leftMotor", "DifferentialDrive");
     requireNonNullParam(rightMotor, "rightMotor", "DifferentialDrive");
 
     m_leftMotor = leftMotor;
     m_rightMotor = rightMotor;
-    instances++;
-    SendableRegistry.add(this, "DifferentialDrive", instances);
-  }
-
-  @Override
-  public void close() {
-    SendableRegistry.remove(this);
   }
 
   /**
    * Arcade drive method for differential drive platform. The calculated values will be squared to
    * decrease sensitivity at low velocities.
    *
-   * @param xVelocity The robot's velocity along the X axis [-1.0..1.0]. Forward is positive.
-   * @param zRotation The robot's rotation rate around the Z axis [-1.0..1.0]. Counterclockwise is
-   *     positive.
+   * <p>Note: Some drivers may prefer inverted rotation controls. This can be done by negating the
+   * value passed for rotation.
+   *
+   * @param xVelocity The velocity at which the robot should drive along the X axis [-1.0..1.0].
+   *     Forward is positive.
+   * @param zRotation The rotation rate of the robot around the Z axis [-1.0..1.0]. Counterclockwise
+   *     is positive.
    */
   public void arcadeDrive(double xVelocity, double zRotation) {
     arcadeDrive(xVelocity, zRotation, true);
@@ -150,14 +140,18 @@ public class DifferentialDrive extends RobotDriveBase implements Sendable, AutoC
   /**
    * Arcade drive method for differential drive platform.
    *
-   * @param xVelocity The robot's velocity along the X axis [-1.0..1.0]. Forward is positive.
-   * @param zRotation The robot's rotation rate around the Z axis [-1.0..1.0]. Counterclockwise is
-   *     positive.
+   * <p>Note: Some drivers may prefer inverted rotation controls. This can be done by negating the
+   * value passed for rotation.
+   *
+   * @param xVelocity The velocity at which the robot should drive along the X axis [-1.0..1.0].
+   *     Forward is positive.
+   * @param zRotation The rotation rate of the robot around the Z axis [-1.0..1.0]. Counterclockwise
+   *     is positive.
    * @param squareInputs If set, decreases the input sensitivity at low velocities.
    */
   public void arcadeDrive(double xVelocity, double zRotation, boolean squareInputs) {
     if (!m_reported) {
-      HAL.reportUsage("RobotDrive", "DifferentialArcade");
+      UsageReporting.reportUsage("RobotDrive", "DifferentialArcade");
       m_reported = true;
     }
 
@@ -188,7 +182,7 @@ public class DifferentialDrive extends RobotDriveBase implements Sendable, AutoC
    */
   public void curvatureDrive(double xVelocity, double zRotation, boolean allowTurnInPlace) {
     if (!m_reported) {
-      HAL.reportUsage("RobotDrive", "DifferentialCurvature");
+      UsageReporting.reportUsage("RobotDrive", "DifferentialCurvature");
       m_reported = true;
     }
 
@@ -210,9 +204,9 @@ public class DifferentialDrive extends RobotDriveBase implements Sendable, AutoC
    * Tank drive method for differential drive platform. The calculated values will be squared to
    * decrease sensitivity at low velocities.
    *
-   * @param leftVelocity The robot's left side velocity along the X axis [-1.0..1.0]. Forward is
+   * @param leftVelocity The robot left side's velocity along the X axis [-1.0..1.0]. Forward is
    *     positive.
-   * @param rightVelocity The robot's right side velocity along the X axis [-1.0..1.0]. Forward is
+   * @param rightVelocity The robot right side's velocity along the X axis [-1.0..1.0]. Forward is
    *     positive.
    */
   public void tankDrive(double leftVelocity, double rightVelocity) {
@@ -230,7 +224,7 @@ public class DifferentialDrive extends RobotDriveBase implements Sendable, AutoC
    */
   public void tankDrive(double leftVelocity, double rightVelocity, boolean squareInputs) {
     if (!m_reported) {
-      HAL.reportUsage("RobotDrive", "DifferentialTank");
+      UsageReporting.reportUsage("RobotDrive", "DifferentialTank");
       m_reported = true;
     }
 
@@ -251,9 +245,13 @@ public class DifferentialDrive extends RobotDriveBase implements Sendable, AutoC
   /**
    * Arcade drive inverse kinematics for differential drive platform.
    *
-   * @param xVelocity The robot's velocity along the X axis [-1.0..1.0]. Forward is positive.
-   * @param zRotation The robot's rotation rate around the Z axis [-1.0..1.0]. Counterclockwise is
-   *     positive.
+   * <p>Note: Some drivers may prefer inverted rotation controls. This can be done by negating the
+   * value passed for rotation.
+   *
+   * @param xVelocity The velocity at which the robot should drive along the X axis [-1.0..1.0].
+   *     Forward is positive.
+   * @param zRotation The rotation rate of the robot around the Z axis [-1.0..1.0]. Counterclockwise
+   *     is positive.
    * @param squareInputs If set, decreases the input sensitivity at low velocities.
    * @return Wheel velocities [-1.0..1.0].
    */
@@ -295,7 +293,7 @@ public class DifferentialDrive extends RobotDriveBase implements Sendable, AutoC
    * @param xVelocity The robot's velocity along the X axis [-1.0..1.0]. Forward is positive.
    * @param zRotation The normalized curvature [-1.0..1.0]. Counterclockwise is positive.
    * @param allowTurnInPlace If set, overrides constant-curvature turning for turn-in-place
-   *     maneuvers. zRotation will control rotation rate around the Z axis instead of curvature.
+   *     maneuvers. zRotation will control turning rate instead of curvature.
    * @return Wheel velocities [-1.0..1.0].
    */
   public static WheelVelocities curvatureDriveIK(
@@ -350,7 +348,7 @@ public class DifferentialDrive extends RobotDriveBase implements Sendable, AutoC
   }
 
   @Override
-  public void stopMotor() {
+  protected void stopMotor() {
     m_leftOutput = 0.0;
     m_rightOutput = 0.0;
 
@@ -361,15 +359,18 @@ public class DifferentialDrive extends RobotDriveBase implements Sendable, AutoC
   }
 
   @Override
-  public String getDescription() {
+  protected String getDescription() {
     return "DifferentialDrive";
   }
 
   @Override
-  public void initSendable(SendableBuilder builder) {
-    builder.setSmartDashboardType("DifferentialDrive");
-    builder.setActuator(true);
-    builder.addDoubleProperty("Left Motor Velocity", () -> m_leftOutput, m_leftMotor);
-    builder.addDoubleProperty("Right Motor Velocity", () -> m_rightOutput, m_rightMotor);
+  public void logTo(TelemetryTable table) {
+    table.log("Left Motor Velocity", m_leftOutput);
+    table.log("Right Motor Velocity", m_rightOutput);
+  }
+
+  @Override
+  public String getTelemetryType() {
+    return "DifferentialDrive";
   }
 }

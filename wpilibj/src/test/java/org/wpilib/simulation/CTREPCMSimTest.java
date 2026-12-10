@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
-import org.wpilib.hardware.bus.CANBus;
+import org.wpilib.hardware.bus.CANPort;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.hardware.pneumatic.CompressorConfigType;
 import org.wpilib.hardware.pneumatic.DoubleSolenoid;
@@ -20,7 +20,7 @@ import org.wpilib.simulation.testutils.BooleanCallback;
 import org.wpilib.simulation.testutils.DoubleCallback;
 
 class CTREPCMSimTest {
-  private static final CANBus kBus = CANBus.CAN_S0;
+  private static final CANPort BUS = CANPort.CAN_S0;
 
   @Test
   void testInitialization() {
@@ -33,7 +33,7 @@ class CTREPCMSimTest {
     BooleanCallback callback = new BooleanCallback();
 
     try (CallbackStore cb = sim.registerInitializedCallback(callback, false);
-        PneumaticsControlModule pcm = new PneumaticsControlModule(kBus)) {
+        PneumaticsControlModule pcm = new PneumaticsControlModule(BUS)) {
       assertTrue(sim.getInitialized());
     }
     assertFalse(sim.getInitialized());
@@ -43,9 +43,9 @@ class CTREPCMSimTest {
   void solenoidOutputTest() {
     HAL.initialize();
 
-    try (PneumaticsControlModule pcm = new PneumaticsControlModule(kBus);
+    try (PneumaticsControlModule pcm = new PneumaticsControlModule(BUS);
         DoubleSolenoid doubleSolenoid =
-            new DoubleSolenoid(kBus, PneumaticsModuleType.CTRE_PCM, 3, 4)) {
+            new DoubleSolenoid(BUS, PneumaticsModuleType.CTRE_PCM, 3, 4)) {
       CTREPCMSim sim = new CTREPCMSim(0);
       sim.resetData();
 
@@ -98,9 +98,10 @@ class CTREPCMSimTest {
     HAL.initialize();
 
     CTREPCMSim sim = new CTREPCMSim(0);
+    sim.resetData();
     BooleanCallback callback = new BooleanCallback();
 
-    try (PneumaticsControlModule pcm = new PneumaticsControlModule(kBus);
+    try (PneumaticsControlModule pcm = new PneumaticsControlModule(BUS);
         CallbackStore cb = sim.registerCompressorOnCallback(callback, false)) {
       assertFalse(pcm.getCompressor());
       assertFalse(sim.getCompressorOn());
@@ -117,9 +118,10 @@ class CTREPCMSimTest {
     HAL.initialize();
 
     CTREPCMSim sim = new CTREPCMSim(0);
+    sim.resetData();
     BooleanCallback callback = new BooleanCallback();
 
-    try (PneumaticsControlModule pcm = new PneumaticsControlModule(kBus);
+    try (PneumaticsControlModule pcm = new PneumaticsControlModule(BUS);
         CallbackStore cb = sim.registerClosedLoopEnabledCallback(callback, false)) {
       pcm.disableCompressor();
       assertEquals(pcm.getCompressorConfigType(), CompressorConfigType.DISABLED);
@@ -137,9 +139,10 @@ class CTREPCMSimTest {
     HAL.initialize();
 
     CTREPCMSim sim = new CTREPCMSim(0);
+    sim.resetData();
     BooleanCallback callback = new BooleanCallback();
 
-    try (PneumaticsControlModule pcm = new PneumaticsControlModule(kBus);
+    try (PneumaticsControlModule pcm = new PneumaticsControlModule(BUS);
         CallbackStore cb = sim.registerPressureSwitchCallback(callback, false)) {
       assertFalse(pcm.getPressureSwitch());
 
@@ -156,9 +159,10 @@ class CTREPCMSimTest {
     HAL.initialize();
 
     CTREPCMSim sim = new CTREPCMSim(0);
+    sim.resetData();
     DoubleCallback callback = new DoubleCallback();
 
-    try (PneumaticsControlModule pcm = new PneumaticsControlModule(kBus);
+    try (PneumaticsControlModule pcm = new PneumaticsControlModule(BUS);
         CallbackStore cb = sim.registerCompressorCurrentCallback(callback, false)) {
       assertFalse(pcm.getPressureSwitch());
 

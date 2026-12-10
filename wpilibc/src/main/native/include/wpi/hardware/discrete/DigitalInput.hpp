@@ -5,9 +5,8 @@
 #pragma once
 
 #include "wpi/hal/DIO.h"
+#include "wpi/telemetry/TelemetryLoggable.hpp"
 #include "wpi/util/Handle.hpp"
-#include "wpi/util/sendable/Sendable.hpp"
-#include "wpi/util/sendable/SendableHelper.hpp"
 
 namespace wpi {
 
@@ -20,8 +19,7 @@ namespace wpi {
  * as required. This class is only for devices like switches etc. that aren't
  * implemented anywhere else.
  */
-class DigitalInput : public wpi::util::Sendable,
-                     public wpi::util::SendableHelper<DigitalInput> {
+class DigitalInput : public wpi::telemetry::TelemetryLoggable {
  public:
   /**
    * Create an instance of a Digital Input class.
@@ -40,7 +38,7 @@ class DigitalInput : public wpi::util::Sendable,
   /**
    * Get the value from a digital input channel.
    *
-   * Retrieve the value of a single digital input channel from the FPGA.
+   * Retrieve the value of a single digital input channel from the Smart I/O.
    *
    * @Common This is one of the commonly used methods for this class
    */
@@ -58,7 +56,9 @@ class DigitalInput : public wpi::util::Sendable,
    */
   void SetSimDevice(HAL_SimDeviceHandle device);
 
-  void InitSendable(wpi::util::SendableBuilder& builder) override;
+  void LogTo(wpi::telemetry::TelemetryTable& table) const override;
+
+  std::string_view GetTelemetryType() const override;
 
  private:
   int m_channel;

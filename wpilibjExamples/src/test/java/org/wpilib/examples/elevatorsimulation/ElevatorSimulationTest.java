@@ -13,12 +13,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.hardware.hal.RobotMode;
+import org.wpilib.networktables.NetworkTableInstance;
 import org.wpilib.simulation.DriverStationSim;
 import org.wpilib.simulation.EncoderSim;
 import org.wpilib.simulation.JoystickSim;
 import org.wpilib.simulation.PWMMotorControllerSim;
-import org.wpilib.simulation.RoboRioSim;
 import org.wpilib.simulation.SimHooks;
+import org.wpilib.simulation.SystemcoreSim;
 
 @ResourceLock("timing")
 class ElevatorSimulationTest {
@@ -31,15 +32,16 @@ class ElevatorSimulationTest {
 
   @BeforeEach
   void startThread() {
+    NetworkTableInstance.getDefault().startLocal();
     HAL.initialize();
     SimHooks.pauseTiming();
     SimHooks.setProgramStarted(false);
     DriverStationSim.resetData();
     robot = new Robot();
     thread = new Thread(robot::startCompetition);
-    encoderSim = EncoderSim.createForChannel(Constants.kEncoderAChannel);
-    motorSim = new PWMMotorControllerSim(Constants.kMotorPort);
-    joystickSim = new JoystickSim(Constants.kJoystickPort);
+    encoderSim = EncoderSim.createForChannel(Constants.ENCODER_A_CHANNEL);
+    motorSim = new PWMMotorControllerSim(Constants.MOTOR_PORT);
+    joystickSim = new JoystickSim(Constants.JOYSTICK_PORT);
 
     thread.start();
     SimHooks.waitForProgramStart();
@@ -56,7 +58,7 @@ class ElevatorSimulationTest {
     }
     robot.close();
     encoderSim.resetData();
-    RoboRioSim.resetData();
+    SystemcoreSim.resetData();
     DriverStationSim.resetData();
     DriverStationSim.notifyNewData();
   }
@@ -88,12 +90,12 @@ class ElevatorSimulationTest {
       // advance 75 timesteps
       SimHooks.stepTiming(1.5);
 
-      assertEquals(Constants.kSetpoint, encoderSim.getDistance(), 0.05);
+      assertEquals(Constants.SETPOINT, encoderSim.getDistance(), 0.05);
 
       // advance 25 timesteps to see setpoint is held.
       SimHooks.stepTiming(0.5);
 
-      assertEquals(Constants.kSetpoint, encoderSim.getDistance(), 0.05);
+      assertEquals(Constants.SETPOINT, encoderSim.getDistance(), 0.05);
     }
 
     {
@@ -115,12 +117,12 @@ class ElevatorSimulationTest {
       // advance 75 timesteps
       SimHooks.stepTiming(1.5);
 
-      assertEquals(Constants.kSetpoint, encoderSim.getDistance(), 0.05);
+      assertEquals(Constants.SETPOINT, encoderSim.getDistance(), 0.05);
 
       // advance 25 timesteps to see setpoint is held.
       SimHooks.stepTiming(0.5);
 
-      assertEquals(Constants.kSetpoint, encoderSim.getDistance(), 0.05);
+      assertEquals(Constants.SETPOINT, encoderSim.getDistance(), 0.05);
     }
 
     {

@@ -9,7 +9,7 @@
 #include <functional>
 #include <string>
 
-#include "wpi/hardware/bus/CANBus.hpp"
+#include "wpi/hardware/bus/CANPort.hpp"
 #include "wpi/units/temperature.hpp"
 #include "wpi/units/voltage.hpp"
 
@@ -28,22 +28,11 @@ class RobotController {
   RobotController() = delete;
 
   /**
-   * Return the serial number of the roboRIO.
+   * Return the serial number of the Systemcore.
    *
-   * @return The serial number of the roboRIO.
+   * @return The serial number of the Systemcore.
    */
   static std::string GetSerialNumber();
-
-  /**
-   * Return the comments from the roboRIO web interface.
-   *
-   * The comments string is cached after the first call to this function on the
-   * RoboRIO - restart the robot code to reload the comments string after
-   * changing it in the web interface.
-   *
-   * @return The comments from the roboRIO web interface.
-   */
-  static std::string GetComments();
 
   /**
    * Returns the team number configured for the robot controller.
@@ -53,29 +42,29 @@ class RobotController {
   static int32_t GetTeamNumber();
 
   /**
-   * Sets a new source to provide the clock time in microseconds. Changing this
+   * Sets a new source to provide the clock time in nanoseconds. Changing this
    * affects the return value of {@code GetTime}.
    *
-   * @param supplier Function to return the time in microseconds.
+   * @param supplier Function to return the time in nanoseconds.
    */
-  static void SetTimeSource(std::function<uint64_t()> supplier);
+  static void SetTimeSource(std::function<int64_t()> supplier);
 
   /**
-   * Read the microsecond timestamp. By default, the time is based on the
+   * Read the nanosecond timestamp. By default, the time is based on the
    * monotonic clock. However, the return value of this method may be modified
    * to use any time base, including non-monotonic and non-continuous time
    * bases.
    *
-   * @return The current time in microseconds.
+   * @return The current time in nanoseconds.
    */
-  static uint64_t GetTime();
+  static int64_t GetTime();
 
   /**
-   * Read the microsecond-resolution monotonic timer.
+   * Read the nanosecond-resolution monotonic timer.
    *
-   * @return The current monotonic time in microseconds.
+   * @return The current monotonic time in nanoseconds.
    */
-  static uint64_t GetMonotonicTime();
+  static int64_t GetMonotonicTime();
 
   /**
    * Read the battery voltage.
@@ -85,12 +74,12 @@ class RobotController {
   static wpi::units::volt_t GetBatteryVoltage();
 
   /**
-   * Check if the FPGA outputs are enabled.
+   * Check if the outputs are enabled.
    *
    * The outputs may be disabled if the robot is disabled or e-stopped, the
-   * watchdog has expired, or if the roboRIO browns out.
+   * watchdog has expired, or if the Systemcore browns out.
    *
-   * @return True if the FPGA outputs are enabled.
+   * @return True if the outputs are enabled.
    */
   static bool IsSysActive();
 
@@ -197,10 +186,10 @@ class RobotController {
    * @param busId The bus ID.
    * @return The status of the CAN bus
    */
-  static CANStatus GetCANStatus(CANBus busId);
+  static CANStatus GetCANStatus(CANPort busId);
 
  private:
-  static std::function<uint64_t()> m_timeSource;
+  static std::function<int64_t()> m_timeSource;
 };
 
 }  // namespace wpi

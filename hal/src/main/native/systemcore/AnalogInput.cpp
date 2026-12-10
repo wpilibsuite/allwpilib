@@ -27,10 +27,10 @@ HAL_AnalogInputHandle HAL_InitializeAnalogInputPort(
     int32_t channel, const char* allocationLocation, int32_t* status) {
   wpi::hal::init::CheckInit();
 
-  if (channel < 0 || channel >= kNumSmartIo) {
+  if (channel < 0 || channel >= NUM_SMART_IO) {
     *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE,
                                        "Invalid Index for Analog", 0,
-                                       kNumSmartIo - 1, channel);
+                                       NUM_SMART_IO - 1, channel);
     return HAL_INVALID_HANDLE;
   }
 
@@ -83,30 +83,11 @@ HAL_Bool HAL_CheckAnalogModule(int32_t module) {
 }
 
 HAL_Bool HAL_CheckAnalogInputChannel(int32_t channel) {
-  return channel < kNumSmartIo && channel >= 0;
+  return channel < NUM_SMART_IO && channel >= 0;
 }
 
 void HAL_SetAnalogInputSimDevice(HAL_AnalogInputHandle handle,
                                  HAL_SimDeviceHandle device) {}
-
-int32_t HAL_GetAnalogValue(HAL_AnalogInputHandle analogPortHandle,
-                           int32_t* status) {
-  auto port =
-      smartIoHandles->Get(analogPortHandle, HAL_HandleEnum::ANALOG_INPUT);
-  if (port == nullptr) {
-    *status = HAL_HANDLE_ERROR;
-    return 0;
-  }
-
-  uint16_t ret = 0;
-  *status = port->GetAnalogInput(&ret);
-  return ret;
-}
-
-int32_t HAL_GetAnalogVoltsToValue(HAL_AnalogInputHandle analogPortHandle,
-                                  double voltage, int32_t* status) {
-  return static_cast<int32_t>(voltage * 4095.0 / 3.3);
-}
 
 double HAL_GetAnalogVoltage(HAL_AnalogInputHandle analogPortHandle,
                             int32_t* status) {
@@ -119,13 +100,8 @@ double HAL_GetAnalogVoltage(HAL_AnalogInputHandle analogPortHandle,
 
   uint16_t ret = 0;
   *status = port->GetAnalogInput(&ret);
-  // Returns millivolts
+  // GetAnalogInput returns millivolts
   return ret / 1000.0;
-}
-
-double HAL_GetAnalogValueToVolts(HAL_AnalogInputHandle analogPortHandle,
-                                 int32_t rawValue, int32_t* status) {
-  return rawValue / 4095.0 * 3.3;
 }
 
 }  // extern "C"

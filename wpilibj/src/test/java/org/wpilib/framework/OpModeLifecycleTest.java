@@ -13,7 +13,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
-import org.wpilib.driverstation.internal.DriverStationBackend;
+import org.wpilib.driverstation.RobotState;
 import org.wpilib.hardware.hal.OpModeOption;
 import org.wpilib.hardware.hal.RobotMode;
 import org.wpilib.internal.PeriodicPriorityQueue;
@@ -23,34 +23,22 @@ import org.wpilib.simulation.SimHooks;
 
 @ResourceLock("timing")
 class OpModeLifecycleTest {
-  private static final double kPeriod = 0.02;
+  private static final double PERIOD = 0.02;
 
   private static long makeOpModeId(RobotMode mode, String name) {
     return OpModeOption.makeId(mode, name.hashCode());
   }
 
-  static class MockOpMode implements OpMode {
-    public final AtomicInteger constructedCount;
-    public final AtomicInteger disabledPeriodicCount;
-    public final AtomicInteger startCount;
-    public final AtomicInteger periodicCount;
-    public final AtomicInteger endCount;
-    public final AtomicInteger closeCount;
-
-    MockOpMode(
-        AtomicInteger constructedCount,
-        AtomicInteger disabledPeriodicCount,
-        AtomicInteger startCount,
-        AtomicInteger periodicCount,
-        AtomicInteger endCount,
-        AtomicInteger closeCount) {
-      this.constructedCount = constructedCount;
-      this.disabledPeriodicCount = disabledPeriodicCount;
-      this.startCount = startCount;
-      this.periodicCount = periodicCount;
-      this.endCount = endCount;
-      this.closeCount = closeCount;
-      this.constructedCount.incrementAndGet();
+  record MockOpMode(
+      AtomicInteger constructedCount,
+      AtomicInteger disabledPeriodicCount,
+      AtomicInteger startCount,
+      AtomicInteger periodicCount,
+      AtomicInteger endCount,
+      AtomicInteger closeCount)
+      implements OpMode {
+    MockOpMode {
+      constructedCount.incrementAndGet();
     }
 
     @Override
@@ -98,7 +86,7 @@ class OpModeLifecycleTest {
     @Override
     public Set<PeriodicPriorityQueue.Callback> getCallbacks() {
       return Set.of(
-          new PeriodicPriorityQueue.Callback(m_callbackCount::incrementAndGet, 0, kPeriod));
+          new PeriodicPriorityQueue.Callback(m_callbackCount::incrementAndGet, 0, PERIOD));
     }
   }
 
@@ -113,7 +101,7 @@ class OpModeLifecycleTest {
 
   @AfterEach
   void tearDown() {
-    DriverStationBackend.clearOpModes();
+    RobotState.clearOpModes();
     SimHooks.resumeTiming();
   }
 
@@ -127,7 +115,9 @@ class OpModeLifecycleTest {
     AtomicInteger closeCount = new AtomicInteger(0);
 
     LifecycleRobot robot = new LifecycleRobot();
-    robot.addOpModeFactory(
+    robot.addOpMode(
+        RobotMode.TELEOPERATED,
+        "TestOpMode",
         () ->
             new MockOpMode(
                 constructedCount,
@@ -135,9 +125,7 @@ class OpModeLifecycleTest {
                 startCount,
                 periodicCount,
                 endCount,
-                closeCount),
-        RobotMode.TELEOPERATED,
-        "TestOpMode");
+                closeCount));
     robot.publishOpModes();
 
     Thread robotThread = new Thread(robot::startCompetition);
@@ -148,7 +136,7 @@ class OpModeLifecycleTest {
     DriverStationSim.setRobotMode(RobotMode.TELEOPERATED);
     DriverStationSim.setOpMode(makeOpModeId(RobotMode.TELEOPERATED, "TestOpMode"));
     DriverStationSim.notifyNewData();
-    SimHooks.stepTiming(kPeriod);
+    SimHooks.stepTiming(PERIOD);
     assertEquals(1, constructedCount.get());
     assertEquals(1, disabledPeriodicCount.get());
     assertEquals(0, periodicCount.get());
@@ -156,17 +144,19 @@ class OpModeLifecycleTest {
     // 2. Transition to enabled
     DriverStationSim.setEnabled(true);
     DriverStationSim.notifyNewData();
-    SimHooks.stepTiming(2 * kPeriod);
-    // Starts on first loop
+    // Start and periodic both run on the enabling tick.
+    SimHooks.stepTiming(PERIOD);
     assertEquals(1, startCount.get());
-    // Periodic is called on second loop
     assertEquals(1, periodicCount.get());
+    SimHooks.stepTiming(PERIOD);
+    assertEquals(1, startCount.get());
+    assertEquals(2, periodicCount.get());
 
     // 3. Transition to disabled
     DriverStationSim.setEnabled(false);
     DriverStationSim.notifyNewData();
 
-    SimHooks.stepTiming(kPeriod);
+    SimHooks.stepTiming(PERIOD);
     assertEquals(1, endCount.get());
     assertEquals(1, closeCount.get());
 
@@ -192,7 +182,9 @@ class OpModeLifecycleTest {
     AtomicInteger closeCount2 = new AtomicInteger(0);
 
     LifecycleRobot robot = new LifecycleRobot();
-    robot.addOpModeFactory(
+    robot.addOpMode(
+        RobotMode.TELEOPERATED,
+        "OpMode1",
         () ->
             new MockOpMode(
                 constructedCount1,
@@ -200,10 +192,10 @@ class OpModeLifecycleTest {
                 startCount1,
                 periodicCount1,
                 endCount1,
-                closeCount1),
+                closeCount1));
+    robot.addOpMode(
         RobotMode.TELEOPERATED,
-        "OpMode1");
-    robot.addOpModeFactory(
+        "OpMode2",
         () ->
             new MockOpMode(
                 constructedCount2,
@@ -211,9 +203,7 @@ class OpModeLifecycleTest {
                 startCount2,
                 periodicCount2,
                 endCount2,
-                closeCount2),
-        RobotMode.TELEOPERATED,
-        "OpMode2");
+                closeCount2));
     robot.publishOpModes();
 
     Thread robotThread = new Thread(robot::startCompetition);
@@ -225,17 +215,21 @@ class OpModeLifecycleTest {
     DriverStationSim.setOpMode(makeOpModeId(RobotMode.TELEOPERATED, "OpMode1"));
     DriverStationSim.setEnabled(true);
     DriverStationSim.notifyNewData();
-    SimHooks.stepTiming(2 * kPeriod);
+    SimHooks.stepTiming(PERIOD);
     assertEquals(1, constructedCount1.get());
     assertEquals(1, startCount1.get());
     assertEquals(1, periodicCount1.get());
+    SimHooks.stepTiming(PERIOD);
+    assertEquals(1, constructedCount1.get());
+    assertEquals(1, startCount1.get());
+    assertEquals(2, periodicCount1.get());
 
     // 2. Switch to OpMode2 while enabled. Selecting a different opmode while
     // enabled disables the robot first, so the DS sends disabled + new opmode.
     DriverStationSim.setOpMode(makeOpModeId(RobotMode.TELEOPERATED, "OpMode2"));
     DriverStationSim.setEnabled(false);
     DriverStationSim.notifyNewData();
-    SimHooks.stepTiming(kPeriod);
+    SimHooks.stepTiming(PERIOD);
     // OpMode1 should be ended and closed
     assertEquals(1, endCount1.get());
     assertEquals(1, closeCount1.get());
@@ -246,10 +240,15 @@ class OpModeLifecycleTest {
     // 3. Re-enable. The same OpMode2 instance is started; it is not reconstructed.
     DriverStationSim.setEnabled(true);
     DriverStationSim.notifyNewData();
-    SimHooks.stepTiming(2 * kPeriod);
+    SimHooks.stepTiming(PERIOD);
     assertEquals(1, constructedCount2.get());
     assertEquals(1, startCount2.get());
     assertEquals(1, periodicCount2.get());
+    SimHooks.stepTiming(PERIOD);
+    assertEquals(1, constructedCount2.get());
+    assertEquals(1, startCount2.get());
+    assertEquals(2, periodicCount2.get());
+    assertEquals(2, periodicCount1.get());
 
     robot.endCompetition();
     robotThread.join();
@@ -273,7 +272,9 @@ class OpModeLifecycleTest {
     AtomicInteger closeCount2 = new AtomicInteger(0);
 
     LifecycleRobot robot = new LifecycleRobot();
-    robot.addOpModeFactory(
+    robot.addOpMode(
+        RobotMode.TELEOPERATED,
+        "OpMode1",
         () ->
             new MockOpMode(
                 constructedCount1,
@@ -281,10 +282,10 @@ class OpModeLifecycleTest {
                 startCount1,
                 periodicCount1,
                 endCount1,
-                closeCount1),
+                closeCount1));
+    robot.addOpMode(
         RobotMode.TELEOPERATED,
-        "OpMode1");
-    robot.addOpModeFactory(
+        "OpMode2",
         () ->
             new MockOpMode(
                 constructedCount2,
@@ -292,9 +293,7 @@ class OpModeLifecycleTest {
                 startCount2,
                 periodicCount2,
                 endCount2,
-                closeCount2),
-        RobotMode.TELEOPERATED,
-        "OpMode2");
+                closeCount2));
     robot.publishOpModes();
 
     Thread robotThread = new Thread(robot::startCompetition);
@@ -305,14 +304,14 @@ class OpModeLifecycleTest {
     DriverStationSim.setRobotMode(RobotMode.TELEOPERATED);
     DriverStationSim.setOpMode(makeOpModeId(RobotMode.TELEOPERATED, "OpMode1"));
     DriverStationSim.notifyNewData();
-    SimHooks.stepTiming(kPeriod);
+    SimHooks.stepTiming(PERIOD);
     assertEquals(1, constructedCount1.get());
     assertEquals(1, disabledPeriodicCount1.get());
 
     // 2. Change to OpMode2 while disabled
     DriverStationSim.setOpMode(makeOpModeId(RobotMode.TELEOPERATED, "OpMode2"));
     DriverStationSim.notifyNewData();
-    SimHooks.stepTiming(kPeriod);
+    SimHooks.stepTiming(PERIOD);
     // OpMode1 should be closed, but NOT ended (since it never started)
     assertEquals(1, closeCount1.get());
     assertEquals(0, endCount1.get());
@@ -329,8 +328,8 @@ class OpModeLifecycleTest {
   void testGetCallbacksRunImmediatelyWhileDisabled() throws InterruptedException {
     AtomicInteger callbackCount = new AtomicInteger(0);
     LifecycleRobot robot = new LifecycleRobot();
-    robot.addOpModeFactory(
-        () -> new CallbackOpMode(callbackCount), RobotMode.TELEOPERATED, "CallbackOpMode");
+    robot.addOpMode(
+        RobotMode.TELEOPERATED, "CallbackOpMode", () -> new CallbackOpMode(callbackCount));
     robot.publishOpModes();
 
     Thread robotThread = new Thread(robot::startCompetition);
@@ -342,16 +341,16 @@ class OpModeLifecycleTest {
     DriverStationSim.setRobotMode(RobotMode.TELEOPERATED);
     DriverStationSim.setOpMode(makeOpModeId(RobotMode.TELEOPERATED, "CallbackOpMode"));
     DriverStationSim.notifyNewData();
-    SimHooks.stepTiming(5 * kPeriod);
+    SimHooks.stepTiming(5 * PERIOD);
     assertTrue(callbackCount.get() >= 1);
 
     // Deselecting the opmode tears it down and removes its callbacks, so the
     // callback must stop running.
     DriverStationSim.setOpMode(0);
     DriverStationSim.notifyNewData();
-    SimHooks.stepTiming(5 * kPeriod); // let teardown settle
+    SimHooks.stepTiming(5 * PERIOD); // let teardown settle
     int countAfterTeardown = callbackCount.get();
-    SimHooks.stepTiming(5 * kPeriod);
+    SimHooks.stepTiming(5 * PERIOD);
     assertEquals(countAfterTeardown, callbackCount.get());
 
     robot.endCompetition();
@@ -369,7 +368,9 @@ class OpModeLifecycleTest {
     AtomicInteger closeCount = new AtomicInteger(0);
 
     LifecycleRobot robot = new LifecycleRobot();
-    robot.addOpModeFactory(
+    robot.addOpMode(
+        RobotMode.TELEOPERATED,
+        "TestOpMode",
         () ->
             new MockOpMode(
                 constructedCount,
@@ -377,9 +378,7 @@ class OpModeLifecycleTest {
                 startCount,
                 periodicCount,
                 endCount,
-                closeCount),
-        RobotMode.TELEOPERATED,
-        "TestOpMode");
+                closeCount));
     robot.publishOpModes();
 
     Thread robotThread = new Thread(robot::startCompetition);
@@ -392,14 +391,19 @@ class OpModeLifecycleTest {
     DriverStationSim.setOpMode(makeOpModeId(RobotMode.TELEOPERATED, "TestOpMode"));
     DriverStationSim.setEnabled(true);
     DriverStationSim.notifyNewData();
-    SimHooks.stepTiming(2 * kPeriod);
+    SimHooks.stepTiming(PERIOD);
 
     // Should construct, call disabledPeriodic once (since it's a new opmode), then start and
-    // periodic
+    // periodic, all on the first tick.
     assertEquals(1, constructedCount.get());
     assertEquals(1, disabledPeriodicCount.get());
     assertEquals(1, startCount.get());
     assertEquals(1, periodicCount.get());
+    SimHooks.stepTiming(PERIOD);
+    assertEquals(1, constructedCount.get());
+    assertEquals(1, disabledPeriodicCount.get());
+    assertEquals(1, startCount.get());
+    assertEquals(2, periodicCount.get());
 
     robot.endCompetition();
     robotThread.join();
@@ -416,7 +420,9 @@ class OpModeLifecycleTest {
     AtomicInteger closeCount = new AtomicInteger(0);
 
     LifecycleRobot robot = new LifecycleRobot();
-    robot.addOpModeFactory(
+    robot.addOpMode(
+        RobotMode.TELEOPERATED,
+        "TestOpMode",
         () ->
             new MockOpMode(
                 constructedCount,
@@ -424,9 +430,7 @@ class OpModeLifecycleTest {
                 startCount,
                 periodicCount,
                 endCount,
-                closeCount),
-        RobotMode.TELEOPERATED,
-        "TestOpMode");
+                closeCount));
     robot.publishOpModes();
 
     Thread robotThread = new Thread(robot::startCompetition);
@@ -438,7 +442,7 @@ class OpModeLifecycleTest {
     DriverStationSim.setOpMode(makeOpModeId(RobotMode.TELEOPERATED, "TestOpMode"));
     DriverStationSim.setEnabled(true);
     DriverStationSim.notifyNewData();
-    SimHooks.stepTiming(2 * kPeriod);
+    SimHooks.stepTiming(2 * PERIOD);
 
     assertEquals(1, constructedCount.get());
     assertEquals(1, startCount.get());
@@ -446,7 +450,7 @@ class OpModeLifecycleTest {
     // 2. Disable
     DriverStationSim.setEnabled(false);
     DriverStationSim.notifyNewData();
-    SimHooks.stepTiming(2 * kPeriod);
+    SimHooks.stepTiming(2 * PERIOD);
 
     // Old instance ended and closed
     assertEquals(1, endCount.get());
@@ -460,7 +464,7 @@ class OpModeLifecycleTest {
     // 3. Re-enable
     DriverStationSim.setEnabled(true);
     DriverStationSim.notifyNewData();
-    SimHooks.stepTiming(2 * kPeriod);
+    SimHooks.stepTiming(2 * PERIOD);
 
     assertEquals(2, constructedCount.get());
     assertEquals(2, startCount.get());
@@ -481,7 +485,9 @@ class OpModeLifecycleTest {
     AtomicInteger closeCount = new AtomicInteger(0);
 
     LifecycleRobot robot = new LifecycleRobot();
-    robot.addOpModeFactory(
+    robot.addOpMode(
+        RobotMode.TELEOPERATED,
+        "TestOpMode",
         () ->
             new MockOpMode(
                 constructedCount,
@@ -489,9 +495,7 @@ class OpModeLifecycleTest {
                 startCount,
                 periodicCount,
                 endCount,
-                closeCount),
-        RobotMode.TELEOPERATED,
-        "TestOpMode");
+                closeCount));
     robot.publishOpModes();
 
     Thread robotThread = new Thread(robot::startCompetition);
@@ -501,14 +505,14 @@ class OpModeLifecycleTest {
     DriverStationSim.setRobotMode(RobotMode.TELEOPERATED);
     DriverStationSim.setOpMode(makeOpModeId(RobotMode.TELEOPERATED, "TestOpMode"));
     DriverStationSim.notifyNewData();
-    SimHooks.stepTiming(kPeriod);
+    SimHooks.stepTiming(PERIOD);
 
     assertEquals(1, constructedCount.get());
 
     // Deselect opmode
     DriverStationSim.setOpMode(0);
     DriverStationSim.notifyNewData();
-    SimHooks.stepTiming(kPeriod);
+    SimHooks.stepTiming(PERIOD);
 
     assertEquals(1, closeCount.get());
     assertEquals(1, constructedCount.get()); // no new instance constructed
@@ -528,7 +532,9 @@ class OpModeLifecycleTest {
     AtomicInteger closeCount = new AtomicInteger(0);
 
     LifecycleRobot robot = new LifecycleRobot();
-    robot.addOpModeFactory(
+    robot.addOpMode(
+        RobotMode.TELEOPERATED,
+        "TestOpMode",
         () ->
             new MockOpMode(
                 constructedCount,
@@ -536,9 +542,7 @@ class OpModeLifecycleTest {
                 startCount,
                 periodicCount,
                 endCount,
-                closeCount),
-        RobotMode.TELEOPERATED,
-        "TestOpMode");
+                closeCount));
     robot.publishOpModes();
 
     Thread robotThread = new Thread(robot::startCompetition);
@@ -549,7 +553,7 @@ class OpModeLifecycleTest {
     DriverStationSim.setRobotMode(RobotMode.TELEOPERATED);
     DriverStationSim.setOpMode(makeOpModeId(RobotMode.TELEOPERATED, "TestOpMode"));
     DriverStationSim.notifyNewData();
-    SimHooks.stepTiming(2 * kPeriod);
+    SimHooks.stepTiming(2 * PERIOD);
 
     assertEquals(1, constructedCount.get());
     assertEquals(1, startCount.get());
@@ -557,7 +561,7 @@ class OpModeLifecycleTest {
     // DS Disconnect
     DriverStationSim.setDsAttached(false);
     // DriverStationSim.notifyNewData(); // DON'T DO THIS
-    SimHooks.stepTiming(2 * kPeriod);
+    SimHooks.stepTiming(2 * PERIOD);
 
     assertEquals(1, endCount.get());
     assertEquals(1, closeCount.get());

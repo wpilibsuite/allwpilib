@@ -13,16 +13,16 @@
 #include "wpi/simulation/BatterySim.hpp"
 #include "wpi/simulation/EncoderSim.hpp"
 #include "wpi/simulation/FlywheelSim.hpp"
-#include "wpi/simulation/RoboRioSim.hpp"
+#include "wpi/simulation/SystemcoreSim.hpp"
 #include "wpi/system/RobotController.hpp"
 #include "wpi/units/angular_acceleration.hpp"
 #include "wpi/units/angular_velocity.hpp"
 
 TEST_CASE("StateSpaceSimTest FlywheelSim", "[wpilibc][simulation]") {
   const wpi::math::LinearSystem<1, 1, 1> plant =
-      wpi::math::Models::FlywheelFromSysId(0.02_V / 1_rad_per_s,
-                                           0.01_V / 1_rad_per_s_sq);
-  wpi::sim::FlywheelSim sim{plant, wpi::math::DCMotor::NEO(2)};
+      wpi::math::Models::AngularVelocityFromSysId(0.02_V / 1_rad_per_s,
+                                                  0.01_V / 1_rad_per_s_sq);
+  wpi::sim::FlywheelSim sim{plant, wpi::math::DCMotor::Neo(2)};
   wpi::math::PIDController controller{0.2, 0.0, 0.0};
   wpi::math::SimpleMotorFeedforward<wpi::units::radian> feedforward{
       0_V, 0.02_V / 1_rad_per_s, 0.01_V / 1_rad_per_s_sq};
@@ -30,7 +30,7 @@ TEST_CASE("StateSpaceSimTest FlywheelSim", "[wpilibc][simulation]") {
   wpi::sim::EncoderSim encoderSim{encoder};
   wpi::TestPWMMotorController motor{0};
 
-  wpi::sim::RoboRioSim::ResetData();
+  wpi::sim::SystemcoreSim::ResetData();
   encoderSim.ResetData();
 
   for (int i = 0; i < 100; i++) {
@@ -40,8 +40,8 @@ TEST_CASE("StateSpaceSimTest FlywheelSim", "[wpilibc][simulation]") {
                      feedforward.Calculate(200_rad_per_s));
 
     // Then, SimulationPeriodic runs
-    wpi::sim::RoboRioSim::SetVInVoltage(
-        wpi::sim::BatterySim::Calculate({sim.GetCurrentDraw()}));
+    wpi::sim::SystemcoreSim::SetVInVoltage(
+        wpi::sim::BatterySim::Calculate({sim.GetSupplyCurrent()}));
     sim.SetInput(wpi::math::Vectord<1>{
         motor.GetThrottle() * wpi::RobotController::GetInputVoltage()});
     sim.Update(20_ms);

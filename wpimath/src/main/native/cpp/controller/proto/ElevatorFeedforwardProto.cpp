@@ -6,7 +6,7 @@
 
 #include <optional>
 
-#include "wpimath/protobuf/controller.npb.h"
+#include "wpi/math/protobuf/controller.npb.h"
 
 std::optional<wpi::math::ElevatorFeedforward> wpi::util::Protobuf<
     wpi::math::ElevatorFeedforward>::Unpack(InputStream& stream) {
@@ -30,7 +30,6 @@ bool wpi::util::Protobuf<wpi::math::ElevatorFeedforward>::Pack(
       .kg = value.GetKg().value(),
       .kv = value.GetKv().value(),
       .ka = value.GetKa().value(),
-      .dt = 0,
   };
   return stream.Encode(msg);
 }

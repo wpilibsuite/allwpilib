@@ -8,8 +8,13 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.avaje.jsonb.Jsonb;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 import org.wpilib.math.autodiff.Variable;
 import org.wpilib.math.geometry.Pose2d;
@@ -17,7 +22,28 @@ import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Translation2d;
 
 class Ellipse2dTest {
-  private static final double kEpsilon = 1E-9;
+  private static final double EPSILON = 1E-9;
+
+  @Test
+  void testJson() {
+    var type = Jsonb.instance().type(Ellipse2d.class);
+    var ellipse = new Ellipse2d(new Pose2d(1, 2, Rotation2d.fromDegrees(90)), 3, 4);
+    var output = new ByteArrayOutputStream();
+    type.toJson(ellipse, output);
+    var json = output.toString(StandardCharsets.UTF_8);
+
+    assertTrue(json.contains("\"center\""));
+    assertTrue(json.contains("\"xSemiAxis\""));
+    assertTrue(json.contains("\"ySemiAxis\""));
+    assertEquals(ellipse, type.fromJson(new ByteArrayInputStream(output.toByteArray())));
+    var fixture =
+        "{\"center\":{\"translation\":{\"x\":1.0,\"y\":2.0},"
+            + "\"rotation\":{\"radians\":1.5707963267948966}},"
+            + "\"xSemiAxis\":3.0,\"ySemiAxis\":4.0}";
+    assertEquals(ellipse, type.fromJson(fixture));
+    var invalid = fixture.replace("\"xSemiAxis\":3.0", "\"xSemiAxis\":0.0");
+    assertThrows(RuntimeException.class, () -> type.fromJson(invalid));
+  }
 
   @Test
   void testGetFocalPoints() {
@@ -66,16 +92,16 @@ class Ellipse2dTest {
     var ellipse = new Ellipse2d(center, 1.0, 2.0);
 
     var point1 = new Translation2d(2.5, 2.0);
-    assertEquals(0.0, ellipse.getDistance(point1), kEpsilon);
+    assertEquals(0.0, ellipse.getDistance(point1), EPSILON);
 
     var point2 = new Translation2d(1.0, 2.0);
-    assertEquals(0.0, ellipse.getDistance(point2), kEpsilon);
+    assertEquals(0.0, ellipse.getDistance(point2), EPSILON);
 
     var point3 = new Translation2d(1.0, 1.0);
-    assertEquals(0.0, ellipse.getDistance(point3), kEpsilon);
+    assertEquals(0.0, ellipse.getDistance(point3), EPSILON);
 
     var point4 = new Translation2d(-1.0, 2.5);
-    assertEquals(0.19210128384806818, ellipse.getDistance(point4), kEpsilon);
+    assertEquals(0.19210128384806818, ellipse.getDistance(point4), EPSILON);
 
     assertEquals(0, Variable.totalNativeMemoryUsage());
   }
@@ -90,26 +116,26 @@ class Ellipse2dTest {
     var point1 = new Translation2d(2.5, 2.0);
     var nearestPoint1 = ellipse.nearest(point1);
     assertAll(
-        () -> assertEquals(2.5, nearestPoint1.getX(), kEpsilon),
-        () -> assertEquals(2.0, nearestPoint1.getY(), kEpsilon));
+        () -> assertEquals(2.5, nearestPoint1.getX(), EPSILON),
+        () -> assertEquals(2.0, nearestPoint1.getY(), EPSILON));
 
     var point2 = new Translation2d(1.0, 2.0);
     var nearestPoint2 = ellipse.nearest(point2);
     assertAll(
-        () -> assertEquals(1.0, nearestPoint2.getX(), kEpsilon),
-        () -> assertEquals(2.0, nearestPoint2.getY(), kEpsilon));
+        () -> assertEquals(1.0, nearestPoint2.getX(), EPSILON),
+        () -> assertEquals(2.0, nearestPoint2.getY(), EPSILON));
 
     var point3 = new Translation2d(1.0, 1.0);
     var nearestPoint3 = ellipse.nearest(point3);
     assertAll(
-        () -> assertEquals(1.0, nearestPoint3.getX(), kEpsilon),
-        () -> assertEquals(1.0, nearestPoint3.getY(), kEpsilon));
+        () -> assertEquals(1.0, nearestPoint3.getX(), EPSILON),
+        () -> assertEquals(1.0, nearestPoint3.getY(), EPSILON));
 
     var point4 = new Translation2d(-1.0, 2.5);
     var nearestPoint4 = ellipse.nearest(point4);
     assertAll(
-        () -> assertEquals(-0.8512799937611617, nearestPoint4.getX(), kEpsilon),
-        () -> assertEquals(2.378405333174535, nearestPoint4.getY(), kEpsilon));
+        () -> assertEquals(-0.8512799937611617, nearestPoint4.getX(), EPSILON),
+        () -> assertEquals(2.378405333174535, nearestPoint4.getY(), EPSILON));
 
     assertEquals(0, Variable.totalNativeMemoryUsage());
   }

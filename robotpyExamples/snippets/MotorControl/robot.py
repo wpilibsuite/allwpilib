@@ -5,6 +5,9 @@
 # the WPILib BSD license file in the root directory of this project.
 #
 
+from typing import override
+
+import telemetry
 import wpilib
 import wpilib_drivers
 
@@ -13,7 +16,7 @@ import math
 
 class MyRobot(wpilib.TimedRobot):
     """
-    This sample program shows how to control a motor using a joystick. In the operator control part
+    This sample program shows how to control a motor using a joystick. In the teleoperated part
     of the program, the joystick is read and the value is written to the motor.
 
     Joystick analog values range from -1 to 1 and motor controller inputs also range from -1 to 1
@@ -52,9 +55,11 @@ class MyRobot(wpilib.TimedRobot):
         self.motor.set_expiration(0.1)
         self.motor.feed()
 
+    @override
     def robot_periodic(self):
         """The robot_periodic function is called every control packet no matter the robot mode."""
-        wpilib.SmartDashboard.put_number("Encoder", self.encoder.get_distance())
+        telemetry.log("Encoder", self.encoder.get_distance())
 
+    @override
     def teleop_periodic(self):
         self.motor.set_throttle(self.joystick.get_y())

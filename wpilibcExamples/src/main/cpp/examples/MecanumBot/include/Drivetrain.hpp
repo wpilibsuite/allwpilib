@@ -22,6 +22,7 @@
 class Drivetrain {
  public:
   Drivetrain() {
+    // Start facing the blue alliance wall so yaw zero aligns with field +X.
     imu.ResetYaw();
     // We need to invert one side of the drivetrain so that positive voltages
     // result in both sides moving forward. Depending on how your robot's
@@ -40,9 +41,9 @@ class Drivetrain {
              wpi::units::second_t period);
   void UpdateOdometry();
 
-  static constexpr wpi::units::meters_per_second_t kMaxVelocity =
+  static constexpr wpi::units::meters_per_second_t MAX_VELOCITY =
       3.0_mps;  // 3 meters per second
-  static constexpr wpi::units::radians_per_second_t kMaxAngularVelocity{
+  static constexpr wpi::units::radians_per_second_t MAX_ANGULAR_VELOCITY{
       std::numbers::pi};  // 1/2 rotation per second
 
  private:

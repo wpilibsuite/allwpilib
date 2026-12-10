@@ -7,26 +7,26 @@
 #include <string>
 
 #include "wpi/framework/TimedRobot.hpp"
-#include "wpi/smartdashboard/SendableChooser.hpp"
+#include "wpi/tunables/Selectable.hpp"
 
 class Robot : public wpi::TimedRobot {
  public:
   Robot();
   void RobotPeriodic() override;
-  void AutonomousInit() override;
+  void AutonomousStart() override;
   void AutonomousPeriodic() override;
-  void TeleopInit() override;
+  void TeleopStart() override;
   void TeleopPeriodic() override;
-  void DisabledInit() override;
+  void DisabledStart() override;
   void DisabledPeriodic() override;
-  void UtilityInit() override;
+  void UtilityStart() override;
   void UtilityPeriodic() override;
-  void SimulationInit() override;
+  void SimulationStart() override;
   void SimulationPeriodic() override;
 
  private:
-  wpi::SendableChooser<std::string> chooser;
-  const std::string kAutoNameDefault = "Default";
-  const std::string kAutoNameCustom = "My Auto";
+  wpi::tunables::Selectable<std::string> chooser;
+  const std::string AUTO_NAME_DEFAULT = "Default";
+  const std::string AUTO_NAME_CUSTOM = "My Auto";
   std::string autoSelected;
 };

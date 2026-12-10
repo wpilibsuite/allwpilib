@@ -17,7 +17,6 @@
 #include <vector>
 
 #include "dns_sd.h"
-#include "wpi/util/SmallVector.hpp"
 
 using namespace wpi::net;
 
@@ -94,6 +93,7 @@ void ServiceResolveReply(DNSServiceRef sdRef, DNSServiceFlags flags,
         resolveState->pImpl->ResolveStates.begin(),
         resolveState->pImpl->ResolveStates.end(),
         [resolveState](auto& a) { return a.get() == resolveState; }));
+    return;
   }
 
   resolveState->data.port = ntohs(port);

@@ -22,28 +22,28 @@ class MecanumDriveTest {
     assertEquals(1.0, velocities.rearRight, 1e-9);
 
     // Left
-    velocities = MecanumDrive.driveCartesianIK(0.0, -1.0, 0.0);
+    velocities = MecanumDrive.driveCartesianIK(0.0, 1.0, 0.0);
     assertEquals(-1.0, velocities.frontLeft, 1e-9);
     assertEquals(1.0, velocities.frontRight, 1e-9);
     assertEquals(1.0, velocities.rearLeft, 1e-9);
     assertEquals(-1.0, velocities.rearRight, 1e-9);
 
     // Right
-    velocities = MecanumDrive.driveCartesianIK(0.0, 1.0, 0.0);
+    velocities = MecanumDrive.driveCartesianIK(0.0, -1.0, 0.0);
     assertEquals(1.0, velocities.frontLeft, 1e-9);
     assertEquals(-1.0, velocities.frontRight, 1e-9);
     assertEquals(-1.0, velocities.rearLeft, 1e-9);
     assertEquals(1.0, velocities.rearRight, 1e-9);
 
     // Rotate CCW
-    velocities = MecanumDrive.driveCartesianIK(0.0, 0.0, -1.0);
+    velocities = MecanumDrive.driveCartesianIK(0.0, 0.0, 1.0);
     assertEquals(-1.0, velocities.frontLeft, 1e-9);
     assertEquals(1.0, velocities.frontRight, 1e-9);
     assertEquals(-1.0, velocities.rearLeft, 1e-9);
     assertEquals(1.0, velocities.rearRight, 1e-9);
 
     // Rotate CW
-    velocities = MecanumDrive.driveCartesianIK(0.0, 0.0, 1.0);
+    velocities = MecanumDrive.driveCartesianIK(0.0, 0.0, -1.0);
     assertEquals(1.0, velocities.frontLeft, 1e-9);
     assertEquals(-1.0, velocities.frontRight, 1e-9);
     assertEquals(1.0, velocities.rearLeft, 1e-9);
@@ -51,37 +51,37 @@ class MecanumDriveTest {
   }
 
   @Test
-  void testCartesianIKGyro90CW() {
-    // Forward in global frame; left in robot frame
-    var velocities = MecanumDrive.driveCartesianIK(1.0, 0.0, 0.0, Rotation2d.kCCW_Pi_2);
-    assertEquals(-1.0, velocities.frontLeft, 1e-9);
-    assertEquals(1.0, velocities.frontRight, 1e-9);
-    assertEquals(1.0, velocities.rearLeft, 1e-9);
-    assertEquals(-1.0, velocities.rearRight, 1e-9);
-
-    // Left in global frame; backward in robot frame
-    velocities = MecanumDrive.driveCartesianIK(0.0, -1.0, 0.0, Rotation2d.kCCW_Pi_2);
-    assertEquals(-1.0, velocities.frontLeft, 1e-9);
+  void testCartesianIKGyro90CCW() {
+    // Forward in global frame; right in robot frame
+    var velocities = MecanumDrive.driveCartesianIK(1.0, 0.0, 0.0, Rotation2d.CCW_PI_2);
+    assertEquals(1.0, velocities.frontLeft, 1e-9);
     assertEquals(-1.0, velocities.frontRight, 1e-9);
     assertEquals(-1.0, velocities.rearLeft, 1e-9);
-    assertEquals(-1.0, velocities.rearRight, 1e-9);
+    assertEquals(1.0, velocities.rearRight, 1e-9);
 
-    // Right in global frame; forward in robot frame
-    velocities = MecanumDrive.driveCartesianIK(0.0, 1.0, 0.0, Rotation2d.kCCW_Pi_2);
+    // Left in global frame; forward in robot frame
+    velocities = MecanumDrive.driveCartesianIK(0.0, 1.0, 0.0, Rotation2d.CCW_PI_2);
     assertEquals(1.0, velocities.frontLeft, 1e-9);
     assertEquals(1.0, velocities.frontRight, 1e-9);
     assertEquals(1.0, velocities.rearLeft, 1e-9);
     assertEquals(1.0, velocities.rearRight, 1e-9);
 
+    // Right in global frame; backward in robot frame
+    velocities = MecanumDrive.driveCartesianIK(0.0, -1.0, 0.0, Rotation2d.CCW_PI_2);
+    assertEquals(-1.0, velocities.frontLeft, 1e-9);
+    assertEquals(-1.0, velocities.frontRight, 1e-9);
+    assertEquals(-1.0, velocities.rearLeft, 1e-9);
+    assertEquals(-1.0, velocities.rearRight, 1e-9);
+
     // Rotate CCW
-    velocities = MecanumDrive.driveCartesianIK(0.0, 0.0, -1.0, Rotation2d.kCCW_Pi_2);
+    velocities = MecanumDrive.driveCartesianIK(0.0, 0.0, 1.0, Rotation2d.CCW_PI_2);
     assertEquals(-1.0, velocities.frontLeft, 1e-9);
     assertEquals(1.0, velocities.frontRight, 1e-9);
     assertEquals(-1.0, velocities.rearLeft, 1e-9);
     assertEquals(1.0, velocities.rearRight, 1e-9);
 
     // Rotate CW
-    velocities = MecanumDrive.driveCartesianIK(0.0, 0.0, 1.0, Rotation2d.kCCW_Pi_2);
+    velocities = MecanumDrive.driveCartesianIK(0.0, 0.0, -1.0, Rotation2d.CCW_PI_2);
     assertEquals(1.0, velocities.frontLeft, 1e-9);
     assertEquals(-1.0, velocities.frontRight, 1e-9);
     assertEquals(1.0, velocities.rearLeft, 1e-9);
@@ -106,28 +106,28 @@ class MecanumDriveTest {
     assertEquals(1.0, rr.getThrottle(), 1e-9);
 
     // Left
-    drive.driveCartesian(0.0, -1.0, 0.0);
+    drive.driveCartesian(0.0, 1.0, 0.0);
     assertEquals(-1.0, fl.getThrottle(), 1e-9);
     assertEquals(1.0, fr.getThrottle(), 1e-9);
     assertEquals(1.0, rl.getThrottle(), 1e-9);
     assertEquals(-1.0, rr.getThrottle(), 1e-9);
 
     // Right
-    drive.driveCartesian(0.0, 1.0, 0.0);
+    drive.driveCartesian(0.0, -1.0, 0.0);
     assertEquals(1.0, fl.getThrottle(), 1e-9);
     assertEquals(-1.0, fr.getThrottle(), 1e-9);
     assertEquals(-1.0, rl.getThrottle(), 1e-9);
     assertEquals(1.0, rr.getThrottle(), 1e-9);
 
     // Rotate CCW
-    drive.driveCartesian(0.0, 0.0, -1.0);
+    drive.driveCartesian(0.0, 0.0, 1.0);
     assertEquals(-1.0, fl.getThrottle(), 1e-9);
     assertEquals(1.0, fr.getThrottle(), 1e-9);
     assertEquals(-1.0, rl.getThrottle(), 1e-9);
     assertEquals(1.0, rr.getThrottle(), 1e-9);
 
     // Rotate CW
-    drive.driveCartesian(0.0, 0.0, 1.0);
+    drive.driveCartesian(0.0, 0.0, -1.0);
     assertEquals(1.0, fl.getThrottle(), 1e-9);
     assertEquals(-1.0, fr.getThrottle(), 1e-9);
     assertEquals(1.0, rl.getThrottle(), 1e-9);
@@ -135,7 +135,7 @@ class MecanumDriveTest {
   }
 
   @Test
-  void testCartesianGyro90CW() {
+  void testCartesianGyro90CCW() {
     var fl = new MockPWMMotorController();
     var rl = new MockPWMMotorController();
     var fr = new MockPWMMotorController();
@@ -144,36 +144,36 @@ class MecanumDriveTest {
         new MecanumDrive(fl::setThrottle, rl::setThrottle, fr::setThrottle, rr::setThrottle);
     drive.setDeadband(0.0);
 
-    // Forward in global frame; left in robot frame
-    drive.driveCartesian(1.0, 0.0, 0.0, Rotation2d.kCCW_Pi_2);
-    assertEquals(-1.0, fl.getThrottle(), 1e-9);
-    assertEquals(1.0, fr.getThrottle(), 1e-9);
-    assertEquals(1.0, rl.getThrottle(), 1e-9);
-    assertEquals(-1.0, rr.getThrottle(), 1e-9);
-
-    // Left in global frame; backward in robot frame
-    drive.driveCartesian(0.0, -1.0, 0.0, Rotation2d.kCCW_Pi_2);
-    assertEquals(-1.0, fl.getThrottle(), 1e-9);
+    // Forward in global frame; right in robot frame
+    drive.driveCartesian(1.0, 0.0, 0.0, Rotation2d.CCW_PI_2);
+    assertEquals(1.0, fl.getThrottle(), 1e-9);
     assertEquals(-1.0, fr.getThrottle(), 1e-9);
     assertEquals(-1.0, rl.getThrottle(), 1e-9);
-    assertEquals(-1.0, rr.getThrottle(), 1e-9);
+    assertEquals(1.0, rr.getThrottle(), 1e-9);
 
-    // Right in global frame; forward in robot frame
-    drive.driveCartesian(0.0, 1.0, 0.0, Rotation2d.kCCW_Pi_2);
+    // Left in global frame; forward in robot frame
+    drive.driveCartesian(0.0, 1.0, 0.0, Rotation2d.CCW_PI_2);
     assertEquals(1.0, fl.getThrottle(), 1e-9);
     assertEquals(1.0, fr.getThrottle(), 1e-9);
     assertEquals(1.0, rl.getThrottle(), 1e-9);
     assertEquals(1.0, rr.getThrottle(), 1e-9);
 
+    // Right in global frame; backward in robot frame
+    drive.driveCartesian(0.0, -1.0, 0.0, Rotation2d.CCW_PI_2);
+    assertEquals(-1.0, fl.getThrottle(), 1e-9);
+    assertEquals(-1.0, fr.getThrottle(), 1e-9);
+    assertEquals(-1.0, rl.getThrottle(), 1e-9);
+    assertEquals(-1.0, rr.getThrottle(), 1e-9);
+
     // Rotate CCW
-    drive.driveCartesian(0.0, 0.0, -1.0, Rotation2d.kCCW_Pi_2);
+    drive.driveCartesian(0.0, 0.0, 1.0, Rotation2d.CCW_PI_2);
     assertEquals(-1.0, fl.getThrottle(), 1e-9);
     assertEquals(1.0, fr.getThrottle(), 1e-9);
     assertEquals(-1.0, rl.getThrottle(), 1e-9);
     assertEquals(1.0, rr.getThrottle(), 1e-9);
 
     // Rotate CW
-    drive.driveCartesian(0.0, 0.0, 1.0, Rotation2d.kCCW_Pi_2);
+    drive.driveCartesian(0.0, 0.0, -1.0, Rotation2d.CCW_PI_2);
     assertEquals(1.0, fl.getThrottle(), 1e-9);
     assertEquals(-1.0, fr.getThrottle(), 1e-9);
     assertEquals(1.0, rl.getThrottle(), 1e-9);
@@ -191,35 +191,35 @@ class MecanumDriveTest {
     drive.setDeadband(0.0);
 
     // Forward
-    drive.drivePolar(1.0, Rotation2d.kZero, 0.0);
+    drive.drivePolar(1.0, Rotation2d.ZERO, 0.0);
     assertEquals(1.0, fl.getThrottle(), 1e-9);
     assertEquals(1.0, fr.getThrottle(), 1e-9);
     assertEquals(1.0, rl.getThrottle(), 1e-9);
     assertEquals(1.0, rr.getThrottle(), 1e-9);
 
     // Left
-    drive.drivePolar(1.0, Rotation2d.kCW_Pi_2, 0.0);
+    drive.drivePolar(1.0, Rotation2d.CCW_PI_2, 0.0);
     assertEquals(-1.0, fl.getThrottle(), 1e-9);
     assertEquals(1.0, fr.getThrottle(), 1e-9);
     assertEquals(1.0, rl.getThrottle(), 1e-9);
     assertEquals(-1.0, rr.getThrottle(), 1e-9);
 
     // Right
-    drive.drivePolar(1.0, Rotation2d.kCCW_Pi_2, 0.0);
+    drive.drivePolar(1.0, Rotation2d.CW_PI_2, 0.0);
     assertEquals(1.0, fl.getThrottle(), 1e-9);
     assertEquals(-1.0, fr.getThrottle(), 1e-9);
     assertEquals(-1.0, rl.getThrottle(), 1e-9);
     assertEquals(1.0, rr.getThrottle(), 1e-9);
 
     // Rotate CCW
-    drive.drivePolar(0.0, Rotation2d.kZero, -1.0);
+    drive.drivePolar(0.0, Rotation2d.ZERO, 1.0);
     assertEquals(-1.0, fl.getThrottle(), 1e-9);
     assertEquals(1.0, fr.getThrottle(), 1e-9);
     assertEquals(-1.0, rl.getThrottle(), 1e-9);
     assertEquals(1.0, rr.getThrottle(), 1e-9);
 
     // Rotate CW
-    drive.drivePolar(0.0, Rotation2d.kZero, 1.0);
+    drive.drivePolar(0.0, Rotation2d.ZERO, -1.0);
     assertEquals(1.0, fl.getThrottle(), 1e-9);
     assertEquals(-1.0, fr.getThrottle(), 1e-9);
     assertEquals(1.0, rl.getThrottle(), 1e-9);

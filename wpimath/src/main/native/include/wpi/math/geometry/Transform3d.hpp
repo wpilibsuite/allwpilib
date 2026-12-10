@@ -18,6 +18,10 @@
 #include "wpi/units/length.hpp"
 #include "wpi/util/SymbolExports.hpp"
 
+namespace wpi::util {
+class json;
+}  // namespace wpi::util
+
 namespace wpi::math {
 
 class Pose3d;
@@ -208,6 +212,12 @@ class WPILIB_DLLEXPORT Transform3d final {
   Rotation3d m_rotation;
 };
 
+WPILIB_DLLEXPORT
+void to_json(wpi::util::json& json, const Transform3d& transform);
+
+WPILIB_DLLEXPORT
+void from_json(const wpi::util::json& json, Transform3d& transform);
+
 }  // namespace wpi::math
 
 #include "wpi/math/geometry/Pose3d.hpp"
@@ -256,9 +266,9 @@ constexpr Twist3d Transform3d::Log() const {
       // https://www.wolframalpha.com/input?i2d=true&i=series+expansion+of+Divide%5B1-Divide%5BDivide%5Bsin%5C%2840%29x%5C%2841%29%2Cx%5D%2C2Divide%5B1-cos%5C%2840%29x%5C%2841%29%2CPower%5Bx%2C2%5D%5D%5D%2CPower%5Bx%2C2%5D%5D+at+x%3D0
       C = 1 / 12.0 + thetaSq / 720 + thetaSq * thetaSq / 30240;
     } else {
-      // A = std::sin(θ)/θ
-      // B = (1 - std::cos(θ)) / θ²
-      // C = (1 - A/(2*B)) / θ²
+      // A = sinθ/θ
+      // B = (1 - cosθ)/θ²
+      // C = (1 - A/(2B))/θ²
       double A = gcem::sin(theta) / theta;
       double B = (1 - gcem::cos(theta)) / thetaSq;
       C = (1 - A / (2 * B)) / thetaSq;

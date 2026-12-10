@@ -6,6 +6,8 @@
 #
 
 import math
+from typing import override
+
 import wpilib
 import wpilib_drivers
 import wpimath
@@ -40,7 +42,7 @@ class MyRobot(wpilib.TimedRobot):
         # Outputs (what we can measure): [velocity], in radians per second.
         #
         # The Kv and Ka constants are found using the SysID tool.
-        self.flywheel_plant = wpimath.Models.flywheel_from_sys_id(
+        self.flywheel_plant = wpimath.Models.angular_velocity_from_sys_id(
             FLYWHEEL_KV, FLYWHEEL_KA
         )
 
@@ -76,9 +78,11 @@ class MyRobot(wpilib.TimedRobot):
         # We go 2 pi radians per 4096 clicks.
         self.encoder.set_distance_per_pulse(math.tau / 4096)
 
-    def teleop_init(self) -> None:
+    @override
+    def teleop_start(self) -> None:
         self.loop.reset([self.encoder.get_rate()])
 
+    @override
     def teleop_periodic(self) -> None:
         # Sets the target velocity of our flywheel. This is similar to setting the setpoint of a
         # PID controller.

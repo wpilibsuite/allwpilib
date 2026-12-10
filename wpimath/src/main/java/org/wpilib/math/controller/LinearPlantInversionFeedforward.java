@@ -4,12 +4,15 @@
 
 package org.wpilib.math.controller;
 
+import static org.wpilib.util.ErrorMessages.requireNonNullParam;
+
 import org.ejml.simple.SimpleMatrix;
 import org.wpilib.math.linalg.Matrix;
 import org.wpilib.math.numbers.N1;
 import org.wpilib.math.system.Discretization;
 import org.wpilib.math.system.LinearSystem;
 import org.wpilib.math.util.Num;
+import org.wpilib.util.UsageReporting;
 
 /**
  * Constructs a plant inversion model-based feedforward from a {@link LinearSystem}.
@@ -26,6 +29,8 @@ import org.wpilib.math.util.Num;
  */
 public class LinearPlantInversionFeedforward<
     States extends Num, Inputs extends Num, Outputs extends Num> {
+  private static int instances;
+
   /** The current reference state. */
   private Matrix<States, N1> m_r;
 
@@ -43,7 +48,10 @@ public class LinearPlantInversionFeedforward<
    * @param dt Discretization timestep in seconds.
    */
   public LinearPlantInversionFeedforward(LinearSystem<States, Inputs, Outputs> plant, double dt) {
-    this(plant.getA(), plant.getB(), dt);
+    this(
+        requireNonNullParam(plant, "plant", "LinearPlantInversionFeedforward").getA(),
+        plant.getB(),
+        dt);
   }
 
   /**
@@ -55,6 +63,8 @@ public class LinearPlantInversionFeedforward<
    */
   public LinearPlantInversionFeedforward(
       Matrix<States, States> A, Matrix<States, Inputs> B, double dt) {
+    requireNonNullParam(A, "A", "LinearPlantInversionFeedforward");
+    requireNonNullParam(B, "B", "LinearPlantInversionFeedforward");
     var discABPair = Discretization.discretizeAB(A, B, dt);
     this.m_A = discABPair.getFirst();
     this.m_B = discABPair.getSecond();
@@ -63,6 +73,9 @@ public class LinearPlantInversionFeedforward<
     m_uff = new Matrix<>(new SimpleMatrix(B.getNumCols(), 1));
 
     reset();
+
+    instances++;
+    UsageReporting.reportUsage("LinearPlantInversionFeedforward", String.valueOf(instances));
   }
 
   /**

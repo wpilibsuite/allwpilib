@@ -7,8 +7,8 @@
 #include <string>
 
 #include "wpi/hal/SerialPort.h"
-#include "wpi/hal/UsageReporting.hpp"
 #include "wpi/system/Errors.hpp"
+#include "wpi/util/UsageReporting.hpp"
 
 using namespace wpi;
 
@@ -39,7 +39,7 @@ SerialPort::SerialPort(int baudRate, std::string_view portName, int dataBits,
 
   DisableTermination();
 
-  HAL_ReportUsage("SerialPort[" + portNameString + "]", "");
+  wpi::util::ReportUsage("SerialPort[" + portNameString + "]", "");
 }
 
 void SerialPort::SetFlowControl(SerialPort::FlowControl flowControl) {

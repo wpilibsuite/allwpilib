@@ -11,18 +11,13 @@
 class Robot : public wpi::TimedRobot {
  public:
   Robot() {
-    wpi::util::SendableRegistry::AddChild(&robotDrive, &left);
-    wpi::util::SendableRegistry::AddChild(&robotDrive, &right);
-
     // We need to invert one side of the drivetrain so that positive voltages
     // result in both sides moving forward. Depending on how your robot's
     // gearbox is constructed, you might have to invert the left side instead.
     right.SetInverted(true);
-    robotDrive.SetExpiration(100_ms);
-    timer.Start();
   }
 
-  void AutonomousInit() override { timer.Restart(); }
+  void AutonomousStart() override { timer.Restart(); }
 
   void AutonomousPeriodic() override {
     // Drive for 2 seconds
@@ -35,14 +30,14 @@ class Robot : public wpi::TimedRobot {
     }
   }
 
-  void TeleopInit() override {}
+  void TeleopStart() override {}
 
   void TeleopPeriodic() override {
     // Drive with arcade style (use right stick to steer)
     robotDrive.ArcadeDrive(-controller.GetLeftY(), controller.GetRightX());
   }
 
-  void UtilityInit() override {}
+  void UtilityStart() override {}
 
   void UtilityPeriodic() override {}
 

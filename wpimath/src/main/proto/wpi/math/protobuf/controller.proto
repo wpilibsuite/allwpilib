@@ -1,0 +1,47 @@
+syntax = "proto3";
+
+package wpi.proto;
+
+option java_package = "org.wpilib.math.controller.proto.detail";
+
+option java_outer_classname = "ProtobufControllerDescriptor";
+
+option java_multiple_files = true;
+
+message ProtobufArmFeedforward {
+  double ks = 1;
+  double kg = 2;
+  double kv = 3;
+  double ka = 4;
+  reserved 5;
+  reserved "dt";
+}
+
+message ProtobufDifferentialDriveFeedforward {
+  double kvLinear = 1;
+  double kaLinear = 2;
+  double kvAngular = 3;
+  double kaAngular = 4;
+}
+
+message ProtobufElevatorFeedforward {
+  double ks = 1;
+  double kg = 2;
+  double kv = 3;
+  double ka = 4;
+  reserved 5;
+  reserved "dt";
+}
+
+message ProtobufSimpleMotorFeedforward {
+  double ks = 1;
+  double kv = 2;
+  double ka = 3;
+  reserved 4;
+  reserved "dt";
+}
+
+message ProtobufDifferentialDriveWheelVoltages {
+  double left = 1;
+  double right = 2;
+}

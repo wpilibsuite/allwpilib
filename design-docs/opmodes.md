@@ -51,7 +51,7 @@ Separate from the driver station application, WPILib-provided as well as custom 
 
 ### Robot Code
 
-The standard WPILib team code structure derives a single team-written `Robot` class from an "periodic" robot base class.  This `Robot` class is constructed and run by the Java `main()` function.  After construction, the base class implementation runs a periodic loop (typically running on a 20 ms period, although that can be changed by the user) that reads the enabled state and teleop/auto/utility mode provided by the DS and calls overrideable functions for each mode (disabled, teleop, auto, and utility), as well as a `robotPeriodic` overrideable function that is always called regardless of mode.  Three overrideable functions are provided for each mode: an init function (called when the mode is transitioned into from another mode), a periodic function (called on a fixed period), and an exit function (called when the mode is transitioned out of into another mode).  Teams override these functions in their Robot derived class to implement their robot code.  Because of this code structure, teams generally create their hardware configuration (can be flat or organized into subsystems) and other objects as member variables within the Robot class (constructed at robot start) and share them across all modes of operation.
+The standard WPILib team code structure derives a single team-written `Robot` class from an "periodic" robot base class.  This `Robot` class is constructed and run by the Java `main()` function.  After construction, the base class implementation runs a periodic loop (typically running on a 20 ms period, although that can be changed by the user) that reads the enabled state and teleop/auto/utility mode provided by the DS and calls overrideable functions for each mode (disabled, teleop, auto, and utility), as well as a `robotPeriodic` overrideable function that is always called regardless of mode.  Three overrideable functions are provided for each mode: a start function (called when the mode is transitioned into from another mode), a periodic function (called on a fixed period), and an end function (called when the mode is transitioned out of into another mode).  Teams override these functions in their Robot derived class to implement their robot code.  Because of this code structure, teams generally create their hardware configuration (can be flat or organized into subsystems) and other objects as member variables within the Robot class (constructed at robot start) and share them across all modes of operation.
 
 WPILib provides a class called `SendableChooser` for creating the drop-down lists shown on the dashboard.  This class is a generic/template class that provides a map of string key (shown on the drop-down) and object value (read by robot code).  This is typically displayed by dashboards as a simple list with no categorization.  This feature is most often used by teams for autonomous routine selection, but is not limited to that use case.  Examples and templates show teams how to instantiate this class, add it to the dashboard, and use it for operator selection of different autonomous routines (by reading the chosen value from the object and executing different code).  Examples of how to use `SendableChooser` for operator selection in other modes (e.g. teleop or utility) is not provided, and it's generally uncommon for teams to use it in that way–most team code has just a single teleop routine, and the utility mode is rarely used (manual testing code is instead usually integrated as part of the teleop routine).
 
@@ -153,18 +153,16 @@ The `OpModeRobot` class is the base class for the user's `Robot` class.  It exte
 ```java
 public abstract class OpModeRobot extends RobotBase {
   // OpMode registration methods
-  public void addOpModeFactory(Supplier<OpMode> factory, RobotMode mode,
-      String name, String group, String description,
-      Color textColor, Color backgroundColor) {...}
+  public void addOpMode(RobotMode mode, String name, String group, String description,
+      Color textColor, Color backgroundColor, Supplier<OpMode> factory) {...}
 
   // add a particular opmode class (Java only)
-  public void addOpMode(Class<? extends OpMode> cls, RobotMode mode,
-      String name, String group, String description,
-      Color textColor, Color backgroundColor) {...}
-  public void addAnnotatedOpMode(Class<? extends OpMode> cls) {...}
+  public void addOpMode(RobotMode mode, String name, String group, String description,
+      Color textColor, Color backgroundColor, Class<? extends OpMode> cls) {...}
+  private void addAnnotatedOpMode(Class<? extends OpMode> cls) {...}
 
   // add all annotated opmodes in a package and nested packages
-  public void addAnnotatedOpModeClasses(Package pkg) {...}
+  private void addAnnotatedOpModeClasses(Package pkg) {...}
 
   public void removeOpMode(RobotMode mode, String name) {...}
   public void publishOpModes() {...}
@@ -179,7 +177,7 @@ public abstract class OpModeRobot extends RobotBase {
     // called periodically every loop, regardless of enabled state or opmode
   }
 
-  public void simulationInit() {
+  public void simulationStart() {
     // called once during robot initialization in simulation
   }
 
@@ -187,16 +185,16 @@ public abstract class OpModeRobot extends RobotBase {
     // called periodically in simulation
   }
 
-  public void disabledInit() {
-    // called once when the robot becomes disabled
+  public void disabledStart() {
+    // called each time disabled mode starts
   }
 
   public void disabledPeriodic() {
     // called periodically while the robot is disabled
   }
 
-  public void disabledExit() {
-    // called once when the robot exits disabled state
+  public void disabledEnd() {
+    // called each time disabled mode ends
   }
 
   public void nonePeriodic() {
@@ -221,7 +219,7 @@ The lifecycle of an opmode is:
 
 Following `close()` being called (Java)/the opmode being destroyed (C++), a *new* opmode object is constructed based on the DS teleop/auto/utility/match selector and selected opmode.  In teleop/auto/utility, the drop-down selection will be the same as before the previous enable, so the same opmode class is constructed again.  In match (or when FMS-connected), only the selected auto opmode object is initially constructed; once auto completes, the selected teleop opmode object is constructed.  Thus only zero or one opmode objects will ever be "alive" at any given time.
 
-For consistency in operation, the library will ensure that `disabledPeriodic()` is always called at least once before `start()` is called.
+For consistency in operation, the library will ensure that `disabledPeriodic()` is always called at least once before `start()` is called.  This includes the case where an opmode is selected while the robot is already enabled: `disabledPeriodic()` is called once immediately after the opmode is constructed, followed by `start()` in the same loop iteration.  `disabledPeriodic()` is not called again while the robot remains enabled.
 
 User implementations of opmode classes may have either a no-parameter constructor or a constructor that accepts (a subclass of) the user's `Robot` class type.  If available, the library will call the latter and pass the user's `Robot` object to it when constructing the class.
 

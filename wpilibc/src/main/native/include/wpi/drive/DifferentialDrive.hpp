@@ -8,8 +8,7 @@
 #include <string>
 
 #include "wpi/drive/RobotDriveBase.hpp"
-#include "wpi/util/sendable/Sendable.hpp"
-#include "wpi/util/sendable/SendableHelper.hpp"
+#include "wpi/telemetry/TelemetryLoggable.hpp"
 
 namespace wpi {
 
@@ -54,8 +53,7 @@ class MotorController;
  * Safety timeouts.
  */
 class DifferentialDrive : public RobotDriveBase,
-                          public wpi::util::Sendable,
-                          public wpi::util::SendableHelper<DifferentialDrive> {
+                          public wpi::telemetry::TelemetryLoggable {
  public:
   /**
    * Wheel velocities for a differential drive.
@@ -156,7 +154,7 @@ class DifferentialDrive : public RobotDriveBase,
    * @param xVelocity The velocity at which the robot should drive along the X
    *     axis [-1.0..1.0]. Forward is positive.
    * @param zRotation The rotation rate of the robot around the Z axis
-   *     [-1.0..1.0]. Clockwise is positive.
+   *     [-1.0..1.0]. Counterclockwise is positive.
    * @param squareInputs If set, decreases the input sensitivity at low
    *     velocities.
    * @return Wheel velocities [-1.0..1.0].
@@ -173,7 +171,7 @@ class DifferentialDrive : public RobotDriveBase,
    *
    * @param xVelocity The robot's velocity along the X axis [-1.0..1.0]. Forward
    *     is positive.
-   * @param zRotation The normalized curvature [-1.0..1.0]. Clockwise is
+   * @param zRotation The normalized curvature [-1.0..1.0]. Counterclockwise is
    *     positive.
    * @param allowTurnInPlace If set, overrides constant-curvature turning for
    *     turn-in-place maneuvers. zRotation will control turning rate instead of
@@ -197,16 +195,19 @@ class DifferentialDrive : public RobotDriveBase,
   static WheelVelocities TankDriveIK(double leftVelocity, double rightVelocity,
                                      bool squareInputs = true);
 
+  void LogTo(wpi::telemetry::TelemetryTable& table) const override;
+
+  std::string_view GetTelemetryType() const override;
+
+ protected:
   void StopMotor() override;
   std::string GetDescription() const override;
-
-  void InitSendable(wpi::util::SendableBuilder& builder) override;
 
  private:
   std::function<void(double)> m_leftMotor;
   std::function<void(double)> m_rightMotor;
 
-  // Used for Sendable property getters
+  // Used for telemetry property getters
   double m_leftOutput = 0.0;
   double m_rightOutput = 0.0;
 };

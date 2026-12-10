@@ -19,11 +19,11 @@ import org.wpilib.system.RobotController;
 class DCMotorSimTest {
   @Test
   void testVoltageSteadyState() {
-    RoboRioSim.resetData();
+    SystemcoreSim.resetData();
 
-    DCMotor gearbox = DCMotor.getNEO(1);
+    DCMotor gearbox = DCMotor.getNeo(1);
     LinearSystem<N2, N1, N2> plant =
-        Models.singleJointedArmFromPhysicalConstants(gearbox, 0.0005, 1);
+        Models.angularPositionFromPhysicalConstants(gearbox, 0.0005, 1);
     DCMotorSim sim = new DCMotorSim(plant, gearbox);
 
     try (var motor = new TestPWMMotorController(0);
@@ -35,8 +35,8 @@ class DCMotorSimTest {
         motor.setVoltage(12);
 
         // ------ SimulationPeriodic() happens after user code -------
-        RoboRioSim.setVInVoltage(
-            BatterySim.calculateDefaultBatteryLoadedVoltage(sim.getCurrentDraw()));
+        SystemcoreSim.setVInVoltage(
+            BatterySim.calculateDefaultBatteryLoadedVoltage(sim.getSupplyCurrent()));
         sim.setInputVoltage(motor.getThrottle() * RobotController.getBatteryVoltage());
         sim.update(0.020);
         encoderSim.setRate(sim.getAngularVelocity());
@@ -48,8 +48,8 @@ class DCMotorSimTest {
         motor.setVoltage(0);
 
         // ------ SimulationPeriodic() happens after user code -------
-        RoboRioSim.setVInVoltage(
-            BatterySim.calculateDefaultBatteryLoadedVoltage(sim.getCurrentDraw()));
+        SystemcoreSim.setVInVoltage(
+            BatterySim.calculateDefaultBatteryLoadedVoltage(sim.getSupplyCurrent()));
         sim.setInputVoltage(motor.getThrottle() * RobotController.getBatteryVoltage());
         sim.update(0.020);
         encoderSim.setRate(sim.getAngularVelocity());
@@ -61,16 +61,16 @@ class DCMotorSimTest {
 
   @Test
   void testPositionFeedbackControl() {
-    RoboRioSim.resetData();
+    SystemcoreSim.resetData();
 
-    DCMotor gearbox = DCMotor.getNEO(1);
+    DCMotor gearbox = DCMotor.getNeo(1);
     LinearSystem<N2, N1, N2> plant =
-        Models.singleJointedArmFromPhysicalConstants(gearbox, 0.0005, 1);
+        Models.angularPositionFromPhysicalConstants(gearbox, 0.0005, 1);
     DCMotorSim sim = new DCMotorSim(plant, gearbox);
 
     try (var motor = new TestPWMMotorController(0);
-        var encoder = new Encoder(0, 1);
-        var controller = new PIDController(0.04, 0.0, 0.001)) {
+        var encoder = new Encoder(0, 1)) {
+      var controller = new PIDController(0.04, 0.0, 0.001);
       var encoderSim = new EncoderSim(encoder);
       encoderSim.resetData();
 
@@ -78,8 +78,8 @@ class DCMotorSimTest {
         motor.setThrottle(controller.calculate(encoder.getDistance(), 750));
 
         // ------ SimulationPeriodic() happens after user code -------
-        RoboRioSim.setVInVoltage(
-            BatterySim.calculateDefaultBatteryLoadedVoltage(sim.getCurrentDraw()));
+        SystemcoreSim.setVInVoltage(
+            BatterySim.calculateDefaultBatteryLoadedVoltage(sim.getSupplyCurrent()));
         sim.setInputVoltage(motor.getThrottle() * RobotController.getBatteryVoltage());
         sim.update(0.020);
         encoderSim.setDistance(sim.getAngularPosition());

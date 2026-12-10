@@ -13,17 +13,14 @@
   <Match>
     <Bug pattern="AT_STALE_THREAD_WRITE_OF_PRIMITIVE" />
     <Or>
-      <Class name="org.wpilib.driverstation.internal.DriverStationBackend" />
+      <Class name="org.wpilib.driverstation.internal.JoystickAlerts" />
+      <Class name="org.wpilib.driverstation.RobotState" />
       <Class name="org.wpilib.driverstation.GenericHID" />
       <Class name="org.wpilib.command2.CommandScheduler" />
     </Or>
   </Match>
   <Match>
     <Bug pattern="CT_CONSTRUCTOR_THROW" />
-  </Match>
-  <Match>
-    <Bug pattern="DE_MIGHT_IGNORE" />
-    <Class name="org.wpilib.smartdashboard.SendableBuilderImpl$Property" />
   </Match>
   <Match>
     <Bug pattern="DM_DEFAULT_ENCODING" />
@@ -36,6 +33,11 @@
   <Match>
     <Bug pattern="DM_EXIT" />
     <Class name="org.wpilib.framework.OpModeRobot" />
+  </Match>
+  <Match>
+    <!-- We explicitly call System.gc() in tests to test behavior when weak references are garbage collected. -->
+    <Bug pattern="DM_GC" />
+    <Class name="~org\.wpilib\..*Test" />
   </Match>
   <Match>
     <Bug pattern="DMI_HARDCODED_ABSOLUTE_FILENAME" />
@@ -97,6 +99,14 @@
     <Bug pattern="MS_MUTABLE_ARRAY" />
   </Match>
   <Match>
+    <!-- TelemetryTable intentionally reflects public test serializer fields by name. -->
+    <Bug pattern="MS_PKGPROTECT" />
+    <Or>
+      <Class name="org.wpilib.telemetry.TelemetryTableTest$CachedStructThing" />
+      <Class name="org.wpilib.telemetry.TelemetryTableTest$CachedProtoThing" />
+    </Or>
+  </Match>
+  <Match>
     <!--
     This seems to be a false positive from the &= used by these command compositions to determine runsWhenDisabled
     -->
@@ -121,7 +131,7 @@
     Not a common case we expect to hit.
     -->
     <Bug pattern="SBSC_USE_STRINGBUFFER_CONCATENATION" />
-    <Class name="org.wpilib.driverstation.internal.DriverStationBackend" />
+    <Class name="org.wpilib.driverstation.RobotState" />
   </Match>
   <Match>
     <Bug pattern="SC_START_IN_CTOR" />
@@ -184,6 +194,7 @@
       <Class name="org.wpilib.math.system.LinearSystem" />
       <Class name="org.wpilib.math.trajectory.Trajectory" />
       <Class name="org.wpilib.command3.SchedulerTelemetryTests" />
+      <Class name="org.wpilib.javacplugin.OpModeAnnotationProcessorTest" />
     </Or>
   </Match>
 </FindBugsFilter>

@@ -169,11 +169,9 @@ class Timer {
    * Warning: This is not an official time (so it cannot be used to dispute ref
    * calls or guarantee that a function will trigger before the match ends).
    *
-   * <p>When connected to the real field, this number only changes in full
-   * integer increments, and always counts down.
-   *
-   * <p>When the DS is in practice mode, this number is a floating point number,
-   * and counts down.
+   * <p>This number only changes in full integer increments and always counts
+   * down, both when connected to the real field and when the DS is in match
+   * mode.
    *
    * <p>When the DS is in teleop or autonomous mode, this number returns -1.0.
    *
@@ -184,11 +182,11 @@ class Timer {
   static wpi::units::second_t GetMatchTime();
 
  private:
-  double GetMicroseconds() const;
+  double GetNanoseconds() const;
 
-  std::chrono::microseconds m_startTime{0};
-  double m_startTimeRemainderUs = 0.0;
-  double m_accumulatedTimeUs = 0.0;
+  std::chrono::nanoseconds m_startTime{0};
+  double m_startTimeRemainderNs = 0.0;
+  double m_accumulatedTimeNs = 0.0;
   bool m_running = false;
 };
 

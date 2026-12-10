@@ -7,26 +7,19 @@
 #include "HALInitializer.hpp"
 #include "mrclib/SmartIO.h"
 #include "wpi/hal/AddressableLEDTypes.h"
-#include "wpi/hal/Errors.h"
 
 namespace wpi::hal {
 
 wpi::util::mutex smartIoMutex;
-DigitalHandleResource<HAL_DigitalHandle, SmartIo, kNumSmartIo>* smartIoHandles;
+DigitalHandleResource<HAL_DigitalHandle, SmartIo, NUM_SMART_IO>* smartIoHandles;
 
 namespace init {
 void InitializeSmartIo() {
-  static DigitalHandleResource<HAL_DigitalHandle, SmartIo, kNumSmartIo> dcH;
+  static DigitalHandleResource<HAL_DigitalHandle, SmartIo, NUM_SMART_IO> dcH;
   smartIoHandles = &dcH;
 }
 
 }  // namespace init
-
-namespace {
-struct SmartIoInitializer {
-  MRC_Status status = MRC_SmartIO_Initialize();
-};
-}  // namespace
 
 SmartIo::~SmartIo() noexcept {
   if (closeOnDestroy) {
@@ -35,12 +28,6 @@ SmartIo::~SmartIo() noexcept {
 }
 
 int32_t SmartIo::InitializeMode(MRC_SmartIOMode mode) {
-  static SmartIoInitializer mrcSmartIo;
-
-  if (mrcSmartIo.status != 0) {
-    return mrcSmartIo.status;
-  }
-
   MRC_Status ret = MRC_SmartIO_InitializeMode(channel, mode);
   if (ret == 0) {
     currentMode = mode;

@@ -4,17 +4,22 @@
 
 #pragma once
 
+#include <string>
+
 #include <Eigen/Core>
 
 #include "wpi/math/geometry/Pose2d.hpp"
 #include "wpi/math/kinematics/ChassisVelocities.hpp"
 #include "wpi/math/trajectory/HolonomicSample.hpp"
 #include "wpi/math/util/StateSpaceUtil.hpp"
+#include "wpi/units/angle.hpp"
 #include "wpi/units/angular_velocity.hpp"
+#include "wpi/units/length.hpp"
 #include "wpi/units/math.hpp"
 #include "wpi/units/time.hpp"
 #include "wpi/units/velocity.hpp"
 #include "wpi/util/SymbolExports.hpp"
+#include "wpi/util/UsageReporting.hpp"
 #include "wpi/util/array.hpp"
 
 namespace wpi::math {
@@ -23,9 +28,6 @@ namespace wpi::math {
  * The linear time-varying unicycle controller has a similar form to the LQR,
  * but the model used to compute the controller gain is the nonlinear unicycle
  * model linearized around the drivetrain's current state.
- *
- * See section 8.9 in Controls Engineering in FRC for a derivation of the
- * control law we used shown in theorem 8.9.1.
  */
 class WPILIB_DLLEXPORT LTVUnicycleController {
  public:
@@ -58,7 +60,10 @@ class WPILIB_DLLEXPORT LTVUnicycleController {
                         wpi::units::second_t dt)
       : m_Q{wpi::math::CostMatrix(Qelems)},
         m_R{wpi::math::CostMatrix(Relems)},
-        m_dt{dt} {}
+        m_dt{dt} {
+    ++instances;
+    wpi::util::ReportUsage("LTVUnicycleController", std::to_string(instances));
+  }
 
   /**
    * Move constructor.
@@ -86,6 +91,8 @@ class WPILIB_DLLEXPORT LTVUnicycleController {
   /**
    * Sets the pose error which is considered tolerable for use with
    * AtReference().
+   *
+   * The default tolerance is (x = 0.05 m, y = 0.05 m, heading = 0.05 rad).
    *
    * @param poseTolerance Pose error which is tolerable.
    */
@@ -137,6 +144,8 @@ class WPILIB_DLLEXPORT LTVUnicycleController {
   void SetEnabled(bool enabled) { m_enabled = enabled; }
 
  private:
+  inline static int instances = 0;
+
   // LQR cost matrices
   Eigen::Matrix<double, 3, 3> m_Q;
   Eigen::Matrix<double, 2, 2> m_R;
@@ -144,7 +153,7 @@ class WPILIB_DLLEXPORT LTVUnicycleController {
   wpi::units::second_t m_dt;
 
   Pose2d m_poseError;
-  Pose2d m_poseTolerance;
+  Pose2d m_poseTolerance{0.05_m, 0.05_m, 0.05_rad};
   bool m_enabled = true;
 };
 

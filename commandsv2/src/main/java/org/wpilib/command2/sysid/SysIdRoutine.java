@@ -4,12 +4,10 @@
 
 package org.wpilib.command2.sysid;
 
-import static java.util.Map.entry;
 import static org.wpilib.units.Units.Second;
 import static org.wpilib.units.Units.Seconds;
 import static org.wpilib.units.Units.Volts;
 
-import java.util.Map;
 import java.util.function.Consumer;
 import org.wpilib.command2.Command;
 import org.wpilib.command2.Subsystem;
@@ -37,6 +35,8 @@ import org.wpilib.units.measure.Voltage;
  * then extracts the motor frames within the valid timestamp ranges. If a given test was run
  * multiple times in a single logfile, the user will need to select which of the tests to use for
  * the fit in the analysis tool.
+ *
+ * <p>This class is provided by the Commands v2 VendorDep
  */
 public class SysIdRoutine extends SysIdRoutineLog {
   private final Config m_config;
@@ -190,9 +190,15 @@ public class SysIdRoutine extends SysIdRoutineLog {
   /** Motor direction for a SysId test. */
   public enum Direction {
     /** Forward. */
-    kForward,
+    FORWARD(1.0),
     /** Reverse. */
-    kReverse
+    REVERSE(-1.0);
+
+    final double sign;
+
+    Direction(double sign) {
+      this.sign = sign;
+    }
   }
 
   /**
@@ -206,14 +212,12 @@ public class SysIdRoutine extends SysIdRoutineLog {
    * @return A command to run the test.
    */
   public Command quasistatic(Direction direction) {
-    State state;
-    if (direction == Direction.kForward) {
-      state = State.QUASISTATIC_FORWARD;
-    } else { // if (direction == Direction.kReverse) {
-      state = State.QUASISTATIC_REVERSE;
-    }
-
-    double outputSign = direction == Direction.kForward ? 1.0 : -1.0;
+    State state =
+        switch (direction) {
+          case FORWARD -> State.QUASISTATIC_FORWARD;
+          case REVERSE -> State.QUASISTATIC_REVERSE;
+        };
+    double outputSign = direction.sign;
 
     Timer timer = new Timer();
     return m_mechanism
@@ -248,12 +252,12 @@ public class SysIdRoutine extends SysIdRoutineLog {
    * @return A command to run the test.
    */
   public Command dynamic(Direction direction) {
-    double outputSign = direction == Direction.kForward ? 1.0 : -1.0;
+    double outputSign = direction.sign;
     State state =
-        Map.ofEntries(
-                entry(Direction.kForward, State.DYNAMIC_FORWARD),
-                entry(Direction.kReverse, State.DYNAMIC_REVERSE))
-            .get(direction);
+        switch (direction) {
+          case FORWARD -> State.DYNAMIC_FORWARD;
+          case REVERSE -> State.DYNAMIC_REVERSE;
+        };
     Voltage[] output = {Volts.zero()};
 
     return m_mechanism

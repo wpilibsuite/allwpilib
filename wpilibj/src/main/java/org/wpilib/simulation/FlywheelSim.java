@@ -26,8 +26,9 @@ public class FlywheelSim extends LinearSystemSim<N1, N1, N1> {
    * Creates a simulated flywheel mechanism.
    *
    * @param plant The linear system that represents the flywheel. Use either {@link
-   *     Models#flywheelFromPhysicalConstants(DCMotor, double, double)} if using physical constants
-   *     or {@link Models#flywheelFromSysId(double, double)} if using system characterization.
+   *     Models#angularVelocityFromPhysicalConstants(DCMotor, double, double)} if using physical
+   *     constants or {@link Models#angularVelocityFromSysId(double, double)} if using system
+   *     characterization.
    * @param gearbox The type of and number of motors in the flywheel gearbox.
    * @param measurementStdDevs The standard deviations of the measurements. Can be omitted if no
    *     noise is desired. If present must have 1 element for velocity.
@@ -122,16 +123,33 @@ public class FlywheelSim extends LinearSystemSim<N1, N1, N1> {
   }
 
   /**
-   * Returns the flywheel's current draw.
+   * Returns the current drawn by the flywheel motor from its motor controller. A positive value
+   * corresponds to torque output in the positive (forward) direction, while a negative value
+   * corresponds to torque output in the negative (reverse) direction.
    *
-   * @return The flywheel's current draw in amps.
+   * @return The flywheel motor current draw in amps.
    */
-  public double getCurrentDraw() {
+  public double getMotorCurrent() {
     // I = V / R - omega / (Kv * R)
     // Reductions are output over input, so a reduction of 2:1 means the motor is spinning
     // 2x faster than the flywheel
-    return m_gearbox.getCurrent(m_x.get(0, 0) * m_gearing, m_u.get(0, 0))
-        * Math.signum(m_u.get(0, 0));
+    return m_gearbox.getCurrent(m_x.get(0, 0) * m_gearing, m_u.get(0, 0));
+  }
+
+  /**
+   * Returns the current drawn by the flywheel motor controller from the battery. A positive value
+   * corresponds to current being drawn from the battery, while a negative value corresponds to
+   * current being regenerated into the battery.
+   *
+   * @return The flywheel motor controller current draw in amps.
+   */
+  public double getSupplyCurrent() {
+    // I_supply = I_stator * duty cycle
+    double supplyVoltage = RobotController.getBatteryVoltage();
+    if (supplyVoltage < 1e-6) {
+      return 0.0;
+    }
+    return getMotorCurrent() * (m_u.get(0, 0) / supplyVoltage);
   }
 
   /**

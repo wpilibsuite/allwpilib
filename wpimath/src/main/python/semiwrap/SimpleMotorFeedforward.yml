@@ -1,3 +1,7 @@
+functions:
+  IncrementAndGetSimpleMotorFeedforwardInstances:
+    ignore: true
+
 extra_includes:
 - wpi/units/dimensionless.hpp
 
@@ -31,7 +35,6 @@ classes:
       GetKs:
       GetKv:
       GetKa:
-      GetDt:
       SetKs:
       SetKv:
       SetKa:

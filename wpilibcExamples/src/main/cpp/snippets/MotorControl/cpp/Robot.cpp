@@ -8,11 +8,11 @@
 #include "wpi/driverstation/Joystick.hpp"
 #include "wpi/framework/TimedRobot.hpp"
 #include "wpi/hardware/rotation/Encoder.hpp"
-#include "wpi/smartdashboard/SmartDashboard.hpp"
+#include "wpi/telemetry/Telemetry.hpp"
 
 /**
  * This sample program shows how to control a motor using a joystick. In the
- * operator control part of the program, the joystick is read and the value is
+ * teleoperated part of the program, the joystick is read and the value is
  * written to the motor.
  *
  * Joystick analog values range from -1 to 1 and motor controller inputs as
@@ -34,7 +34,7 @@ class Robot : public wpi::TimedRobot {
    * robot mode.
    */
   void RobotPeriodic() override {
-    wpi::SmartDashboard::PutNumber("Encoder", encoder.GetDistance());
+    wpi::telemetry::Log("Encoder", encoder.GetDistance());
   }
 
   Robot() {

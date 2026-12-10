@@ -7,22 +7,20 @@ package org.wpilib.drive;
 import static org.wpilib.util.ErrorMessages.requireNonNullParam;
 
 import java.util.function.DoubleConsumer;
-import org.wpilib.hardware.hal.HAL;
 import org.wpilib.hardware.motor.MotorController;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.util.MathUtil;
-import org.wpilib.util.sendable.Sendable;
-import org.wpilib.util.sendable.SendableBuilder;
-import org.wpilib.util.sendable.SendableRegistry;
+import org.wpilib.telemetry.TelemetryLoggable;
+import org.wpilib.telemetry.TelemetryTable;
+import org.wpilib.util.UsageReporting;
 
 /**
  * A class for driving Mecanum drive platforms.
  *
  * <p>Mecanum drives are rectangular with one wheel on each corner. Each wheel has rollers toed in
  * 45 degrees toward the front or back. When looking at the wheels from the top, the roller axles
- * should form an X across the robot. Each drive() function provides different inverse kinematic
- * relations for a Mecanum drive robot.
+ * should form an X across the robot.
  *
  * <p>Drive base diagram:
  *
@@ -49,15 +47,13 @@ import org.wpilib.util.sendable.SendableRegistry;
  * <p>{@link org.wpilib.hardware.motor.MotorSafety} is enabled by default. The driveCartesian or
  * drivePolar methods should be called periodically to avoid Motor Safety timeouts.
  */
-public class MecanumDrive extends RobotDriveBase implements Sendable, AutoCloseable {
-  private static int instances;
-
+public class MecanumDrive extends RobotDriveBase implements TelemetryLoggable {
   private final DoubleConsumer m_frontLeftMotor;
   private final DoubleConsumer m_rearLeftMotor;
   private final DoubleConsumer m_frontRightMotor;
   private final DoubleConsumer m_rearRightMotor;
 
-  // Used for Sendable property getters
+  // Used for telemetry
   private double m_frontLeftOutput;
   private double m_rearLeftOutput;
   private double m_frontRightOutput;
@@ -107,12 +103,11 @@ public class MecanumDrive extends RobotDriveBase implements Sendable, AutoClosea
    *
    * <p>If a motor needs to be inverted, do so before passing it in.
    *
-   * @param frontLeftMotor The motor on the front-left corner.
-   * @param rearLeftMotor The motor on the rear-left corner.
-   * @param frontRightMotor The motor on the front-right corner.
-   * @param rearRightMotor The motor on the rear-right corner.
+   * @param frontLeftMotor Front-left motor.
+   * @param rearLeftMotor Rear-left motor.
+   * @param frontRightMotor Front-right motor.
+   * @param rearRightMotor Rear-right motor.
    */
-  @SuppressWarnings({"removal", "this-escape"})
   public MecanumDrive(
       MotorController frontLeftMotor,
       MotorController rearLeftMotor,
@@ -123,10 +118,6 @@ public class MecanumDrive extends RobotDriveBase implements Sendable, AutoClosea
         (double output) -> rearLeftMotor.setThrottle(output),
         (double output) -> frontRightMotor.setThrottle(output),
         (double output) -> rearRightMotor.setThrottle(output));
-    SendableRegistry.addChild(this, frontLeftMotor);
-    SendableRegistry.addChild(this, rearLeftMotor);
-    SendableRegistry.addChild(this, frontRightMotor);
-    SendableRegistry.addChild(this, rearRightMotor);
   }
 
   /**
@@ -134,12 +125,11 @@ public class MecanumDrive extends RobotDriveBase implements Sendable, AutoClosea
    *
    * <p>If a motor needs to be inverted, do so before passing it in.
    *
-   * @param frontLeftMotor The setter for the motor on the front-left corner.
-   * @param rearLeftMotor The setter for the motor on the rear-left corner.
-   * @param frontRightMotor The setter for the motor on the front-right corner.
-   * @param rearRightMotor The setter for the motor on the rear-right corner.
+   * @param frontLeftMotor Front-left motor setter.
+   * @param rearLeftMotor Rear-left motor setter.
+   * @param frontRightMotor Front-right motor setter.
+   * @param rearRightMotor Rear-right motor setter.
    */
-  @SuppressWarnings("this-escape")
   public MecanumDrive(
       DoubleConsumer frontLeftMotor,
       DoubleConsumer rearLeftMotor,
@@ -154,20 +144,13 @@ public class MecanumDrive extends RobotDriveBase implements Sendable, AutoClosea
     m_rearLeftMotor = rearLeftMotor;
     m_frontRightMotor = frontRightMotor;
     m_rearRightMotor = rearRightMotor;
-    instances++;
-    SendableRegistry.add(this, "MecanumDrive", instances);
-  }
-
-  @Override
-  public void close() {
-    SendableRegistry.remove(this);
   }
 
   /**
    * Drive method for Mecanum platform.
    *
    * <p>Angles are measured counterclockwise from the positive X axis. The robot's velocity is
-   * independent of its angle or rotation rate.
+   * independent from its angle or rotation rate.
    *
    * @param xVelocity The robot's velocity along the X axis [-1.0..1.0]. Forward is positive.
    * @param yVelocity The robot's velocity along the Y axis [-1.0..1.0]. Left is positive.
@@ -175,14 +158,14 @@ public class MecanumDrive extends RobotDriveBase implements Sendable, AutoClosea
    *     positive.
    */
   public void driveCartesian(double xVelocity, double yVelocity, double zRotation) {
-    driveCartesian(xVelocity, yVelocity, zRotation, Rotation2d.kZero);
+    driveCartesian(xVelocity, yVelocity, zRotation, Rotation2d.ZERO);
   }
 
   /**
    * Drive method for Mecanum platform.
    *
    * <p>Angles are measured counterclockwise from the positive X axis. The robot's velocity is
-   * independent of its angle or rotation rate.
+   * independent from its angle or rotation rate.
    *
    * @param xVelocity The robot's velocity along the X axis [-1.0..1.0]. Forward is positive.
    * @param yVelocity The robot's velocity along the Y axis [-1.0..1.0]. Left is positive.
@@ -194,7 +177,7 @@ public class MecanumDrive extends RobotDriveBase implements Sendable, AutoClosea
   public void driveCartesian(
       double xVelocity, double yVelocity, double zRotation, Rotation2d gyroAngle) {
     if (!m_reported) {
-      HAL.reportUsage("RobotDrive", "MecanumCartesian");
+      UsageReporting.reportUsage("RobotDrive", "MecanumCartesian");
       m_reported = true;
     }
 
@@ -219,29 +202,29 @@ public class MecanumDrive extends RobotDriveBase implements Sendable, AutoClosea
   /**
    * Drive method for Mecanum platform.
    *
-   * <p>Angles are measured counterclockwise from straight ahead. The velocity at which the robot
-   * drives (translation) is independent of its angle or rotation rate.
+   * <p>Angles are measured counterclockwise from the positive X axis. The robot's velocity is
+   * independent from its angle or rotation rate.
    *
    * @param magnitude The robot's velocity at a given angle [-1.0..1.0]. Forward is positive.
-   * @param angle The gyro heading around the Z axis at which the robot drives.
+   * @param angle The angle around the Z axis at which the robot drives.
    * @param zRotation The robot's rotation rate around the Z axis [-1.0..1.0]. Counterclockwise is
    *     positive.
    */
   public void drivePolar(double magnitude, Rotation2d angle, double zRotation) {
     if (!m_reported) {
-      HAL.reportUsage("RobotDrive", "MecanumPolar");
+      UsageReporting.reportUsage("RobotDrive", "MecanumPolar");
       m_reported = true;
     }
 
     driveCartesian(
-        magnitude * angle.getCos(), magnitude * angle.getSin(), zRotation, Rotation2d.kZero);
+        magnitude * angle.getCos(), magnitude * angle.getSin(), zRotation, Rotation2d.ZERO);
   }
 
   /**
    * Cartesian inverse kinematics for Mecanum platform.
    *
    * <p>Angles are measured counterclockwise from the positive X axis. The robot's velocity is
-   * independent of its angle or rotation rate.
+   * independent from its angle or rotation rate.
    *
    * @param xVelocity The robot's velocity along the X axis [-1.0..1.0]. Forward is positive.
    * @param yVelocity The robot's velocity along the Y axis [-1.0..1.0]. Left is positive.
@@ -251,14 +234,14 @@ public class MecanumDrive extends RobotDriveBase implements Sendable, AutoClosea
    */
   public static WheelVelocities driveCartesianIK(
       double xVelocity, double yVelocity, double zRotation) {
-    return driveCartesianIK(xVelocity, yVelocity, zRotation, Rotation2d.kZero);
+    return driveCartesianIK(xVelocity, yVelocity, zRotation, Rotation2d.ZERO);
   }
 
   /**
    * Cartesian inverse kinematics for Mecanum platform.
    *
-   * <p>Angles are measured clockwise from the positive X axis. The robot's velocity is independent
-   * of its angle or rotation rate.
+   * <p>Angles are measured counterclockwise from the positive X axis. The robot's velocity is
+   * independent from its angle or rotation rate.
    *
    * @param xVelocity The robot's velocity along the X axis [-1.0..1.0]. Forward is positive.
    * @param yVelocity The robot's velocity along the Y axis [-1.0..1.0]. Left is positive.
@@ -277,10 +260,10 @@ public class MecanumDrive extends RobotDriveBase implements Sendable, AutoClosea
     var input = new Translation2d(xVelocity, yVelocity).rotateBy(gyroAngle.unaryMinus());
 
     double[] wheelVelocities = new double[4];
-    wheelVelocities[MotorType.FRONT_LEFT.value] = input.getX() + input.getY() + zRotation;
-    wheelVelocities[MotorType.FRONT_RIGHT.value] = input.getX() - input.getY() - zRotation;
-    wheelVelocities[MotorType.REAR_LEFT.value] = input.getX() - input.getY() + zRotation;
-    wheelVelocities[MotorType.REAR_RIGHT.value] = input.getX() + input.getY() - zRotation;
+    wheelVelocities[MotorType.FRONT_LEFT.value] = input.getX() - input.getY() - zRotation;
+    wheelVelocities[MotorType.FRONT_RIGHT.value] = input.getX() + input.getY() + zRotation;
+    wheelVelocities[MotorType.REAR_LEFT.value] = input.getX() + input.getY() - zRotation;
+    wheelVelocities[MotorType.REAR_RIGHT.value] = input.getX() - input.getY() + zRotation;
 
     normalize(wheelVelocities);
 
@@ -292,7 +275,7 @@ public class MecanumDrive extends RobotDriveBase implements Sendable, AutoClosea
   }
 
   @Override
-  public void stopMotor() {
+  protected void stopMotor() {
     m_frontLeftOutput = 0.0;
     m_frontRightOutput = 0.0;
     m_rearLeftOutput = 0.0;
@@ -307,20 +290,20 @@ public class MecanumDrive extends RobotDriveBase implements Sendable, AutoClosea
   }
 
   @Override
-  public String getDescription() {
+  protected String getDescription() {
     return "MecanumDrive";
   }
 
   @Override
-  public void initSendable(SendableBuilder builder) {
-    builder.setSmartDashboardType("MecanumDrive");
-    builder.setActuator(true);
-    builder.addDoubleProperty(
-        "Front Left Motor Velocity", () -> m_frontLeftOutput, m_frontLeftMotor);
-    builder.addDoubleProperty(
-        "Front Right Motor Velocity", () -> m_frontRightOutput, m_frontRightMotor);
-    builder.addDoubleProperty("Rear Left Motor Velocity", () -> m_rearLeftOutput, m_rearLeftMotor);
-    builder.addDoubleProperty(
-        "Rear Right Motor Velocity", () -> m_rearRightOutput, m_rearRightMotor);
+  public void logTo(TelemetryTable table) {
+    table.log("Front Left Motor Velocity", m_frontLeftOutput);
+    table.log("Front Right Motor Velocity", m_frontRightOutput);
+    table.log("Rear Left Motor Velocity", m_rearLeftOutput);
+    table.log("Rear Right Motor Velocity", m_rearRightOutput);
+  }
+
+  @Override
+  public String getTelemetryType() {
+    return "MecanumDrive";
   }
 }

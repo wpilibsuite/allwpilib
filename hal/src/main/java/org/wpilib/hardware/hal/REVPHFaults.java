@@ -80,7 +80,7 @@ public class REVPHFaults {
    * @throws IndexOutOfBoundsException if the provided channel is outside of the range supported by
    *     the hardware.
    */
-  public final boolean getchannelFault(int channel) {
+  public final boolean getChannelFault(int channel) {
     return switch (channel) {
       case 0 -> channel0Fault;
       case 1 -> channel1Fault;

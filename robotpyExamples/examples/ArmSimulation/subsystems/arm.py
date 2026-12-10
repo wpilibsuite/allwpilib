@@ -4,6 +4,7 @@
 # the WPILib BSD license file in the root directory of this project.
 #
 
+import telemetry
 import wpilib
 import wpilib_drivers
 import wpilib.simulation
@@ -63,8 +64,6 @@ class Arm:
         # Subsystem constructor.
         self.encoder.set_distance_per_pulse(Constants.ARM_ENCODER_DIST_PER_PULSE)
 
-        # Put Mechanism 2d to SmartDashboard
-        wpilib.SmartDashboard.put_data("Arm Sim", self.mech2d)
         self.arm_tower.set_color(wpiutil.Color8Bit(wpiutil.Color.BLUE))
 
         # Set the Arm position setpoint and P constant to Preferences if the keys don't already exist
@@ -86,14 +85,17 @@ class Arm:
         # Finally, we set our simulated encoder's readings and simulated battery voltage
         self.encoder_sim.set_distance(self.arm_sim.get_angle())
         # SimBattery estimates loaded battery voltages
-        wpilib.simulation.RoboRioSim.set_vin_voltage(
-            wpilib.simulation.BatterySim.calculate([self.arm_sim.get_current_draw()])
+        wpilib.simulation.SystemcoreSim.set_vin_voltage(
+            wpilib.simulation.BatterySim.calculate([self.arm_sim.get_supply_current()])
         )
 
         # Update the Mechanism Arm angle based on the simulated arm angle
         self.arm_ligament.set_angle(
             wpimath.units.radians_to_degrees(self.arm_sim.get_angle())
         )
+
+        # Publish the Mechanism2d visualization through telemetry.
+        telemetry.log("Arm Sim", self.mech2d)
 
     def load_preferences(self) -> None:
         # Read Preferences for Arm setpoint and kP on entering Teleop

@@ -7,13 +7,13 @@ package org.wpilib.hardware.bus;
 import java.io.Closeable;
 import org.wpilib.hardware.hal.CANAPIJNI;
 import org.wpilib.hardware.hal.CANAPITypes;
-import org.wpilib.hardware.hal.HAL;
 import org.wpilib.hardware.hal.can.CANReceiveMessage;
+import org.wpilib.util.UsageReporting;
 
 /**
  * High level class for interfacing with CAN devices conforming to the standard CAN spec.
  *
- * <p>No packets that can be sent gets blocked by the RoboRIO, so all methods work identically in
+ * <p>No packets that can be sent gets blocked by the Systemcore, so all methods work identically in
  * all robot modes.
  *
  * <p>All methods are thread safe, however the CANData object passed into the read methods and the
@@ -36,7 +36,7 @@ public class CAN implements Closeable {
    * @param busId The bus ID
    * @param deviceId The device id
    */
-  public CAN(CANBus busId, int deviceId) {
+  public CAN(CANPort busId, int deviceId) {
     this(busId, deviceId, TEAM_MANUFACTURER, TEAM_DEVICE_TYPE);
   }
 
@@ -49,9 +49,10 @@ public class CAN implements Closeable {
    * @param deviceManufacturer The device manufacturer
    * @param deviceType The device type
    */
-  public CAN(CANBus busId, int deviceId, int deviceManufacturer, int deviceType) {
+  public CAN(CANPort busId, int deviceId, int deviceManufacturer, int deviceType) {
     m_handle = CANAPIJNI.initializeCAN(busId.value, deviceManufacturer, deviceId, deviceType);
-    HAL.reportUsage("CAN[" + deviceType + "][" + deviceManufacturer + "][" + deviceId + "]", "");
+    UsageReporting.reportUsage(
+        "CAN[" + deviceType + "][" + deviceManufacturer + "][" + deviceId + "]", "");
   }
 
   /** Closes the CAN communication. */
@@ -75,8 +76,8 @@ public class CAN implements Closeable {
   }
 
   /**
-   * Write a repeating packet to the CAN device with a specific ID. This ID is 10 bits. The RoboRIO
-   * will automatically repeat the packet at the specified interval
+   * Write a repeating packet to the CAN device with a specific ID. This ID is 10 bits. The
+   * Systemcore will automatically repeat the packet at the specified interval
    *
    * @param apiId The API ID to write.
    * @param data The data to write
@@ -116,8 +117,8 @@ public class CAN implements Closeable {
   }
 
   /**
-   * Write a repeating packet to the CAN device with a specific ID. This ID is 10 bits. The RoboRIO
-   * will automatically repeat the packet at the specified interval
+   * Write a repeating packet to the CAN device with a specific ID. This ID is 10 bits. The
+   * Systemcore will automatically repeat the packet at the specified interval
    *
    * @param apiId The API ID to write.
    * @param data The data to write
