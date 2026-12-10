@@ -43,7 +43,8 @@ TEST_CASE("StateSpaceSimTest FlywheelSim", "[wpilibc][simulation]") {
     wpi::sim::SystemcoreSim::SetVInVoltage(
         wpi::sim::BatterySim::Calculate({sim.GetSupplyCurrent()}));
     sim.SetInput(wpi::math::Vectord<1>{
-        motor.GetThrottle() * wpi::RobotController::GetBatteryVoltage().value()});
+        motor.GetThrottle() *
+        wpi::RobotController::GetBatteryVoltage().value()});
     sim.Update(20_ms);
     encoderSim.SetRate(sim.GetAngularVelocity().value());
   }
