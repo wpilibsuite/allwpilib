@@ -39,6 +39,12 @@ def define_native_wrapper(name, pyproject_toml = None):
         base_path = "native/halsim_gui/",
     )
 
+    copy_native_file(
+        name = "SDL3",
+        library = "shared/SDL3",
+        base_path = "native/halsim_gui/",
+    )
+
     robotpy_library(
         name = name,
         distribution = "robotpy-native-halsim-gui",
@@ -46,6 +52,7 @@ def define_native_wrapper(name, pyproject_toml = None):
         data = [
             name + ".pc_wrapper",
             ":halsim_gui.copy_lib",
+            ":SDL3.copy_lib",
             "{}.copy_headers".format(name),
         ],
         deps = [
