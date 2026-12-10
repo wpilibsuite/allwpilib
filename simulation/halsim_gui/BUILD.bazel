@@ -41,6 +41,7 @@ wpilib_cc_library(
     deps = [
         "//glass:glassnt",
         "//hal:wpiHal",
+        "//shared/bazel/thirdparty/libsdlgpu:shared",
     ],
 )
 
@@ -67,6 +68,7 @@ wpilib_cc_library(
     deps = [
         "//glass:glassnt",
         "//hal:wpiHal",
+        "//shared/bazel/thirdparty/libsdlgpu",
     ],
 )
 
@@ -88,6 +90,7 @@ wpilib_cc_shared_library(
     user_link_flags = select({
         "@platforms//os:osx": [
             "-Wl,-force_load,$(location //wpigui:wpigui-mac-metal)",
+            "-Wl,-rpath,@loader_path",
             "-framework",
             "AppKit",
             "-framework",
@@ -121,6 +124,11 @@ package_default_cc_project(
     architectures = host_architectures,
     maven_artifact_name = "halsim_gui",
     maven_group_id = "org.wpilib.halsim",
+)
+
+alias(
+    name = "shared/SDL3",
+    actual = "//shared/bazel/thirdparty/libsdlgpu:runtime",
 )
 
 generate_robotpy_native_wrapper_build_info(

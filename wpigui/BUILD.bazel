@@ -18,7 +18,7 @@ wpilib_objc_library(
         "QuartzCore",
     ],
     visibility = ["//simulation/halsim_gui:__pkg__"],
-    deps = ["//shared/bazel/thirdparty/libsdlgpu"],
+    deps = ["@libsdlgpu_headers//:headers"],
 )
 
 wpilib_cc_library(
@@ -35,8 +35,8 @@ wpilib_cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":headers",
-        "//shared/bazel/thirdparty/libsdlgpu",
         "//thirdparty/imgui_suite",
+        "@libsdlgpu_headers//:headers",
     ] + select({
         "@platforms//os:osx": [":wpigui-mac-metal"],
         "//conditions:default": [],

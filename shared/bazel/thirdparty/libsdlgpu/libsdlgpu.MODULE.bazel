@@ -7,14 +7,24 @@ url_pattern = "https://frcmaven.wpi.edu/release/org/wpilib/thirdparty/libsdl-gpu
 headers_integrity = "26f37b3428581829331778572e2c3809b64d9ad4fd0cbbb9861daf9ca8a7a0b8"
 
 _LIB_ARTIFACTS = {
+    "linuxarm64shared": ("linux", "**/*.so*", "e71514a126a3f365d34a661a35ed3837bbe3fa0ecd833f5baf7008280703399b"),
+    "linuxarm64shareddebug": ("linux", "**/*.so*", "719731e1240c3ae29706299346550528f73e65702febb9f25a5b1036822ca64b"),
     "linuxarm64static": ("linux", "**/*.a", "23060bd3c6e80f04f1a0a95554ba75cda0386fee510a58ea3e1c78bc3e7a441c"),
     "linuxarm64staticdebug": ("linux", "**/*.a", "85c9773a5da088873c5ced99256ac82716f411cabb4ba0fdb2ac0a2f98ca0eb4"),
+    "linuxx86-64shared": ("linux", "**/*.so*", "40186c0c3e8e4f27107e648cc24d8e1111c96d4fb1643bf90dc8e87bf0386ef0"),
+    "linuxx86-64shareddebug": ("linux", "**/*.so*", "0a0cc113c49d5795cfeda6604ec2dfbffbbbcd2ed2ad83a3c324f5a22a388db5"),
     "linuxx86-64static": ("linux", "**/*.a", "cde6bae98b64ae860a285c3f6681a5a72657706d1b3722c73ae4320063656218"),
     "linuxx86-64staticdebug": ("linux", "**/*.a", "bc15a31e35e77bdcfb2fb5e00447103835f6bed78965c2911e5d2e2cc2d69b54"),
+    "osxuniversalshared": ("osx", "**/*.dylib", "045b6f87e14092a98d0d53a26affe4e361f51b5fbce8c1821726bfb8d936ffc5"),
+    "osxuniversalshareddebug": ("osx", "**/*.dylib", "27647ec022155dbf159efb9084825331c79eb9400d800bb5a2b76a785dd9e520"),
     "osxuniversalstatic": ("osx", "**/*.a", "819e56302d88aad52fc3e594250963ce7463ff00f916d2f76012ed8a84b75386"),
     "osxuniversalstaticdebug": ("osx", "**/*.a", "5d26eca9a730873ce4a9ffe9d26738f3641debd907ee72eb0e150bf4df859c51"),
+    "windowsarm64shared": ("windows", "**/*.dll", "ba2a49c4e5066b3001586abfabb6e780e6348722d1c36eb3a60d08b82edb794b"),
+    "windowsarm64shareddebug": ("windows", "**/*.dll", "97c55d036d89258d22626072df70ce68bb35fa402d33700623c9eed6b0d38118"),
     "windowsarm64static": ("windows", "**/*.lib", "87a16cc5a4e7464d2c0845e5443334fe0a017123a069818798170707018ba517"),
     "windowsarm64staticdebug": ("windows", "**/*.lib", "f360a6ac84db4aa9382fc00cb0da17604c2d600c4490c4168c7bb48957c7da18"),
+    "windowsx86-64shared": ("windows", "**/*.dll", "cba4853e861c4cda13a155996f6f91e6da952a814aa46f0849e4b2e893297af0"),
+    "windowsx86-64shareddebug": ("windows", "**/*.dll", "b890b2ea9c9171a7a0d0234d37b0d645ac24657f4811e4c550026fc2177de398"),
     "windowsx86-64static": ("windows", "**/*.lib", "160b45ece81ac1d899496e9098750b67dfd12a7cc1b30680b71abf7eba7b19e4"),
     "windowsx86-64staticdebug": ("windows", "**/*.lib", "329e32582842bafe596c4f68cdb7bafff7303eff8b1dc711c324655bf2fa2821"),
 }
@@ -43,7 +53,7 @@ filegroup(
     url = url_pattern % "headers",
 )
 
-library_build_content = """
+static_library_build_content = """
 filegroup(
     name = "static_libs",
     srcs = glob(["%s"]),
@@ -51,10 +61,24 @@ filegroup(
 )
 """
 
+shared_library_build_content = """
+filegroup(
+    name = "runtime",
+    srcs = glob(["%s"], exclude = ["**/libusb*"]),
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "import_lib",
+    srcs = glob(["**/SDL3.lib"], allow_empty = True),
+    visibility = ["//visibility:public"],
+)
+"""
+
 [
     http_archive(
         name = "libsdlgpu_" + artifact,
-        build_file_content = library_build_content % glob_pattern,
+        build_file_content = (static_library_build_content if "static" in artifact else shared_library_build_content) % glob_pattern,
         sha256 = sha256,
         strip_prefix = prefix,
         url = url_pattern % artifact,

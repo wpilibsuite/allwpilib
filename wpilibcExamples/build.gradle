@@ -133,6 +133,7 @@ model {
                     lib project: ':telemetry', library: 'telemetry', linkage: 'shared'
                     lib project: ':tunables', library: 'tunables', linkage: 'shared'
                     if (binary.targetPlatform.name == getCurrentArch()) {
+                        nativeUtils.useRequiredLibrary(binary, 'libsdlgpu_shared')
                         simModules.each {
                             lib project: ":simulation:$it", library: it, linkage: 'shared'
                         }
@@ -222,6 +223,7 @@ model {
                     lib project: ':telemetry', library: 'telemetry', linkage: 'shared'
                     lib project: ':tunables', library: 'tunables', linkage: 'shared'
                     if (binary.targetPlatform.name == getCurrentArch()) {
+                        nativeUtils.useRequiredLibrary(binary, 'libsdlgpu_shared')
                         simModules.each {
                             lib project: ":simulation:$it", library: it, linkage: 'shared'
                         }

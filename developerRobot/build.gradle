@@ -240,6 +240,7 @@ model {
                 lib project: ':tunables', library: 'tunables', linkage: 'shared'
                 def systemArch = getCurrentArch()
                 if (binary.targetPlatform.name == systemArch) {
+                    nativeUtils.useRequiredLibrary(binary, 'libsdlgpu_shared')
                     simProjects.each {
                         lib project: ":simulation:$it", library: it, linkage: 'shared'
                     }

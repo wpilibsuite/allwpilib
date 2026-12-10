@@ -45,6 +45,7 @@ cc_binary(
     deps = [
         "//glass",
         "//glass:glassnt",
+        "//shared/bazel/thirdparty/libsdlgpu",
     ],
 )
 
