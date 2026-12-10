@@ -55,10 +55,9 @@ public class Problem implements AutoCloseable {
   @Override
   public void close() {
     if (m_handle != 0) {
+      m_pool.close();
       ProblemJNI.destroy(m_handle);
       m_handle = 0;
-
-      m_pool.close();
     }
   }
 
