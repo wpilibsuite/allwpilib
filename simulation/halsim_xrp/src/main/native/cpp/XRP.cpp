@@ -17,8 +17,8 @@
 #include "wpi/hal/simulation/DIOData.h"
 #include "wpi/hal/simulation/DriverStationData.h"
 #include "wpi/hal/simulation/EncoderData.h"
-#include "wpi/hal/simulation/RoboRioData.h"
 #include "wpi/hal/simulation/SimDeviceData.h"
+#include "wpi/hal/simulation/SystemcoreData.h"
 #include "wpi/util/Endian.hpp"
 
 using namespace wpilibxrp;
@@ -578,7 +578,7 @@ void XRP::ReadInputVoltageData(std::span<const uint8_t> packet) {
     inputVoltage.lastUpdate = std::chrono::steady_clock::now();
   }
 
-  HALSIM_SetRoboRioVInVoltage(voltage);
+  HALSIM_SetSystemcoreVInVoltage(voltage);
 }
 
 void XRP::ReadCommandAckData(std::span<const uint8_t> packet) {
