@@ -4,9 +4,11 @@
 
 #pragma once
 
+#include <cstddef>
 #include <functional>
 
 struct ImGuiContext;
+struct ImPlotContext;
 
 namespace wpi::glass {
 class Context;
@@ -30,11 +32,34 @@ using AddGuiLateExecuteFn = void (*)(std::function<void()> execute);
 #define HALSIMGUI_EXT_ADDGUIEARLYEXECUTE "halsimgui::AddGuiEarlyExecute"
 using AddGuiEarlyExecuteFn = void (*)(std::function<void()> execute);
 
+#define HALSIMGUI_EXT_ADDMAINMENU "halsimgui::AddMainMenu"
+using AddMainMenuFn = void (*)(std::function<void()> menu);
+
 #define HALSIMGUI_EXT_GUIEXIT "halsimgui::GuiExit"
 using GuiExitFn = void (*)();
 
 #define HALSIMGUI_EXT_GETIMGUICONTEXT "halsimgui::GetImguiContext"
 using GetImguiContextFn = ImGuiContext* (*)();
+
+#define HALSIMGUI_EXT_GETIMGUIALLOCATORFUNCTIONS \
+  "halsimgui::GetImguiAllocatorFunctions"
+using ImguiAllocFn = void* (*)(std::size_t size, void* userData);
+using ImguiFreeFn = void (*)(void* ptr, void* userData);
+/**
+ * Gets the host's ImGui allocators. Plugins with their own copy of ImGui
+ * should pass all three values to ImGui::SetAllocatorFunctions() before
+ * their first ImGui allocation and keep them installed through teardown.
+ *
+ * @param[out] allocFunc allocation function.
+ * @param[out] freeFunc deallocation function.
+ * @param[out] userData opaque pointer passed to both functions.
+ */
+using GetImguiAllocatorFunctionsFn = void (*)(ImguiAllocFn* allocFunc,
+                                              ImguiFreeFn* freeFunc,
+                                              void** userData);
+
+#define HALSIMGUI_EXT_GETIMPLOTCONTEXT "halsimgui::GetImPlotContext"
+using GetImPlotContextFn = ImPlotContext* (*)();
 
 #define HALSIMGUI_EXT_GETGUICONTEXT "halsimgui::GetGuiContext"
 using GetGuiContextFn = wpi::gui::Context* (*)();
