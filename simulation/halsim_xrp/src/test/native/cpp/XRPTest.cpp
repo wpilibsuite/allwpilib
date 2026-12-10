@@ -26,8 +26,8 @@
 #include "wpi/hal/simulation/DIOData.h"
 #include "wpi/hal/simulation/DriverStationData.h"
 #include "wpi/hal/simulation/EncoderData.h"
-#include "wpi/hal/simulation/RoboRioData.h"
 #include "wpi/hal/simulation/SimDeviceData.h"
+#include "wpi/hal/simulation/SystemcoreData.h"
 #include "wpi/halsim/xrp/HALSimXRP.hpp"
 #include "wpi/net/EventLoopRunner.hpp"
 #include "wpi/util/Endian.hpp"
@@ -40,7 +40,7 @@ struct HALSimulationTest {
   HALSimulationTest() {
     HALSIM_ResetSimDeviceData();
     HALSIM_ResetDriverStationData();
-    HALSIM_ResetRoboRioData();
+    HALSIM_ResetSystemcoreData();
     for (int i = 0; i < HAL_GetNumDigitalChannels(); ++i) {
       HALSIM_ResetDIOData(i);
     }
@@ -54,7 +54,7 @@ struct HALSimulationTest {
 
   ~HALSimulationTest() {
     HALSIM_ResetSimDeviceData();
-    HALSIM_ResetRoboRioData();
+    HALSIM_ResetSystemcoreData();
   }
 };
 
@@ -463,13 +463,13 @@ TEST_CASE_METHOD(HALSimulationTest,
     CHECK_FALSE(xrp.HandleXRPUpdate(std::span{packet}.first(size)));
   }
   CHECK_FALSE(xrp.GetDataSnapshot().status.inputVoltage.present);
-  CHECK(HALSIM_GetRoboRioVInVoltage() == 12.0);
+  CHECK(HALSIM_GetSystemcoreVInVoltage() == 12.0);
   REQUIRE(xrp.HandleXRPUpdate(packet));
   auto snapshot = xrp.GetDataSnapshot();
   CHECK(snapshot.status.analogInputs[2].present);
   CHECK(snapshot.status.analogInputs[2].value == 0.0f);
   CHECK(snapshot.status.inputVoltage.value == Catch::Approx(6.652));
-  CHECK(HALSIM_GetRoboRioVInVoltage() == Catch::Approx(6.652));
+  CHECK(HALSIM_GetSystemcoreVInVoltage() == Catch::Approx(6.652));
   CHECK(snapshot.status.commandAck.value.controlSeq == 0x1234);
   CHECK(snapshot.status.commandAck.value.controlFieldMask == CONTROL_IDENTIFY);
   CHECK(snapshot.status.commandAck.value.result == COMMAND_ACK_SUCCESS);
@@ -491,19 +491,19 @@ TEST_CASE_METHOD(HALSimulationTest,
                       MakeStatus(11, STATUS_INPUT_VOLTAGE, {0, 0, 0})}) {
     CHECK_FALSE(xrp.HandleXRPUpdate(packet));
   }
-  CHECK(HALSIM_GetRoboRioVInVoltage() == 7.25);
+  CHECK(HALSIM_GetSystemcoreVInVoltage() == 7.25);
   CHECK(xrp.GetDataSnapshot().status.inputVoltage.lastUpdate ==
         voltage.lastUpdate);
   // An ACK-only packet has no voltage sample.
   REQUIRE(xrp.HandleXRPUpdate(MakeStatus(
       11, STATUS_COMMAND_ACK, {0, 7, 0x80, 0, COMMAND_ACK_SUCCESS})));
-  CHECK(HALSIM_GetRoboRioVInVoltage() == 7.25);
+  CHECK(HALSIM_GetSystemcoreVInVoltage() == 7.25);
   CHECK(xrp.GetDataSnapshot().status.inputVoltage.lastUpdate ==
         voltage.lastUpdate);
   xrp.ResetStatusPacketSequence();
   REQUIRE(
       xrp.HandleXRPUpdate(MakeStatus(0, STATUS_INPUT_VOLTAGE, {0x19, 0xfc})));
-  CHECK(HALSIM_GetRoboRioVInVoltage() == Catch::Approx(6.652));
+  CHECK(HALSIM_GetSystemcoreVInVoltage() == Catch::Approx(6.652));
 }
 
 TEST_CASE_METHOD(HALSimulationTest,
