@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include <array>
+#include <cerrno>
 #include <chrono>
 #include <csignal>
 #include <cstddef>
@@ -228,6 +229,48 @@ TEST_CASE_METHOD(SerialPty, "Serial read deadline survives interrupted polls",
   CHECK(read == 0);
   CHECK(status == 0);
   CHECK(elapsed >= 100ms);
+  CHECK(elapsed < 400ms);
+}
+
+TEST_CASE_METHOD(SerialPty, "Serial read times out while data keeps arriving",
+                 "[serial]") {
+  OpenSerial();
+  int32_t status = 0;
+  HAL_SetSerialTimeout(m_serial, 0.02, &status);
+  HAL_EnableSerialTermination(m_serial, '\n', &status);
+  int fd = HAL_GetSerialFD(m_serial, &status);
+  REQUIRE(status == 0);
+
+  constexpr int32_t size = 1'000'000;
+  std::string input(size, 'x');
+  std::string received(size, '\0');
+  auto initial = write(m_master, input.data(), input.size());
+  REQUIRE(initial > 0);
+  std::jthread sender{[&, sent = static_cast<size_t>(initial)](
+                          std::stop_token stop) mutable {
+    while (sent < input.size() && !stop.stop_requested()) {
+      auto count = write(m_master, input.data() + sent, input.size() - sent);
+      if (count > 0) {
+        sent += static_cast<size_t>(count);
+      } else if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+        pollfd descriptor{m_master, POLLOUT, 0};
+        poll(&descriptor, 1, 10);
+      } else if (count == 0 || errno != EINTR) {
+        break;
+      }
+    }
+  }};
+
+  pollfd descriptor{fd, POLLIN, 0};
+  REQUIRE(poll(&descriptor, 1, 1000) == 1);
+  auto start = Clock::now();
+  auto count = HAL_ReadSerial(m_serial, received.data(), size, &status);
+  auto elapsed = Clock::now() - start;
+  sender.request_stop();
+
+  CHECK(status == 0);
+  CHECK(count > 0);
+  CHECK(count < size);
   CHECK(elapsed < 400ms);
 }
 

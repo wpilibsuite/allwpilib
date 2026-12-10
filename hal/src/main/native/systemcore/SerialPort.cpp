@@ -562,7 +562,10 @@ int32_t HAL_ReadSerial(HAL_SerialPortHandle handle, char* buffer, int32_t count,
     }
 
     total += static_cast<int32_t>(bytesRead);
-    if (port->terminationEnabled && buffer[total - 1] == port->terminator) {
+    // Ready data can keep poll succeeding even after a positive timeout.
+    // A zero timeout still drains available data without waiting for more.
+    if ((port->timeout > 0.0 && Clock::now() >= deadline) ||
+        (port->terminationEnabled && buffer[total - 1] == port->terminator)) {
       break;
     }
   }
