@@ -251,6 +251,7 @@ const WPI_AlertBackend testBackend{BackendCreateAlert,
                                    BackendResetAlertData,
                                    nullptr,
                                    nullptr,
+                                   nullptr,
                                    nullptr};
 
 }  // namespace
@@ -872,4 +873,30 @@ TEST_CASE_METHOD(AlertTest,
   WPI_SetAlertBackend(&testBackend);
   CHECK(WPI_CreateAlertReader(1, &reader) == WPI_ALERT_ERROR);
   CHECK(reader == nullptr);
+}
+
+TEST_CASE("AlertTest ImportedActivationTimestamp", "[wpiutil][alert]") {
+  WPI_ResetAlertData();
+  auto group = wpi::util::make_string("imported");
+  auto id = wpi::util::make_string("timestamp");
+  auto text = wpi::util::make_string("text");
+  WPI_AlertHandle handle = 0;
+  REQUIRE(WPI_CreateAlert(&group, &id, &text, WPI_ALERT_HIGH, &handle) == 0);
+  CHECK(WPI_SetAlertActiveTime(handle, -1) == WPI_ALERT_ERROR);
+  CHECK(WPI_SetAlertActiveTime(handle, 123456789) == 0);
+  CHECK(WPI_SetAlertActive(handle, true) == 0);
+  WPI_AlertInfo info{};
+  REQUIRE(WPI_GetAlerts(&info, 1) == 1);
+  CHECK(info.activeStartTime == 123456789);
+  WPI_FreeAlerts(&info, 1);
+  CHECK(WPI_SetAlertActiveTime(handle, 987654321) == 0);
+  REQUIRE(WPI_GetAlerts(&info, 1) == 1);
+  CHECK(info.activeStartTime == 987654321);
+  WPI_FreeAlerts(&info, 1);
+  CHECK(WPI_SetAlertActiveTime(handle, 0) == 0);
+  int32_t active = 1;
+  CHECK(WPI_IsAlertActive(handle, &active) == 0);
+  CHECK(active == 0);
+  WPI_DestroyAlert(handle);
+  CHECK(WPI_SetAlertActiveTime(handle, 1) == WPI_ALERT_ERROR);
 }

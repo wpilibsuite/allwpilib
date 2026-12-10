@@ -12,6 +12,7 @@ plugins {
     id 'base'
     id 'idea'
     id 'visual-studio'
+    id 'maven-publish'
 
     alias(libs.plugins.wpilib.versioning)
     alias(libs.plugins.wpilib.repositories)
@@ -167,6 +168,18 @@ def versionCatalogZip = tasks.register('versionCatalogZip', Zip) {
 }
 
 copyAllOutputs.dependsOn versionCatalogZip
+
+publishing {
+    publications {
+        versionCatalog(MavenPublication) {
+            artifact(versionCatalogZip)
+
+            groupId = 'org.wpilib'
+            artifactId = 'wpilib-versions'
+            version = wpilibVersioning.version.get()
+        }
+    }
+}
 
 subprojects {
     apply plugin: 'eclipse'

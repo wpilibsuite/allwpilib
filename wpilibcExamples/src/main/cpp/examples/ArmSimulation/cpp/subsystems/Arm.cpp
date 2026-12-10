@@ -21,7 +21,7 @@ void Arm::SimulationPeriodic() {
   // In this method, we update our simulation of what our arm is doing
   // First, we set our "inputs" (voltages)
   armSim.SetInput(wpi::math::Vectord<1>{
-      motor.GetThrottle() * wpi::RobotController::GetInputVoltage()});
+      motor.GetThrottle() * wpi::RobotController::GetBatteryVoltage().value()});
 
   // Next, we update it. The standard loop time is 20ms.
   armSim.Update(20_ms);

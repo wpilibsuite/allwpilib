@@ -200,6 +200,14 @@ static int32_t MrcLibIsAlertActive(WPI_AlertHandle alertHandle,
   return 0;
 }
 
+static int32_t MrcLibSetAlertActiveTime(WPI_AlertHandle alertHandle,
+                                        int64_t timestamp) {
+  auto alert = GetAlert(alertHandle);
+  return alert && MRC_Alert_SetAlertActiveTime(alert->mrcHandle, timestamp) == 0
+             ? 0
+             : WPI_ALERT_ERROR;
+}
+
 static int32_t MrcLibSetAlertText(WPI_AlertHandle alertHandle,
                                   const WPI_String* text) {
   auto alert = GetAlert(alertHandle);
@@ -411,11 +419,11 @@ static void MrcLibResetAlertData() {
 }
 
 static const WPI_AlertBackend mrcLibBackend = {
-    MrcLibCreateAlert,        MrcLibDestroyAlert,   MrcLibSetAlertActive,
-    MrcLibIsAlertActive,      MrcLibSetAlertText,   MrcLibGetAlertText,
-    MrcLibGetAlertLevel,      MrcLibGetNumAlerts,   MrcLibGetAlerts,
-    MrcLibFreeAlerts,         MrcLibResetAlertData, MrcLibCreateAlertReader,
-    MrcLibDestroyAlertReader, MrcLibReadAlertEvents};
+    MrcLibCreateAlert,        MrcLibDestroyAlert,    MrcLibSetAlertActive,
+    MrcLibIsAlertActive,      MrcLibSetAlertText,    MrcLibGetAlertText,
+    MrcLibGetAlertLevel,      MrcLibGetNumAlerts,    MrcLibGetAlerts,
+    MrcLibFreeAlerts,         MrcLibResetAlertData,  MrcLibCreateAlertReader,
+    MrcLibDestroyAlertReader, MrcLibReadAlertEvents, MrcLibSetAlertActiveTime};
 
 }  // namespace
 

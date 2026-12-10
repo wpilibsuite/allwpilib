@@ -112,13 +112,6 @@ class RobotController {
   static bool IsSystemTimeValid();
 
   /**
-   * Get the input voltage to the robot controller.
-   *
-   * @return The controller input voltage value in Volts
-   */
-  static double GetInputVoltage();
-
-  /**
    * Get the voltage of the 3.3V rail.
    *
    * @return The controller 3.3V rail voltage value in Volts

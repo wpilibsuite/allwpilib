@@ -28,7 +28,7 @@ TEST_CASE("SystemcoreSimTest SetVin", "[wpilibc][simulation]") {
   CHECK(voltageCallback.WasTriggered());
   CHECK(TEST_VOLTAGE == voltageCallback.GetLastValue());
   CHECK(TEST_VOLTAGE == SystemcoreSim::GetVInVoltage().value());
-  CHECK(TEST_VOLTAGE == RobotController::GetInputVoltage());
+  CHECK(TEST_VOLTAGE == RobotController::GetBatteryVoltage().value());
 }
 
 TEST_CASE("SystemcoreSimTest SetBrownout", "[wpilibc][simulation]") {
