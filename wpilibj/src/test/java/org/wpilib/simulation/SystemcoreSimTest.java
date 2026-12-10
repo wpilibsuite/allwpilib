@@ -30,7 +30,7 @@ class SystemcoreSimTest {
       assertTrue(voltageCallback.wasTriggered());
       assertEquals(TEST_VOLTAGE, voltageCallback.getSetValue());
       assertEquals(TEST_VOLTAGE, SystemcoreSim.getVInVoltage());
-      assertEquals(TEST_VOLTAGE, RobotController.getInputVoltage());
+      assertEquals(TEST_VOLTAGE, RobotController.getBatteryVoltage());
     }
   }
 

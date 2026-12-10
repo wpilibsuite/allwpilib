@@ -117,7 +117,7 @@ class MyRobot(wpilib.TimedRobot):
         # simulation, and write the simulated velocities to our simulated encoder
         self.flywheel_sim.set_input_voltage(
             self.flywheel_motor.get_throttle()
-            * wpilib.RobotController.get_input_voltage()
+            * wpilib.RobotController.get_battery_voltage()
         )
         self.flywheel_sim.update(0.02)
         self.encoder_sim.set_rate(self.flywheel_sim.get_angular_velocity())
