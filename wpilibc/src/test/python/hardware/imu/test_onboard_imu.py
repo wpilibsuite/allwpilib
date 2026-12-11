@@ -40,3 +40,7 @@ def test_sim_device() -> None:
     assert -1.0 == imu.get_accel_x()
     assert -2.0 == imu.get_accel_y()
     assert -3.0 == imu.get_accel_z()
+
+    sim.set_yaw_trim(0.0)
+    imu.set_yaw_trim(0.05)
+    assert 0.05 == sim.get_yaw_trim()
