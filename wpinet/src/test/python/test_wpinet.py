@@ -15,3 +15,10 @@ def test_usb_device_detector_validates_port():
         wpinet.UsbDeviceDetector(-1, callback, callback)
     with pytest.raises(IndexError):
         wpinet.UsbDeviceDetector(4, callback, callback)
+
+
+def test_usb_device_detector_context_manager():
+    detector = wpinet.UsbDeviceDetector(0, None, None)
+    with detector as active:
+        assert active is detector
+    assert not detector.is_running()
