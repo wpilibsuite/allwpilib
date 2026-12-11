@@ -5,6 +5,7 @@
 #include "SystemcoreSimGui.hpp"
 
 #include <memory>
+#include <vector>
 
 #include "wpi/glass/hardware/Systemcore.hpp"
 #include "wpi/hal/simulation/SystemcoreData.h"
@@ -22,6 +23,10 @@ HALSIMGUI_DATASOURCE_INT(SystemcoreUserFaults3V3, "Rio 3.3V Faults");
 HALSIMGUI_DATASOURCE_DOUBLE(SystemcoreBrownoutVoltage, "Rio Brownout Voltage");
 HALSIMGUI_DATASOURCE_DOUBLE(SystemcoreBrownoutRecoveryVoltage,
                             "Rio Brownout Recovery Voltage");
+HALSIMGUI_DATASOURCE_INDEXED(SystemcoreCANBusMode, "CAN Bus Mode", ENUM,
+                             Integer, enum);
+
+constexpr int NUM_CAN_BUS_MODES = 5;
 
 class SystemcoreUser3V3RailSimModel : public wpi::glass::SystemcoreRailModel {
  public:
@@ -50,6 +55,13 @@ class SystemcoreUser3V3RailSimModel : public wpi::glass::SystemcoreRailModel {
 
 class SystemcoreSimModel : public wpi::glass::SystemcoreModel {
  public:
+  SystemcoreSimModel() {
+    for (int i = 0; i < NUM_CAN_BUS_MODES; i++) {
+      m_canBusModes.emplace_back(
+          std::make_unique<SystemcoreCANBusModeSource>(i));
+    }
+  }
+
   void Update() override {}
 
   bool Exists() override { return true; }
@@ -67,6 +79,10 @@ class SystemcoreSimModel : public wpi::glass::SystemcoreModel {
   wpi::glass::DoubleSource* GetBrownoutRecoveryVoltage() override {
     return &m_brownoutRecoveryVoltage;
   }
+  wpi::glass::IntegerSource* GetCANBusModeData(int busId) override {
+    return busId >= 0 && busId < NUM_CAN_BUS_MODES ? m_canBusModes[busId].get()
+                                                   : nullptr;
+  }
 
   void SetVInVoltage(double val) override {
     HALSIM_SetSystemcoreVInVoltage(val);
@@ -77,12 +93,16 @@ class SystemcoreSimModel : public wpi::glass::SystemcoreModel {
   void SetBrownoutRecoveryVoltage(double val) override {
     HALSIM_SetSystemcoreBrownoutRecoveryVoltage(val);
   }
+  void SetCANBusMode(int busId, int val) override {
+    HALSIM_SetSystemcoreCANBusMode(busId, static_cast<HAL_CANBusMode>(val));
+  }
 
  private:
   SystemcoreVInVoltageSource m_vInVoltage;
   SystemcoreUser3V3RailSimModel m_user3V3Rail;
   SystemcoreBrownoutVoltageSource m_brownoutVoltage;
   SystemcoreBrownoutRecoveryVoltageSource m_brownoutRecoveryVoltage;
+  std::vector<std::unique_ptr<SystemcoreCANBusModeSource>> m_canBusModes;
 };
 }  // namespace
 

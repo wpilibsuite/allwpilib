@@ -8,6 +8,7 @@
 
 #include <string>
 
+#include "../PortsInternal.hpp"
 #include "wpi/hal/simulation/SimDataValue.hpp"
 #include "wpi/hal/simulation/SystemcoreData.h"
 #include "wpi/util/spinlock.hpp"
@@ -23,6 +24,14 @@ class SystemcoreData {
   HAL_SIMDATAVALUE_DEFINE_NAME(BrownoutRecoveryVoltage)
   HAL_SIMDATAVALUE_DEFINE_NAME(CPUTemp)
   HAL_SIMDATAVALUE_DEFINE_NAME(TeamNumber)
+  HAL_SIMDATAVALUE_DEFINE_NAME(CANBusMode)
+
+  static inline HAL_Value MakeCANBusModeValue(HAL_CANBusMode value) {
+    return HAL_MakeEnum(value);
+  }
+  static constexpr HAL_CANBusMode GetCANBusModeDefault() {
+    return HAL_CAN_BUS_MODE_CLASSIC;
+  }
 
   HAL_SIMCALLBACKREGISTRY_DEFINE_NAME(SerialNumber)
 
@@ -41,6 +50,9 @@ class SystemcoreData {
       brownoutRecoveryVoltage{7.25};
   SimDataValue<double, HAL_MakeDouble, GetCPUTempName> cpuTemp{45.0};
   SimDataValue<int32_t, HAL_MakeInt, GetTeamNumberName> teamNumber{0};
+  SimDataValue<HAL_CANBusMode, MakeCANBusModeValue, GetCANBusModeName,
+               GetCANBusModeDefault>
+      canBusMode[NUM_SYSTEMCORE_CAN_BUSES];
 
   int32_t RegisterSerialNumberCallback(HAL_SystemcoreStringCallback callback,
                                        void* param, HAL_Bool initialNotify);

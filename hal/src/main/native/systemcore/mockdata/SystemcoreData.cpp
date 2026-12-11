@@ -22,6 +22,9 @@ DEFINE_CAPI(double, BrownoutRecoveryVoltage, 7.25)
 DEFINE_CAPI(double, CPUTemp, 45.0)
 DEFINE_CAPI(int32_t, TeamNumber, 0)
 
+HAL_SIMDATAVALUE_STUB_CAPI(HAL_CANBusMode, HALSIM, SystemcoreCANBusMode,
+                           HAL_CAN_BUS_MODE_UNKNOWN)
+
 int32_t HALSIM_RegisterSystemcoreSerialNumberCallback(
     HAL_SystemcoreStringCallback callback, void* param,
     HAL_Bool initialNotify) {

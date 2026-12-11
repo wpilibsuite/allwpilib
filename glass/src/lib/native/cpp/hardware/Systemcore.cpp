@@ -81,5 +81,21 @@ void wpi::glass::DisplaySystemcore(SystemcoreModel* model) {
     ImGui::PopID();
   }
 
+  if (CollapsingHeader("CAN Bus Modes")) {
+    ImGui::PushID("CAN Bus Modes");
+    static const char* options[] = {"unknown", "classic", "FD 5M", "other"};
+    static const char* labels[] = {"CAN S0", "CAN S1", "CAN S2", "CAN S3",
+                                   "CAN S4"};
+    for (int i = 0; i < IM_ARRAYSIZE(labels); i++) {
+      if (auto data = model->GetCANBusModeData(i)) {
+        int val = data->GetValue();
+        if (data->Combo(labels[i], &val, options, IM_ARRAYSIZE(options))) {
+          model->SetCANBusMode(i, val);
+        }
+      }
+    }
+    ImGui::PopID();
+  }
+
   ImGui::PopItemWidth();
 }

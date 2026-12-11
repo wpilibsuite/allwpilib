@@ -27,5 +27,7 @@ classes:
       SetBrownoutVoltages:
       GetCPUTemp:
       GetCANStatus:
+      SetCANBusMode:
+      GetCANBusMode:
       GetCommsDisableCount:
       ResetRailFaultCounts:

@@ -24,6 +24,9 @@ classes:
       RegisterBrownoutRecoveryVoltageCallback:
       GetBrownoutRecoveryVoltage:
       SetBrownoutRecoveryVoltage:
+      RegisterCANBusModeCallback:
+      GetCANBusMode:
+      SetCANBusMode:
       RegisterCPUTempCallback:
       GetCPUTemp:
       SetCPUTemp:
