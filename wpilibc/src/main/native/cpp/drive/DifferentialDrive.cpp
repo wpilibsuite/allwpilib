@@ -24,7 +24,15 @@ DifferentialDrive::DifferentialDrive(MotorController& leftMotor,
 
 DifferentialDrive::DifferentialDrive(std::function<void(double)> leftMotor,
                                      std::function<void(double)> rightMotor)
-    : m_leftMotor{std::move(leftMotor)}, m_rightMotor{std::move(rightMotor)} {}
+    : RobotDriveBase{false},
+      m_leftMotor{std::move(leftMotor)},
+      m_rightMotor{std::move(rightMotor)} {
+  SetSafetyEnabled(true);
+}
+
+DifferentialDrive::~DifferentialDrive() {
+  UnregisterMotorSafety();
+}
 
 void DifferentialDrive::ArcadeDrive(double xVelocity, double zRotation,
                                     bool squareInputs) {
