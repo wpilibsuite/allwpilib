@@ -6,6 +6,7 @@ package org.wpilib.net;
 
 import java.io.IOException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import org.wpilib.util.runtime.RuntimeLoader;
 
 /** WPINet JNI. */
@@ -190,6 +191,55 @@ public class WPINetJNI {
    * @return Service data for MulticastServiceResolver.
    */
   public static native ServiceData[] getMulticastServiceResolverData(int handle);
+
+  /**
+   * Creates a USB device detector.
+   *
+   * @param port the physical USB port index (0-3)
+   * @param connected the callback for devices that connect
+   * @param disconnected the callback for devices that disconnect
+   * @return the detector handle
+   */
+  public static native int createUsbDeviceDetector(
+      int port, Consumer<UsbDevice> connected, Consumer<UsbDevice> disconnected);
+
+  /**
+   * Frees a USB device detector.
+   *
+   * @param handle the detector handle
+   */
+  public static native void freeUsbDeviceDetector(int handle);
+
+  /**
+   * Starts a USB device detector.
+   *
+   * @param handle the detector handle
+   * @return true if detection started or was already running
+   */
+  public static native boolean startUsbDeviceDetector(int handle);
+
+  /**
+   * Stops a USB device detector.
+   *
+   * @param handle the detector handle
+   */
+  public static native void stopUsbDeviceDetector(int handle);
+
+  /**
+   * Checks whether a USB device detector is running.
+   *
+   * @param handle the detector handle
+   * @return true if the detector is running
+   */
+  public static native boolean isUsbDeviceDetectorRunning(int handle);
+
+  /**
+   * Checks whether a USB device detector has a platform implementation.
+   *
+   * @param handle the detector handle
+   * @return true if the detector has an implementation
+   */
+  public static native boolean getUsbDeviceDetectorHasImplementation(int handle);
 
   /** Utility class. */
   private WPINetJNI() {}

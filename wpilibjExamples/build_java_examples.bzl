@@ -17,6 +17,7 @@ _EXAMPLE_DEPS = [
     "//tunables/src/main/java",
     "//wpimath/src/main/java",
     "//wpilibj/src/main/java",
+    "//wpinet/src/main/java",
     "//commandsv2/src/main/java",
     "//commandsv3/src/main/java",
     "//wpiutil/src/main/java",

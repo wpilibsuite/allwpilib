@@ -14,13 +14,6 @@
  * @{
  */
 
-HAL_ENUM(HAL_SerialPort) {
-  HAL_SERIAL_PORT_ONBOARD = 0,
-  HAL_SERIAL_PORT_MXP = 1,
-  HAL_SERIAL_PORT_USB_1 = 2,
-  HAL_SERIAL_PORT_USB_2 = 3
-};
-
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -28,30 +21,15 @@ extern "C" {
 /**
  * Initializes a serial port.
  *
- * The channels are either the onboard RS232, the MXP UART, or 2 USB ports. The
- * top port is USB1, the bottom port is USB2.
+ * The port name is platform-specific. For example, it may be "COM3" on Windows
+ * or "/dev/ttyUSB0" on Linux.
  *
- * @param[in] port the serial port to initialize
+ * @param[in] portName the operating system port name
  * @param[out] status the error code, or 0 for success
  * @return Serial Port Handle
  */
-HAL_SerialPortHandle HAL_InitializeSerialPort(HAL_SerialPort port,
+HAL_SerialPortHandle HAL_InitializeSerialPort(const char* portName,
                                               int32_t* status);
-
-/**
- * Initializes a serial port with a direct name.
- *
- * This name is the /dev name for a specific port.
- * Note these are not always consistent between Systemcore reboots.
- *
- * @param[in] port     the serial port to initialize
- * @param[in] portName the dev port name
- * @param[out] status  the error code, or 0 for success
- * @return Serial Port Handle
- */
-HAL_SerialPortHandle HAL_InitializeSerialPortDirect(HAL_SerialPort port,
-                                                    const char* portName,
-                                                    int32_t* status);
 
 /**
  * Gets the raw serial port file descriptor from a handle.
@@ -65,7 +43,7 @@ int HAL_GetSerialFD(HAL_SerialPortHandle handle, int32_t* status);
 /**
  * Sets the baud rate of a serial port.
  *
- * Any value between 0 and 0xFFFFFFFF may be used. Default is 9600.
+ * The default is 9600. Supported rates depend on the platform and device.
  *
  * @param[in] handle  the serial port handle
  * @param[in] baud    the baud rate to set
@@ -122,8 +100,8 @@ void HAL_SetSerialStopBits(HAL_SerialPortHandle handle, int32_t stopBits,
  * Sets the write mode on a serial port.
  *
  * Valid values are:
- *   1: Flush on access
- *   2: Flush when full (default)
+ *   1: Flush on access (default)
+ *   2: Flush when full
  *
  * @param[in] handle  the serial port handle
  * @param[in] mode    the mode to set (see remarks for valid values)
@@ -149,10 +127,10 @@ void HAL_SetSerialFlowControl(HAL_SerialPortHandle handle, int32_t flow,
                               int32_t* status);
 
 /**
- * Sets the minimum serial read timeout of a port.
+ * Sets the timeout for serial I/O transactions.
  *
  * @param[in] handle   the serial port handle
- * @param[in] timeout  the timeout in milliseconds
+ * @param[in] timeout  the timeout in seconds
  * @param[out] status  the error code, or 0 for success
  */
 void HAL_SetSerialTimeout(HAL_SerialPortHandle handle, double timeout,
@@ -180,6 +158,9 @@ void HAL_DisableSerialTermination(HAL_SerialPortHandle handle, int32_t* status);
 
 /**
  * Sets the size of the read buffer.
+ *
+ * Without termination, reads return when this many bytes are available, the
+ * requested count is reached, or the timeout expires.
  *
  * @param[in] handle  the serial port handle
  * @param[in] size    the read buffer size
@@ -211,8 +192,9 @@ int32_t HAL_GetSerialBytesReceived(HAL_SerialPortHandle handle,
 /**
  * Reads data from the serial port.
  *
- * Will wait for either timeout (if set), the termination char (if set), or the
- * count to be full. Whichever one comes first.
+ * Returns when the timeout expires, the termination character is read, or the
+ * requested count is reached. With termination disabled, the configured read
+ * buffer size can cause the read to return sooner.
  *
  * @param[in] handle  the serial port handle
  * @param[out] buffer the buffer in which to store bytes read
@@ -230,13 +212,13 @@ int32_t HAL_ReadSerial(HAL_SerialPortHandle handle, char* buffer, int32_t count,
  * @param[in] buffer  the buffer to write
  * @param[in] count   the number of bytes to write from the buffer
  * @param[out] status the error code, or 0 for success
- * @return the number of bytes actually written
+ * @return the number of bytes accepted for transmission
  */
 int32_t HAL_WriteSerial(HAL_SerialPortHandle handle, const char* buffer,
                         int32_t count, int32_t* status);
 
 /**
- * Flushes the serial write buffer out to the port.
+ * Flushes the serial write buffer out to the port within the I/O timeout.
  *
  * @param[in] handle  the serial port handle
  * @param[out] status the error code, or 0 for success
@@ -244,7 +226,7 @@ int32_t HAL_WriteSerial(HAL_SerialPortHandle handle, const char* buffer,
 void HAL_FlushSerial(HAL_SerialPortHandle handle, int32_t* status);
 
 /**
- * Clears the receive buffer of the serial port.
+ * Clears the receive and transmit buffers of the serial port.
  *
  * @param[in] handle  the serial port handle
  * @param[out] status the error code, or 0 for success

@@ -112,6 +112,7 @@ cc_library(
         "src/main/native/cpp/*.hpp",
     ]),
     strip_include_prefix = "src/main/native/cpp",
+    visibility = ["//wpinet/src/test/native:__pkg__"],
 )
 
 wpilib_cc_library(
@@ -119,7 +120,10 @@ wpilib_cc_library(
     srcs = glob([
         "src/main/native/cpp/*.cpp",
         "src/main/native/cpp/uv/*.cpp",
-    ]) + ["native-srcs"],
+    ]) + ["native-srcs"] + select({
+        "@wpilib_toolchains//constraints/is_systemcore:systemcore": glob(["src/main/native/systemcore/*.cpp"]),
+        "//conditions:default": [],
+    }),
     hdrs = glob([
         "src/main/native/include/**/*.h",
         "src/main/native/include/**/*.hpp",

@@ -1,0 +1,10 @@
+load("//robotpyExamples:project.bzl", "robotpy_project")
+
+robotpy_project(
+    name = "UsbSerial",
+    srcs = ["robot.py"],
+    main = "robot.py",
+    deps = [
+        "//wpinet/src/main/python",
+    ],
+)

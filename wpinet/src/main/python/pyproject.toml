@@ -59,4 +59,5 @@ depends = ["wpiutil"]
 [tool.semiwrap.extension_modules."wpinet._wpinet".headers]
 # wpinet
 PortForwarder = "wpi/net/PortForwarder.hpp"
+UsbDeviceDetector = "wpi/net/UsbDeviceDetector.hpp"
 WebServer = "wpi/net/WebServer.hpp"

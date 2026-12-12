@@ -1,0 +1,67 @@
+extra_includes:
+- memory
+- utility
+
+classes:
+  wpi::net::UsbDevice:
+    force_no_default_constructor: true
+    auto_repr: false
+    attributes:
+      port:
+        access: readonly
+      syspath:
+        access: readonly
+      usbSyspath:
+        access: readonly
+      subsystem:
+        access: readonly
+      deviceType:
+        access: readonly
+      deviceNode:
+        access: readonly
+      vendorId:
+        access: readonly
+      productId:
+        access: readonly
+      manufacturer:
+        access: readonly
+      product:
+        access: readonly
+      serialNumber:
+        access: readonly
+  wpi::net::UsbDeviceDetector:
+    force_type_casters:
+    - std::function
+    methods:
+      UsbDeviceDetector:
+        disable_none: false
+        cpp_code: |
+          [](int port, UsbDeviceDetector::Callback connected,
+             UsbDeviceDetector::Callback disconnected) {
+            auto stopAndDelete = [](UsbDeviceDetector* detector) {
+              {
+                // The worker may need the GIL to finish a Python callback.
+                py::gil_scoped_release release;
+                detector->Stop();
+              }
+              // The callbacks must be destroyed with the GIL held.
+              delete detector;
+            };
+            return std::unique_ptr<UsbDeviceDetector, decltype(stopAndDelete)>{
+                new UsbDeviceDetector(port, std::move(connected),
+                                      std::move(disconnected)),
+                stopAndDelete};
+          }
+      Start:
+      Stop:
+      IsRunning:
+      HasImplementation:
+    inline_code: |
+      .def("__enter__", [](UsbDeviceDetector& self) -> UsbDeviceDetector& {
+        return self;
+      }, py::return_value_policy::reference_internal)
+      .def("__exit__", [](UsbDeviceDetector& self, const py::object&,
+                         const py::object&, const py::object&) {
+        py::gil_scoped_release release;
+        self.Stop();
+      })
