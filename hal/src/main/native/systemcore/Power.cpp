@@ -46,8 +46,14 @@ double HAL_GetUserVoltage3V3(int32_t* status) {
 
 double HAL_GetUserCurrent3V3(int32_t* status) {
   initializePower(status);
-  *status = HAL_HANDLE_ERROR;
-  return 0;
+  double current = 0;
+  MRC_Status mrcStatus = MRC_Systemcore_GetCurrent3v3(&current);
+  if (mrcStatus != MRC_STATUS_SUCCESS) {
+    *status = HAL_INCOMPATIBLE_STATE;
+    return 0;
+  }
+  *status = HAL_SUCCESS;
+  return current;
 }
 
 HAL_Bool HAL_GetUserActive3V3(int32_t* status) {
