@@ -89,4 +89,12 @@ struct Context : public SavedSettings {
 
 extern Context* gContext;
 
+// ImGui operations used by the platform backend.
+void InitializeImGui(ImGuiConfigFlags configFlags);
+void BuildImGuiFrame();
+void CoalesceQueuedMouseMotionWheelEvents(double framePeriod);
+bool SetDefaultFontByName(const std::string& name);
+void LoadDefaultFont();
+void UpdateFontScale(float windowScale);
+
 }  // namespace wpi::gui

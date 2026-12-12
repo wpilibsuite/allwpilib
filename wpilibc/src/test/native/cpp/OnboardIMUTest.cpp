@@ -4,9 +4,14 @@
 
 #include "wpi/hardware/imu/OnboardIMU.hpp"
 
+#include <limits>
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include "callback_helpers/TestCallbackHelpers.hpp"
+#include "wpi/hal/Errors.h"
+#include "wpi/hal/IMU.h"
 #include "wpi/simulation/OnboardIMUSim.hpp"
 
 using namespace wpi;
@@ -57,4 +62,28 @@ TEST_CASE("OnboardIMUTest SimDevices", "[wpilibc]") {
   CHECK(-3.0 == imu.GetAccelZ().value());
 
   CHECK(1.234 == imu.GetYaw().value());
+}
+
+TEST_CASE("OnboardIMUTest SetYawTrim", "[wpilibc]") {
+  OnboardIMU imu{OnboardIMU::FLAT};
+  sim::OnboardIMUSim sim{};
+  sim.SetYawTrim(wpi::units::radian_t{0.0});
+
+  sim::DoubleCallback callback;
+  auto cb = sim.RegisterYawTrimCallback(callback.GetCallback(), false);
+
+  imu.SetYawTrim(wpi::units::radian_t{0.05});
+  CHECK(callback.WasTriggered());
+  CHECK(0.05 == callback.GetLastValue());
+  CHECK(0.05 == sim.GetYawTrim().value());
+
+  int32_t status = 0;
+  HAL_SetIMUYawTrim(std::numeric_limits<double>::quiet_NaN(), &status);
+  CHECK(status == HAL_PARAMETER_OUT_OF_RANGE);
+  CHECK(0.05 == sim.GetYawTrim().value());
+
+  status = 0;
+  HAL_SetIMUYawTrim(std::numeric_limits<double>::infinity(), &status);
+  CHECK(status == HAL_PARAMETER_OUT_OF_RANGE);
+  CHECK(0.05 == sim.GetYawTrim().value());
 }

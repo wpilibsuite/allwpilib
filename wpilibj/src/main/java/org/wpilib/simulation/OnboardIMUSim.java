@@ -5,6 +5,7 @@
 package org.wpilib.simulation;
 
 import org.wpilib.hardware.hal.simulation.IMUDataJNI;
+import org.wpilib.hardware.hal.simulation.NotifyCallback;
 
 /** Class to control a simulated onboard IMU. */
 public final class OnboardIMUSim {
@@ -100,5 +101,36 @@ public final class OnboardIMUSim {
    */
   public static void setYaw(double angleRad) {
     IMUDataJNI.setYaw(angleRad);
+  }
+
+  /**
+   * Register a callback to be run whenever the yaw trim changes.
+   *
+   * @param callback the callback
+   * @param initialNotify whether to call the callback with the initial state
+   * @return the {@link CallbackStore} object associated with this callback.
+   */
+  public static CallbackStore registerYawTrimCallback(
+      NotifyCallback callback, boolean initialNotify) {
+    int uid = IMUDataJNI.registerYawTrimCallback(callback, initialNotify);
+    return new CallbackStore(uid, IMUDataJNI::cancelYawTrimCallback);
+  }
+
+  /**
+   * Get the yaw trim in radians per revolution.
+   *
+   * @return the yaw trim in radians per revolution
+   */
+  public static double getYawTrim() {
+    return IMUDataJNI.getYawTrim();
+  }
+
+  /**
+   * Define the yaw trim in radians per revolution.
+   *
+   * @param yawTrimRadPerRev the new yaw trim in radians per revolution
+   */
+  public static void setYawTrim(double yawTrimRadPerRev) {
+    IMUDataJNI.setYawTrim(yawTrimRadPerRev);
   }
 }

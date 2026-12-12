@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include <imgui.h>
+#include <implot.h>
 
 #include "AddressableLEDGui.hpp"
 #include "AlertSimGui.hpp"
@@ -106,6 +107,10 @@ int HALSIM_InitExtension(void) {
 
   gui::AddInit([] { ImGui::GetIO().ConfigDockingWithShift = true; });
 
+  HAL_RegisterExtension(
+      HALSIMGUI_EXT_GETIMGUIALLOCATORFUNCTIONS,
+      reinterpret_cast<void*>(static_cast<GetImguiAllocatorFunctionsFn>(
+          &ImGui::GetAllocatorFunctions)));
   HAL_RegisterExtension(HALSIMGUI_EXT_ADDGUIINIT,
                         reinterpret_cast<void*>((AddGuiInitFn)&AddGuiInit));
   HAL_RegisterExtension(
@@ -114,6 +119,8 @@ int HALSIM_InitExtension(void) {
   HAL_RegisterExtension(
       HALSIMGUI_EXT_ADDGUIEARLYEXECUTE,
       reinterpret_cast<void*>((AddGuiEarlyExecuteFn)&AddGuiEarlyExecute));
+  HAL_RegisterExtension(HALSIMGUI_EXT_ADDMAINMENU,
+                        reinterpret_cast<void*>((AddMainMenuFn)&AddMainMenu));
   HAL_RegisterExtension(HALSIMGUI_EXT_GUIEXIT,
                         reinterpret_cast<void*>((GuiExitFn)&GuiExit));
   HAL_RegisterExtension(
@@ -247,6 +254,9 @@ int HALSIM_InitExtension(void) {
   HAL_RegisterExtension(
       HALSIMGUI_EXT_GETIMGUICONTEXT,
       reinterpret_cast<void*>((GetImguiContextFn)&ImGui::GetCurrentContext));
+  HAL_RegisterExtension(
+      HALSIMGUI_EXT_GETIMPLOTCONTEXT,
+      reinterpret_cast<void*>((GetImPlotContextFn)&ImPlot::GetCurrentContext));
   HAL_RegisterExtensionListener(
       nullptr, [](void*, const char* name, void* data) {
         if (std::string_view{name} == "ds_socket") {
