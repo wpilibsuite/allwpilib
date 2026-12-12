@@ -24,6 +24,10 @@ RomiMotor::RomiMotor(int channel) {
   }
 }
 
+RomiMotor::~RomiMotor() {
+  UnregisterMotorSafety();
+}
+
 void RomiMotor::SetThrottle(double throttle) {
   if (m_simSpeed) {
     m_simSpeed.Set(m_inverted ? -throttle : throttle);

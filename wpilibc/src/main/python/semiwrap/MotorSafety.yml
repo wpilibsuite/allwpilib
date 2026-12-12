@@ -13,5 +13,7 @@ classes:
       IsSafetyEnabled:
       Check:
       CheckMotors:
+      UnregisterMotorSafety:
+        ignore: true
       StopMotor:
       GetDescription:

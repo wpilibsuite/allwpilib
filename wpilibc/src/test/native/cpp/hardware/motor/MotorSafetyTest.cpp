@@ -8,12 +8,19 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <functional>
+#include <future>
+#include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "wpi/drive/DifferentialDrive.hpp"
+#include "wpi/drive/MecanumDrive.hpp"
 #include "wpi/hal/cpp/MrcLibDs.hpp"
+#include "wpi/simulation/DriverStationSim.hpp"
 #include "wpi/util/mutex.hpp"
 
 namespace wpi::impl {
@@ -168,6 +175,59 @@ class RecordingDs : public wpi::hal::MrcLibDs {
 };
 
 }  // namespace
+
+TEST_CASE("MotorSafetyTest DriveDestructionWaitsForStopMotor", "[wpilibc]") {
+  using namespace std::chrono_literals;
+  using DS = wpi::sim::DriverStationSim;
+  wpi::impl::ResetMotorSafety();
+  DS::ResetData();
+  DS::SetDsAttached(true);
+  DS::SetEnabled(true);
+  DS::NotifyNewData();
+  DS::SetSendError(false);
+
+  // The drive owns the only copy of the first setter. Detect its destruction
+  // while the last setter is still executing on the safety thread.
+  std::promise<void> released;
+  auto firstReleased = released.get_future();
+  std::shared_ptr<void> token{nullptr, [&](void*) { released.set_value(); }};
+  auto first = [token = std::move(token)](double) {};
+  std::promise<void> stopping;
+  std::promise<void> destroying;
+  auto destroyStarted = destroying.get_future();
+  bool releasedDuringStop = false;
+  auto last = [&](double) {
+    stopping.set_value();
+    destroyStarted.wait();
+    releasedDuringStop =
+        firstReleased.wait_for(100ms) == std::future_status::ready;
+  };
+
+  std::unique_ptr<wpi::MotorSafety> drive;
+  SECTION("MecanumDrive") {
+    drive = std::make_unique<wpi::MecanumDrive>(
+        std::move(first), [](double) {}, [](double) {}, std::ref(last));
+  }
+  SECTION("DifferentialDrive") {
+    drive = std::make_unique<wpi::DifferentialDrive>(std::move(first),
+                                                     std::ref(last));
+  }
+  drive->SetExpiration(-1_s);
+  drive->Feed();
+  std::thread checker{wpi::MotorSafety::CheckMotors};
+  auto status = stopping.get_future().wait_for(2s);
+  drive->SetSafetyEnabled(false);
+  destroying.set_value();
+  drive.reset();
+  checker.join();
+
+  DS::SetSendError(true);
+  DS::ResetData();
+  DS::NotifyNewData();
+  REQUIRE(status == std::future_status::ready);
+  CHECK_FALSE(releasedDuringStop);
+  CHECK(firstReleased.wait_for(0s) == std::future_status::ready);
+}
 
 TEST_CASE("MotorSafetyTest ResetJoinsThread", "[wpilibc]") {
   // Make sure no motor safety thread is using the driver station while it's
