@@ -3,6 +3,13 @@ extra_includes:
 
 classes:
   wpi::MotorSafety:
+    doc: |
+      A watchdog that calls :meth:`_stop_motor` when an actuator times out.
+
+      Enable safety after initializing the motor callbacks and call
+      :meth:`feed` on every motor update. During explicit cleanup (for example,
+      in ``close()``), call :meth:`_unregister_motor_safety` before releasing any
+      resources used by the callbacks.
     methods:
       MotorSafety:
       Feed:
@@ -14,6 +21,11 @@ classes:
       Check:
       CheckMotors:
       UnregisterMotorSafety:
-        ignore: true
+        doc: |
+          Permanently remove this motor from periodic checks and wait for any
+          active check to finish. It is safe to call this more than once.
+
+          Do not call this from :meth:`_stop_motor` or :meth:`_get_description`
+          because the check already holds the registry lock.
       StopMotor:
       GetDescription:
