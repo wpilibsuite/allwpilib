@@ -61,7 +61,10 @@ class DataLogBackgroundWriterTest {
   @Test
   void queuedRestartsPreserveRecords(@TempDir Path root) throws IOException {
     int entry;
+    int finished;
     try (var log = new DataLogBackgroundWriter(root.toString(), "0.wpilog", 30.0)) {
+      finished = log.start("finished", "boolean");
+      log.finish(finished);
       entry = log.start("value", "int64");
       for (int i = 0; i < 3; i++) {
         if (i > 0) {
@@ -70,6 +73,7 @@ class DataLogBackgroundWriterTest {
         }
         log.appendInteger(entry, i, 1000);
         log.stop();
+        log.appendInteger(entry, -1, 2000);
       }
     }
     var values = new ArrayList<Long>();
@@ -77,11 +81,15 @@ class DataLogBackgroundWriterTest {
       var reader =
           new DataLogReader(ByteBuffer.wrap(Files.readAllBytes(root.resolve(i + ".wpilog"))));
       assertTrue(reader.isValid());
+      var starts = new ArrayList<Integer>();
       for (var record : reader) {
-        if (record.getEntry() == entry) {
+        if (record.isStart()) {
+          starts.add(record.getStartData().entry);
+        } else if (record.getEntry() == entry) {
           values.add(record.getInteger());
         }
       }
+      assertEquals(i == 0 ? List.of(finished, entry) : List.of(entry), starts);
     }
     assertEquals(List.of(0L, 1L, 2L), values);
   }

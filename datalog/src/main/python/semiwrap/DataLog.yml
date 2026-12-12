@@ -11,14 +11,6 @@ classes:
         ignore: true
       m_msglog:
         ignore: true
-      m_mutex:
-        ignore: true
-      m_stopped:
-        ignore: true
-      m_paused:
-        ignore: true
-      m_blocked:
-        ignore: true
     methods:
       DataLog:
         ignore: true
@@ -71,11 +63,7 @@ classes:
           int, std::span<const struct WPI_String>, int64_t:
             ignore: true
       StartFile:
-      StartNewFileLocked:
-        ignore: true
       FlushBufs:
-        ignore: true
-      FlushBufsLocked:
         ignore: true
       ReleaseBufs:
         ignore: true

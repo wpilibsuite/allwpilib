@@ -418,6 +418,61 @@ TEST_CASE("DataLogBackgroundWriterTest FlushWakesAfterBlockedDrain",
   REQUIRE(secondDrainWasPrompt);
 }
 
+TEST_CASE("DataLogBackgroundWriterTest RotateWithPendingEntryChanges",
+          "[datalog][background-writer]") {
+  TransferDirectories dirs;
+  auto path = dirs.source / "test.wpilog";
+  int entry;
+  {
+    MessageLog messages;
+    wpi::log::DataLogBackgroundWriter writer{
+        messages.logger, dirs.source.string(), "test.wpilog", 30.0};
+    entry = writer.Start("value", "int64", "original");
+    writer.Flush();
+    REQUIRE(WaitFor([&] {
+      std::error_code ec;
+      return fs::file_size(path, ec) > 12 && !ec;
+    }));
+    fs::rename(path, dirs.source / "old.wpilog");
+    writer.AppendInteger(entry, 42, 0);
+    writer.SetMetadata(entry, "changed");
+    writer.Finish(entry);
+    REQUIRE(writer.Start("value", "string") == entry);
+    writer.AppendString(entry, "done", 0);
+
+    // Wake the worker without flushing until it detects the missing file.
+    REQUIRE(WaitFor([&] {
+      writer.SetFilename("test.wpilog");
+      return fs::exists(path);
+    }));
+  }
+
+  auto buffer = wpi::util::MemoryBuffer::GetFile(path.string());
+  REQUIRE(buffer);
+  wpi::log::DataLogReader reader{std::move(*buffer)};
+  REQUIRE(reader.IsValid());
+  std::vector<std::string_view> events;
+  for (const auto& record : reader) {
+    wpi::log::StartRecordData start;
+    wpi::log::MetadataRecordData change;
+    if (record.GetStartData(&start)) {
+      CHECK(start.entry == entry);
+      events.push_back(start.type);
+      events.push_back(start.metadata);
+    } else if (record.GetSetMetadataData(&change)) {
+      events.push_back(change.metadata);
+    } else if (record.IsFinish()) {
+      events.push_back("finish");
+    } else {
+      REQUIRE(record.GetEntry() == entry);
+      events.push_back("value");
+    }
+  }
+  CHECK(events == std::vector<std::string_view>{"int64", "original", "value",
+                                                "changed", "finish", "string",
+                                                "", "value"});
+}
+
 TEST_CASE("DataLogBackgroundWriterTest ImmediateStopAndResume",
           "[datalog][background-writer]") {
   TransferDirectories dirs;
@@ -442,6 +497,7 @@ TEST_CASE("DataLogBackgroundWriterTest ImmediateStopAndResume",
     int entry = writer->Start("values", "int64", "first");
     writer->AppendInteger(entry, 42, 0);
     writer->Stop();
+    writer->AppendInteger(entry, -1, 0);  // ignored while stopped
     writer->SetFilename("second.wpilog");
     writer->SetMetadata(entry, "second");
     writer->Resume();
@@ -545,6 +601,8 @@ TEST_CASE("DataLogBackgroundWriterTest CallbackCanStopAndResume",
           }
         },
         30.0};
+    // A finished entry must not be replayed in the next stream.
+    writer.Finish(writer.Start("changing", "boolean"));
     target = &writer;
     writer.Stop();
     REQUIRE(complete.wait_for(std::chrono::seconds{2}) ==

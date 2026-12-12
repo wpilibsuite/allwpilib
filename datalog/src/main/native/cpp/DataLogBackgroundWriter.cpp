@@ -106,8 +106,9 @@ DataLogBackgroundWriter::DataLogBackgroundWriter(wpi::util::Logger& msglog,
     : DataLog{msglog, extraHeader},
       m_period{period < 0.0 ? 0.0 : period},
       m_dir{dir.empty() ? "." : dir} {
+  m_beforeChanges.emplace();  // Only file writers can rotate with pending data.
   StartFile();
-  m_requests.push({FileRequest::OPEN, std::string{filename}});
+  m_requests.push({Request::OPEN, std::string{filename}});
   m_thread = std::thread{[this, dir = m_dir] {
     WriterThreadState file{dir};
     WriterThreadMain(&file, {});
@@ -134,7 +135,7 @@ DataLogBackgroundWriter::~DataLogBackgroundWriter() {
   {
     std::scoped_lock lock{m_mutex};
     m_shutdown = true;
-    m_doFlush = true;
+    m_pending.flush = true;
   }
   m_cond.notify_one();
   m_thread.join();
@@ -143,7 +144,7 @@ DataLogBackgroundWriter::~DataLogBackgroundWriter() {
 void DataLogBackgroundWriter::SetFilename(std::string_view filename) {
   {
     std::scoped_lock lock{m_mutex};
-    m_newFilename = filename;
+    m_pending.filename = filename;
   }
   m_cond.notify_one();
 }
@@ -154,9 +155,9 @@ void DataLogBackgroundWriter::SetDir(std::string_view dir, uint64_t maxSize) {
     if (m_dir.empty() || m_stopped) {
       return;
     }
-    m_newDir = dir.empty() ? "." : dir;
-    m_maxTransferSize = maxSize;
-    m_doFlush = true;
+    m_pending.dir = dir.empty() ? "." : dir;
+    m_pending.maxTransferSize = maxSize;
+    m_pending.flush = true;
   }
   m_cond.notify_one();
 }
@@ -169,13 +170,9 @@ std::string DataLogBackgroundWriter::GetDir() const {
 void DataLogBackgroundWriter::Flush() {
   {
     std::scoped_lock lock{m_mutex};
-    m_doFlush = true;
+    m_pending.flush = true;
   }
   m_cond.notify_one();
-}
-
-void DataLogBackgroundWriter::Pause() {
-  DataLog::Pause();
 }
 
 void DataLogBackgroundWriter::Resume() {
@@ -186,19 +183,25 @@ void DataLogBackgroundWriter::Resume() {
   }
   m_stopped = false;
   m_blocked = false;
-  m_requests.push({FileRequest::OPEN, std::exchange(m_newFilename, {})});
+  // If the previous drain already finished, start the stream before any
+  // new appends. Otherwise the worker will do it at the drain boundary.
+  if (!m_active) {
+    StartNewFileLocked();
+  }
+  m_requests.push({Request::OPEN, std::exchange(m_pending.filename, {})});
   m_cond.notify_one();
 }
 
 void DataLogBackgroundWriter::Stop() {
   std::scoped_lock lock{m_mutex};
-  if (!m_stopped) {
-    m_requests.push({FileRequest::CLOSE});
-    m_stopped = true;
-    m_cond.notify_one();
+  if (m_stopped) {
+    return;
   }
-  m_newFilename.clear();
-  m_newDir.clear();
+  m_paused = true;
+  m_stopped = true;
+  m_requests.push({Request::CLOSE});
+  m_pending = {};
+  m_cond.notify_one();
 }
 
 static bool WriteToFile(fs::file_t f, std::span<const uint8_t> data,
@@ -250,26 +253,26 @@ static std::string MakeRandomFilename() {
   return filename;
 }
 
-bool DataLogBackgroundWriter::TransferLogFile(WriterThreadState& state,
-                                              std::string_view dir,
+void DataLogBackgroundWriter::TransferLogFile(WriterThreadState& state,
+                                              std::string dir,
                                               uint64_t maxSize) {
   if (state.f == WPI_INVALID_FILE || state.dirPath == dir) {
-    return false;
+    return;
   }
   std::error_code ec;
   auto size = fs::file_size(state.path, ec);
   if (ec || size > maxSize) {
-    return false;
+    return;
   }
   auto space = fs::space(dir, ec);
   if (ec || space.available < MIN_FREE_SPACE ||
       size > space.available - MIN_FREE_SPACE) {
-    return false;
+    return;
   }
 
   fs::ifstream source{state.path, std::ios::binary};
   if (!source) {
-    return false;
+    return;
   }
   auto newPath = fs::path{dir} / state.filename;
   // Keep the original open until the entire copy is safely on the destination.
@@ -277,7 +280,7 @@ bool DataLogBackgroundWriter::TransferLogFile(WriterThreadState& state,
   if (ec) {
     WPI_ERROR(m_msglog, "Could not transfer log to '{}': {}", newPath.string(),
               ec.message());
-    return false;
+    return;
   }
   bool success = true;
   std::array<uint8_t, 64 * 1024> buffer;
@@ -305,7 +308,7 @@ bool DataLogBackgroundWriter::TransferLogFile(WriterThreadState& state,
     WPI_ERROR(m_msglog, "Could not transfer log to '{}'", newPath.string());
     fs::CloseFile(dest);
     fs::remove(newPath, ec);
-    return false;
+    return;
   }
 
   state.Close();
@@ -317,13 +320,18 @@ bool DataLogBackgroundWriter::TransferLogFile(WriterThreadState& state,
   state.dirPath = dir;
   state.path = std::move(newPath);
   state.freeSpace = space.available - size;
+  state.freeSpaceCount = 0;
+  state.blocked = false;
   WPI_INFO(m_msglog, "Transferred log to '{}'", state.path.string());
-  return true;
+
+  std::scoped_lock lock{m_mutex};
+  m_dir = std::move(dir);
+  m_blocked = false;
 }
 
 void DataLogBackgroundWriter::BufferHalfFull() {
   // DataLog already holds m_mutex when it asks for a drain.
-  m_doFlush = true;
+  m_pending.flush = true;
   m_cond.notify_one();
 }
 
@@ -453,94 +461,92 @@ void DataLogBackgroundWriter::WriteBuffers(WriterThreadState& state,
   }
 }
 
+DataLogBackgroundWriter::Request DataLogBackgroundWriter::WaitForRequest() {
+  std::unique_lock lock{m_mutex};
+  auto hasUpdate = [this] {
+    return !m_stopped && (m_pending.flush || !m_pending.filename.empty());
+  };
+  auto ready = [&] { return !m_requests.empty() || hasUpdate() || m_shutdown; };
+  if (m_stopped) {
+    m_cond.wait(lock, ready);
+  } else if (!m_cond.wait_for(lock, std::chrono::duration<double>{m_period},
+                              ready)) {
+    m_pending.flush = true;
+  }
+
+  // Process every queued transition before applying updates to the last file.
+  if (!m_requests.empty()) {
+    auto request = std::move(m_requests.front());
+    m_requests.pop();
+    return request;
+  }
+  if (hasUpdate()) {
+    return std::exchange(m_pending, {});
+  }
+  return {Request::SHUTDOWN};
+}
+
+void DataLogBackgroundWriter::UpdateLogFile(WriterThreadState& state,
+                                            std::string_view filename) {
+  std::error_code ec;
+  bool deleted = false;
+  if (++state.checkExistCount >= 10) {
+    state.checkExistCount = 0;
+    deleted = !fs::exists(state.path, ec) && !ec;
+  }
+  if (deleted || state.written > 1800000000ull) {
+    {
+      std::scoped_lock lock{m_mutex};
+      if (!m_requests.empty()) {
+        return;  // A stop is already pending.
+      }
+      // Before the first write the original header is still buffered.
+      if (state.written != 0) {
+        StartNewFileLocked();
+      }
+    }
+    state.Close();
+    state.IncrementFilename();
+    WPI_INFO(m_msglog, "{}, starting new file '{}'",
+             deleted ? "Log file deleted" : "Log file reached 1.8 GB",
+             state.filename);
+    StartLogFile(state);
+  }
+
+  if (filename.empty() || filename == state.filename ||
+      state.f == WPI_INVALID_FILE) {
+    return;
+  }
+  fs::rename(state.path, state.dirPath / filename, ec);
+  if (ec) {
+    WPI_ERROR(m_msglog, "Could not rename log file from '{}' to '{}': {}",
+              state.filename, filename, ec.message());
+  } else {
+    WPI_INFO(m_msglog, "Renamed log file from '{}' to '{}'", state.filename,
+             filename);
+    state.SetFilename(filename);
+  }
+}
+
 void DataLogBackgroundWriter::WriterThreadMain(
     WriterThreadState* file,
     const std::function<void(std::span<const uint8_t>)>& write) {
   std::vector<Buffer> buffers;
-  std::unique_lock lock{m_mutex};
-  auto ready = [&] {
-    return m_shutdown || !m_requests.empty() || m_doFlush ||
-           (!m_stopped && !m_newFilename.empty());
-  };
-  for (;;) {
-    bool timedOut = false;
-    if (m_stopped) {
-      m_cond.wait(lock, ready);
-    } else {
-      timedOut = !m_cond.wait_for(lock, std::chrono::duration<double>{m_period},
-                                  ready);
+  auto drain = [&](bool closing) {
+    // Leave pending buffers intact if this file never opened.
+    if (file && file->f == WPI_INVALID_FILE) {
+      return;
     }
-
-    bool closing = false;
-    if (!m_requests.empty()) {
-      auto request = std::move(m_requests.front());
-      m_requests.pop();
-      if (request.action == FileRequest::OPEN) {
-        if (file) {
-          file->SetFilename(request.filename);
-          lock.unlock();
-          StartLogFile(*file);
-          lock.lock();
-        }
-        continue;
-      }
-      closing = true;
-    }
-
-    bool flush = closing || std::exchange(m_doFlush, false) || timedOut;
-    if (!closing && (m_stopped || (!flush && m_newFilename.empty()))) {
-      if (m_shutdown) {
-        break;
-      }
-      continue;
-    }
-    auto filename = closing ? std::string{} : std::exchange(m_newFilename, {});
-    auto dir = closing ? std::string{} : std::exchange(m_newDir, {});
-    auto maxTransferSize = m_maxTransferSize;
-    lock.unlock();
-
-    if (file && !closing) {
-      bool deleted = false;
-      if (++file->checkExistCount >= 10) {
-        file->checkExistCount = 0;
-        std::error_code ec;
-        deleted = !fs::exists(file->path, ec) && !ec;
-      }
-      if (deleted || file->written > 1800000000ull) {
-        lock.lock();
-        if (!m_requests.empty()) {
-          continue;
-        }
-        StartNewFileLocked();
-        lock.unlock();
-        file->Close();
-        file->IncrementFilename();
-        WPI_INFO(m_msglog, "{}, starting new file '{}'",
-                 deleted ? "Log file deleted" : "Log file reached 1.8 GB",
-                 file->filename);
-        StartLogFile(*file);
-      }
-      if (!filename.empty() && filename != file->filename &&
-          file->f != WPI_INVALID_FILE) {
-        std::error_code ec;
-        fs::rename(file->path, file->dirPath / filename, ec);
-        if (ec) {
-          WPI_ERROR(m_msglog, "Could not rename log file from '{}' to '{}': {}",
-                    file->filename, filename, ec.message());
-        } else {
-          WPI_INFO(m_msglog, "Renamed log file from '{}' to '{}'",
-                   file->filename, filename);
-          file->SetFilename(filename);
-        }
-      }
-    }
-    if (flush && (!file || file->f != WPI_INVALID_FILE)) {
-      std::scoped_lock guard{m_mutex};
+    {
+      std::scoped_lock lock{m_mutex};
       FlushBufsLocked(&buffers);
       if (closing) {
-        // Snapshot entry definitions at the same boundary as the data. Appends
-        // during close or reopen then follow the header for the next stream.
-        StartNewFileLocked();
+        // Snapshot definitions at the same boundary as the data. If there's
+        // no queued restart, Resume() will prepare the next header instead.
+        m_active = false;
+        if (!m_requests.empty()) {
+          StartNewFileLocked();
+        }
       }
     }
 
@@ -554,22 +560,41 @@ void DataLogBackgroundWriter::WriterThreadMain(
       }
     }
     ReleaseBufs(&buffers);
+  };
 
-    if (file && closing) {
-      file->Close();
-    } else if (file && !dir.empty() &&
-               TransferLogFile(*file, dir, maxTransferSize)) {
-      std::scoped_lock guard{m_mutex};
-      m_dir = std::move(dir);
-      file->blocked = false;
-      file->freeSpaceCount = 0;
-      m_blocked = false;
+  for (;;) {
+    auto request = WaitForRequest();
+    switch (request.action) {
+      case Request::OPEN:
+        if (file) {
+          file->SetFilename(request.filename);
+          StartLogFile(*file);
+        }
+        break;
+      case Request::CLOSE:
+        drain(true);
+        if (file) {
+          file->Close();
+        }
+        break;
+      case Request::UPDATE:
+        if (file) {
+          UpdateLogFile(*file, request.filename);
+        }
+        if (request.flush) {
+          drain(false);
+        }
+        if (file && !request.dir.empty()) {
+          TransferLogFile(*file, std::move(request.dir),
+                          request.maxTransferSize);
+        }
+        break;
+      case Request::SHUTDOWN:
+        if (write) {
+          write({});  // indicate EOF
+        }
+        return;
     }
-    lock.lock();
-  }
-  lock.unlock();
-  if (write) {
-    write({});  // indicate EOF
   }
 }
 

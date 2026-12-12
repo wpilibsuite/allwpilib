@@ -13,6 +13,5 @@ classes:
       SetDir:
       GetDir:
       Flush:
-      Pause:
       Resume:
       Stop:

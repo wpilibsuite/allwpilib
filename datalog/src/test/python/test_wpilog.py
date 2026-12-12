@@ -77,6 +77,8 @@ def test_background_overflow_reported_once_until_drain(tmp_path: Path, capfd):
 def test_background_queued_restarts_preserve_records(tmp_path: Path):
     log = wpilog.DataLogBackgroundWriter(str(tmp_path), "0.wpilog", 30.0)
     try:
+        finished = log.start("finished", "boolean")
+        log.finish(finished)
         entry = log.start("value", "int64")
         for i in range(3):
             if i:
@@ -84,6 +86,7 @@ def test_background_queued_restarts_preserve_records(tmp_path: Path):
                 log.resume()
             log.append_integer(entry, i, 1000)
             log.stop()
+            log.append_integer(entry, -1, 2000)
     finally:
         del log
 
@@ -91,9 +94,13 @@ def test_background_queued_restarts_preserve_records(tmp_path: Path):
     for i in range(3):
         reader = wpilog.DataLogReader(str(tmp_path / f"{i}.wpilog"))
         assert reader.is_valid()
-        values.extend(
-            record.get_integer() for record in reader if record.get_entry() == entry
-        )
+        starts = []
+        for record in reader:
+            if record.is_start():
+                starts.append(record.get_start_data().entry)
+            elif record.get_entry() == entry:
+                values.append(record.get_integer())
+        assert starts == ([finished, entry] if i == 0 else [entry])
     assert values == [0, 1, 2]
 
 

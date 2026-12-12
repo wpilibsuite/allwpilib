@@ -143,42 +143,39 @@ class DataLogBackgroundWriter final : public DataLog {
   void Flush() final;
 
   /**
-   * Pauses appending of data records to the log.  While paused, no data records
-   * are saved (e.g. AppendX is a no-op).  Has no effect on entry starts /
-   * finishes / metadata changes.
-   */
-  void Pause() final;
-
-  /**
-   * Resumes appending of data records to the log.  If called after Stop(),
-   * opens a new file (with random name if SetFilename was not called after
-   * Stop()) and appends Start records and schema data values for all previously
-   * started entries and schemas. Returns without waiting for I/O. The worker
-   * drains and closes each file before opening the next one. Records appended
-   * around a restart can appear in either file.
+   * Resumes appending data records. After Stop(), requests a new file with
+   * the name set since Stop() or a random name. Each file starts with the
+   * open entries and their schemas. The worker drains and closes the previous
+   * file before opening the next one, so records appended after Resume() may
+   * still reach the previous file. Returns without waiting for I/O.
    */
   void Resume() final;
 
   /**
-   * Requests that the background thread drain queued records and close the
-   * file. Returns without waiting for file initialization or I/O. Destruction
-   * joins the worker and waits for pending writes to finish.
+   * Stops accepting data records until Resume() and requests a final drain
+   * and close. Returns without waiting for I/O. Destruction joins the worker
+   * and waits for pending writes to finish.
    */
   void Stop() final;
 
  private:
-  struct FileRequest {
-    enum Action { OPEN, CLOSE };
-    Action action;
+  struct Request {
+    enum Action { OPEN, CLOSE, UPDATE, SHUTDOWN };
+    Action action = UPDATE;
     std::string filename = {};  // An empty name on open selects a random one.
+    std::string dir = {};
+    uint64_t maxTransferSize = 0;
+    bool flush = false;
   };
 
   struct WriterThreadState;
   void BufferHalfFull() final;
   bool BufferFull() final;
 
+  Request WaitForRequest();
   void StartLogFile(WriterThreadState& state);
-  bool TransferLogFile(WriterThreadState& state, std::string_view dir,
+  void UpdateLogFile(WriterThreadState& state, std::string_view filename);
+  void TransferLogFile(WriterThreadState& state, std::string dir,
                        uint64_t maxSize);
   void WriterThreadMain(
       WriterThreadState* file,
@@ -186,14 +183,15 @@ class DataLogBackgroundWriter final : public DataLog {
   void WriteBuffers(WriterThreadState& file, std::span<const Buffer> buffers);
 
   wpi::util::condition_variable m_cond;
-  std::queue<FileRequest> m_requests;
-  bool m_doFlush{false};
-  bool m_shutdown{false};
   double m_period;
+
+  // Guarded by DataLog::m_mutex. Preserve every open and close in order.
+  // Renames, transfers, and flushes coalesce for the last requested file.
+  std::queue<Request> m_requests;
+  Request m_pending;
+  bool m_stopped = false;  // Stop requested, worker may still be draining.
+  bool m_shutdown = false;
   std::string m_dir;
-  std::string m_newDir;
-  uint64_t m_maxTransferSize = 0;
-  std::string m_newFilename;
   std::thread m_thread;
 };
 
