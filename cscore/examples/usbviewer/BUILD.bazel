@@ -8,6 +8,7 @@ cc_binary(
     ],
     deps = [
         "//cscore",
+        "//shared/bazel/thirdparty/libsdlgpu",
         "//wpigui",
         "@bzlmodrio-opencv//libraries/cpp/opencv",
     ],

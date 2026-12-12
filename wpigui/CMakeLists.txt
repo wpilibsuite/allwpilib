@@ -2,9 +2,9 @@ project(wpigui)
 
 include(CompileWarnings)
 
-file(GLOB wpigui_src src/main/native/cpp/*.cpp)
+file(GLOB wpigui_src CONFIGURE_DEPENDS src/main/native/cpp/*.cpp)
 if(APPLE)
-    file(GLOB wpigui_macos_src src/main/native/macOS/*.mm)
+    file(GLOB wpigui_macos_src CONFIGURE_DEPENDS src/main/native/macOS/*.mm)
     list(APPEND wpigui_src ${wpigui_macos_src})
     set_source_files_properties(${wpigui_macos_src} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 endif()

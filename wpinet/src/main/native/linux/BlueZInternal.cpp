@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "../cpp/BluetoothAddress.hpp"
 #include "DBusRuntime.hpp"
 #include "wpi/util/StringExtras.hpp"
 
@@ -55,36 +56,6 @@ namespace {
 #define dbus_message_new_method_return DBus().dbus_message_new_method_return
 #define dbus_pending_call_get_completed DBus().dbus_pending_call_get_completed
 #define dbus_pending_call_steal_reply DBus().dbus_pending_call_steal_reply
-
-int HexDigit(char ch) {
-  if (ch >= '0' && ch <= '9') {
-    return ch - '0';
-  }
-  if (ch >= 'a' && ch <= 'f') {
-    return ch - 'a' + 10;
-  }
-  if (ch >= 'A' && ch <= 'F') {
-    return ch - 'A' + 10;
-  }
-  return -1;
-}
-
-bool IsBluetoothAddress(std::string_view address) {
-  if (address.size() != 17) {
-    return false;
-  }
-
-  for (int i = 0; i < 6; ++i) {
-    size_t pos = static_cast<size_t>(i) * 3;
-    if (i < 5 && address[pos + 2] != ':') {
-      return false;
-    }
-    if (HexDigit(address[pos]) < 0 || HexDigit(address[pos + 1]) < 0) {
-      return false;
-    }
-  }
-  return true;
-}
 
 void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
   std::stable_sort(devices->begin(), devices->end(),
@@ -178,6 +149,8 @@ class BlueZClient {
 
   bool SetLEDiscoveryFilter(const std::string& adapterPath, std::string* error,
                             std::string* errorName) {
+    // SetDiscoveryFilter takes a dictionary of string keys and variant values.
+    // Its single entry here is "Transport" with the string value "le".
     return CallMethod(
                adapterPath.c_str(), BLUEZ_ADAPTER_INTERFACE,
                "SetDiscoveryFilter", DBUS_TIMEOUT_USE_DEFAULT,
@@ -229,8 +202,26 @@ class BlueZClient {
                DBUS_TIMEOUT_USE_DEFAULT, &error, &errorName);
   }
 
+  bool RemoveDevice(const std::string& path, std::string* error) {
+    auto adapter = path.substr(0, path.rfind('/'));
+    return CallMethod(
+               adapter.c_str(), BLUEZ_ADAPTER_INTERFACE, "RemoveDevice",
+               DBUS_TIMEOUT_USE_DEFAULT,
+               [&](DBusMessage* message) {
+                 DBusMessageIter iter;
+                 dbus_message_iter_init_append(message, &iter);
+                 const char* object = path.c_str();
+                 return dbus_message_iter_append_basic(
+                     &iter, DBUS_TYPE_OBJECT_PATH, &object);
+               },
+               error)
+               .Get() != nullptr;
+  }
+
   bool PairDevice(const std::string& devicePath, std::string* error,
-                  std::string* errorName) {
+                  std::string* errorName,
+                  const std::function<bool()>& canceled) {
+    m_pairingDevicePath = devicePath;
     if (!RegisterPairingAgent(error)) {
       return false;
     }
@@ -253,11 +244,18 @@ class BlueZClient {
     DBusPendingCallPtr pending{pendingCall};
     dbus_connection_flush(m_connection);
 
+    // BlueZ can call our pairing agent on this same connection before it
+    // replies to Pair. Dispatch those calls while waiting for the reply.
     auto deadline = std::chrono::steady_clock::now() + BLUEZ_PAIR_TIMEOUT;
     while (!dbus_pending_call_get_completed(pending.Get())) {
       auto now = std::chrono::steady_clock::now();
-      if (now >= deadline) {
-        *error = "Bluetooth pairing timed out";
+      if ((canceled && canceled()) || now >= deadline) {
+        std::string cancelError;
+        CallNoArgs(devicePath.c_str(), BLUEZ_DEVICE_INTERFACE, "CancelPairing",
+                   static_cast<int>(BLUEZ_DISCONNECT_TIMEOUT.count()),
+                   &cancelError, nullptr);
+        *error = now >= deadline ? "Bluetooth pairing timed out"
+                                 : "Bluetooth pairing canceled";
         return false;
       }
 
@@ -371,18 +369,7 @@ class BlueZClient {
     }
     m_agentRegistered = true;
 
-    std::string defaultAgentError;
-    CallMethod(
-        BLUEZ_MANAGER_PATH, BLUEZ_AGENT_MANAGER_INTERFACE,
-        "RequestDefaultAgent", DBUS_TIMEOUT_USE_DEFAULT,
-        [&](DBusMessage* message) {
-          DBusMessageIter iter;
-          dbus_message_iter_init_append(message, &iter);
-          const char* path = BLUEZ_AGENT_PATH;
-          return dbus_message_iter_append_basic(&iter, DBUS_TYPE_OBJECT_PATH,
-                                                &path);
-        },
-        &defaultAgentError);
+    // RegisterAgent already scopes this agent to our own Pair() calls.
     return true;
   }
 
@@ -400,54 +387,10 @@ class BlueZClient {
 
   DBusHandlerResult HandleAgentMessage(DBusConnection* connection,
                                        DBusMessage* message) {
-    const char* interface = dbus_message_get_interface(message);
-    const char* member = dbus_message_get_member(message);
-    if (member == nullptr) {
-      return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
-    }
-
     DBusMessagePtr reply;
-    if (interface != nullptr &&
-        std::strcmp(interface, DBUS_INTROSPECTABLE_INTERFACE) == 0 &&
-        std::strcmp(member, "Introspect") == 0) {
-      reply = DBusMessagePtr{dbus_message_new_method_return(message)};
-      if (!reply) {
-        return DBUS_HANDLER_RESULT_NEED_MEMORY;
-      }
-      DBusMessageIter iter;
-      dbus_message_iter_init_append(reply.Get(), &iter);
-      const char* xml =
-          "<node><interface name=\"org.bluez.Agent1\">"
-          "<method name=\"Release\"/>"
-          "<method name=\"RequestConfirmation\"/>"
-          "<method name=\"RequestAuthorization\"/>"
-          "<method name=\"AuthorizeService\"/>"
-          "<method name=\"Cancel\"/>"
-          "</interface></node>";
-      if (!dbus_message_iter_append_basic(&iter, DBUS_TYPE_STRING, &xml)) {
-        return DBUS_HANDLER_RESULT_NEED_MEMORY;
-      }
-    } else if (interface == nullptr ||
-               std::strcmp(interface, BLUEZ_AGENT_INTERFACE) != 0) {
-      return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
-    } else if (std::strcmp(member, "RequestPinCode") == 0 ||
-               std::strcmp(member, "RequestPasskey") == 0) {
-      reply = DBusMessagePtr{dbus_message_new_error(
-          message, "org.bluez.Error.Rejected", "Pairing requires user input")};
-    } else if (std::strcmp(member, "Release") == 0 ||
-               std::strcmp(member, "DisplayPinCode") == 0 ||
-               std::strcmp(member, "DisplayPasskey") == 0 ||
-               std::strcmp(member, "RequestConfirmation") == 0 ||
-               std::strcmp(member, "RequestAuthorization") == 0 ||
-               std::strcmp(member, "AuthorizeService") == 0 ||
-               std::strcmp(member, "Cancel") == 0) {
-      reply = DBusMessagePtr{dbus_message_new_method_return(message)};
-    } else {
-      return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
-    }
-
-    if (!reply) {
-      return DBUS_HANDLER_RESULT_NEED_MEMORY;
+    auto result = CreateBlueZPairingReply(message, m_pairingDevicePath, &reply);
+    if (result != DBUS_HANDLER_RESULT_HANDLED) {
+      return result;
     }
     if (!dbus_connection_send(connection, reply.Get(), nullptr)) {
       return DBUS_HANDLER_RESULT_NEED_MEMORY;
@@ -611,13 +554,16 @@ class BlueZClient {
       deviceInfo.device.name = std::move(alias);
     }
     deviceInfo.device.pairable = !deviceInfo.device.paired;
-    if (IsBluetoothAddress(deviceInfo.device.target)) {
+    if (detail::ParseBluetoothAddress(deviceInfo.device.target)) {
       objects->devices.emplace_back(std::move(deviceInfo));
     }
   }
 
   bool ParseManagedObjects(DBusMessage* message, BlueZObjects* objects,
                            std::string* error) {
+    // GetManagedObjects returns three nested dictionaries (a{oa{sa{sv}}}).
+    // Each object path maps to interfaces, and each interface maps property
+    // names to variant values. We only collect Adapter1 and Device1 entries.
     objects->adapters.clear();
     objects->devices.clear();
 
@@ -697,8 +643,7 @@ class BlueZClient {
         dbus_message_iter_get_arg_type(&iter) == DBUS_TYPE_STRING) {
       std::string detail = GetString(&iter);
       if (!detail.empty()) {
-        error.append(": ");
-        error.append(detail);
+        return std::format("{}: {}", error, detail);
       }
     }
     return error;
@@ -707,6 +652,7 @@ class BlueZClient {
   DBusConnection* m_connection = nullptr;
   bool m_agentObjectRegistered = false;
   bool m_agentRegistered = false;
+  std::string m_pairingDevicePath;
 };
 
 const BlueZAdapterInfo* SelectBluetoothAdapter(
@@ -732,6 +678,73 @@ const BlueZDeviceInfo* FindBluetoothDevice(
 }
 
 }  // namespace
+
+DBusHandlerResult CreateBlueZPairingReply(DBusMessage* message,
+                                          std::string_view devicePath,
+                                          DBusMessagePtr* reply) {
+  const char* interface = dbus_message_get_interface(message);
+  const char* member = dbus_message_get_member(message);
+  if (member == nullptr) {
+    return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+  }
+
+  if (interface != nullptr &&
+      std::strcmp(interface, DBUS_INTROSPECTABLE_INTERFACE) == 0 &&
+      std::strcmp(member, "Introspect") == 0) {
+    *reply = DBusMessagePtr{dbus_message_new_method_return(message)};
+    if (!*reply) {
+      return DBUS_HANDLER_RESULT_NEED_MEMORY;
+    }
+    DBusMessageIter iter;
+    dbus_message_iter_init_append(reply->Get(), &iter);
+    const char* xml =
+        "<node><interface name=\"org.bluez.Agent1\">"
+        "<method name=\"Release\"/>"
+        "<method name=\"RequestConfirmation\"/>"
+        "<method name=\"RequestAuthorization\"/>"
+        "<method name=\"AuthorizeService\"/>"
+        "<method name=\"Cancel\"/>"
+        "</interface></node>";
+    if (!dbus_message_iter_append_basic(&iter, DBUS_TYPE_STRING, &xml)) {
+      return DBUS_HANDLER_RESULT_NEED_MEMORY;
+    }
+  } else if (interface == nullptr ||
+             std::strcmp(interface, BLUEZ_AGENT_INTERFACE) != 0) {
+    return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+  } else if (std::strcmp(member, "RequestPinCode") == 0 ||
+             std::strcmp(member, "RequestPasskey") == 0) {
+    *reply = DBusMessagePtr{dbus_message_new_error(
+        message, "org.bluez.Error.Rejected", "Pairing requires user input")};
+  } else if (std::strcmp(member, "Release") == 0 ||
+             std::strcmp(member, "Cancel") == 0) {
+    *reply = DBusMessagePtr{dbus_message_new_method_return(message)};
+  } else if (std::strcmp(member, "DisplayPinCode") == 0 ||
+             std::strcmp(member, "DisplayPasskey") == 0 ||
+             std::strcmp(member, "RequestConfirmation") == 0 ||
+             std::strcmp(member, "RequestAuthorization") == 0 ||
+             std::strcmp(member, "AuthorizeService") == 0) {
+    DBusMessageIter iter;
+    const char* requestedDevice = nullptr;
+    if (dbus_message_iter_init(message, &iter) &&
+        dbus_message_iter_get_arg_type(&iter) == DBUS_TYPE_OBJECT_PATH) {
+      dbus_message_iter_get_basic(&iter, &requestedDevice);
+    }
+    if (requestedDevice != nullptr && !devicePath.empty() &&
+        devicePath == requestedDevice) {
+      *reply = DBusMessagePtr{dbus_message_new_method_return(message)};
+    } else {
+      *reply = DBusMessagePtr{dbus_message_new_error(
+          message, "org.bluez.Error.Rejected", "Unexpected pairing device")};
+    }
+  } else {
+    return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+  }
+
+  if (!*reply) {
+    return DBUS_HANDLER_RESULT_NEED_MEMORY;
+  }
+  return DBUS_HANDLER_RESULT_HANDLED;
+}
 
 BluetoothLEDeviceScanResult ScanBlueZDevices(
     std::chrono::milliseconds timeout) {
@@ -794,11 +807,14 @@ BluetoothLEDeviceScanResult ScanBlueZDevices(
   return result;
 }
 
-BluetoothLEPairingResult PairBlueZDevice(std::string_view target) {
+BluetoothLEPairingResult PairBlueZDevice(
+    std::string_view target, bool markTrusted,
+    const std::function<bool()>& canceled,
+    const std::function<void()>& pairingStarted) {
   BluetoothLEPairingResult result;
   result.supported = true;
 
-  if (!IsBluetoothAddress(target)) {
+  if (!detail::ParseBluetoothAddress(target)) {
     result.error = "Linux pairing requires a Bluetooth address";
     return result;
   }
@@ -814,23 +830,41 @@ BluetoothLEPairingResult PairBlueZDevice(std::string_view target) {
   }
 
   const BlueZDeviceInfo* device = FindBluetoothDevice(objects.devices, target);
+  if (!device && !(canceled && canceled())) {
+    // A headless caller can supply an address before BlueZ has discovered it.
+    auto scan = ScanBlueZDevices(std::chrono::seconds{2});
+    if (!scan.error.empty()) {
+      result.error = std::move(scan.error);
+      return result;
+    }
+    if (!bluez.GetManagedObjects(&objects, &result.error)) {
+      return result;
+    }
+    device = FindBluetoothDevice(objects.devices, target);
+  }
+  if (canceled && canceled()) {
+    result.error = "Bluetooth pairing canceled";
+    return result;
+  }
   if (device == nullptr) {
-    result.error =
-        "Bluetooth device was not found; scan for the device before pairing";
+    result.error = "Bluetooth device was not found during discovery";
     return result;
   }
 
   if (!device->device.paired) {
+    if (pairingStarted) {
+      pairingStarted();
+    }
     std::string pairError;
     std::string pairErrorName;
-    if (!bluez.PairDevice(device->path, &pairError, &pairErrorName) &&
+    if (!bluez.PairDevice(device->path, &pairError, &pairErrorName, canceled) &&
         pairErrorName != "org.bluez.Error.AlreadyExists") {
       result.error = std::move(pairError);
       return result;
     }
   }
 
-  if (!bluez.SetTrusted(device->path, true, &result.error)) {
+  if (markTrusted && !bluez.SetTrusted(device->path, true, &result.error)) {
     return result;
   }
 
@@ -840,9 +874,37 @@ BluetoothLEPairingResult PairBlueZDevice(std::string_view target) {
   return result;
 }
 
+std::string UnpairBlueZDevice(std::string_view target,
+                              BluetoothAddressType type) {
+  if (!detail::ParseBluetoothAddress(target)) {
+    return "Select the XRP by Bluetooth address to forget its bond.";
+  }
+  BlueZClient bluez;
+  BlueZObjects objects;
+  std::string error;
+  if (!bluez.Connect(&error) || !bluez.GetManagedObjects(&objects, &error)) {
+    return error;
+  }
+  const BlueZDeviceInfo* paired = nullptr;
+  for (auto& device : objects.devices) {
+    if (device.device.paired && device.device.addressType == type &&
+        wpi::util::equals_lower(device.device.target, target)) {
+      if (paired) {
+        return "This XRP is paired on multiple adapters. Remove it in "
+               "Bluetooth settings.";
+      }
+      paired = &device;
+    }
+  }
+  if (paired) {
+    bluez.RemoveDevice(paired->path, &error);
+  }
+  return error;
+}
+
 bool DisconnectBlueZDevice(std::string_view target, std::string* error) {
   error->clear();
-  if (!IsBluetoothAddress(target)) {
+  if (!detail::ParseBluetoothAddress(target)) {
     return true;
   }
 
