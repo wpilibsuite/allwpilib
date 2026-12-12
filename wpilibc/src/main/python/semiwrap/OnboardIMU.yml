@@ -6,6 +6,7 @@ classes:
       OnboardIMU:
       GetYaw:
       ResetYaw:
+      SetYawTrim:
       GetRotation2d:
       GetRotation3d:
       GetQuaternion:

@@ -25,6 +25,12 @@ void HALSIM_SetIMUAccelZ(double accel);
 
 void HALSIM_SetIMUYaw(double angle);
 
+int32_t HALSIM_RegisterIMUYawTrimCallback(HAL_NotifyCallback callback,
+                                          void* param, HAL_Bool initialNotify);
+void HALSIM_CancelIMUYawTrimCallback(int32_t uid);
+double HALSIM_GetIMUYawTrim(void);
+void HALSIM_SetIMUYawTrim(double yawTrim);
+
 #ifdef __cplusplus
 }  // extern "C"
 #endif

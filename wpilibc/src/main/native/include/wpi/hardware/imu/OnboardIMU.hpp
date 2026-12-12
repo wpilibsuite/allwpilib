@@ -54,6 +54,13 @@ class OnboardIMU {
   void ResetYaw();
 
   /**
+   * Set the yaw trim, in angle per revolution.
+   *
+   * @param yawTrim the yaw trim per revolution
+   */
+  void SetYawTrim(wpi::units::radian_t yawTrim);
+
+  /**
    * Get the yaw as a wpi::math::Rotation2d.
    * @return yaw
    */
