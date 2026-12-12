@@ -333,6 +333,10 @@ int32_t SocketCanState::SendFrame(uint8_t busId, const canfd_frame& frame) {
   std::scoped_lock lock{writeMutex[busId]};
   int mtu = (frame.flags & CANFD_FDF) ? CANFD_MTU : CAN_MTU;
   int result = send(socketHandle[busId], &frame, mtu, 0);
+  // The first send may consume a pending ENETDOWN after the link is back up.
+  if (result == -1 && errno == ENETDOWN) {
+    result = send(socketHandle[busId], &frame, mtu, 0);
+  }
   if (result == mtu) {
     return 0;
   }
