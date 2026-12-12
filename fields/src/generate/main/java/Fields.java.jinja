@@ -1,3 +1,19 @@
+{% macro java_pose(p) %}
+new Pose3d(
+    new Translation3d(
+        {{ p.translation.x|number }},
+        {{ p.translation.y|number }},
+        {{ p.translation.z|number }}),
+    new Rotation3d(
+        new Quaternion(
+            {{ p.quaternion.W|number }},
+            {{ p.quaternion.X|number }},
+            {{ p.quaternion.Y|number }},
+            {{ p.quaternion.Z|number }}))){% endmacro %}
+{% macro java_tag(tag) %}
+new FieldTag(
+    {{ tag.id }},
+    {{ java_pose(tag)|indent(4) }}){% endmacro %}
 // Copyright (c) FIRST and other WPILib contributors.
 // Open Source Software; you can modify and/or share it under the terms of
 // the WPILib BSD license file in the root directory of this project.
@@ -81,8 +97,8 @@ public enum Fields {
   /** True if this field has tag metadata. */
   public final boolean hasTags;
 
-  private final Supplier<List<FieldTag>> m_tagsFactory;
-  private List<FieldTag> m_tags;
+  private final Supplier<List<FieldTarget>> m_tagsFactory;
+  private List<FieldTarget> m_tags;
   private String m_json;
 
   Fields(
@@ -98,7 +114,7 @@ public enum Fields {
       double width,
       String program,
       String resourceFile,
-      Supplier<List<FieldTag>> tagsFactory) {
+      Supplier<List<FieldTarget>> tagsFactory) {
     this.name = name;
     this.season = season;
     this.game = game;
@@ -161,7 +177,7 @@ public enum Fields {
         this::getJson);
   }
 
-  private synchronized List<FieldTag> getCachedTags() {
+  private synchronized List<FieldTarget> getCachedTags() {
     if (m_tags == null) {
       m_tags = m_tagsFactory.get();
     }
@@ -180,22 +196,20 @@ public enum Fields {
   }
 
 {% for field in java_tag_entries %}
-  private static List<FieldTag> {{ field.layout.factory_method }}() {
+  private static List<FieldTarget> {{ field.layout.factory_method }}() {
     return List.of(
-{% for tag in field.tags %}
-            new FieldTag(
-                {{ tag.id }},
-                new Pose3d(
-                    new Translation3d(
-                        {{ tag.translation.x|number }},
-                        {{ tag.translation.y|number }},
-                        {{ tag.translation.z|number }}),
-                    new Rotation3d(
-                        new Quaternion(
-                            {{ tag.quaternion.W|number }},
-                            {{ tag.quaternion.X|number }},
-                            {{ tag.quaternion.Y|number }},
-                            {{ tag.quaternion.Z|number }})))){{ "," if not loop.last else "" }}
+{% for target in field.targets %}
+{% if target.kind == "cluster" %}
+            new FieldCluster(
+                {{ java_pose(target.pose)|indent(16) }},
+                List.of(
+{% for tag in target.tags %}
+                    {{ java_tag(tag)|indent(20) }}{{ "," if not loop.last else "" }}
+{% endfor %}
+                )){{ "," if not loop.last else "" }}
+{% else %}
+            {{ java_tag(target)|indent(12) }}{{ "," if not loop.last else "" }}
+{% endif %}
 {% endfor %}
         );
   }

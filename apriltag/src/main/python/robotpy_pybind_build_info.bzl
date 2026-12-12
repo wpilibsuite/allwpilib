@@ -71,6 +71,16 @@ def apriltag_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], incl
 
     APRILTAG_HEADER_GEN = [
         struct(
+            class_name = "AprilTagClusterPoseEstimator",
+            yml_file = "semiwrap/AprilTagClusterPoseEstimator.yml",
+            header_root = "$(execpath //apriltag:robotpy-native-apriltag.copy_headers)",
+            header_file = "$(execpath //apriltag:robotpy-native-apriltag.copy_headers)/wpi/apriltag/AprilTagClusterPoseEstimator.hpp",
+            tmpl_class_names = [],
+            trampolines = [
+                ("wpi::apriltag::AprilTagClusterPoseEstimator", "wpi__apriltag__AprilTagClusterPoseEstimator.hpp"),
+            ],
+        ),
+        struct(
             class_name = "AprilTagDetection",
             yml_file = "semiwrap/AprilTagDetection.yml",
             header_root = "$(execpath //apriltag:robotpy-native-apriltag.copy_headers)",

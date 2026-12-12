@@ -12,9 +12,14 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Rotation3d;
@@ -26,8 +31,9 @@ import org.wpilib.math.geometry.Translation3d;
  * <p>The JSON format contains the top-level objects "name", "season", "game", "field-dimensions",
  * and "program", and can optionally contain "field-image" and "field-tags". The "field-dimensions"
  * object stores "length" and "width" in meters. The "field-image" object stores the image path and
- * the field boundaries in image pixels. The "field-tags" object stores all field tags contained
- * within a layout.
+ * the field boundaries in image pixels. The "field-tags" array stores every {@link FieldTarget} in
+ * the layout: an entry with a "tags" key is a {@link FieldCluster}, and any other entry is a single
+ * {@link FieldTag}.
  *
  * <p>Pose3ds in the JSON use the field coordinate system: the origin is at field center on the
  * floor, +X points toward the blue alliance wall, +Y points left when facing +X, and +Z points up.
@@ -94,9 +100,9 @@ public final class Field {
   @Json.Property("program")
   public String program;
 
-  /** Field tag metadata, or null if this field has no tag layout. */
+  /** Field tags and tag clusters, or null if this field has no tag layout. */
   @Json.Property("field-tags")
-  public List<FieldTag> tags;
+  public List<FieldTarget> targets;
 
   /** JSON resource path for this field, or null if this field was loaded from a file. */
   @Json.Ignore public String resourceFile;
@@ -116,7 +122,7 @@ public final class Field {
       FieldImage fieldImage,
       @Json.Alias("field-dimensions") FieldDimensions fieldDimensions,
       String program,
-      List<FieldTag> tags) {
+      List<FieldTarget> targets) {
     this(
         name,
         season,
@@ -125,7 +131,7 @@ public final class Field {
         requireFieldDimensions(fieldDimensions).length,
         requireFieldDimensions(fieldDimensions).width,
         program,
-        tags);
+        targets);
   }
 
   private static FieldDimensions requireFieldDimensions(FieldDimensions fieldDimensions) {
@@ -149,7 +155,8 @@ public final class Field {
    * @param fieldLength Field length in meters.
    * @param fieldWidth Field width in meters.
    * @param program FIRST program.
-   * @param tags Field tag metadata, or null if this field has no tag layout.
+   * @param targets Field tags and tag clusters, or null if this field has no tag layout.
+   * @throws IllegalArgumentException if a tag ID appears more than once across the targets.
    */
   public Field(
       String name,
@@ -159,8 +166,8 @@ public final class Field {
       double fieldLength,
       double fieldWidth,
       String program,
-      List<FieldTag> tags) {
-    this(name, season, game, fieldImage, fieldLength, fieldWidth, program, null, tags, null);
+      List<? extends FieldTarget> targets) {
+    this(name, season, game, fieldImage, fieldLength, fieldWidth, program, null, targets, null);
   }
 
   Field(
@@ -172,7 +179,7 @@ public final class Field {
       double fieldWidth,
       String program,
       String resourceFile,
-      List<FieldTag> tags,
+      List<? extends FieldTarget> targets,
       Supplier<String> jsonSupplier) {
     this.name = name;
     this.season = season;
@@ -182,8 +189,30 @@ public final class Field {
     this.width = fieldWidth;
     this.program = program;
     this.resourceFile = resourceFile;
-    this.tags = tags == null ? null : List.copyOf(tags);
+    this.targets = targets == null ? null : List.copyOf(targets);
     m_jsonSupplier = jsonSupplier;
+    requireUniqueTagIds(this.targets);
+  }
+
+  // Tag lookups assume each ID appears once across the whole field, including cluster members, so
+  // reject layouts that would resolve an ID ambiguously.
+  private static void requireUniqueTagIds(List<FieldTarget> targets) {
+    if (targets == null) {
+      return;
+    }
+    Set<Integer> seen = new HashSet<>();
+    for (FieldTarget target : targets) {
+      List<FieldTag> tags =
+          switch (target) {
+            case FieldTag tag -> List.of(tag);
+            case FieldCluster cluster -> cluster.getTags();
+          };
+      for (FieldTag tag : tags) {
+        if (!seen.add(tag.getID())) {
+          throw new IllegalArgumentException("duplicate tag ID " + tag.getID());
+        }
+      }
+    }
   }
 
   Field(Field other) {
@@ -202,7 +231,7 @@ public final class Field {
     length = other.length;
     width = other.width;
     program = other.program;
-    tags = other.tags == null ? null : List.copyOf(other.tags);
+    targets = other.targets == null ? null : List.copyOf(other.targets);
     resourceFile = other.resourceFile;
     m_origin = other.m_origin;
     m_json = other.m_json;
@@ -309,16 +338,73 @@ public final class Field {
    * @return True if this field has tag metadata.
    */
   public boolean hasTags() {
-    return tags != null;
+    return targets != null;
   }
 
   /**
-   * Returns a List of the {@link FieldTag FieldTags} used by this field.
+   * Returns the {@link FieldTarget FieldTargets} (single tags and tag clusters) used by this field.
    *
-   * @return The {@link FieldTag FieldTags} used by this field.
+   * @return The {@link FieldTarget FieldTargets} used by this field.
+   */
+  public List<FieldTarget> getTargets() {
+    return targets == null ? List.of() : List.copyOf(targets);
+  }
+
+  /**
+   * Returns every tag used by this field as a {@link FieldTag}, including tags inside clusters.
+   *
+   * <p>Poses are not adjusted by {@link #setOrigin(Pose3d)}.
+   *
+   * @return Every tag used by this field.
    */
   public List<FieldTag> getTags() {
-    return tags == null ? List.of() : List.copyOf(tags);
+    if (targets == null) {
+      return List.of();
+    }
+    List<FieldTag> tags = new ArrayList<>();
+    for (FieldTarget target : targets) {
+      switch (target) {
+        case FieldTag tag -> tags.add(tag);
+        case FieldCluster cluster -> tags.addAll(cluster.getTags());
+      }
+    }
+    return tags;
+  }
+
+  /**
+   * Returns the standalone tags used by this field, excluding tags inside clusters.
+   *
+   * <p>Poses are not adjusted by {@link #setOrigin(Pose3d)}.
+   *
+   * @return The standalone tags used by this field, or an empty list if this field has no
+   *     standalone tags.
+   * @see #getTags()
+   */
+  public List<FieldTag> getIndividualTags() {
+    if (targets == null) {
+      return List.of();
+    }
+    return targets.stream()
+        .filter(target -> target instanceof FieldTag)
+        .map(target -> (FieldTag) target)
+        .toList();
+  }
+
+  /**
+   * Returns the tag clusters used by this field.
+   *
+   * <p>Poses are not adjusted by {@link #setOrigin(Pose3d)}.
+   *
+   * @return The tag clusters used by this field, or an empty list if this field has no clusters.
+   */
+  public List<FieldCluster> getTagClusters() {
+    if (targets == null) {
+      return List.of();
+    }
+    return targets.stream()
+        .filter(target -> target instanceof FieldCluster)
+        .map(target -> (FieldCluster) target)
+        .toList();
   }
 
   /**
@@ -383,7 +469,26 @@ public final class Field {
   }
 
   /**
-   * Gets a tag pose by its ID.
+   * Gets the target (single tag or tag cluster) containing the tag with the given ID.
+   *
+   * @param ID The ID of the tag.
+   * @return The target containing the tag, or an empty optional if no tag with that ID was found.
+   */
+  @SuppressWarnings("ParameterName")
+  public Optional<FieldTarget> getTarget(int ID) {
+    if (targets == null) {
+      return Optional.empty();
+    }
+    for (FieldTarget target : targets) {
+      if (target.containsTag(ID)) {
+        return Optional.of(target);
+      }
+    }
+    return Optional.empty();
+  }
+
+  /**
+   * Gets a tag pose by its ID. Tags inside clusters are included.
    *
    * @param ID The ID of the tag.
    * @return The pose corresponding to the ID passed in or an empty optional if a tag with that ID
@@ -391,15 +496,27 @@ public final class Field {
    */
   @SuppressWarnings("ParameterName")
   public Optional<Pose3d> getTagPose(int ID) {
-    if (tags == null) {
-      return Optional.empty();
-    }
-    for (FieldTag tag : tags) {
-      if (tag.getID() == ID) {
-        return Optional.of(tag.getPose().relativeTo(m_origin));
-      }
-    }
-    return Optional.empty();
+    return getTarget(ID).map(d -> d.getTagPoses().get(ID).relativeTo(m_origin));
+  }
+
+  /**
+   * Gets the poses of every tag in the target containing the tag with the given ID.
+   *
+   * <p>For a single tag this is a one-entry map; for a cluster it contains every tag in the
+   * cluster. Poses are relative to the origin set by {@link #setOrigin(Pose3d)}.
+   *
+   * @param ID The ID of any tag in the target.
+   * @return The poses keyed by tag ID, or an empty optional if no tag with that ID was found.
+   */
+  @SuppressWarnings("ParameterName")
+  public Optional<Map<Integer, Pose3d>> getTargetTagPoses(int ID) {
+    return getTarget(ID)
+        .map(
+            d -> {
+              Map<Integer, Pose3d> poses = new LinkedHashMap<>();
+              d.getTagPoses().forEach((id, pose) -> poses.put(id, pose.relativeTo(m_origin)));
+              return poses;
+            });
   }
 
   /**
@@ -497,13 +614,13 @@ public final class Field {
         && length == other.length
         && width == other.width
         && Objects.equals(program, other.program)
-        && Objects.equals(tags, other.tags)
+        && Objects.equals(targets, other.targets)
         && Objects.equals(m_origin, other.m_origin);
   }
 
   @Override
   public int hashCode() {
     return Objects.hash(
-        getName(), season, game, fieldImage, length, width, program, tags, m_origin);
+        getName(), season, game, fieldImage, length, width, program, targets, m_origin);
   }
 }

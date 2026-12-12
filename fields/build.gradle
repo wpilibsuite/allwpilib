@@ -107,7 +107,7 @@ model {
                         srcDirs 'src/generated/main/native/cpp/fields',
                                 'src/main/native/cpp',
                                 "$buildDir/generated/main/cpp"
-                        include 'fields.cpp', 'FieldTag.cpp', 'FieldImage.cpp', 'Field.cpp', '*.json.cpp'
+                        include 'fields.cpp', 'FieldTag.cpp', 'FieldImage.cpp', 'Field.cpp', 'FieldCluster.cpp', '*.json.cpp'
                     }
                     exportedHeaders {
                         srcDirs 'src/main/native/include',
