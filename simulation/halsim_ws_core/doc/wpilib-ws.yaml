@@ -30,7 +30,9 @@ components:
           type: PWM
           device: "1"
           data:
-            "<duty_cycle": 0.5
+            "<init": true
+            "<raw": 1750
+            "<output_period": 0
       - payload:
           type: DIO
           device: "3"
@@ -39,7 +41,6 @@ components:
       payload:
         type: object
         oneOf:
-            - $ref: "#/components/schemas/accelData"
             - $ref: "#/components/schemas/addressableLEDData"
             - $ref: "#/components/schemas/aiData"
             - $ref: "#/components/schemas/dioData"
@@ -56,7 +57,6 @@ components:
             - $ref: "#/components/schemas/canmotorData"
             - $ref: "#/components/schemas/canencoderData"
             - $ref: "#/components/schemas/cangyroData"
-            - $ref: "#/components/schemas/canaccelData"
             - $ref: "#/components/schemas/canainData"
             - $ref: "#/components/schemas/candioData"
             - $ref: "#/components/schemas/candutycycleData"
@@ -78,23 +78,24 @@ components:
           description: Arbitrary device number
         data:
           type: object
-          description: "Addressable LED Data (type: AddressableLED, device: arbitrary)"
+          description: "Addressable LED Data (type: AddressableLED, device: arbitrary). All strips share one 1024-LED buffer."
           properties:
             <init:
               type: boolean
               description: "If the led strip is initialized in the robot program"
-            "<output_port":
+            "<start":
               type: integer
-              description: "DIO pin number"
+              description: "Start index of this strip in the shared LED buffer"
+              minimum: 0
+              maximum: 1023
             "<length":
               type: integer
-              description: "The number of leds in the strip"
-            "<running":
-              type: boolean
-              description: "Whether the strip is outputting data"
+              description: "The number of LEDs in the strip"
+              minimum: 0
+              maximum: 1024
             "<data":
               type: array
-              description: "One value per led"
+              description: "One value per LED"
               items:
                 type: object
                 description: "An object with \"r\", \"g\", and \"b\" keys, representing the rgb (0-255) components of the color"
@@ -156,9 +157,6 @@ components:
             <>value:
               type: boolean
               description: "Input or output state"
-            "<pulse_length":
-              type: number
-              description: "Reserved for future use"
 
     driverstationData:
       type: object
@@ -203,13 +201,37 @@ components:
               description: "True if a DS application is connected"
             ">station":
               type: string
-              description: "Station color and number; supported values are 'red1', 'red2', 'red3', 'blue1', 'blue2', 'blue3'."
+              description: "Station color and number; values are 'red1', 'red2', 'red3', 'blue1', 'blue2', 'blue3', or 'unknown'."
             ">match_time":
               type: number
               description: "Match time countdown, in seconds, for each match period (e.g. for 15 second period, starts at 15 and counts down to 0).  If not in a match, -1."
             ">game_data":
               type: string
               description: "Game-specific data; arbitrary string contents"
+            ">opMode":
+              type: string
+              description: "Selected OpMode id as decimal string; empty or '0' means none"
+            "<opModes":
+              type: array
+              description: "OpModes registered by the robot program"
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    description: "OpMode id as decimal string"
+                  name:
+                    description: "User-provided OpMode name"
+                    type: string
+                  group:
+                    description: "User-provided OpMode group name"
+                    type: string
+                  description:
+                    description: "User-provided OpMode description"
+                    type: string
+                  robotMode:
+                    type: integer
+                    description: "Mode this opmode can be used in. Same values as >robotMode"
 
     dutycycleData:
       type: object
@@ -267,6 +289,10 @@ components:
             ">rate":
               type: number
               description: "Encoder rate in distance units per second"
+            ">period":
+              type: number
+              description: "Encoder period in seconds per pulse. Note: the WPILib server implementation accepts this value but does not send it."
+              deprecated: true
             "<reverse_direction":
               type: boolean
               description: "If the encoder direction should be inverted"
@@ -328,11 +354,10 @@ components:
           const: HAL
         device:
           type: string
-          description: "\"HAL\""
-          const: HAL
+          description: Should be left blank
         data:
           type: object
-          description: "HAL Data (type: HAL, device: HAL)"
+          description: "HAL Data (type: HAL)"
           properties:
             ">sim_periodic_before":
               type: boolean
@@ -367,10 +392,10 @@ components:
                 maximum: 1.0
             ">povs":
               type: array
-              description: "One array element per POV; value is a"
+              description: "One array element per POV"
               items:
                 type: integer
-                description: "State of all POV switches on this joystick; an angle in degrees of the POV (e.g. 0, 90, 315) if pressed, or -1 if the POV is not pressed"
+                description: "Bitmask of pressed directions: 0 centered, 1 up, 2 right, 4 down, 8 left"
             ">buttons":
               type: array
               description: State of all buttons on this joystick
@@ -378,16 +403,16 @@ components:
                 type: boolean
                 description: Pressed state of an individual button
             <rumble_left:
-              type: number
-              description: "Left rumble"
-              minimum: 0.0
-              maximum: 1.0
+              type: integer
+              minimum: 0
+              maximum: 65535
+              description: "Left rumble (16 bit unsigned integer)"
             <rumble_right:
-              type: number
-              description: "Right rumble"
-              minimum: 0.0
-              maximum: 1.0
-            <outputs:
+              type: integer
+              minimum: 0
+              maximum: 65535
+              description: "Right rumble (16 bit unsigned integer)"
+            <leds:
               type: integer
               description: "LED Output Color (0xRRGGBB)"
 
@@ -406,7 +431,7 @@ components:
           description: Device Identifier (usually channel)
         data:
           type: object
-          description: "PCM Output Data (type: PCM, device: module number)"
+          description: "PCM Output Data (type: CTREPCM, device: module number)"
           properties:
             <init:
               type: boolean
@@ -463,14 +488,11 @@ components:
           const: Solenoid
         device:
           type: string
-          description: Device Identifier (usually channel)
+          description: "PCM module and solenoid channel, e.g. '0,1'"
         data:
           type: object
-          description: "Solenoid Data (type: Solenoid, device: channel number)"
+          description: "Solenoid Data (type: Solenoid, device: PCM module and solenoid channel, e.g. '0,1')"
           properties:
-            <init:
-              type: boolean
-              description: "If Solenoid is initialized in the robot program"
             <output:
               type: boolean
               description: "The state of the solenoid"
@@ -597,22 +619,6 @@ components:
         data:
           $ref: "#/components/schemas/gyroData/properties/data"
 
-    canaccelData:
-      type: object
-      required:
-      - type
-      - device
-      properties:
-        type:
-          type: string
-          description: Device Type (e.g. DIO/AI/PWM/Encoder etc)
-          const: CANAccel
-        device:
-          type: string
-          description: "Should have the form AccelClassName[id]"
-        data:
-          $ref: "#/components/schemas/accelData/properties/data"
-
     canainData:
       type: object
       required:
@@ -675,4 +681,4 @@ components:
         data:
           type: object
           additionalProperties:
-            type: string
+            type: [boolean, number, string]
