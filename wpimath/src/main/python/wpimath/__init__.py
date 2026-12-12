@@ -214,8 +214,8 @@ from ._wpimath import (
     numerical_jacobian_x,
     object_to_robot_pose,
     rk4,
-    rkdp,
     slew_rate_limit,
+    tsit5,
 )
 
 __all__ = [
@@ -431,8 +431,8 @@ __all__ = [
     "numerical_jacobian_x",
     "object_to_robot_pose",
     "rk4",
-    "rkdp",
     "slew_rate_limit",
+    "tsit5",
 ]
 
 # Importing the subpackage registers each type's protobuf serializer (its WPIProto attribute),
