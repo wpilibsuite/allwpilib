@@ -71,6 +71,15 @@ public class SystemcoreDataJNI extends JNIWrapper {
 
   public static native void setBrownoutRecoveryVoltage(double brownoutRecoveryVoltage);
 
+  public static native int registerCANBusModeCallback(
+      int busId, NotifyCallback callback, boolean initialNotify);
+
+  public static native void cancelCANBusModeCallback(int busId, int uid);
+
+  public static native int getCANBusMode(int busId);
+
+  public static native void setCANBusMode(int busId, int mode);
+
   public static native int registerCPUTempCallback(NotifyCallback callback, boolean initialNotify);
 
   public static native void cancelCPUTempCallback(int uid);

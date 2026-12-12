@@ -373,6 +373,56 @@ Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_setBrownoutRecoveryVol
 
 /*
  * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
+ * Method:    registerCANBusModeCallback
+ * Signature: (ILjava/lang/Object;Z)I
+ */
+JNIEXPORT jint JNICALL
+Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_registerCANBusModeCallback
+  (JNIEnv* env, jclass, jint busId, jobject callback, jboolean initialNotify)
+{
+  return sim::AllocateCallback(env, busId, callback, initialNotify,
+                               &HALSIM_RegisterSystemcoreCANBusModeCallback);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
+ * Method:    cancelCANBusModeCallback
+ * Signature: (II)V
+ */
+JNIEXPORT void JNICALL
+Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_cancelCANBusModeCallback
+  (JNIEnv* env, jclass, jint busId, jint handle)
+{
+  return sim::FreeCallback(env, handle, busId,
+                           &HALSIM_CancelSystemcoreCANBusModeCallback);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
+ * Method:    getCANBusMode
+ * Signature: (I)I
+ */
+JNIEXPORT jint JNICALL
+Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_getCANBusMode
+  (JNIEnv*, jclass, jint busId)
+{
+  return HALSIM_GetSystemcoreCANBusMode(busId);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
+ * Method:    setCANBusMode
+ * Signature: (II)V
+ */
+JNIEXPORT void JNICALL
+Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_setCANBusMode
+  (JNIEnv*, jclass, jint busId, jint mode)
+{
+  HALSIM_SetSystemcoreCANBusMode(busId, static_cast<HAL_CANBusMode>(mode));
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
  * Method:    registerCPUTempCallback
  * Signature: (Ljava/lang/Object;Z)I
  */

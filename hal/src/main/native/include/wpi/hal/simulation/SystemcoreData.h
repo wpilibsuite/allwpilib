@@ -6,6 +6,7 @@
 
 #include <cstddef>
 
+#include "wpi/hal/CAN.h"
 #include "wpi/hal/Types.h"
 #include "wpi/hal/simulation/NotifyListener.h"
 #include "wpi/util/string.h"
@@ -68,6 +69,14 @@ int32_t HALSIM_RegisterSystemcoreTeamNumberCallback(HAL_NotifyCallback callback,
 void HALSIM_CancelSystemcoreTeamNumberCallback(int32_t uid);
 int32_t HALSIM_GetSystemcoreTeamNumber(void);
 void HALSIM_SetSystemcoreTeamNumber(int32_t teamNumber);
+
+int32_t HALSIM_RegisterSystemcoreCANBusModeCallback(int32_t busId,
+                                                    HAL_NotifyCallback callback,
+                                                    void* param,
+                                                    HAL_Bool initialNotify);
+void HALSIM_CancelSystemcoreCANBusModeCallback(int32_t busId, int32_t uid);
+HAL_CANBusMode HALSIM_GetSystemcoreCANBusMode(int32_t busId);
+void HALSIM_SetSystemcoreCANBusMode(int32_t busId, HAL_CANBusMode mode);
 
 int32_t HALSIM_RegisterSystemcoreSerialNumberCallback(
     HAL_SystemcoreStringCallback callback, void* param, HAL_Bool initialNotify);

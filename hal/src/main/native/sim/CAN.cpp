@@ -4,7 +4,11 @@
 
 #include "wpi/hal/CAN.h"
 
+#include "PortsInternal.hpp"
 #include "mockdata/CanDataInternal.hpp"
+#include "mockdata/SystemcoreDataInternal.hpp"
+#include "wpi/hal/ErrorHandling.hpp"
+#include "wpi/hal/Errors.h"
 
 using namespace wpi::hal;
 
@@ -58,6 +62,33 @@ void HAL_CAN_GetCANStatus(int32_t busId, float* percentBusUtilization,
   SimCanData->getCANStatus(busId, percentBusUtilization, busOffCount,
                            txFullCount, receiveErrorCount, transmitErrorCount,
                            status);
+}
+
+void HAL_CAN_SetBusMode(int32_t busId, HAL_CANBusMode mode, int32_t* status) {
+  if (busId < 0 || busId >= NUM_SYSTEMCORE_CAN_BUSES) {
+    *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE,
+                                       "Invalid Index for CAN bus mode", 0,
+                                       NUM_SYSTEMCORE_CAN_BUSES - 1, busId);
+    return;
+  }
+  if (mode != HAL_CAN_BUS_MODE_CLASSIC && mode != HAL_CAN_BUS_MODE_FD_5M) {
+    *status = MakeError(HAL_PARAMETER_OUT_OF_RANGE,
+                        "CAN bus mode must be CLASSIC or FD_5M");
+    return;
+  }
+  SimSystemcoreData->canBusMode[busId] = mode;
+  *status = HAL_SUCCESS;
+}
+
+HAL_CANBusMode HAL_CAN_GetBusMode(int32_t busId, int32_t* status) {
+  if (busId < 0 || busId >= NUM_SYSTEMCORE_CAN_BUSES) {
+    *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE,
+                                       "Invalid Index for CAN bus mode", 0,
+                                       NUM_SYSTEMCORE_CAN_BUSES - 1, busId);
+    return HAL_CAN_BUS_MODE_UNKNOWN;
+  }
+  *status = HAL_SUCCESS;
+  return SimSystemcoreData->canBusMode[busId];
 }
 
 }  // extern "C"

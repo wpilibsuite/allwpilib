@@ -4,6 +4,8 @@
 
 package org.wpilib.simulation;
 
+import org.wpilib.hardware.bus.CANBusMode;
+import org.wpilib.hardware.bus.CANPort;
 import org.wpilib.hardware.hal.simulation.NotifyCallback;
 import org.wpilib.hardware.hal.simulation.SystemcoreDataJNI;
 
@@ -228,6 +230,40 @@ public final class SystemcoreSim {
    */
   public static void setBrownoutRecoveryVoltage(double brownoutRecoveryVoltage) {
     SystemcoreDataJNI.setBrownoutRecoveryVoltage(brownoutRecoveryVoltage);
+  }
+
+  /**
+   * Register a callback to be run whenever the mode of a CAN bus changes.
+   *
+   * @param busId the bus ID (CAN_S0 to CAN_S4)
+   * @param callback the callback
+   * @param initialNotify whether to call the callback with the initial state
+   * @return the {@link CallbackStore} object associated with this callback.
+   */
+  public static CallbackStore registerCANBusModeCallback(
+      CANPort busId, NotifyCallback callback, boolean initialNotify) {
+    int uid = SystemcoreDataJNI.registerCANBusModeCallback(busId.value, callback, initialNotify);
+    return new CallbackStore(busId.value, uid, SystemcoreDataJNI::cancelCANBusModeCallback);
+  }
+
+  /**
+   * Get the mode of a CAN bus.
+   *
+   * @param busId the bus ID (CAN_S0 to CAN_S4)
+   * @return the mode of the CAN bus
+   */
+  public static CANBusMode getCANBusMode(CANPort busId) {
+    return CANBusMode.fromValue(SystemcoreDataJNI.getCANBusMode(busId.value));
+  }
+
+  /**
+   * Define the mode of a CAN bus.
+   *
+   * @param busId the bus ID (CAN_S0 to CAN_S4)
+   * @param mode the new mode
+   */
+  public static void setCANBusMode(CANPort busId, CANBusMode mode) {
+    SystemcoreDataJNI.setCANBusMode(busId.value, mode.value);
   }
 
   /**

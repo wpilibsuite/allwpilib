@@ -9,6 +9,7 @@
 namespace wpi::hal {
 
 constexpr int32_t NUM_CAN_BUSES = 25;
+constexpr int32_t NUM_SYSTEMCORE_CAN_BUSES = 5;
 constexpr int32_t NUM_SMART_IO = 6;
 constexpr int32_t NUM_I2C_BUSES = 2;
 constexpr int32_t NUM_ACCUMULATORS = 0;

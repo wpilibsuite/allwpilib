@@ -10,7 +10,9 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include "callback_helpers/TestCallbackHelpers.hpp"
+#include "wpi/hal/CAN.h"
 #include "wpi/hal/Errors.h"
+#include "wpi/hal/HAL.h"
 #include "wpi/hal/Power.h"
 #include "wpi/system/RobotController.hpp"
 
@@ -97,6 +99,50 @@ TEST_CASE("SystemcoreSimTest Rejects invalid brownout thresholds",
   checkInvalidPair(4.99, 7.0);
   checkInvalidPair(6.5, 8.51);
   checkInvalidPair(6.5, 6.99);
+}
+
+TEST_CASE("SystemcoreSimTest CAN bus mode", "[wpilibc][simulation]") {
+  SystemcoreSim::ResetData();
+
+  EnumCallback modeCallback;
+  auto modeCb = SystemcoreSim::RegisterCANBusModeCallback(
+      CANPort::CAN_S1, modeCallback.GetCallback(), false);
+  CHECK(RobotController::GetCANBusMode(CANPort::CAN_S1) == CANBusMode::CLASSIC);
+
+  RobotController::SetCANBusMode(CANPort::CAN_S1, CANBusMode::FD_5M);
+  CHECK(modeCallback.WasTriggered());
+  CHECK(modeCallback.GetLastValue() == HAL_CAN_BUS_MODE_FD_5M);
+  CHECK(SystemcoreSim::GetCANBusMode(CANPort::CAN_S1) == CANBusMode::FD_5M);
+  CHECK(RobotController::GetCANBusMode(CANPort::CAN_S1) == CANBusMode::FD_5M);
+  CHECK(RobotController::GetCANBusMode(CANPort::CAN_S0) == CANBusMode::CLASSIC);
+
+  SystemcoreSim::SetCANBusMode(CANPort::CAN_S1, CANBusMode::OTHER);
+  CHECK(RobotController::GetCANBusMode(CANPort::CAN_S1) == CANBusMode::OTHER);
+}
+
+TEST_CASE("SystemcoreSimTest Rejects invalid CAN bus modes",
+          "[wpilibc][simulation]") {
+  SystemcoreSim::ResetData();
+
+  auto checkRejected = [](int32_t busId, HAL_CANBusMode mode,
+                          int32_t expected) {
+    int32_t status = 0;
+    HAL_CAN_SetBusMode(busId, mode, &status);
+    HAL_GetLastError(&status);
+    CHECK(status == expected);
+  };
+
+  checkRejected(1, HAL_CAN_BUS_MODE_OTHER, HAL_PARAMETER_OUT_OF_RANGE);
+  checkRejected(1, HAL_CAN_BUS_MODE_UNKNOWN, HAL_PARAMETER_OUT_OF_RANGE);
+  checkRejected(5, HAL_CAN_BUS_MODE_FD_5M, HAL_RESOURCE_OUT_OF_RANGE);
+
+  int32_t status = 0;
+  CHECK(HAL_CAN_GetBusMode(5, &status) == HAL_CAN_BUS_MODE_UNKNOWN);
+  HAL_GetLastError(&status);
+  CHECK(status == HAL_RESOURCE_OUT_OF_RANGE);
+
+  CHECK(SystemcoreSim::GetCANBusMode(CANPort::CAN_D0) == CANBusMode::UNKNOWN);
+  CHECK(RobotController::GetCANBusMode(CANPort::CAN_S1) == CANBusMode::CLASSIC);
 }
 
 TEST_CASE("SystemcoreSimTest Set3V3", "[wpilibc][simulation]") {
