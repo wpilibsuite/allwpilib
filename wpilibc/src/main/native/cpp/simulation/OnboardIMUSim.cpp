@@ -4,6 +4,8 @@
 
 #include "wpi/simulation/OnboardIMUSim.hpp"
 
+#include <memory>
+
 #include "wpi/hal/simulation/IMUData.h"
 
 namespace wpi::sim {
@@ -44,6 +46,23 @@ void OnboardIMUSim::SetAccelZ(wpi::units::meters_per_second_squared_t accel) {
 
 void OnboardIMUSim::SetYaw(wpi::units::radian_t angle) {
   HALSIM_SetIMUYaw(angle.to<double>());
+}
+
+std::unique_ptr<CallbackStore> OnboardIMUSim::RegisterYawTrimCallback(
+    NotifyCallback callback, bool initialNotify) {
+  auto store = std::make_unique<CallbackStore>(
+      -1, callback, &HALSIM_CancelIMUYawTrimCallback);
+  store->SetUid(HALSIM_RegisterIMUYawTrimCallback(&CallbackStoreThunk,
+                                                  store.get(), initialNotify));
+  return store;
+}
+
+wpi::units::radian_t OnboardIMUSim::GetYawTrim() const {
+  return wpi::units::radian_t{HALSIM_GetIMUYawTrim()};
+}
+
+void OnboardIMUSim::SetYawTrim(wpi::units::radian_t yawTrim) {
+  HALSIM_SetIMUYawTrim(yawTrim.to<double>());
 }
 
 }  // namespace wpi::sim

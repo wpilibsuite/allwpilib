@@ -4,11 +4,13 @@
 
 #include "wpi/hal/IMU.h"
 
+#include <cmath>
 #include <cstring>
 #include <numbers>
 
 #include "HALInitializer.hpp"
 #include "mrclib/IMU.h"
+#include "wpi/hal/Errors.h"
 
 namespace {
 constexpr double DEGREES_TO_RADIANS = std::numbers::pi / 180.0;
@@ -109,5 +111,19 @@ double HAL_GetIMUYawPortrait(int64_t* timestamp) {
   *timestamp = 0;
   MRC_IMU_GetYawPortrait(&ret, timestamp);
   return ret;
+}
+
+void HAL_SetIMUYawTrim(double yawTrim, int32_t* status) {
+  wpi::hal::init::CheckInit();
+  if (!std::isfinite(yawTrim)) {
+    *status = HAL_PARAMETER_OUT_OF_RANGE;
+    return;
+  }
+  MRC_Status mrcStatus = MRC_IMU_SetYawTrim(yawTrim);
+  if (mrcStatus != MRC_STATUS_SUCCESS) {
+    *status = HAL_INCOMPATIBLE_STATE;
+  } else {
+    *status = HAL_SUCCESS;
+  }
 }
 }  // extern "C"
