@@ -4,6 +4,7 @@
 
 #include "wpi/net/BluetoothLEPacketClient.hpp"
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <thread>
@@ -62,6 +63,20 @@ TEST_CASE("Bluetooth GATT writes stay bounded until completion",
   CHECK(queue.Submit(control, BluetoothPacketSendMode::BEST_EFFORT) ==
         Result::FULL);
   CHECK(queue.Submit(command, BluetoothPacketSendMode::QUEUED) == Result::FULL);
+  CHECK(queue.Complete().empty());
+  CHECK(queue.Submit(control, BluetoothPacketSendMode::BEST_EFFORT) ==
+        Result::START);
+}
+
+TEST_CASE("Bluetooth GATT discards an expired pending write", "[bluetooth]") {
+  detail::BluetoothGattWriteQueue queue;
+  using Result = detail::BluetoothGattWriteQueue::Result;
+  const uint8_t control[] = {1};
+  const uint8_t command[] = {2};
+  REQUIRE(queue.Submit(control, BluetoothPacketSendMode::BEST_EFFORT) ==
+          Result::START);
+  REQUIRE(queue.Submit(command, BluetoothPacketSendMode::QUEUED,
+                       std::chrono::steady_clock::now()) == Result::QUEUED);
   CHECK(queue.Complete().empty());
   CHECK(queue.Submit(control, BluetoothPacketSendMode::BEST_EFFORT) ==
         Result::START);

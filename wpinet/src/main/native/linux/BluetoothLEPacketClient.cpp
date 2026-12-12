@@ -376,8 +376,10 @@ class BluetoothLEPacketClient::Impl
     m_exec->Send([self] { self->ResetConnectionOnLoop(); });
   }
 
-  bool Send(std::span<const uint8_t> packet, BluetoothPacketSendMode mode) {
-    if (packet.empty()) {
+  bool Send(std::span<const uint8_t> packet, BluetoothPacketSendMode mode,
+            std::chrono::steady_clock::time_point deadline =
+                std::chrono::steady_clock::time_point::max()) {
+    if (packet.empty() || std::chrono::steady_clock::now() >= deadline) {
       return false;
     }
 
@@ -406,12 +408,13 @@ class BluetoothLEPacketClient::Impl
 
     auto self = shared_from_this();
     if (m_loop.GetThreadId() == std::this_thread::get_id()) {
-      return SendOnLoop(packet, mode, generation);
+      return SendOnLoop(packet, mode, generation, deadline);
     }
     std::vector<uint8_t> packetCopy{packet.begin(), packet.end()};
-    m_exec->Send([self, packetCopy = std::move(packetCopy), mode, generation] {
-      self->SendOnLoop(packetCopy, mode, generation);
-    });
+    m_exec->Send(
+        [self, packetCopy = std::move(packetCopy), mode, generation, deadline] {
+          self->SendOnLoop(packetCopy, mode, generation, deadline);
+        });
     return true;
   }
 
@@ -659,11 +662,12 @@ class BluetoothLEPacketClient::Impl
                     TransportName(self->m_activeTransport),
                     GattStateName(self->m_gattState));
       }
-      if ((events & UV_DISCONNECT) != 0) {
+      bool disconnected = (events & UV_DISCONNECT) != 0;
+      if (disconnected && self->IsConnecting()) {
         self->HandleSocketDisconnect();
         return;
       }
-      if ((events & UV_WRITABLE) != 0) {
+      if (!disconnected && (events & UV_WRITABLE) != 0) {
         if (self->IsConnecting()) {
           self->CheckConnect();
         } else {
@@ -680,6 +684,11 @@ class BluetoothLEPacketClient::Impl
         } else {
           self->ReadPackets();
         }
+      }
+      // A peer may close immediately after sending its final reply. Drain
+      // that reply first, and don't close a replacement made by a callback.
+      if (disconnected && poll == self->m_poll) {
+        self->HandleSocketDisconnect();
       }
     });
 
@@ -1697,7 +1706,8 @@ class BluetoothLEPacketClient::Impl
   }
 
   bool SendOnLoop(std::span<const uint8_t> packet, BluetoothPacketSendMode mode,
-                  uint64_t generation) {
+                  uint64_t generation,
+                  std::chrono::steady_clock::time_point deadline) {
     wpi::util::scope_exit releaseSlot{[&] { ReleaseSendSlot(generation); }};
     {
       std::scoped_lock lock{m_statusMutex};
@@ -1728,10 +1738,11 @@ class BluetoothLEPacketClient::Impl
     } else {
       pdu.assign(packet.begin(), packet.end());
     }
-    return SendPdu(pdu, mode);
+    return SendPdu(pdu, mode, deadline);
   }
 
-  bool SendPdu(std::span<const uint8_t> pdu, BluetoothPacketSendMode mode) {
+  bool SendPdu(std::span<const uint8_t> pdu, BluetoothPacketSendMode mode,
+               std::chrono::steady_clock::time_point deadline) {
     ssize_t sent;
     {
       // Serialize the nonblocking write with acceptance of a replacement.
@@ -1741,6 +1752,9 @@ class BluetoothLEPacketClient::Impl
         return false;
       }
       do {
+        if (std::chrono::steady_clock::now() >= deadline) {
+          return false;
+        }
         sent = ::send(m_socket, pdu.data(), pdu.size(), MSG_NOSIGNAL);
       } while (sent < 0 && errno == EINTR);
     }
@@ -1755,6 +1769,7 @@ class BluetoothLEPacketClient::Impl
       }
       if (mode == BluetoothPacketSendMode::QUEUED) {
         m_pendingPacket.assign(pdu.begin(), pdu.end());
+        m_pendingDeadline = deadline;
         m_poll->Start(UV_READABLE | UV_WRITABLE | UV_DISCONNECT);
         return true;
       }
@@ -1782,7 +1797,7 @@ class BluetoothLEPacketClient::Impl
     if (poll != m_poll) {
       return;
     }
-    SendPdu(pending, BluetoothPacketSendMode::QUEUED);
+    SendPdu(pending, BluetoothPacketSendMode::QUEUED, m_pendingDeadline);
   }
 
   bool SetConnecting(std::string_view text, bool pairing = false) {
@@ -1870,6 +1885,7 @@ class BluetoothLEPacketClient::Impl
 
   uv::Loop& m_loop;
   std::vector<uint8_t> m_pendingPacket;
+  std::chrono::steady_clock::time_point m_pendingDeadline;
   PacketCallback m_packetCallback;
   StatusCallback m_statusCallback;
   std::shared_ptr<UvExecFunc> m_exec;
@@ -1971,6 +1987,12 @@ void BluetoothLEPacketClient::Disconnect(std::string_view reason) {
 bool BluetoothLEPacketClient::Send(std::span<const uint8_t> packet,
                                    BluetoothPacketSendMode mode) {
   return m_impl->Send(packet, mode);
+}
+
+bool BluetoothLEPacketClient::SendQueuedUntil(
+    std::span<const uint8_t> packet,
+    std::chrono::steady_clock::time_point deadline) {
+  return m_impl->Send(packet, BluetoothPacketSendMode::QUEUED, deadline);
 }
 
 BluetoothLEPacketConnectionStatus BluetoothLEPacketClient::GetStatus() const {

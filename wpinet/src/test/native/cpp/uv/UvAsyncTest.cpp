@@ -239,6 +239,17 @@ TEST_CASE("UvAsyncTest producer can enqueue during a callback", "[uv][async]") {
   CHECK(delivered == std::vector<int>{1, 2, 3});
 }
 
+TEST_CASE("UvAsyncTest close discards undelivered callbacks", "[uv][async]") {
+  auto loop = Loop::Create();
+  auto async = Async<std::function<void()>>::Create(loop);
+  std::weak_ptr weak = async;
+  async->Send([async] {});
+  async->Close();
+  async.reset();
+  loop->Run();
+  CHECK(weak.expired());
+}
+
 TEST_CASE("UvAsyncTest SendAfterLoopDestroyed", "[uv][async]") {
   auto loop = Loop::Create();
   REQUIRE(loop);

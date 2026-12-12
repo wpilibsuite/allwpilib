@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <memory>
 #include <span>
 #include <string>
@@ -223,6 +224,44 @@ static int RunSendRegression() {
   return passed ? 0 : 1;
 }
 
+static int RunExpiredSendRegression() {
+  using namespace wpi::net;
+  using namespace std::chrono_literals;
+  auto loop = uv::Loop::Create();
+  auto client = BluetoothLEPacketClient::Create(*loop, [](auto) {});
+  bool passed = false;
+  uv::Timer::SingleShot(*loop, 0ms, [&] {
+    BluetoothLEPacketClientConfig config;
+    config.address = "AA:BB:CC:DD:EE:01";
+    config.psm = 0x81;
+    client->Connect(config);
+    const uint8_t command[] = {1};
+    auto deadline = std::chrono::steady_clock::now() + 20ms;
+    blockSend = true;
+    passed = client->SendQueuedUntil(command, deadline) && !blockSend;
+    // Hold the loop until the queued write is too late to retry.
+    std::this_thread::sleep_until(deadline);
+    passed &= !client->SendQueuedUntil(command, deadline);
+  });
+  for (int i = 0; i < 3; ++i) {
+    loop->Run(uv::Loop::Mode::NO_WAIT);
+  }
+  const uint8_t next[] = {2};
+  passed &= client->Send(next);
+  loop->Run(uv::Loop::Mode::NO_WAIT);
+  uint8_t packet[2];
+  passed &= connections.size() == 1 &&
+            recv(connections[0].peer, packet, sizeof(packet), 0) == 1 &&
+            packet[0] == 2 && client->GetStatus().packetsSent == 1;
+  client.reset();
+  loop->Run();
+  for (auto& connection : connections) {
+    close(connection.peer);
+  }
+  wpi::util::println("{}: passed={:d}", scenario, passed);
+  return passed ? 0 : 1;
+}
+
 static int RunReceiveRegression() {
   using namespace wpi::net;
   auto loop = uv::Loop::Create();
@@ -240,8 +279,13 @@ static int RunReceiveRegression() {
   loop->Run(uv::Loop::Mode::NO_WAIT);
   bool passed = client->GetStatus().connected && connections.size() == 1;
   bool oversized = scenario == "receive-oversize";
+  bool finalReply = scenario == "receive-disconnect";
   const uint8_t packet[] = {1, 2, 3, 4, 5, 6};
   send(connections.back().peer, packet, oversized ? 6 : 4, MSG_NOSIGNAL);
+  if (finalReply) {
+    send(connections.back().peer, packet, 4, MSG_NOSIGNAL);
+    shutdown(connections.back().peer, SHUT_WR);
+  }
   for (int i = 0; i < 3; ++i) {
     loop->Run(uv::Loop::Mode::NO_WAIT);
   }
@@ -250,8 +294,9 @@ static int RunReceiveRegression() {
     passed &= callbacks == 0 && status.packetsReceived == 0 &&
               !status.connected && !status.error.empty();
   } else {
-    passed &= callbacks == 1 && status.packetsReceived == 1 &&
-              status.connected &&
+    passed &= callbacks == (finalReply ? 2 : 1) &&
+              status.packetsReceived == (finalReply ? 2u : 1u) &&
+              status.connected == !finalReply &&
               received == std::vector<uint8_t>(packet, packet + 4);
   }
   client.reset();
@@ -534,7 +579,14 @@ static int RunTeardownRegression() {
   loop->Run(uv::Loop::Mode::NO_WAIT);
   bool passed = client->GetStatus().connected && connections.size() == 1;
 
-  if (scenario == "destroy-after-loop") {
+  if (scenario == "destroy-before-close") {
+    client.reset();
+    // Stop the loop before its async teardown callback gets a turn.
+    loop->SetClosing();
+    loop->Walk([](auto& handle) { handle.Close(); });
+    loop->Run();
+    loop.reset();
+  } else if (scenario == "destroy-after-loop") {
     loop->SetClosing();
     loop->Walk([](auto& handle) { handle.Close(); });
     loop->Run();
@@ -587,6 +639,9 @@ int main(int argc, char** argv) {
   }
   if (scenario.starts_with("overtake-")) {
     return RunRequestOrderRegression();
+  }
+  if (scenario == "send-expired") {
+    return RunExpiredSendRegression();
   }
   if (scenario.starts_with("send-")) {
     return RunSendRegression();

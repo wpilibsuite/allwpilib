@@ -47,7 +47,9 @@ class BluetoothLEPacketClient::Impl
     m_shuttingDown = true;
     ++m_connectGeneration;
   }
-  bool Send(std::span<const uint8_t> packet, BluetoothPacketSendMode mode);
+  bool Send(std::span<const uint8_t> packet, BluetoothPacketSendMode mode,
+            std::chrono::steady_clock::time_point deadline =
+                std::chrono::steady_clock::time_point::max());
   BluetoothLEPacketConnectionStatus GetStatus() const;
 
   void SetStatus(std::string_view status, uint64_t generation);
@@ -345,6 +347,7 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
 - (void)cancelCurrentConnection:(uint64_t)generation;
 - (void)sendPacket:(NSData*)packet
               mode:(BluetoothPacketSendMode)mode
+          deadline:(std::chrono::steady_clock::time_point)deadline
         generation:(uint64_t)generation;
 - (void)flushPendingPacket;
 - (void)invalidate;
@@ -365,6 +368,7 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
   CBUUID* _statusUuid;
   NSUInteger _minReceivePacketSize;
   NSData* _pendingPacket;
+  std::chrono::steady_clock::time_point _pendingDeadline;
   BOOL _connectRequested;
 }
 
@@ -477,14 +481,17 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
 
 - (void)sendPacket:(NSData*)packet
               mode:(BluetoothPacketSendMode)mode
+          deadline:(std::chrono::steady_clock::time_point)deadline
         generation:(uint64_t)generation {
   dispatch_async(_queue, ^{
     // A caller can enqueue a send after a reconnect has overtaken it.
-    if (generation != _bridge.generation) {
+    if (generation != _bridge.generation ||
+        !_bridge.IsCurrentGeneration(generation)) {
       return;
     }
     if (_peripheral == nil || _controlCharacteristic == nil ||
-        !_statusCharacteristic.isNotifying) {
+        !_statusCharacteristic.isNotifying ||
+        std::chrono::steady_clock::now() >= deadline) {
       if (mode == BluetoothPacketSendMode::QUEUED && _bridge) {
         _bridge.FinishQueuedPacket();
       }
@@ -502,6 +509,7 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
     if (mode == BluetoothPacketSendMode::QUEUED &&
         !_peripheral.canSendWriteWithoutResponse) {
       _pendingPacket = packet;
+      _pendingDeadline = deadline;
       return;
     }
     // Periodic control values are best effort: never retain stale robot state.
@@ -525,6 +533,7 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
   _pendingPacket = nil;
   [self sendPacket:packet
               mode:BluetoothPacketSendMode::QUEUED
+          deadline:_pendingDeadline
         generation:_bridge.generation];
 }
 
@@ -978,9 +987,10 @@ void BluetoothLEPacketClient::Impl::Disconnect(std::string_view reason) {
   [m_client disconnectWithReason:ToNSString(reason) generation:generation];
 }
 
-bool BluetoothLEPacketClient::Impl::Send(std::span<const uint8_t> packet,
-                                         BluetoothPacketSendMode mode) {
-  if (packet.empty()) {
+bool BluetoothLEPacketClient::Impl::Send(
+    std::span<const uint8_t> packet, BluetoothPacketSendMode mode,
+    std::chrono::steady_clock::time_point deadline) {
+  if (packet.empty() || std::chrono::steady_clock::now() >= deadline) {
     return false;
   }
 
@@ -1012,7 +1022,7 @@ bool BluetoothLEPacketClient::Impl::Send(std::span<const uint8_t> packet,
   }
 
   NSData* data = [NSData dataWithBytes:packet.data() length:packet.size()];
-  [m_client sendPacket:data mode:mode generation:generation];
+  [m_client sendPacket:data mode:mode deadline:deadline generation:generation];
   return true;
 }
 
@@ -1177,6 +1187,12 @@ void BluetoothLEPacketClient::Disconnect(std::string_view reason) {
 bool BluetoothLEPacketClient::Send(std::span<const uint8_t> packet,
                                    BluetoothPacketSendMode mode) {
   return m_impl->Send(packet, mode);
+}
+
+bool BluetoothLEPacketClient::SendQueuedUntil(
+    std::span<const uint8_t> packet,
+    std::chrono::steady_clock::time_point deadline) {
+  return m_impl->Send(packet, BluetoothPacketSendMode::QUEUED, deadline);
 }
 
 BluetoothLEPacketConnectionStatus BluetoothLEPacketClient::GetStatus() const {

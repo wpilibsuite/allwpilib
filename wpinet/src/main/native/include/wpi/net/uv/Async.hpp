@@ -80,6 +80,14 @@ class Async final : public HandleImpl<Async<T...>, uv_async_t> {
       loop->ReportError(err);
       return nullptr;
     }
+    h->closed.connect([async = h.get()] {
+      // A queued callback can own the handle itself. Drop undelivered
+      // arguments after releasing the mutex so destructors can reenter Send.
+      decltype(m_data) pending;
+      std::scoped_lock lock(async->m_mutex);
+      async->m_accepting = false;
+      pending.swap(async->m_data);
+    });
     h->Keep();
     return h;
   }
@@ -98,12 +106,17 @@ class Async final : public HandleImpl<Async<T...>, uv_async_t> {
     }
     if (loop->GetThreadId() == std::this_thread::get_id()) {
       // called from within the loop, just call the function directly
-      wakeup(std::forward<U>(u)...);
+      if (!this->IsClosing()) {
+        wakeup(std::forward<U>(u)...);
+      }
       return;
     }
 
     {
       std::scoped_lock lock(m_mutex);
+      if (!m_accepting) {
+        return;
+      }
       m_data.emplace_back(std::forward_as_tuple(std::forward<U>(u)...));
     }
     this->Invoke(&uv_async_send, this->GetRaw());
@@ -125,6 +138,7 @@ class Async final : public HandleImpl<Async<T...>, uv_async_t> {
 
  private:
   wpi::util::mutex m_mutex;
+  bool m_accepting = true;
   std::vector<std::tuple<T...>> m_data;
   // Reuse the loop thread's dispatch buffer between wakeups.
   std::vector<std::tuple<T...>> m_batch;

@@ -474,8 +474,10 @@ class BluetoothLEPacketClient::Impl
     QueueStatus(snapshot, statusSequence);
   }
 
-  bool Send(std::span<const uint8_t> packet, BluetoothPacketSendMode mode) {
-    if (packet.empty()) {
+  bool Send(std::span<const uint8_t> packet, BluetoothPacketSendMode mode,
+            std::chrono::steady_clock::time_point deadline =
+                std::chrono::steady_clock::time_point::max()) {
+    if (packet.empty() || std::chrono::steady_clock::now() >= deadline) {
       return false;
     }
 
@@ -504,7 +506,7 @@ class BluetoothLEPacketClient::Impl
       }
       tooLarge = packet.size() > m_payloadMtu;
       if (!tooLarge) {
-        switch (m_writeQueue.Submit(packet, mode)) {
+        switch (m_writeQueue.Submit(packet, mode, deadline)) {
           case BluetoothGattWriteQueue::Result::FULL:
             return false;
           case BluetoothGattWriteQueue::Result::QUEUED:
@@ -520,7 +522,7 @@ class BluetoothLEPacketClient::Impl
                      generation);
       return false;
     }
-    return StartGattWrite(packet, controlCharacteristic, generation);
+    return StartGattWrite(packet, controlCharacteristic, generation, deadline);
   }
 
   BluetoothLEPacketConnectionStatus GetStatus() const {
@@ -543,11 +545,21 @@ class BluetoothLEPacketClient::Impl
 
   bool StartGattWrite(std::span<const uint8_t> packet,
                       gatt::GattCharacteristic const& controlCharacteristic,
-                      uint64_t generation) {
+                      uint64_t generation,
+                      std::chrono::steady_clock::time_point deadline) {
     try {
       EnsureWinrtApartment();
+      auto buffer = ToBuffer(packet);
+      if (std::chrono::steady_clock::now() >= deadline) {
+        // Only QUEUED writes can expire. No other packet can wait behind one.
+        std::scoped_lock lock{m_gattMutex};
+        if (m_gattGeneration == generation) {
+          m_writeQueue.Complete();
+        }
+        return false;
+      }
       auto writeOperation = controlCharacteristic.WriteValueAsync(
-          ToBuffer(packet), gatt::GattWriteOption::WriteWithoutResponse);
+          buffer, gatt::GattWriteOption::WriteWithoutResponse);
       auto weak = weak_from_this();
       writeOperation.Completed(
           [weak, generation](
@@ -854,6 +866,7 @@ class BluetoothLEPacketClient::Impl
       return;
     }
 
+    std::chrono::steady_clock::time_point deadline;
     std::vector<uint8_t> pending;
     gatt::GattCharacteristic characteristic{nullptr};
     {
@@ -861,7 +874,7 @@ class BluetoothLEPacketClient::Impl
       if (m_gattGeneration != generation || IsConnectCanceled(generation)) {
         return;
       }
-      pending = m_writeQueue.Complete();
+      pending = m_writeQueue.Complete(&deadline);
       if (!pending.empty()) {
         characteristic = m_controlCharacteristic;
       }
@@ -872,7 +885,7 @@ class BluetoothLEPacketClient::Impl
       }
     });
     if (!pending.empty() && !IsConnectCanceled(generation)) {
-      StartGattWrite(pending, characteristic, generation);
+      StartGattWrite(pending, characteristic, generation, deadline);
     }
   }
 
@@ -1140,6 +1153,12 @@ void BluetoothLEPacketClient::Disconnect(std::string_view reason) {
 bool BluetoothLEPacketClient::Send(std::span<const uint8_t> packet,
                                    BluetoothPacketSendMode mode) {
   return m_impl->Send(packet, mode);
+}
+
+bool BluetoothLEPacketClient::SendQueuedUntil(
+    std::span<const uint8_t> packet,
+    std::chrono::steady_clock::time_point deadline) {
+  return m_impl->Send(packet, BluetoothPacketSendMode::QUEUED, deadline);
 }
 
 BluetoothLEPacketConnectionStatus BluetoothLEPacketClient::GetStatus() const {

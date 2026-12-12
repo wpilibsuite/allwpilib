@@ -272,6 +272,18 @@ class BluetoothLEPacketClient {
       BluetoothPacketSendMode mode = BluetoothPacketSendMode::BEST_EFFORT);
 
   /**
+   * Queues one packet with the same ordering guarantees as QUEUED. The
+   * client discards the packet if the deadline passes while it is waiting
+   * to submit the write. Writes already submitted to the OS cannot be recalled.
+   *
+   * @param packet nonempty packet payload, copied if deferred.
+   * @param deadline latest time to start the native write.
+   * @return true if accepted for sending, false if rejected immediately.
+   */
+  bool SendQueuedUntil(std::span<const uint8_t> packet,
+                       std::chrono::steady_clock::time_point deadline);
+
+  /**
    * Reads the latest connection state. It can be newer than the snapshot
    * passed to a status callback waiting on the loop.
    *

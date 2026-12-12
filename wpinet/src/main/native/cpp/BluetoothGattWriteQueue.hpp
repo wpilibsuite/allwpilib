@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -26,9 +27,12 @@ class BluetoothGattWriteQueue {
    *
    * @param packet nonempty packet to submit.
    * @param mode requested send mode.
+   * @param deadline latest time to promote a waiting command.
    * @return action for the caller holding the transport lock.
    */
-  Result Submit(std::span<const uint8_t> packet, BluetoothPacketSendMode mode) {
+  Result Submit(std::span<const uint8_t> packet, BluetoothPacketSendMode mode,
+                std::chrono::steady_clock::time_point deadline =
+                    (std::chrono::steady_clock::time_point::max)()) {
     if (!m_inFlight) {
       m_inFlight = mode;
       return Result::START;
@@ -37,6 +41,7 @@ class BluetoothGattWriteQueue {
         m_inFlight == BluetoothPacketSendMode::BEST_EFFORT &&
         m_pending.empty()) {
       m_pending.assign(packet.begin(), packet.end());
+      m_deadline = deadline;
       return Result::QUEUED;
     }
     return Result::FULL;
@@ -45,20 +50,27 @@ class BluetoothGattWriteQueue {
   /**
    * Completes the active write and promotes any pending command.
    *
+   * @param deadline receives the deadline of a promoted command.
    * @return command to start, or an empty vector if the queue is idle.
    */
-  std::vector<uint8_t> Complete() {
-    if (m_pending.empty()) {
+  std::vector<uint8_t> Complete(
+      std::chrono::steady_clock::time_point* deadline = nullptr) {
+    if (m_pending.empty() || std::chrono::steady_clock::now() >= m_deadline) {
+      m_pending.clear();
       m_inFlight.reset();
       return {};
     }
     m_inFlight = BluetoothPacketSendMode::QUEUED;
+    if (deadline) {
+      *deadline = m_deadline;
+    }
     return std::exchange(m_pending, {});
   }
 
  private:
   std::optional<BluetoothPacketSendMode> m_inFlight;
   std::vector<uint8_t> m_pending;
+  std::chrono::steady_clock::time_point m_deadline;
 };
 
 }  // namespace wpi::net::detail
