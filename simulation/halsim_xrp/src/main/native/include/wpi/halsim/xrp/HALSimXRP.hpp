@@ -11,6 +11,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -109,6 +110,8 @@ class HALSimXRP : public std::enable_shared_from_this<HALSimXRP> {
   UvExecFunc& GetExec() { return *m_exec; }
 
  private:
+  friend struct HALSimXRPTest;
+
   XRP m_xrp;
 
   wpi::net::uv::Loop& m_loop;
@@ -127,22 +130,26 @@ class HALSimXRP : public std::enable_shared_from_this<HALSimXRP> {
   void RecordControlPacketSent(std::span<const uint8_t> packet);
   void UpdateLatencyFromXRP(std::span<const uint8_t> packet);
   void UpdateCommandAckFromXRP(std::span<const uint8_t> packet);
-  void SendStateToXRP();
+  void SendStateToXRP(XRPControlData control);
   std::future<bool> QueueDeviceCommand(
       uint16_t fieldMask, std::string_view deviceName = {},
       std::string_view expectedAddress = {},
       XRPBluetoothAddressType expectedType = XRPBluetoothAddressType::RANDOM);
   void SendDeviceCommandOnLoop(uint16_t fieldMask, std::string_view deviceName,
+                               std::chrono::steady_clock::time_point deadline,
                                std::shared_ptr<std::promise<bool>> result);
+  void ArmCommandTimeout();
   void CheckPendingCommandTimeout();
   void CompletePendingCommand(bool success);
-  void SendPacketToXRP(std::span<wpi::net::uv::Buffer> sendBufs);
+  bool SendPacketToXRP(std::span<wpi::net::uv::Buffer> sendBufs);
   void SetError(std::string_view error);
   wpi::net::uv::SimpleBufferPool<4>& GetBufferPool();
   std::mutex m_buffer_mutex;
   std::unordered_map<uint16_t, std::chrono::steady_clock::time_point>
       m_controlPacketSendTimes;
   std::deque<uint16_t> m_controlPacketSendOrder;
+  std::optional<std::chrono::steady_clock::time_point> m_connectedAt;
+  bool m_needDisabledControl = false;
   std::shared_ptr<std::promise<bool>> m_pendingCommandResult;
   std::chrono::steady_clock::time_point m_pendingCommandDeadline;
   uint16_t m_pendingCommandSeq = 0;

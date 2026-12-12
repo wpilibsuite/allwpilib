@@ -19,6 +19,7 @@
 #include "wpi/gui/wpigui.hpp"
 #include "wpi/hal/simulation/MockHooks.h"
 #include "wpi/net/raw_uv_ostream.hpp"
+#include "wpi/net/uv/Timer.hpp"
 #include "wpi/util/MemoryBuffer.hpp"
 #include "wpi/util/fs.hpp"
 #include "wpi/util/json.hpp"
@@ -273,11 +274,15 @@ bool HALSimXRP::Initialize() {
       [weakSelf](const wpi::net::BluetoothLEPacketConnectionStatus& status) {
         if (auto self = weakSelf.lock()) {
           if (!status.connected) {
+            self->m_connectedAt.reset();
             self->m_xrp.ResetStatusPacketSequence();
             self->m_controlPacketSendTimes.clear();
             self->m_controlPacketSendOrder.clear();
             self->m_haveLastLatencyControlSeq = false;
             self->CompletePendingCommand(false);
+          } else if (!self->m_connectedAt) {
+            self->m_connectedAt = std::chrono::steady_clock::now();
+            self->m_needDisabledControl = true;
           }
           std::scoped_lock lock(self->m_statusMutex);
           self->m_status = status;
@@ -356,8 +361,11 @@ void HALSimXRP::Start() {
         [](void* param) {
           if (auto self =
                   static_cast<HALSimXRP*>(param)->weak_from_this().lock()) {
-            // Keep control packets and device commands ordered on the loop.
-            self->m_exec->Send([self] { self->SendStateToXRP(); });
+            // Sample this robot cycle now. Assign sequence numbers on the
+            // loop so controls and device commands stay ordered.
+            self->m_exec->Send([self, control = XRP::ReadHALOutputs()] {
+              self->SendStateToXRP(control);
+            });
           }
         },
         this);
@@ -463,7 +471,8 @@ std::future<bool> HALSimXRP::QueueDeviceCommand(
     result->set_value(false);
     return future;
   }
-  m_exec->Send([self = shared_from_this(), result, fieldMask,
+  auto deadline = std::chrono::steady_clock::now() + COMMAND_ACK_TIMEOUT;
+  m_exec->Send([self = shared_from_this(), result, fieldMask, deadline,
                 name = std::string{deviceName},
                 target = std::string{expectedAddress}, expectedType] {
     if (fieldMask == CONTROL_UNPAIR) {
@@ -474,13 +483,14 @@ std::future<bool> HALSimXRP::QueueDeviceCommand(
         return;
       }
     }
-    self->SendDeviceCommandOnLoop(fieldMask, name, result);
+    self->SendDeviceCommandOnLoop(fieldMask, name, deadline, result);
   });
   return future;
 }
 
 void HALSimXRP::SendDeviceCommandOnLoop(
     uint16_t fieldMask, std::string_view deviceName,
+    std::chrono::steady_clock::time_point deadline,
     std::shared_ptr<std::promise<bool>> result) {
   if (!m_bluetoothClient || !GetConnectionStatus().connected ||
       m_pendingCommandResult ||
@@ -519,18 +529,16 @@ void HALSimXRP::SendDeviceCommandOnLoop(
     GetBufferPool().Release(sendBufs);
   }
 
-  if (packet.empty() ||
-      !m_bluetoothClient->Send(packet,
-                               wpi::net::BluetoothPacketSendMode::QUEUED)) {
+  if (packet.empty() || !m_bluetoothClient->SendQueuedUntil(packet, deadline)) {
     result->set_value(false);
     return;
   }
 
   m_pendingCommandSeq = controlSeq;
   m_pendingCommandFieldMask = fieldMask;
-  m_pendingCommandDeadline =
-      std::chrono::steady_clock::now() + COMMAND_ACK_TIMEOUT;
+  m_pendingCommandDeadline = deadline;
   m_pendingCommandResult = std::move(result);
+  ArmCommandTimeout();
 }
 
 XRPConnectionStatus HALSimXRP::GetConnectionStatus() const {
@@ -552,8 +560,8 @@ void HALSimXRP::ParsePacket(std::span<const uint8_t> packet) {
     return;
   }
   UpdateLatencyFromXRP(packet);
-  UpdateCommandAckFromXRP(packet);
   CheckPendingCommandTimeout();
+  UpdateCommandAckFromXRP(packet);
 }
 
 uv::SimpleBufferPool<4>& HALSimXRP::GetBufferPool() {
@@ -561,23 +569,34 @@ uv::SimpleBufferPool<4>& HALSimXRP::GetBufferPool() {
   return bufferPool;
 }
 
-void HALSimXRP::SendStateToXRP() {
+void HALSimXRP::SendStateToXRP(XRPControlData control) {
   CheckPendingCommandTimeout();
-  if (m_pendingCommandResult && m_pendingCommandFieldMask == CONTROL_UNPAIR)
+  if ((m_connectedAt && control.packet.lastUpdate < *m_connectedAt) ||
+      (m_pendingCommandResult && m_pendingCommandFieldMask == CONTROL_UNPAIR)) {
     return;
+  }
 
+  // The OS can keep both the link and the GATT subscription alive between
+  // clients. Only an actual disabled cycle can release this interlock.
+  bool disabled = !control.enabled;
+  if (m_connectedAt && m_needDisabledControl) {
+    control.enabled = false;
+  }
   wpi::util::SmallVector<uv::Buffer, 4> sendBufs;
   wpi::net::raw_uv_ostream stream{sendBufs, [&] {
                                     std::lock_guard lock(m_buffer_mutex);
                                     return GetBufferPool().Allocate();
                                   }};
-  m_xrp.SetupXRPSendBuffer(stream);
+  m_xrp.SetupXRPSendBuffer(stream, control);
 
-  SendPacketToXRP(sendBufs);
+  if (SendPacketToXRP(sendBufs) && disabled) {
+    m_needDisabledControl = false;
+  }
 }
 
-void HALSimXRP::SendPacketToXRP(std::span<uv::Buffer> sendBufs) {
-  if (m_bluetoothClient) {
+bool HALSimXRP::SendPacketToXRP(std::span<uv::Buffer> sendBufs) {
+  bool sent = false;
+  if (m_bluetoothClient && m_connectedAt) {
     size_t packetSize = 0;
     for (const auto& buf : sendBufs) {
       packetSize += buf.len;
@@ -593,6 +612,7 @@ void HALSimXRP::SendPacketToXRP(std::span<uv::Buffer> sendBufs) {
 
       if (m_bluetoothClient->Send(packet)) {
         RecordControlPacketSent(packet);
+        sent = true;
       }
     } else {
       SetError("XRP packet is larger than Bluetooth transport MTU");
@@ -601,6 +621,7 @@ void HALSimXRP::SendPacketToXRP(std::span<uv::Buffer> sendBufs) {
 
   std::lock_guard lock(m_buffer_mutex);
   GetBufferPool().Release(sendBufs);
+  return sent;
 }
 
 void HALSimXRP::RecordControlPacketSent(std::span<const uint8_t> packet) {
@@ -659,6 +680,25 @@ void HALSimXRP::UpdateCommandAckFromXRP(std::span<const uint8_t> packet) {
   if (success && commandAck->controlFieldMask == CONTROL_UNPAIR) {
     m_bluetoothClient->Disconnect("Unpaired from XRP");
   }
+}
+
+void HALSimXRP::ArmCommandTimeout() {
+  auto remaining = m_pendingCommandDeadline - std::chrono::steady_clock::now();
+  if (remaining <= std::chrono::steady_clock::duration::zero()) {
+    CompletePendingCommand(false);
+    return;
+  }
+  // libuv bases timers on the start of the loop iteration. Recheck the
+  // absolute deadline if the timer fires early, even when simulation is paused.
+  uv::Timer::SingleShot(
+      m_loop, std::chrono::ceil<std::chrono::milliseconds>(remaining),
+      [weak = weak_from_this(), deadline = m_pendingCommandDeadline] {
+        if (auto self = weak.lock();
+            self && self->m_pendingCommandResult &&
+            self->m_pendingCommandDeadline == deadline) {
+          self->ArmCommandTimeout();
+        }
+      });
 }
 
 void HALSimXRP::CheckPendingCommandTimeout() {
