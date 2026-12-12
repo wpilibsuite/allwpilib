@@ -34,6 +34,10 @@ public final class ProtobufMatrix extends ProtoMessage<ProtobufMatrix> implement
   private int numCols;
 
   /**
+   * <pre>
+   *  Matrix elements in row-major order.
+   * </pre>
+   *
    * <code>repeated double data = 3;</code>
    */
   private final RepeatedDouble data = RepeatedDouble.newEmptyInstance();
@@ -123,6 +127,10 @@ public final class ProtobufMatrix extends ProtoMessage<ProtobufMatrix> implement
   }
 
   /**
+   * <pre>
+   *  Matrix elements in row-major order.
+   * </pre>
+   *
    * <code>repeated double data = 3;</code>
    * @return whether the data field is set
    */
@@ -131,6 +139,10 @@ public final class ProtobufMatrix extends ProtoMessage<ProtobufMatrix> implement
   }
 
   /**
+   * <pre>
+   *  Matrix elements in row-major order.
+   * </pre>
+   *
    * <code>repeated double data = 3;</code>
    * @return this
    */
@@ -141,6 +153,10 @@ public final class ProtobufMatrix extends ProtoMessage<ProtobufMatrix> implement
   }
 
   /**
+   * <pre>
+   *  Matrix elements in row-major order.
+   * </pre>
+   *
    * <code>repeated double data = 3;</code>
    *
    * This method returns the internal storage object without modifying any has state.
@@ -155,6 +171,10 @@ public final class ProtobufMatrix extends ProtoMessage<ProtobufMatrix> implement
   }
 
   /**
+   * <pre>
+   *  Matrix elements in row-major order.
+   * </pre>
+   *
    * <code>repeated double data = 3;</code>
    *
    * This method returns the internal storage object and sets the corresponding
@@ -169,6 +189,10 @@ public final class ProtobufMatrix extends ProtoMessage<ProtobufMatrix> implement
   }
 
   /**
+   * <pre>
+   *  Matrix elements in row-major order.
+   * </pre>
+   *
    * <code>repeated double data = 3;</code>
    * @param value the data to add
    * @return this
@@ -180,6 +204,10 @@ public final class ProtobufMatrix extends ProtoMessage<ProtobufMatrix> implement
   }
 
   /**
+   * <pre>
+   *  Matrix elements in row-major order.
+   * </pre>
+   *
    * <code>repeated double data = 3;</code>
    * @param values the data to add
    * @return this

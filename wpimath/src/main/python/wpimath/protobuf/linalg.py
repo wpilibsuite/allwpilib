@@ -17,8 +17,8 @@ class MatrixProto(
     ProtobufDescriptor["npt.NDArray[np.float64]", wpimath_pb2.ProtobufMatrix]
 ):
     """
-    A 2-D array of any shape. ``data`` is column-major, the storage order of the matrices
-    returned by the C++ bindings (Eigen's default).
+    A 2-D array of any shape. ``data`` is serialized in row-major order,
+    independent of the array's storage order.
     """
 
     message_type = wpimath_pb2.ProtobufMatrix
@@ -31,7 +31,7 @@ class MatrixProto(
         if array.ndim != 2:
             raise ValueError(f"Expected a 2-D array, got {array.ndim} dimensions")
         msg.num_rows, msg.num_cols = array.shape
-        msg.data[:] = array.ravel(order="F").tolist()
+        msg.data[:] = array.ravel(order="C").tolist()
 
     @classmethod
     def unpack(cls, msg):
@@ -43,7 +43,7 @@ class MatrixProto(
                 f"{msg.num_rows}x{msg.num_cols} matrix"
             )
         return np.array(msg.data, dtype=np.float64).reshape(
-            (msg.num_rows, msg.num_cols), order="F"
+            (msg.num_rows, msg.num_cols), order="C"
         )
 
 
