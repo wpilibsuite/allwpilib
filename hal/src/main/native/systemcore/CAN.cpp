@@ -241,23 +241,16 @@ bool SocketCanState::InitializeBuses() {
         return;
       }
 
-      if (ioctl(socketHandle[i], SIOCGIFMTU, &ifr) == -1) {
-        wpi::util::print("ioctl(SIOCGIFMTU) for CAN {} failed with {}\n",
-                         ifr.ifr_name, std::strerror(errno));
+      // Enable both frame formats on the socket regardless of the interface's
+      // startup mode.
+      const int enableFd = 1;
+      if (setsockopt(socketHandle[i], SOL_CAN_RAW, CAN_RAW_FD_FRAMES, &enableFd,
+                     sizeof(enableFd)) != 0) {
+        wpi::util::print(
+            "setsockopt(CAN_RAW_FD_FRAMES) for CAN {} failed with {}\n",
+            ifr.ifr_name, std::strerror(errno));
         success = false;
         return;
-      }
-
-      if (ifr.ifr_mtu == CANFD_MTU) {
-        int fdSet = 1;
-        if (setsockopt(socketHandle[i], SOL_CAN_RAW, CAN_RAW_FD_FRAMES, &fdSet,
-                       sizeof(fdSet)) != 0) {
-          wpi::util::print(
-              "setsockopt(CAN_RAW_FD_FRAMES) for CAN {} failed with {}\n",
-              ifr.ifr_name, std::strerror(errno));
-          success = false;
-          return;
-        }
       }
 
       auto poll = wpi::net::uv::Poll::Create(loop, socketHandle[i]);
@@ -311,6 +304,25 @@ bool SocketCanState::InitializeBuses() {
         }
       });
 
+      poll->error.connect(
+          [poll = poll.get(), fd = socketHandle[i]](wpi::net::uv::Error error) {
+            if (error.code() != UV_EBADF) {
+              return;
+            }
+
+            // libuv stops polling on POLLERR. A link-down event leaves the
+            // socket bound, so clear the pending error before restarting the
+            // poll. A send on the same socket may have already consumed the
+            // error.
+            int socketError;
+            socklen_t errorLen = sizeof(socketError);
+            int result =
+                getsockopt(fd, SOL_SOCKET, SO_ERROR, &socketError, &errorLen);
+            if (result == 0 && (socketError == ENETDOWN || socketError == 0)) {
+              poll->Start(UV_READABLE);
+            }
+          });
+
       poll->Start(UV_READABLE);
     }
   });
@@ -321,6 +333,10 @@ int32_t SocketCanState::SendFrame(uint8_t busId, const canfd_frame& frame) {
   std::scoped_lock lock{writeMutex[busId]};
   int mtu = (frame.flags & CANFD_FDF) ? CANFD_MTU : CAN_MTU;
   int result = send(socketHandle[busId], &frame, mtu, 0);
+  // The first send may consume a pending ENETDOWN after the link is back up.
+  if (result == -1 && errno == ENETDOWN) {
+    result = send(socketHandle[busId], &frame, mtu, 0);
+  }
   if (result == mtu) {
     return 0;
   }
