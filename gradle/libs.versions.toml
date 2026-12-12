@@ -12,8 +12,8 @@ quickbuf = "1.4"
 
 # Gradle plugin versions for use in buildSrc. Can't specify full coordinates in
 # [libraries] because Bazel would pick them up through maven.from_toml
-gradleCppVscode = "2027.0.0"
-nativeUtils = "2027.15.0"
+gradleCppVscode = "2027.1.0"
+nativeUtils = "2027.16.0"
 
 [libraries]
 # General runtime dependencies
@@ -46,4 +46,4 @@ lint-spotless = { id = "com.diffplug.spotless", version = "8.4.0" }
 
 wpilib-gradle-jni = { id = "org.wpilib.GradleJni", version = "2027.0.0" }
 wpilib-repositories = { id = "org.wpilib.WPILibRepositoriesPlugin", version = "2027.0.0" }
-wpilib-versioning = { id = "org.wpilib.WPILibVersioningPlugin", version = "2027.0.1" }
+wpilib-versioning = { id = "org.wpilib.WPILibVersioningPlugin", version = "2027.1.0" }
