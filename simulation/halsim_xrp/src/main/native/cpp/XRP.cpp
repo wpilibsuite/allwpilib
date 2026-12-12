@@ -25,6 +25,11 @@ using namespace wpilibxrp;
 
 namespace {
 
+bool RobotEnabled() {
+  return HALSIM_GetDriverStationDsAttached() &&
+         HALSIM_GetDriverStationEnabled() && !HALSIM_GetDriverStationEStop();
+}
+
 bool HasField(uint16_t mask, uint16_t field) {
   return (mask & field) != 0;
 }
@@ -95,8 +100,8 @@ uint8_t EncodeServoOutput(float value) {
   if (!std::isfinite(value)) {
     return 0;
   }
-  return static_cast<uint8_t>(std::clamp(value, 0.0f, 1.0f) *
-                              SERVO_MAX_DEGREES);
+  return static_cast<uint8_t>(
+      std::round(std::clamp(value, 0.0f, 1.0f) * SERVO_MAX_DEGREES));
 }
 
 float GetSimDouble(const char* deviceName, const char* valueName,
@@ -225,21 +230,41 @@ bool XRP::HandleXRPUpdate(std::span<const uint8_t> packet) {
   return true;
 }
 
-void XRP::SetupXRPSendBuffer(wpi::net::raw_uv_ostream& buf) {
-  ReadHALOutputs();
-  uint16_t fieldMask = GetControlFieldMask();
-  SetupSendHeader(buf, fieldMask);
-  SetupMotorFields(buf, fieldMask);
-  SetupServoFields(buf, fieldMask);
-  SetupDigitalOutFields(buf, fieldMask);
-  RecordControlData(fieldMask);
-  m_xrp_bound_seq++;
+void XRP::SetupXRPSendBuffer(wpi::net::raw_uv_ostream& buf,
+                             XRPControlData control) {
+  // A disable received while this cycle waited on the loop takes precedence.
+  control.enabled = control.enabled && RobotEnabled();
+  control.packet.sequence = m_xrp_bound_seq;
+  SetupSendHeader(buf, control.packet.fieldMask, control.enabled);
+  for (const auto& motor : control.motors) {
+    WriteInt16(buf, EncodeMotorOutput(motor.value));
+  }
+  for (const auto& servo : control.servos) {
+    if (servo.present) {
+      buf << EncodeServoOutput(servo.value);
+    }
+  }
+  if (HasField(control.packet.fieldMask, CONTROL_DIO)) {
+    uint8_t presentMask = 0;
+    uint8_t valueMask = 0;
+    for (size_t i = 0; i < control.digitalOutputs.size(); ++i) {
+      const auto& output = control.digitalOutputs[i];
+      if (output.present) {
+        presentMask |= 1u << i;
+        valueMask |= output.value ? 1u << i : 0u;
+      }
+    }
+    buf << presentMask << valueMask;
+  }
+  ++m_xrp_bound_seq;
+  std::scoped_lock lock(m_data_snapshot_mutex);
+  m_data_snapshot.control = control;
 }
 
 uint16_t XRP::SetupRenameDeviceBuffer(wpi::net::raw_uv_ostream& buf,
                                       std::string_view deviceName) {
   uint16_t seq = m_xrp_bound_seq;
-  SetupSendHeader(buf, CONTROL_DEVICE_NAME);
+  SetupSendHeader(buf, CONTROL_DEVICE_NAME, RobotEnabled());
   buf << static_cast<uint8_t>(deviceName.size());
   for (char c : deviceName) {
     buf << static_cast<uint8_t>(c);
@@ -251,7 +276,7 @@ uint16_t XRP::SetupRenameDeviceBuffer(wpi::net::raw_uv_ostream& buf,
 uint16_t XRP::SetupDeviceCommandBuffer(wpi::net::raw_uv_ostream& buf,
                                        uint16_t fieldMask) {
   uint16_t seq = m_xrp_bound_seq;
-  SetupSendHeader(buf, fieldMask);
+  SetupSendHeader(buf, fieldMask, RobotEnabled());
   m_xrp_bound_seq++;
   return seq;
 }
@@ -267,160 +292,43 @@ XRPDataSnapshot XRP::GetDataSnapshot() const {
   return m_data_snapshot;
 }
 
-void XRP::ReadHALOutputs() {
+XRPControlData XRP::ReadHALOutputs() {
   constexpr std::array MOTOR_NAMES{"XRPMotor:motorL", "XRPMotor:motorR",
                                    "XRPMotor:motor3", "XRPMotor:motor4"};
   constexpr std::array SERVO_NAMES{"XRPServo:servo1", "XRPServo:servo2",
                                    "XRPServo:servo3", "XRPServo:servo4"};
+  XRPControlData control;
+  auto now = std::chrono::steady_clock::now();
+  control.packet.present = true;
+  control.packet.lastUpdate = now;
+  control.enabled = RobotEnabled();
   for (int channel = 0; channel < 4; ++channel) {
-    m_motor_outputs[channel] =
-        GetSimDouble(MOTOR_NAMES[channel], "throttle", 0.0f);
-  }
-
-  m_servo_outputs.clear();
-  for (int channel = 0; channel < 4; ++channel) {
-    // Preserve the two onboard servos' neutral defaults without requiring a
-    // robot program to allocate them. Additional servos are sent when present.
+    control.motors[channel] = {
+        GetSimDouble(MOTOR_NAMES[channel], "throttle", 0.0f), true, now};
+    control.packet.fieldMask |= CONTROL_MOTOR_0 << channel;
+    // Keep the two onboard servos neutral even if the robot hasn't allocated
+    // them.
     if (channel < 2 || HALSIM_GetSimDeviceHandle(SERVO_NAMES[channel])) {
-      m_servo_outputs[channel + 4] =
-          GetSimDouble(SERVO_NAMES[channel], "position", 0.5f);
+      control.servos[channel] = {
+          GetSimDouble(SERVO_NAMES[channel], "position", 0.5f), true, now};
+      control.packet.fieldMask |= CONTROL_SERVO_4 << channel;
     }
   }
-
-  m_digital_outputs.clear();
   for (int channel = 0; channel < 8; ++channel) {
     if (HALSIM_GetDIOInitialized(channel) && !HALSIM_GetDIOIsInput(channel)) {
-      m_digital_outputs[channel] = HALSIM_GetDIOValue(channel);
+      control.digitalOutputs[channel] = {HALSIM_GetDIOValue(channel) != 0, true,
+                                         now};
+      control.packet.fieldMask |= CONTROL_DIO;
     }
   }
+  return control;
 }
 
-// ==================================
-// XRP Buffer Generation/Read Methods
-// ==================================
-
-uint16_t XRP::GetControlFieldMask() const {
-  uint16_t fieldMask = 0;
-
-  for (const auto& [channel, value] : m_motor_outputs) {
-    (void)value;
-    if (channel < 4) {
-      fieldMask |= CONTROL_MOTOR_0 << channel;
-    }
-  }
-
-  for (const auto& [channel, value] : m_servo_outputs) {
-    (void)value;
-    if (channel >= 4 && channel < 8) {
-      fieldMask |= 1u << channel;
-    }
-  }
-
-  for (const auto& [channel, value] : m_digital_outputs) {
-    (void)value;
-    if (channel < 8) {
-      fieldMask |= CONTROL_DIO;
-      break;
-    }
-  }
-
-  return fieldMask;
-}
-
-void XRP::SetupSendHeader(wpi::net::raw_uv_ostream& buf, uint16_t fieldMask) {
-  m_robot_enabled = HALSIM_GetDriverStationEnabled();
-  uint8_t pktSeq[2];
-  wpi::util::support::endian::write16be(pktSeq, m_xrp_bound_seq);
-
-  buf << pktSeq[0] << pktSeq[1]
-      << static_cast<uint8_t>(m_robot_enabled ? 1 : 0);
+void XRP::SetupSendHeader(wpi::net::raw_uv_ostream& buf, uint16_t fieldMask,
+                          bool enabled) {
+  WriteUint16(buf, m_xrp_bound_seq);
+  buf << static_cast<uint8_t>(enabled);
   WriteUint16(buf, fieldMask);
-}
-
-void XRP::SetupMotorFields(wpi::net::raw_uv_ostream& buf, uint16_t fieldMask) {
-  for (int channel = 0; channel < 4; channel++) {
-    if (HasField(fieldMask, CONTROL_MOTOR_0 << channel)) {
-      auto motor = m_motor_outputs.find(channel);
-      WriteInt16(buf, EncodeMotorOutput(motor == m_motor_outputs.end()
-                                            ? 0.0f
-                                            : motor->second));
-    }
-  }
-}
-
-void XRP::SetupServoFields(wpi::net::raw_uv_ostream& buf, uint16_t fieldMask) {
-  for (int channel = 4; channel < 8; channel++) {
-    if (HasField(fieldMask, 1u << channel)) {
-      auto servo = m_servo_outputs.find(channel);
-      buf << EncodeServoOutput(servo == m_servo_outputs.end() ? 0.5f
-                                                              : servo->second);
-    }
-  }
-}
-
-void XRP::SetupDigitalOutFields(wpi::net::raw_uv_ostream& buf,
-                                uint16_t fieldMask) {
-  if (!HasField(fieldMask, CONTROL_DIO)) {
-    return;
-  }
-
-  uint8_t presentMask = 0;
-  uint8_t valueMask = 0;
-  for (const auto& [channel, value] : m_digital_outputs) {
-    if (channel < 8) {
-      presentMask |= 1u << channel;
-      valueMask |= value ? 1u << channel : 0u;
-    }
-  }
-  buf << presentMask << valueMask;
-}
-
-void XRP::RecordControlData(uint16_t fieldMask) {
-  auto now = std::chrono::steady_clock::now();
-  std::scoped_lock lock(m_data_snapshot_mutex);
-
-  auto& control = m_data_snapshot.control;
-  control.enabled = m_robot_enabled;
-  control.packet.present = true;
-  control.packet.sequence = m_xrp_bound_seq;
-  control.packet.fieldMask = fieldMask;
-  control.packet.lastUpdate = now;
-
-  for (int channel = 0; channel < 4; channel++) {
-    if (!HasField(fieldMask, CONTROL_MOTOR_0 << channel)) {
-      continue;
-    }
-    auto& motor = control.motors[channel];
-    auto motorOutput = m_motor_outputs.find(channel);
-    motor.value =
-        motorOutput == m_motor_outputs.end() ? 0.0f : motorOutput->second;
-    motor.present = true;
-    motor.lastUpdate = now;
-  }
-
-  for (int channel = 4; channel < 8; channel++) {
-    if (!HasField(fieldMask, 1u << channel)) {
-      continue;
-    }
-    auto& servo = control.servos[channel - 4];
-    auto servoOutput = m_servo_outputs.find(channel);
-    servo.value =
-        servoOutput == m_servo_outputs.end() ? 0.5f : servoOutput->second;
-    servo.present = true;
-    servo.lastUpdate = now;
-  }
-
-  if (HasField(fieldMask, CONTROL_DIO)) {
-    for (const auto& [channel, value] : m_digital_outputs) {
-      if (channel >= control.digitalOutputs.size()) {
-        continue;
-      }
-      auto& digitalOutput = control.digitalOutputs[channel];
-      digitalOutput.value = value;
-      digitalOutput.present = true;
-      digitalOutput.lastUpdate = now;
-    }
-  }
 }
 
 void XRP::ReadGyroData(std::span<const uint8_t> packet) {
@@ -503,7 +411,8 @@ void XRP::ReadEncoderData(uint8_t encoderId, std::span<const uint8_t> packet) {
       static_cast<uint32_t>(wpi::util::support::endian::read32be(&packet[4]));
   XRPEncoderData encoderData;
   encoderData.count = count;
-  if (period_numerator != (std::numeric_limits<uint32_t>::max)()) {
+  if ((period_numerator >> 1) != 0 &&
+      period_numerator != (std::numeric_limits<uint32_t>::max)()) {
     encoderData.period =
         static_cast<double>(period_numerator >> 1) / ENCODER_PERIOD_DENOMINATOR;
 
@@ -539,8 +448,11 @@ void XRP::ReadEncoderData(uint8_t encoderId, std::span<const uint8_t> packet) {
                          static_cast<int32_t>(static_cast<uint32_t>(count) -
                                               static_cast<uint32_t>(offset)));
   if (encoderData.periodValid) {
+    HALSIM_SetEncoderDirection(index, encoderData.period > 0);
     HALSIM_SetEncoderRate(
         index, HALSIM_GetEncoderDistancePerPulse(index) / encoderData.period);
+  } else {
+    HALSIM_SetEncoderRate(index, 0.0);
   }
 }
 

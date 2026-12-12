@@ -7,11 +7,13 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cstdint>
 #include <future>
 #include <limits>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <catch2/catch_approx.hpp>
@@ -33,6 +35,25 @@
 #include "wpi/util/Endian.hpp"
 
 using namespace wpilibxrp;
+
+namespace wpilibxrp {
+
+struct HALSimXRPTest {
+  // Exercise the real timer and packet parser without a Bluetooth adapter.
+  static std::future<bool> AwaitIdentify(
+      HALSimXRP& client, std::chrono::steady_clock::time_point deadline) {
+    auto result = std::make_shared<std::promise<bool>>();
+    auto future = result->get_future();
+    client.m_pendingCommandResult = result;
+    client.m_pendingCommandSeq = 7;
+    client.m_pendingCommandFieldMask = CONTROL_IDENTIFY;
+    client.m_pendingCommandDeadline = deadline;
+    client.ArmCommandTimeout();
+    return future;
+  }
+};
+
+}  // namespace wpilibxrp
 
 namespace {
 
@@ -217,11 +238,13 @@ TEST_CASE_METHOD(HALSimulationTest,
   xrp.HandleXRPUpdate(packet);
   CHECK(HALSIM_GetEncoderCount(encoder.index) == -42);
   CHECK(HALSIM_GetEncoderRate(encoder.index) == Catch::Approx(-500.0));
+  CHECK_FALSE(HALSIM_GetEncoderDirection(encoder.index));
 
   packet[1] = 2;
   packet[12] = 0xe9;
   xrp.HandleXRPUpdate(packet);
   CHECK(HALSIM_GetEncoderRate(encoder.index) == Catch::Approx(500.0));
+  CHECK(HALSIM_GetEncoderDirection(encoder.index));
 
   packet[1] = 3;
   for (int i = 9; i < 13; ++i) {
@@ -229,13 +252,52 @@ TEST_CASE_METHOD(HALSimulationTest,
   }
   xrp.HandleXRPUpdate(packet);
   CHECK(HALSIM_GetEncoderCount(encoder.index) == -42);
-  CHECK(HALSIM_GetEncoderRate(encoder.index) == Catch::Approx(500.0));
+  CHECK(HALSIM_GetEncoderRate(encoder.index) == 0.0);
+  int32_t status = 0;
+  CHECK(HAL_GetEncoderStopped(encoder.handle, &status));
+  CHECK(status == 0);
+  for (uint8_t bit : {0, 1}) {
+    ++packet[1];
+    std::fill(packet.begin() + 9, packet.end(), 0);
+    packet[12] = bit;
+    REQUIRE(xrp.HandleXRPUpdate(packet));
+    CHECK_FALSE(xrp.GetDataSnapshot().status.encoders[0].value.periodValid);
+    CHECK(HALSIM_GetEncoderRate(encoder.index) == 0.0);
+  }
+}
+
+TEST_CASE_METHOD(HALSimulationTest,
+                 "XRP requires an attached, enabled DS without E-stop",
+                 "[xrp]") {
+  XRP xrp;
+  for (bool attached : {false, true}) {
+    for (bool enabled : {false, true}) {
+      for (bool stopped : {false, true}) {
+        HALSIM_SetDriverStationDsAttached(attached);
+        HALSIM_SetDriverStationEnabled(enabled);
+        HALSIM_SetDriverStationEStop(stopped);
+        bool expected = attached && enabled && !stopped;
+        CHECK(MakeControl(xrp)[2] == expected);
+        CHECK(xrp.GetDataSnapshot().control.enabled == expected);
+      }
+    }
+  }
+}
+
+TEST_CASE_METHOD(HALSimulationTest, "XRP preserves whole servo degrees",
+                 "[xrp]") {
+  XRP xrp;
+  for (int degrees = 0; degrees <= 180; ++degrees) {
+    SetSimOutput("XRPServo:servo1", "position", degrees / 180.0);
+    CHECK(MakeControl(xrp)[13] == degrees);
+  }
 }
 
 TEST_CASE_METHOD(HALSimulationTest,
                  "XRP control and rename use the firmware wire format",
                  "[xrp]") {
   XRP xrp;
+  HALSIM_SetDriverStationDsAttached(true);
   HALSIM_SetDriverStationEnabled(true);
   const std::array motors{"XRPMotor:motorL", "XRPMotor:motorR",
                           "XRPMotor:motor3", "XRPMotor:motor4"};
@@ -287,6 +349,7 @@ TEST_CASE_METHOD(HALSimulationTest,
   XRP xrp;
   CHECK(MakeControl(xrp, {}, CONTROL_IDENTIFY) ==
         std::vector<uint8_t>{0, 0, 0, 0x40, 0});
+  HALSIM_SetDriverStationDsAttached(true);
   HALSIM_SetDriverStationEnabled(true);
   SetSimOutput("XRPMotor:motorL", "throttle", 0.5);
   auto control = MakeControl(xrp);
@@ -339,6 +402,7 @@ TEST_CASE_METHOD(HALSimulationTest,
 
   auto motor = SetSimOutput("XRPMotor:motorL", "throttle", 0.5);
   SetSimOutput("XRPServo:servo3", "position", 0.25);
+  HALSIM_SetDriverStationDsAttached(true);
   HALSIM_SetDriverStationEnabled(true);
   HALSIM_SetDIOInitialized(1, true);
   HALSIM_SetDIOIsInput(1, false);
@@ -607,6 +671,46 @@ TEST_CASE_METHOD(HALSimulationTest,
   CHECK(HALSIM_GetEncoderCount(encoder3.index) == 40);
 }
 
+TEST_CASE_METHOD(
+    HALSimulationTest,
+    "XRP command timeout is independent of robot cycles and packets", "[xrp]") {
+  using namespace std::chrono_literals;
+  wpi::net::EventLoopRunner runner;
+  std::shared_ptr<HALSimXRP> client;
+  std::future<bool> result;
+  runner.ExecSync([&](auto& loop) {
+    client = std::make_shared<HALSimXRP>(loop);
+    auto deadline = std::chrono::steady_clock::now() + 20ms;
+    result = HALSimXRPTest::AwaitIdentify(*client, deadline);
+  });
+  REQUIRE(result.wait_for(2s) == std::future_status::ready);
+  CHECK_FALSE(result.get());
+}
+
+TEST_CASE_METHOD(HALSimulationTest,
+                 "XRP checks the command deadline before accepting an ACK",
+                 "[xrp]") {
+  using namespace std::chrono_literals;
+  bool late = false;
+  SECTION("On time") {}
+  SECTION("Loop blocked past deadline") {
+    late = true;
+  }
+  wpi::net::EventLoopRunner runner;
+  std::future<bool> result;
+  runner.ExecSync([&](auto& loop) {
+    auto client = std::make_shared<HALSimXRP>(loop);
+    auto deadline = std::chrono::steady_clock::now() + (late ? 20ms : 2s);
+    result = HALSimXRPTest::AwaitIdentify(*client, deadline);
+    if (late) {
+      std::this_thread::sleep_until(deadline);
+    }
+    client->ParsePacket(MakeStatus(1, STATUS_COMMAND_ACK,
+                                   {0, 7, 0x40, 0, COMMAND_ACK_SUCCESS}));
+  });
+  CHECK(result.get() == !late);
+}
+
 TEST_CASE_METHOD(HALSimulationTest,
                  "XRP sends HAL outputs on simulation periodic after",
                  "[xrp]") {
@@ -619,9 +723,21 @@ TEST_CASE_METHOD(HALSimulationTest,
     xrp->Start();
   });
   CHECK_FALSE(xrp->GetDataSnapshot().control.packet.present);
+  std::promise<void> resume;
+  std::promise<void> blocked;
+  auto waiting = resume.get_future();
+  runner.ExecAsync([&](auto&) {
+    blocked.set_value();
+    waiting.wait();
+  });
+  blocked.get_future().wait();
   SetSimOutput("XRPMotor:motorL", "throttle", 0.5);
-  HALSIM_SetDriverStationEnabled(true);
+  HALSIM_SetDriverStationDsAttached(true);
   HAL_SimPeriodicAfter();
+  // The next robot cycle starts before the queued packet can be sent.
+  HALSIM_SetDriverStationEnabled(true);
+  SetSimOutput("XRPMotor:motorL", "throttle", 1.0);
+  resume.set_value();
   std::promise<void> flushed;
   auto future = flushed.get_future();
   xrp->GetExec().Send([&] { flushed.set_value(); });
@@ -629,8 +745,14 @@ TEST_CASE_METHOD(HALSimulationTest,
   auto snapshot = xrp->GetDataSnapshot();
   REQUIRE(snapshot.control.packet.present);
   CHECK(snapshot.control.packet.sequence == 0);
-  CHECK(snapshot.control.enabled);
+  CHECK_FALSE(snapshot.control.enabled);
   CHECK(snapshot.control.motors[0].value == 0.5f);
+
+  runner.ExecSync([&](auto&) { HAL_SimPeriodicAfter(); });
+  snapshot = xrp->GetDataSnapshot();
+  CHECK(snapshot.control.packet.sequence == 1);
+  CHECK(snapshot.control.enabled);
+  CHECK(snapshot.control.motors[0].value == 1.0f);
 
   std::weak_ptr<HALSimXRP> weakXrp = xrp;
   runner.ExecSync([&](wpi::net::uv::Loop&) { xrp.reset(); });

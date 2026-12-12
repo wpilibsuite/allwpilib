@@ -8,7 +8,6 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <span>
@@ -146,11 +145,20 @@ class XRP {
   bool HandleXRPUpdate(std::span<const uint8_t> packet);
 
   /**
-   * Reads HAL simulation outputs and encodes an XRP control packet.
+   * Captures the Driver Station state and HAL outputs for one robot cycle.
+   *
+   * @return Control values to encode on the communications thread.
+   */
+  static XRPControlData ReadHALOutputs();
+
+  /**
+   * Encodes an XRP control packet and assigns its sequence number.
    *
    * @param buf output stream for the control packet.
+   * @param control HAL outputs sampled together at the end of a robot cycle.
    */
-  void SetupXRPSendBuffer(wpi::net::raw_uv_ostream& buf);
+  void SetupXRPSendBuffer(wpi::net::raw_uv_ostream& buf,
+                          XRPControlData control = ReadHALOutputs());
   /**
    * Encodes a request to rename the connected XRP.
    *
@@ -184,15 +192,8 @@ class XRP {
   XRPDataSnapshot GetDataSnapshot() const;
 
  private:
-  // To XRP Methods
-  uint16_t GetControlFieldMask() const;
-  void SetupSendHeader(wpi::net::raw_uv_ostream& buf, uint16_t fieldMask);
-  void SetupMotorFields(wpi::net::raw_uv_ostream& buf, uint16_t fieldMask);
-  void SetupServoFields(wpi::net::raw_uv_ostream& buf, uint16_t fieldMask);
-  void SetupDigitalOutFields(wpi::net::raw_uv_ostream& buf, uint16_t fieldMask);
-  void RecordControlData(uint16_t fieldMask);
-
-  void ReadHALOutputs();
+  void SetupSendHeader(wpi::net::raw_uv_ostream& buf, uint16_t fieldMask,
+                       bool enabled);
 
   // XRP Packet Update Handlers
   void ReadGyroData(std::span<const uint8_t> packet);
@@ -202,11 +203,6 @@ class XRP {
   void ReadAnalogData(uint8_t analogId, std::span<const uint8_t> packet);
   void ReadInputVoltageData(std::span<const uint8_t> packet);
   void ReadCommandAckData(std::span<const uint8_t> packet);
-
-  // Robot State
-  std::map<uint8_t, bool> m_digital_outputs;
-  std::map<uint8_t, float> m_motor_outputs;
-  std::map<uint8_t, float> m_servo_outputs;
 
   struct EncoderSimData {
     int32_t index = 0;
@@ -219,8 +215,6 @@ class XRP {
   uint16_t m_wpilib_bound_seq = 0;
   bool m_have_wpilib_bound_seq = false;
   uint16_t m_xrp_bound_seq = 0;
-
-  bool m_robot_enabled = false;
 
   mutable std::mutex m_data_snapshot_mutex;
   XRPDataSnapshot m_data_snapshot;

@@ -16,8 +16,10 @@ The XRP remembers one laptop. After calibration, hold the disabled XRP's USER
 button for two seconds and release it when the LED blinks slowly. Select the
 robot and click **Connect**. Press USER again when the LED blinks rapidly to
 approve enrollment. The approval prompt expires after 20 seconds. Later
-connections use the encrypted bond automatically. Send a disabled Driver
-Station update before enabling the robot on each new control session.
+connections use the encrypted bond automatically. After each connection,
+the simulator sends disabled controls until it observes a disabled Driver
+Station cycle. Disable and re-enable the robot if it was already enabled
+when the connection opened.
 
 To switch laptops, hold USER through a reset and keep holding for five seconds
 after calibration. Release USER, then repeat enrollment. If the laptop still
