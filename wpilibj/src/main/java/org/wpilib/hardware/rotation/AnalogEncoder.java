@@ -14,7 +14,13 @@ import org.wpilib.telemetry.TelemetryLoggable;
 import org.wpilib.telemetry.TelemetryTable;
 import org.wpilib.util.UsageReporting;
 
-/** Class for supporting continuous analog encoders, such as the US Digital MA3. */
+/**
+ * Class for supporting continuous analog encoders, such as the US Digital MA3.
+ *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/hardware-apis/sensors/encoders-software.html">Encoders
+ * - Software documentation</a>.
+ */
 public class AnalogEncoder implements TelemetryLoggable, AutoCloseable {
   private final AnalogInput m_analogInput;
   private boolean m_ownsAnalogInput;

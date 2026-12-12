@@ -4,7 +4,13 @@
 
 package org.wpilib.hardware.led;
 
-/** Buffer storage for Addressable LEDs. */
+/**
+ * Buffer storage for Addressable LEDs.
+ *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/hardware-apis/misc/addressable-leds.html">addressable
+ * LED documentation</a>.
+ */
 public class AddressableLEDBuffer implements LEDReader, LEDWriter {
   byte[] m_buffer;
 

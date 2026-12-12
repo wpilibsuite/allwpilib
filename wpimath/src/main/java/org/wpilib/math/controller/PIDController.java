@@ -14,7 +14,13 @@ import org.wpilib.tunable.TunableOption;
 import org.wpilib.tunable.TunableTable;
 import org.wpilib.util.UsageReporting;
 
-/** Implements a PID control loop. */
+/**
+ * Implements a PID control loop.
+ *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/advanced-controls/controllers/pidcontroller.html">PID
+ * control documentation</a>.
+ */
 public class PIDController implements TelemetryLoggable, ComplexTunable {
   private static int instances;
 

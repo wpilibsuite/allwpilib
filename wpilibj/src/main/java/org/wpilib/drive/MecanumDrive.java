@@ -18,6 +18,10 @@ import org.wpilib.util.UsageReporting;
 /**
  * A class for driving Mecanum drive platforms.
  *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/hardware-apis/motors/wpi-drive-classes.html">drive
+ * classes documentation</a>.
+ *
  * <p>Mecanum drives are rectangular with one wheel on each corner. Each wheel has rollers toed in
  * 45 degrees toward the front or back. When looking at the wheels from the top, the roller axles
  * should form an X across the robot.

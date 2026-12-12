@@ -15,6 +15,10 @@ import org.wpilib.util.UsageReporting;
 /**
  * Class for supporting duty cycle/PWM encoders, such as the US Digital MA3 with PWM Output, the
  * CTRE Mag Encoder, the Rev Hex Encoder, and the AM Mag Encoder.
+ *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/hardware-apis/sensors/encoders-software.html">Encoders
+ * - Software documentation</a>.
  */
 public class DutyCycleEncoder implements TelemetryLoggable, AutoCloseable {
   private final DutyCycle m_dutyCycle;

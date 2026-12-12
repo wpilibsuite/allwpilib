@@ -20,6 +20,9 @@ import org.wpilib.units.measure.Time;
  * vision processor that can switch between different pipelines could be represented as mechanisms.
  *
  * <p>This class is provided by the Commands v3 VendorDep
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/commandbased/commands-v3/mechanisms.html">Commands
+ * v3 mechanism documentation</a>.
  */
 public interface Mechanism {
   /**

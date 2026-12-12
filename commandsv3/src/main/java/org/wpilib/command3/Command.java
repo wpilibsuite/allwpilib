@@ -22,6 +22,10 @@ import org.wpilib.units.measure.Time;
  * Performs some task using one or more {@link Mechanism mechanisms}. Commands are fundamentally
  * backed by a {@link Coroutine} that can be used to write imperative code that runs asynchronously.
  *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/commandbased/commands-v3/creating-commands.html">Commands
+ * v3 documentation</a>.
+ *
  * <p>Programmers familiar with the earlier versions of the command framework can think of a v3
  * command similar to a v1 or v2 command that executes the lifecycle methods in a single method, as
  * demonstrated in the example below. (Note, however, that more sophisticated code than this is

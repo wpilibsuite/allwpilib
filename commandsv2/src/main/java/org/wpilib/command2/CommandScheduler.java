@@ -46,6 +46,10 @@ import org.wpilib.util.UsageReporting;
  * CommandScheduler#registerSubsystem(Subsystem...)} in order for their {@link Subsystem#periodic()}
  * methods to be called and for their default commands to be scheduled.
  *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/commandbased/commands-v2/command-scheduler.html">command
+ * scheduler documentation</a>.
+ *
  * <p>This class is provided by the Commands v2 VendorDep
  */
 public final class CommandScheduler implements TelemetryLoggable, ComplexTunable, AutoCloseable {
