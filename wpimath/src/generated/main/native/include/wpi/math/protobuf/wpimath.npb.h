@@ -22,6 +22,7 @@ typedef struct _wpi_proto_ProtobufMatrix {
 
     uint32_t num_rows;
     uint32_t num_cols;
+    /* Matrix elements in row-major order. */
     pb_callback_t data;
 } wpi_proto_ProtobufMatrix;
 
