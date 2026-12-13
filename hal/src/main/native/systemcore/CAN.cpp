@@ -691,7 +691,7 @@ void HAL_CAN_SetBusMode(int32_t busId, HAL_CANBusMode mode, int32_t* status) {
     *status = MakeError(HAL_CAN_TIMEOUT,
                         std::format("CAN bus {} mode change timed out", busId));
   } else if (mrcStatus != MRC_STATUS_SUCCESS) {
-    *status = HAL_INCOMPATIBLE_STATE;
+    *status = HAL_ERR_CANSessionMux_NotInitialized;
   } else {
     *status = HAL_SUCCESS;
   }
@@ -708,7 +708,7 @@ HAL_CANBusMode HAL_CAN_GetBusMode(int32_t busId, int32_t* status) {
   MRC_CanBusMode mode = MRC_CAN_BUS_MODE_UNKNOWN;
   MRC_Status mrcStatus = MRC_CanBus_GetMode(busId, &mode);
   if (mrcStatus != MRC_STATUS_SUCCESS && mrcStatus != MRC_STATUS_NO_VALUE) {
-    *status = HAL_INCOMPATIBLE_STATE;
+    *status = HAL_ERR_CANSessionMux_NotInitialized;
     return HAL_CAN_BUS_MODE_UNKNOWN;
   }
   *status = HAL_SUCCESS;
