@@ -46,6 +46,10 @@ XRPMotor::XRPMotor(int deviceNum) {
   }
 }
 
+XRPMotor::~XRPMotor() {
+  UnregisterMotorSafety();
+}
+
 void XRPMotor::SetThrottle(double throttle) {
   if (m_simThrottle) {
     bool invert = false;

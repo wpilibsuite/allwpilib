@@ -230,10 +230,20 @@ wpilib_cc_shared_library(
     deps = [":wpinetjni"],
 )
 
+config_setting(
+    name = "linux_systemcore",
+    constraint_values = [
+        "@platforms//os:linux",
+        "@wpilib_toolchains//constraints/is_systemcore:true",
+    ],
+)
+
 cc_binary(
     name = "netconsoleServer",
     srcs = ["src/netconsoleServer/native/cpp/main.cpp"],
     linkopts = select({
+        # Systemcore provides openpty() in libc.
+        ":linux_systemcore": [],
         "@platforms//os:linux": ["-lutil"],
         "//conditions:default": [],
     }),
