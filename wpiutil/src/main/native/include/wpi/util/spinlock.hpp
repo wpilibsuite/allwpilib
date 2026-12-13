@@ -91,7 +91,7 @@ class recursive_spinlock1 {
 /**
  * A recursive spinlock mutex.  This version spins directly on the std::atomic
  * of the thread id.  It is generally faster on embedded ARM platforms such
- * as the Systemcore and Raspberry Pi, compared to recursive_spinlock1.
+ * as the RoboRIO and Raspberry Pi, compared to recursive_spinlock1.
  */
 class recursive_spinlock2 {
   std::atomic<std::thread::id> owner_thread_id{std::thread::id{}};
