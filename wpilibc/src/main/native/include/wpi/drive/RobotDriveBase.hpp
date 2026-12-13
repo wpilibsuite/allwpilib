@@ -38,6 +38,7 @@ class RobotDriveBase : public MotorSafety {
     BACK = 2
   };
 
+  /** Constructs a drive with motor safety enabled. */
   RobotDriveBase();
   ~RobotDriveBase() override = default;
 
@@ -75,6 +76,14 @@ class RobotDriveBase : public MotorSafety {
   void FeedWatchdog();
 
  protected:
+  /**
+   * Constructs a drive with optional motor safety.
+   *
+   * @param enableSafety Pass false to defer SetSafetyEnabled(true) until the
+   *     motor callbacks have been initialized.
+   */
+  explicit RobotDriveBase(bool enableSafety);
+
   void StopMotor() override = 0;
   std::string GetDescription() const override = 0;
 

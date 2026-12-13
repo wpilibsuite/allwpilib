@@ -192,4 +192,18 @@ Java_org_wpilib_hardware_hal_IMUJNI_getIMUYawPortrait
   return HAL_GetIMUYawPortrait(&timestamp);
 }
 
+/*
+ * Class:     org_wpilib_hardware_hal_IMUJNI
+ * Method:    setIMUYawTrim
+ * Signature: (D)V
+ */
+JNIEXPORT void JNICALL
+Java_org_wpilib_hardware_hal_IMUJNI_setIMUYawTrim
+  (JNIEnv* env, jclass, jdouble yawTrim)
+{
+  int32_t status = 0;
+  HAL_SetIMUYawTrim(yawTrim, &status);
+  CheckStatus(env, status);
+}
+
 }  // extern "C"

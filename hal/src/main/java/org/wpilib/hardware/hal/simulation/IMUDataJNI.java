@@ -27,4 +27,12 @@ public class IMUDataJNI extends JNIWrapper {
   public static native void setAccelZ(double accelMpss);
 
   public static native void setYaw(double angleRad);
+
+  public static native int registerYawTrimCallback(NotifyCallback callback, boolean initialNotify);
+
+  public static native void cancelYawTrimCallback(int uid);
+
+  public static native double getYawTrim();
+
+  public static native void setYawTrim(double yawTrimRadPerRev);
 }
