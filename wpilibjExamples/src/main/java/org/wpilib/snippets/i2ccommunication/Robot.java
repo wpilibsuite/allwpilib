@@ -14,7 +14,7 @@ import org.wpilib.hardware.bus.I2C.Port;
 
 /**
  * This is a sample program demonstrating how to communicate to a light controller from the robot
- * code using the roboRIO's I2C port.
+ * code using the Systemcore's I2C port.
  */
 public class Robot extends TimedRobot {
   static final Port PORT = Port.PORT_0;
