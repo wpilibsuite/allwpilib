@@ -24,7 +24,6 @@ typedef struct _wpi_proto_ProtobufArmFeedforward {
     double kg;
     double kv;
     double ka;
-    double dt;
 } wpi_proto_ProtobufArmFeedforward;
 
 typedef struct _wpi_proto_ProtobufDifferentialDriveFeedforward {
@@ -47,7 +46,6 @@ typedef struct _wpi_proto_ProtobufElevatorFeedforward {
     double kg;
     double kv;
     double ka;
-    double dt;
 } wpi_proto_ProtobufElevatorFeedforward;
 
 typedef struct _wpi_proto_ProtobufSimpleMotorFeedforward {
@@ -58,7 +56,6 @@ typedef struct _wpi_proto_ProtobufSimpleMotorFeedforward {
     double ks;
     double kv;
     double ka;
-    double dt;
 } wpi_proto_ProtobufSimpleMotorFeedforward;
 
 typedef struct _wpi_proto_ProtobufDifferentialDriveWheelVoltages {
@@ -72,15 +69,15 @@ typedef struct _wpi_proto_ProtobufDifferentialDriveWheelVoltages {
 
 
 /* Initializer values for message structs */
-#define wpi_proto_ProtobufArmFeedforward_init_default {0, 0, 0, 0, 0}
+#define wpi_proto_ProtobufArmFeedforward_init_default {0, 0, 0, 0}
 #define wpi_proto_ProtobufDifferentialDriveFeedforward_init_default {0, 0, 0, 0}
-#define wpi_proto_ProtobufElevatorFeedforward_init_default {0, 0, 0, 0, 0}
-#define wpi_proto_ProtobufSimpleMotorFeedforward_init_default {0, 0, 0, 0}
+#define wpi_proto_ProtobufElevatorFeedforward_init_default {0, 0, 0, 0}
+#define wpi_proto_ProtobufSimpleMotorFeedforward_init_default {0, 0, 0}
 #define wpi_proto_ProtobufDifferentialDriveWheelVoltages_init_default {0, 0}
-#define wpi_proto_ProtobufArmFeedforward_init_zero {0, 0, 0, 0, 0}
+#define wpi_proto_ProtobufArmFeedforward_init_zero {0, 0, 0, 0}
 #define wpi_proto_ProtobufDifferentialDriveFeedforward_init_zero {0, 0, 0, 0}
-#define wpi_proto_ProtobufElevatorFeedforward_init_zero {0, 0, 0, 0, 0}
-#define wpi_proto_ProtobufSimpleMotorFeedforward_init_zero {0, 0, 0, 0}
+#define wpi_proto_ProtobufElevatorFeedforward_init_zero {0, 0, 0, 0}
+#define wpi_proto_ProtobufSimpleMotorFeedforward_init_zero {0, 0, 0}
 #define wpi_proto_ProtobufDifferentialDriveWheelVoltages_init_zero {0, 0}
 
 /* Field tags (for use in manual encoding/decoding) */
@@ -88,7 +85,6 @@ typedef struct _wpi_proto_ProtobufDifferentialDriveWheelVoltages {
 #define wpi_proto_ProtobufArmFeedforward_kg_tag  2
 #define wpi_proto_ProtobufArmFeedforward_kv_tag  3
 #define wpi_proto_ProtobufArmFeedforward_ka_tag  4
-#define wpi_proto_ProtobufArmFeedforward_dt_tag  5
 #define wpi_proto_ProtobufDifferentialDriveFeedforward_kvLinear_tag 1
 #define wpi_proto_ProtobufDifferentialDriveFeedforward_kaLinear_tag 2
 #define wpi_proto_ProtobufDifferentialDriveFeedforward_kvAngular_tag 3
@@ -97,11 +93,9 @@ typedef struct _wpi_proto_ProtobufDifferentialDriveWheelVoltages {
 #define wpi_proto_ProtobufElevatorFeedforward_kg_tag 2
 #define wpi_proto_ProtobufElevatorFeedforward_kv_tag 3
 #define wpi_proto_ProtobufElevatorFeedforward_ka_tag 4
-#define wpi_proto_ProtobufElevatorFeedforward_dt_tag 5
 #define wpi_proto_ProtobufSimpleMotorFeedforward_ks_tag 1
 #define wpi_proto_ProtobufSimpleMotorFeedforward_kv_tag 2
 #define wpi_proto_ProtobufSimpleMotorFeedforward_ka_tag 3
-#define wpi_proto_ProtobufSimpleMotorFeedforward_dt_tag 4
 #define wpi_proto_ProtobufDifferentialDriveWheelVoltages_left_tag 1
 #define wpi_proto_ProtobufDifferentialDriveWheelVoltages_right_tag 2
 
@@ -110,8 +104,7 @@ typedef struct _wpi_proto_ProtobufDifferentialDriveWheelVoltages {
 X(a, STATIC,   SINGULAR, DOUBLE,   ks,                1) \
 X(a, STATIC,   SINGULAR, DOUBLE,   kg,                2) \
 X(a, STATIC,   SINGULAR, DOUBLE,   kv,                3) \
-X(a, STATIC,   SINGULAR, DOUBLE,   ka,                4) \
-X(a, STATIC,   SINGULAR, DOUBLE,   dt,                5)
+X(a, STATIC,   SINGULAR, DOUBLE,   ka,                4)
 #define wpi_proto_ProtobufArmFeedforward_CALLBACK NULL
 #define wpi_proto_ProtobufArmFeedforward_DEFAULT NULL
 
@@ -127,16 +120,14 @@ X(a, STATIC,   SINGULAR, DOUBLE,   kaAngular,         4)
 X(a, STATIC,   SINGULAR, DOUBLE,   ks,                1) \
 X(a, STATIC,   SINGULAR, DOUBLE,   kg,                2) \
 X(a, STATIC,   SINGULAR, DOUBLE,   kv,                3) \
-X(a, STATIC,   SINGULAR, DOUBLE,   ka,                4) \
-X(a, STATIC,   SINGULAR, DOUBLE,   dt,                5)
+X(a, STATIC,   SINGULAR, DOUBLE,   ka,                4)
 #define wpi_proto_ProtobufElevatorFeedforward_CALLBACK NULL
 #define wpi_proto_ProtobufElevatorFeedforward_DEFAULT NULL
 
 #define wpi_proto_ProtobufSimpleMotorFeedforward_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, DOUBLE,   ks,                1) \
 X(a, STATIC,   SINGULAR, DOUBLE,   kv,                2) \
-X(a, STATIC,   SINGULAR, DOUBLE,   ka,                3) \
-X(a, STATIC,   SINGULAR, DOUBLE,   dt,                4)
+X(a, STATIC,   SINGULAR, DOUBLE,   ka,                3)
 #define wpi_proto_ProtobufSimpleMotorFeedforward_CALLBACK NULL
 #define wpi_proto_ProtobufSimpleMotorFeedforward_DEFAULT NULL
 
@@ -148,11 +139,11 @@ X(a, STATIC,   SINGULAR, DOUBLE,   right,             2)
 
 /* Maximum encoded size of messages (where known) */
 #define WPI_PROTO_WPI_MATH_PROTOBUF_CONTROLLER_NPB_H_MAX_SIZE wpi_proto_ProtobufArmFeedforward_size
-#define wpi_proto_ProtobufArmFeedforward_size    45
+#define wpi_proto_ProtobufArmFeedforward_size    36
 #define wpi_proto_ProtobufDifferentialDriveFeedforward_size 36
 #define wpi_proto_ProtobufDifferentialDriveWheelVoltages_size 18
-#define wpi_proto_ProtobufElevatorFeedforward_size 45
-#define wpi_proto_ProtobufSimpleMotorFeedforward_size 36
+#define wpi_proto_ProtobufElevatorFeedforward_size 36
+#define wpi_proto_ProtobufSimpleMotorFeedforward_size 27
 
 
 #endif

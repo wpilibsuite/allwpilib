@@ -75,9 +75,9 @@ class Elevator:
         # Finally, we set our simulated encoder's readings and simulated battery voltage
         self.encoder_sim.set_distance(self.elevator_sim.get_position())
         # SimBattery estimates loaded battery voltages
-        wpilib.simulation.RoboRioSim.set_vin_voltage(
+        wpilib.simulation.SystemcoreSim.set_vin_voltage(
             wpilib.simulation.BatterySim.calculate(
-                [self.elevator_sim.get_current_draw()]
+                [self.elevator_sim.get_supply_current()]
             )
         )
 

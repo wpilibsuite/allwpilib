@@ -22,7 +22,6 @@
 #include "wpi/net/uv/Loop.hpp"
 #include "wpi/net/uv/Tcp.hpp"
 #include "wpi/net/uv/util.hpp"
-#include "wpi/util/SmallString.hpp"
 #include "wpi/util/StringExtras.hpp"
 
 using namespace wpi::nt;
@@ -365,9 +364,8 @@ void NetworkClient::TcpConnected(uv::Tcp& tcp) {
   }
   wpi::net::WebSocket::ClientOptions options;
   options.handshakeTimeout = WEBSOCKET_HANDSHAKE_TIMEOUT;
-  wpi::util::SmallString<128> idBuf;
   auto ws = wpi::net::WebSocket::CreateClient(
-      tcp, std::format("/nt/{}", wpi::net::EscapeURI(m_id, idBuf)), "",
+      tcp, std::format("/nt/{}", wpi::net::EscapeURI(m_id)), "",
       {"v4.1.networktables.first.wpi.edu", "networktables.first.wpi.edu"},
       options);
   ws->SetMaxMessageSize(MAX_MESSAGE_SIZE);
@@ -389,10 +387,12 @@ void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
 
   ConnectionInfo connInfo;
   uv::AddrToName(tcp.GetPeer(), &connInfo.remote_ip, &connInfo.remote_port);
+  uv::AddrToName(tcp.GetSock(), &connInfo.local_ip, &connInfo.local_port);
   connInfo.protocol_version =
       protocol == "v4.1.networktables.first.wpi.edu" ? 0x0401 : 0x0400;
 
-  INFO("CONNECTED NT4 to {} port {}", connInfo.remote_ip, connInfo.remote_port);
+  INFO("CONNECTED NT4 from {} port {} to {} port {}", connInfo.local_ip,
+       connInfo.local_port, connInfo.remote_ip, connInfo.remote_port);
   m_connHandle = m_connList.AddConnection(connInfo);
 
   bool local = wpi::util::starts_with(connInfo.remote_ip, "127.");

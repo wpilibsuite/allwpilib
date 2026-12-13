@@ -9,53 +9,54 @@ import us.hebi.quickbuf.ProtoUtil;
 import us.hebi.quickbuf.RepeatedByte;
 
 public final class ProtobufControllerDescriptor {
-  private static final RepeatedByte descriptorData = ProtoUtil.decodeBase64(2000,
-    "CiJ3cGkvbWF0aC9wcm90b2J1Zi9jb250cm9sbGVyLnByb3RvEgl3cGkucHJvdG8iaAoWUHJvdG9idWZB" + 
+  private static final RepeatedByte descriptorData = ProtoUtil.decodeBase64(2051,
+    "CiJ3cGkvbWF0aC9wcm90b2J1Zi9jb250cm9sbGVyLnByb3RvEgl3cGkucHJvdG8iYgoWUHJvdG9idWZB" + 
     "cm1GZWVkZm9yd2FyZBIOCgJrcxgBIAEoAVICa3MSDgoCa2cYAiABKAFSAmtnEg4KAmt2GAMgASgBUgJr" + 
-    "dhIOCgJrYRgEIAEoAVICa2ESDgoCZHQYBSABKAFSAmR0IpoBCiRQcm90b2J1ZkRpZmZlcmVudGlhbERy" + 
-    "aXZlRmVlZGZvcndhcmQSGgoIa3ZMaW5lYXIYASABKAFSCGt2TGluZWFyEhoKCGthTGluZWFyGAIgASgB" + 
-    "UghrYUxpbmVhchIcCglrdkFuZ3VsYXIYAyABKAFSCWt2QW5ndWxhchIcCglrYUFuZ3VsYXIYBCABKAFS" + 
-    "CWthQW5ndWxhciJtChtQcm90b2J1ZkVsZXZhdG9yRmVlZGZvcndhcmQSDgoCa3MYASABKAFSAmtzEg4K" + 
-    "AmtnGAIgASgBUgJrZxIOCgJrdhgDIAEoAVICa3YSDgoCa2EYBCABKAFSAmthEg4KAmR0GAUgASgBUgJk" + 
-    "dCJgCh5Qcm90b2J1ZlNpbXBsZU1vdG9yRmVlZGZvcndhcmQSDgoCa3MYASABKAFSAmtzEg4KAmt2GAIg" + 
-    "ASgBUgJrdhIOCgJrYRgDIAEoAVICa2ESDgoCZHQYBCABKAFSAmR0IlIKJlByb3RvYnVmRGlmZmVyZW50" + 
-    "aWFsRHJpdmVXaGVlbFZvbHRhZ2VzEhIKBGxlZnQYASABKAFSBGxlZnQSFAoFcmlnaHQYAiABKAFSBXJp" + 
-    "Z2h0QkkKJ29yZy53cGlsaWIubWF0aC5jb250cm9sbGVyLnByb3RvLmRldGFpbEIcUHJvdG9idWZDb250" + 
-    "cm9sbGVyRGVzY3JpcHRvclABSp8KCgYSBAAAKwEKCAoBDBIDAAASCggKAQISAwIAEgoICgEIEgMEAEAK" + 
-    "CQoCCAESAwQAQAoICgEIEgMGAD0KCQoCCAgSAwYAPQoICgEIEgMIACIKCQoCCAoSAwgAIgoKCgIEABIE" + 
-    "CgAQAQoKCgMEAAESAwoIHgoLCgQEAAIAEgMLAhAKDAoFBAACAAUSAwsCCAoMCgUEAAIAARIDCwkLCgwK" + 
-    "BQQAAgADEgMLDg8KCwoEBAACARIDDAIQCgwKBQQAAgEFEgMMAggKDAoFBAACAQESAwwJCwoMCgUEAAIB" + 
-    "AxIDDA4PCgsKBAQAAgISAw0CEAoMCgUEAAICBRIDDQIICgwKBQQAAgIBEgMNCQsKDAoFBAACAgMSAw0O" + 
-    "DwoLCgQEAAIDEgMOAhAKDAoFBAACAwUSAw4CCAoMCgUEAAIDARIDDgkLCgwKBQQAAgMDEgMODg8KCwoE" + 
-    "BAACBBIDDwIQCgwKBQQAAgQFEgMPAggKDAoFBAACBAESAw8JCwoMCgUEAAIEAxIDDw4PCgoKAgQBEgQS" + 
-    "ABcBCgoKAwQBARIDEggsCgsKBAQBAgASAxMCFgoMCgUEAQIABRIDEwIICgwKBQQBAgABEgMTCREKDAoF" + 
-    "BAECAAMSAxMUFQoLCgQEAQIBEgMUAhYKDAoFBAECAQUSAxQCCAoMCgUEAQIBARIDFAkRCgwKBQQBAgED",
-    "EgMUFBUKCwoEBAECAhIDFQIXCgwKBQQBAgIFEgMVAggKDAoFBAECAgESAxUJEgoMCgUEAQICAxIDFRUW" + 
-    "CgsKBAQBAgMSAxYCFwoMCgUEAQIDBRIDFgIICgwKBQQBAgMBEgMWCRIKDAoFBAECAwMSAxYVFgoKCgIE" + 
-    "AhIEGQAfAQoKCgMEAgESAxkIIwoLCgQEAgIAEgMaAhAKDAoFBAICAAUSAxoCCAoMCgUEAgIAARIDGgkL" + 
-    "CgwKBQQCAgADEgMaDg8KCwoEBAICARIDGwIQCgwKBQQCAgEFEgMbAggKDAoFBAICAQESAxsJCwoMCgUE" + 
-    "AgIBAxIDGw4PCgsKBAQCAgISAxwCEAoMCgUEAgICBRIDHAIICgwKBQQCAgIBEgMcCQsKDAoFBAICAgMS" + 
-    "AxwODwoLCgQEAgIDEgMdAhAKDAoFBAICAwUSAx0CCAoMCgUEAgIDARIDHQkLCgwKBQQCAgMDEgMdDg8K" + 
-    "CwoEBAICBBIDHgIQCgwKBQQCAgQFEgMeAggKDAoFBAICBAESAx4JCwoMCgUEAgIEAxIDHg4PCgoKAgQD" + 
-    "EgQhACYBCgoKAwQDARIDIQgmCgsKBAQDAgASAyICEAoMCgUEAwIABRIDIgIICgwKBQQDAgABEgMiCQsK" + 
-    "DAoFBAMCAAMSAyIODwoLCgQEAwIBEgMjAhAKDAoFBAMCAQUSAyMCCAoMCgUEAwIBARIDIwkLCgwKBQQD" + 
-    "AgEDEgMjDg8KCwoEBAMCAhIDJAIQCgwKBQQDAgIFEgMkAggKDAoFBAMCAgESAyQJCwoMCgUEAwICAxID" + 
-    "JA4PCgsKBAQDAgMSAyUCEAoMCgUEAwIDBRIDJQIICgwKBQQDAgMBEgMlCQsKDAoFBAMCAwMSAyUODwoK" + 
-    "CgIEBBIEKAArAQoKCgMEBAESAygILgoLCgQEBAIAEgMpAhIKDAoFBAQCAAUSAykCCAoMCgUEBAIAARID" + 
-    "KQkNCgwKBQQEAgADEgMpEBEKCwoEBAQCARIDKgITCgwKBQQEAgEFEgMqAggKDAoFBAQCAQESAyoJDgoM" + 
-    "CgUEBAIBAxIDKhESYgZwcm90bzM=");
+    "dhIOCgJrYRgEIAEoAVICa2FKBAgFEAZSAmR0IpoBCiRQcm90b2J1ZkRpZmZlcmVudGlhbERyaXZlRmVl" + 
+    "ZGZvcndhcmQSGgoIa3ZMaW5lYXIYASABKAFSCGt2TGluZWFyEhoKCGthTGluZWFyGAIgASgBUghrYUxp" + 
+    "bmVhchIcCglrdkFuZ3VsYXIYAyABKAFSCWt2QW5ndWxhchIcCglrYUFuZ3VsYXIYBCABKAFSCWthQW5n" + 
+    "dWxhciJnChtQcm90b2J1ZkVsZXZhdG9yRmVlZGZvcndhcmQSDgoCa3MYASABKAFSAmtzEg4KAmtnGAIg" + 
+    "ASgBUgJrZxIOCgJrdhgDIAEoAVICa3YSDgoCa2EYBCABKAFSAmthSgQIBRAGUgJkdCJaCh5Qcm90b2J1" + 
+    "ZlNpbXBsZU1vdG9yRmVlZGZvcndhcmQSDgoCa3MYASABKAFSAmtzEg4KAmt2GAIgASgBUgJrdhIOCgJr" + 
+    "YRgDIAEoAVICa2FKBAgEEAVSAmR0IlIKJlByb3RvYnVmRGlmZmVyZW50aWFsRHJpdmVXaGVlbFZvbHRh" + 
+    "Z2VzEhIKBGxlZnQYASABKAFSBGxlZnQSFAoFcmlnaHQYAiABKAFSBXJpZ2h0QkkKJ29yZy53cGlsaWIu" + 
+    "bWF0aC5jb250cm9sbGVyLnByb3RvLmRldGFpbEIcUHJvdG9idWZDb250cm9sbGVyRGVzY3JpcHRvclAB" + 
+    "SuQKCgYSBAAALgEKCAoBDBIDAAASCggKAQISAwIAEgoICgEIEgMEAEAKCQoCCAESAwQAQAoICgEIEgMG" + 
+    "AD0KCQoCCAgSAwYAPQoICgEIEgMIACIKCQoCCAoSAwgAIgoKCgIEABIECgARAQoKCgMEAAESAwoIHgoL" + 
+    "CgQEAAIAEgMLAhAKDAoFBAACAAUSAwsCCAoMCgUEAAIAARIDCwkLCgwKBQQAAgADEgMLDg8KCwoEBAAC" + 
+    "ARIDDAIQCgwKBQQAAgEFEgMMAggKDAoFBAACAQESAwwJCwoMCgUEAAIBAxIDDA4PCgsKBAQAAgISAw0C" + 
+    "EAoMCgUEAAICBRIDDQIICgwKBQQAAgIBEgMNCQsKDAoFBAACAgMSAw0ODwoLCgQEAAIDEgMOAhAKDAoF" + 
+    "BAACAwUSAw4CCAoMCgUEAAIDARIDDgkLCgwKBQQAAgMDEgMODg8KCgoDBAAJEgMPAg0KCwoEBAAJABID" + 
+    "DwsMCgwKBQQACQABEgMPCwwKDAoFBAAJAAISAw8LDAoKCgMEAAoSAxACEAoLCgQEAAoAEgMQCw8KCgoC" + 
+    "BAESBBMAGAEKCgoDBAEBEgMTCCwKCwoEBAECABIDFAIWCgwKBQQBAgAFEgMUAggKDAoFBAECAAESAxQJ" + 
+    "EQoMCgUEAQIAAxIDFBQVCgsKBAQBAgESAxUCFgoMCgUEAQIBBRIDFQIICgwKBQQBAgEBEgMVCREKDAoF",
+    "BAECAQMSAxUUFQoLCgQEAQICEgMWAhcKDAoFBAECAgUSAxYCCAoMCgUEAQICARIDFgkSCgwKBQQBAgID" + 
+    "EgMWFRYKCwoEBAECAxIDFwIXCgwKBQQBAgMFEgMXAggKDAoFBAECAwESAxcJEgoMCgUEAQIDAxIDFxUW" + 
+    "CgoKAgQCEgQaACEBCgoKAwQCARIDGggjCgsKBAQCAgASAxsCEAoMCgUEAgIABRIDGwIICgwKBQQCAgAB" + 
+    "EgMbCQsKDAoFBAICAAMSAxsODwoLCgQEAgIBEgMcAhAKDAoFBAICAQUSAxwCCAoMCgUEAgIBARIDHAkL" + 
+    "CgwKBQQCAgEDEgMcDg8KCwoEBAICAhIDHQIQCgwKBQQCAgIFEgMdAggKDAoFBAICAgESAx0JCwoMCgUE" + 
+    "AgICAxIDHQ4PCgsKBAQCAgMSAx4CEAoMCgUEAgIDBRIDHgIICgwKBQQCAgMBEgMeCQsKDAoFBAICAwMS" + 
+    "Ax4ODwoKCgMEAgkSAx8CDQoLCgQEAgkAEgMfCwwKDAoFBAIJAAESAx8LDAoMCgUEAgkAAhIDHwsMCgoK" + 
+    "AwQCChIDIAIQCgsKBAQCCgASAyALDwoKCgIEAxIEIwApAQoKCgMEAwESAyMIJgoLCgQEAwIAEgMkAhAK" + 
+    "DAoFBAMCAAUSAyQCCAoMCgUEAwIAARIDJAkLCgwKBQQDAgADEgMkDg8KCwoEBAMCARIDJQIQCgwKBQQD" + 
+    "AgEFEgMlAggKDAoFBAMCAQESAyUJCwoMCgUEAwIBAxIDJQ4PCgsKBAQDAgISAyYCEAoMCgUEAwICBRID" + 
+    "JgIICgwKBQQDAgIBEgMmCQsKDAoFBAMCAgMSAyYODwoKCgMEAwkSAycCDQoLCgQEAwkAEgMnCwwKDAoF" + 
+    "BAMJAAESAycLDAoMCgUEAwkAAhIDJwsMCgoKAwQDChIDKAIQCgsKBAQDCgASAygLDwoKCgIEBBIEKwAu" + 
+    "AQoKCgMEBAESAysILgoLCgQEBAIAEgMsAhIKDAoFBAQCAAUSAywCCAoMCgUEBAIAARIDLAkNCgwKBQQE" + 
+    "AgADEgMsEBEKCwoEBAQCARIDLQITCgwKBQQEAgEFEgMtAggKDAoFBAQCAQESAy0JDgoMCgUEBAIBAxID" + 
+    "LRESYgZwcm90bzM=");
 
   static final Descriptors.FileDescriptor descriptor = Descriptors.FileDescriptor.internalBuildGeneratedFileFrom("wpi/math/protobuf/controller.proto", "wpi.proto", descriptorData);
 
-  static final Descriptors.Descriptor wpi_proto_ProtobufArmFeedforward_descriptor = descriptor.internalContainedType(49, 104, "ProtobufArmFeedforward", "wpi.proto.ProtobufArmFeedforward");
+  static final Descriptors.Descriptor wpi_proto_ProtobufArmFeedforward_descriptor = descriptor.internalContainedType(49, 98, "ProtobufArmFeedforward", "wpi.proto.ProtobufArmFeedforward");
 
-  static final Descriptors.Descriptor wpi_proto_ProtobufDifferentialDriveFeedforward_descriptor = descriptor.internalContainedType(156, 154, "ProtobufDifferentialDriveFeedforward", "wpi.proto.ProtobufDifferentialDriveFeedforward");
+  static final Descriptors.Descriptor wpi_proto_ProtobufDifferentialDriveFeedforward_descriptor = descriptor.internalContainedType(150, 154, "ProtobufDifferentialDriveFeedforward", "wpi.proto.ProtobufDifferentialDriveFeedforward");
 
-  static final Descriptors.Descriptor wpi_proto_ProtobufElevatorFeedforward_descriptor = descriptor.internalContainedType(312, 109, "ProtobufElevatorFeedforward", "wpi.proto.ProtobufElevatorFeedforward");
+  static final Descriptors.Descriptor wpi_proto_ProtobufElevatorFeedforward_descriptor = descriptor.internalContainedType(306, 103, "ProtobufElevatorFeedforward", "wpi.proto.ProtobufElevatorFeedforward");
 
-  static final Descriptors.Descriptor wpi_proto_ProtobufSimpleMotorFeedforward_descriptor = descriptor.internalContainedType(423, 96, "ProtobufSimpleMotorFeedforward", "wpi.proto.ProtobufSimpleMotorFeedforward");
+  static final Descriptors.Descriptor wpi_proto_ProtobufSimpleMotorFeedforward_descriptor = descriptor.internalContainedType(411, 90, "ProtobufSimpleMotorFeedforward", "wpi.proto.ProtobufSimpleMotorFeedforward");
 
-  static final Descriptors.Descriptor wpi_proto_ProtobufDifferentialDriveWheelVoltages_descriptor = descriptor.internalContainedType(521, 82, "ProtobufDifferentialDriveWheelVoltages", "wpi.proto.ProtobufDifferentialDriveWheelVoltages");
+  static final Descriptors.Descriptor wpi_proto_ProtobufDifferentialDriveWheelVoltages_descriptor = descriptor.internalContainedType(503, 82, "ProtobufDifferentialDriveWheelVoltages", "wpi.proto.ProtobufDifferentialDriveWheelVoltages");
 
   /**
    * @return this proto file's descriptor.

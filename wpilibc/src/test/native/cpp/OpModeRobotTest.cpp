@@ -6,7 +6,13 @@
 
 #include <sys/types.h>
 
+#include <format>
 #include <memory>
+#include <mutex>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -69,9 +75,9 @@ class MockRobot : public wpi::OpModeRobot<MockRobot> {
   std::atomic<uint32_t> m_robotPeriodicCount{0};
 
   // Disabled method counters
-  std::atomic<uint32_t> m_disabledInitCount{0};
+  std::atomic<uint32_t> m_disabledStartCount{0};
   std::atomic<uint32_t> m_disabledPeriodicCount{0};
-  std::atomic<uint32_t> m_disabledExitCount{0};
+  std::atomic<uint32_t> m_disabledEndCount{0};
 
   MockRobot() = default;
 
@@ -81,11 +87,11 @@ class MockRobot : public wpi::OpModeRobot<MockRobot> {
 
   void RobotPeriodic() override { m_robotPeriodicCount++; }
 
-  void DisabledInit() override { m_disabledInitCount++; }
+  void DisabledStart() override { m_disabledStartCount++; }
 
   void DisabledPeriodic() override { m_disabledPeriodicCount++; }
 
-  void DisabledExit() override { m_disabledExitCount++; }
+  void DisabledEnd() override { m_disabledEndCount++; }
 };
 
 // Robot with a single teleop MockOpMode that exposes the most recently created
@@ -108,6 +114,52 @@ int64_t GetOnlyOpModeId() {
   auto options = wpi::sim::DriverStationSim::GetOpModeOptions();
   REQUIRE(options.size() == 1u);
   return options[0].id;
+}
+
+// Shared event log written by the robot thread and read by the test thread.
+class EventLog {
+ public:
+  void Add(std::string event) {
+    std::scoped_lock lock{m_mutex};
+    m_events.push_back(std::move(event));
+  }
+
+  std::vector<std::string> Get() {
+    std::scoped_lock lock{m_mutex};
+    return m_events;
+  }
+
+  void Clear() {
+    std::scoped_lock lock{m_mutex};
+    m_events.clear();
+  }
+
+ private:
+  std::mutex m_mutex;
+  std::vector<std::string> m_events;
+};
+
+// Registers handlers for all four events that append
+// "<tag>:<event>:<opModeName>" to a shared log. Returns the registration IDs.
+std::vector<int> AddLoggingListeners(wpi::OpModeRobotBase& robot,
+                                     const std::string& tag, EventLog& log) {
+  auto logger = [tag, &log](std::string_view event) {
+    return [tag, event, &log](std::string_view name, wpi::OpMode&) {
+      log.Add(std::format("{}:{}:{}", tag, event, name));
+    };
+  };
+  return {robot.AddOpModeSelectListener(logger("select")),
+          robot.AddOpModeStartListener(logger("start")),
+          robot.AddOpModeStopListener(logger("stop")),
+          robot.AddOpModeCloseListener(logger("close"))};
+}
+
+void SelectTeleop(bool enabled) {
+  wpi::sim::DriverStationSim::SetDsAttached(true);
+  wpi::sim::DriverStationSim::SetRobotMode(wpi::RobotMode::TELEOPERATED);
+  wpi::sim::DriverStationSim::SetOpMode(GetOnlyOpModeId());
+  wpi::sim::DriverStationSim::SetEnabled(enabled);
+  wpi::sim::DriverStationSim::NotifyNewData();
 }
 }  // namespace
 
@@ -266,19 +318,19 @@ TEST_CASE_METHOD(OpModeRobotTest, "OpModeRobotTest DisabledOnStartup",
   wpi::sim::DriverStationSim::SetEnabled(false);
   wpi::sim::DriverStationSim::NotifyNewData();
 
-  CHECK(robot.m_disabledInitCount.load() == 0u);
+  CHECK(robot.m_disabledStartCount.load() == 0u);
   CHECK(robot.m_disabledPeriodicCount.load() == 0u);
 
-  // DisabledInit and DisabledPeriodic both run on the first loop
+  // DisabledStart and DisabledPeriodic both run on the first loop
   wpi::sim::StepTiming(PERIOD);
-  CHECK(robot.m_disabledInitCount.load() == 1u);
+  CHECK(robot.m_disabledStartCount.load() == 1u);
   CHECK(robot.m_disabledPeriodicCount.load() == 1u);
-  CHECK(robot.m_disabledExitCount.load() == 0u);
+  CHECK(robot.m_disabledEndCount.load() == 0u);
 
   wpi::sim::StepTiming(PERIOD);
-  CHECK(robot.m_disabledInitCount.load() == 1u);
+  CHECK(robot.m_disabledStartCount.load() == 1u);
   CHECK(robot.m_disabledPeriodicCount.load() == 2u);
-  CHECK(robot.m_disabledExitCount.load() == 0u);
+  CHECK(robot.m_disabledEndCount.load() == 0u);
 
   robot.EndCompetition();
   robotThread.join();
@@ -301,33 +353,119 @@ TEST_CASE_METHOD(OpModeRobotTest, "OpModeRobotTest OpModeLifecycle",
   wpi::sim::StepTiming(PERIOD);
   MockOpMode* opMode = robot.m_opMode.load();
   REQUIRE(opMode != nullptr);
-  CHECK(robot.m_disabledInitCount.load() == 1u);
+  CHECK(robot.m_disabledStartCount.load() == 1u);
   CHECK(robot.m_disabledPeriodicCount.load() == 1u);
   CHECK(opMode->m_disabledPeriodicCount.load() == 1u);
   CHECK(opMode->m_startCount.load() == 0u);
 
   wpi::sim::StepTiming(PERIOD);
-  CHECK(robot.m_disabledInitCount.load() == 1u);
+  CHECK(robot.m_disabledStartCount.load() == 1u);
   CHECK(robot.m_disabledPeriodicCount.load() == 2u);
   CHECK(opMode->m_disabledPeriodicCount.load() == 2u);
 
-  // Enable: DisabledExit runs and the opmode starts
+  // Enable: DisabledEnd runs and the opmode starts
   wpi::sim::DriverStationSim::SetEnabled(true);
   wpi::sim::DriverStationSim::NotifyNewData();
   wpi::sim::StepTiming(PERIOD);
-  CHECK(robot.m_disabledExitCount.load() == 1u);
+  CHECK(robot.m_disabledEndCount.load() == 1u);
   CHECK(robot.m_disabledPeriodicCount.load() == 2u);
   CHECK(opMode->m_disabledPeriodicCount.load() == 2u);
   CHECK(opMode->m_startCount.load() == 1u);
   CHECK(opMode->m_endCount.load() == 0u);
 
-  // Disable: the opmode ends and DisabledInit runs again
+  // Disable: the opmode ends and DisabledStart runs again
   wpi::sim::DriverStationSim::SetEnabled(false);
   wpi::sim::DriverStationSim::NotifyNewData();
   wpi::sim::StepTiming(PERIOD);
-  CHECK(robot.m_disabledInitCount.load() == 2u);
+  CHECK(robot.m_disabledStartCount.load() == 2u);
   CHECK(robot.m_disabledPeriodicCount.load() == 3u);
-  CHECK(robot.m_disabledExitCount.load() == 1u);
+  CHECK(robot.m_disabledEndCount.load() == 1u);
+
+  robot.EndCompetition();
+  robotThread.join();
+}
+
+TEST_CASE_METHOD(OpModeRobotTest, "OpModeRobotTest ListenerLifecycleEvents",
+                 "[wpilibc]") {
+  using Events = std::vector<std::string>;
+  EventLog log;
+  SingleOpModeRobot robot;
+  AddLoggingListeners(robot, "A", log);
+
+  std::thread robotThread{[&] { robot.StartCompetition(); }};
+  wpi::sim::WaitForProgramStart();
+
+  // Selected while disabled: only select fires
+  SelectTeleop(false);
+  wpi::sim::StepTiming(PERIOD);
+  CHECK(log.Get() == Events{"A:select:MockOpMode"});
+
+  // Enabled: start fires
+  SelectTeleop(true);
+  wpi::sim::StepTiming(PERIOD);
+  CHECK(log.Get() == Events{"A:select:MockOpMode", "A:start:MockOpMode"});
+
+  // Disabled: stop then close fire
+  log.Clear();
+  SelectTeleop(false);
+  wpi::sim::StepTiming(PERIOD);
+  auto events = log.Get();
+  REQUIRE(events.size() >= 2u);
+  CHECK(events[0] == "A:stop:MockOpMode");
+  CHECK(events[1] == "A:close:MockOpMode");
+
+  robot.EndCompetition();
+  robotThread.join();
+}
+
+TEST_CASE_METHOD(OpModeRobotTest, "OpModeRobotTest ListenerOrdering",
+                 "[wpilibc]") {
+  using Events = std::vector<std::string>;
+  EventLog log;
+  SingleOpModeRobot robot;
+  AddLoggingListeners(robot, "A", log);
+  AddLoggingListeners(robot, "B", log);
+
+  std::thread robotThread{[&] { robot.StartCompetition(); }};
+  wpi::sim::WaitForProgramStart();
+
+  SelectTeleop(true);
+  wpi::sim::StepTiming(PERIOD);
+  // Select and start run in registration order
+  CHECK(log.Get() == Events{"A:select:MockOpMode", "B:select:MockOpMode",
+                            "A:start:MockOpMode", "B:start:MockOpMode"});
+
+  log.Clear();
+  SelectTeleop(false);
+  wpi::sim::StepTiming(PERIOD);
+  // Stop and close run in reverse registration order
+  auto events = log.Get();
+  REQUIRE(events.size() >= 4u);
+  CHECK(Events(events.begin(), events.begin() + 4) ==
+        Events{"B:stop:MockOpMode", "A:stop:MockOpMode", "B:close:MockOpMode",
+               "A:close:MockOpMode"});
+
+  robot.EndCompetition();
+  robotThread.join();
+}
+
+TEST_CASE_METHOD(OpModeRobotTest, "OpModeRobotTest RemoveListener",
+                 "[wpilibc]") {
+  using Events = std::vector<std::string>;
+  EventLog log;
+  SingleOpModeRobot robot;
+  auto removed = AddLoggingListeners(robot, "removed", log);
+  AddLoggingListeners(robot, "kept", log);
+  for (int id : removed) {
+    robot.RemoveListener(id);
+  }
+
+  std::thread robotThread{[&] { robot.StartCompetition(); }};
+  wpi::sim::WaitForProgramStart();
+
+  SelectTeleop(true);
+  wpi::sim::StepTiming(PERIOD);
+  CHECK(log.Get() == Events{"kept:select:MockOpMode", "kept:start:MockOpMode"});
 
   robot.EndCompetition();
   robotThread.join();
@@ -335,7 +473,24 @@ TEST_CASE_METHOD(OpModeRobotTest, "OpModeRobotTest OpModeLifecycle",
 
 TEST_CASE_METHOD(OpModeRobotTest, "OpModeRobotTest OpModeCreatedWhileEnabled",
                  "[wpilibc]") {
-  SingleOpModeRobot robot;
+  class OrderedRobot : public SingleOpModeRobot {
+   public:
+    std::atomic<uint32_t> m_periodicAtRobotPeriodic{0};
+    std::atomic<uint32_t> m_periodicAtEnabledPeriodic{0};
+    std::atomic<uint32_t> m_startAtEnabledPeriodic{0};
+    void EnabledPeriodic() override {
+      if (auto op = m_opMode.load()) {
+        m_periodicAtEnabledPeriodic = op->m_periodicCount.load();
+        m_startAtEnabledPeriodic = op->m_startCount.load();
+      }
+    }
+    void RobotPeriodic() override {
+      MockRobot::RobotPeriodic();
+      if (auto op = m_opMode.load()) {
+        m_periodicAtRobotPeriodic = op->m_periodicCount.load();
+      }
+    }
+  } robot;
 
   std::thread robotThread{[&] { robot.StartCompetition(); }};
   wpi::sim::WaitForProgramStart();
@@ -353,13 +508,19 @@ TEST_CASE_METHOD(OpModeRobotTest, "OpModeRobotTest OpModeCreatedWhileEnabled",
   REQUIRE(opMode != nullptr);
   CHECK(opMode->m_disabledPeriodicCount.load() == 1u);
   CHECK(opMode->m_startCount.load() == 1u);
-  CHECK(robot.m_disabledInitCount.load() == 0u);
+  CHECK(robot.m_periodicAtRobotPeriodic.load() == 1u);
+  CHECK(robot.m_periodicAtEnabledPeriodic.load() == 0u);
+  CHECK(robot.m_startAtEnabledPeriodic.load() == 1u);
+  CHECK(robot.m_disabledStartCount.load() == 0u);
   CHECK(robot.m_disabledPeriodicCount.load() == 0u);
-  CHECK(robot.m_disabledExitCount.load() == 0u);
+  CHECK(robot.m_disabledEndCount.load() == 0u);
 
-  // No further DisabledPeriodic calls while enabled
+  // No further DisabledPeriodic calls while enabled; preserve loop ordering.
   wpi::sim::StepTiming(PERIOD);
   CHECK(opMode->m_disabledPeriodicCount.load() == 1u);
+  CHECK(robot.m_periodicAtRobotPeriodic.load() == 2u);
+  CHECK(robot.m_periodicAtEnabledPeriodic.load() == 1u);
+  CHECK(robot.m_startAtEnabledPeriodic.load() == 1u);
 
   robot.EndCompetition();
   robotThread.join();
@@ -368,7 +529,7 @@ TEST_CASE_METHOD(OpModeRobotTest, "OpModeRobotTest OpModeCreatedWhileEnabled",
 TEST_CASE_METHOD(OpModeRobotTest,
                  "OpModeRobotTest TeleopCreatedWhileEnabledAfterAutoWithFms",
                  "[wpilibc]") {
-  // Under FMS the teleop opmode is selected while the robot stays enabled
+  // Under FMS the teleoperated opmode is selected while the robot stays enabled
   // after auto ends
   struct AutoTeleopRobot : public MockRobot {
     std::atomic<MockOpMode*> m_auto{nullptr};

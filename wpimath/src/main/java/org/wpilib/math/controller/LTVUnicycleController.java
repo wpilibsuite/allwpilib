@@ -4,7 +4,10 @@
 
 package org.wpilib.math.controller;
 
+import static org.wpilib.util.ErrorMessages.requireNonNullParam;
+
 import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.kinematics.ChassisVelocities;
 import org.wpilib.math.linalg.DARE;
 import org.wpilib.math.linalg.MatBuilder;
@@ -17,6 +20,7 @@ import org.wpilib.math.system.Discretization;
 import org.wpilib.math.trajectory.HolonomicSample;
 import org.wpilib.math.util.Nat;
 import org.wpilib.math.util.StateSpaceUtil;
+import org.wpilib.util.UsageReporting;
 
 /**
  * The linear time-varying unicycle controller has a similar form to the LQR, but the model used to
@@ -24,14 +28,16 @@ import org.wpilib.math.util.StateSpaceUtil;
  * current state.
  */
 public class LTVUnicycleController {
+  private static int instances;
+
   // LQR cost matrices
   private Matrix<N3, N3> m_Q;
   private Matrix<N2, N2> m_R;
 
   private final double m_dt;
 
-  private Pose2d m_poseError;
-  private Pose2d m_poseTolerance;
+  private Pose2d m_poseError = Pose2d.ZERO;
+  private Pose2d m_poseTolerance = new Pose2d(0.05, 0.05, new Rotation2d(0.05));
   private boolean m_enabled = true;
 
   /**
@@ -61,9 +67,14 @@ public class LTVUnicycleController {
    * @param dt Discretization timestep in seconds.
    */
   public LTVUnicycleController(Vector<N3> qelems, Vector<N2> relems, double dt) {
+    requireNonNullParam(qelems, "qelems", "LTVUnicycleController");
+    requireNonNullParam(relems, "relems", "LTVUnicycleController");
     m_Q = StateSpaceUtil.costMatrix(qelems);
     m_R = StateSpaceUtil.costMatrix(relems);
     m_dt = dt;
+
+    instances++;
+    UsageReporting.reportUsage("LTVUnicycleController", String.valueOf(instances));
   }
 
   /**
@@ -72,6 +83,10 @@ public class LTVUnicycleController {
    * @return True if the pose error is within tolerance of the reference.
    */
   public boolean atReference() {
+    if (m_poseError == null || m_poseTolerance == null) {
+      return false;
+    }
+
     final var eTranslate = m_poseError.getTranslation();
     final var eRotate = m_poseError.getRotation();
     final var tolTranslate = m_poseTolerance.getTranslation();
@@ -83,6 +98,8 @@ public class LTVUnicycleController {
 
   /**
    * Sets the pose error which is considered tolerable for use with atReference().
+   *
+   * <p>The default tolerance is (x = 0.05 m, y = 0.05 m, heading = 0.05 rad).
    *
    * @param poseTolerance Pose error which is tolerable.
    */
@@ -104,6 +121,10 @@ public class LTVUnicycleController {
    */
   public ChassisVelocities calculate(
       Pose2d currentPose, Pose2d poseRef, double linearVelocityRef, double angularVelocityRef) {
+    if (currentPose == null || poseRef == null) {
+      return new ChassisVelocities(0.0, 0.0, 0.0);
+    }
+
     // See theorem 8.8.1 of
     // https://file.tavsys.net/control/controls-engineering-in-frc.pdf
 
@@ -164,6 +185,13 @@ public class LTVUnicycleController {
    * @return The linear and angular velocity outputs of the LTV controller.
    */
   public ChassisVelocities calculate(Pose2d currentPose, HolonomicSample desiredState) {
+    if (currentPose == null
+        || desiredState == null
+        || desiredState.pose == null
+        || desiredState.velocity == null) {
+      return new ChassisVelocities(0.0, 0.0, 0.0);
+    }
+
     // The sample velocity is field-relative; the controller needs the
     // robot-relative forward (linear) velocity.
     double linearVelocity =

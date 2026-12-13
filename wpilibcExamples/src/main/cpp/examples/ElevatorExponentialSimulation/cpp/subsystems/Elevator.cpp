@@ -14,8 +14,9 @@ Elevator::Elevator() {
 void Elevator::SimulationPeriodic() {
   // In this method, we update our simulation of what our elevator is doing
   // First, we set our "inputs" (voltages)
-  elevatorSim.SetInput(wpi::math::Vectord<1>{
-      motorSim.GetThrottle() * wpi::RobotController::GetInputVoltage()});
+  elevatorSim.SetInput(
+      wpi::math::Vectord<1>{motorSim.GetThrottle() *
+                            wpi::RobotController::GetBatteryVoltage().value()});
 
   // Next, we update it. The standard loop time is 20ms.
   elevatorSim.Update(20_ms);
@@ -24,8 +25,8 @@ void Elevator::SimulationPeriodic() {
   // voltage
   encoderSim.SetDistance(elevatorSim.GetPosition().value());
   // SimBattery estimates loaded battery voltages
-  wpi::sim::RoboRioSim::SetVInVoltage(
-      wpi::sim::BatterySim::Calculate({elevatorSim.GetCurrentDraw()}));
+  wpi::sim::SystemcoreSim::SetVInVoltage(
+      wpi::sim::BatterySim::Calculate({elevatorSim.GetSupplyCurrent()}));
 }
 
 void Elevator::UpdateTelemetry() {
@@ -43,7 +44,14 @@ void Elevator::ReachGoal(wpi::units::meter_t goal) {
   wpi::math::ExponentialProfile<wpi::units::meters, wpi::units::volts>::State
       goalState{goal, 0_mps};
 
-  auto next = profile.Calculate(20_ms, setpoint, goalState);
+  auto sample =
+      wpi::math::ExponentialProfile<wpi::units::meters,
+                                    wpi::units::volts>::Generate(constraints,
+                                                                 setpoint,
+                                                                 goalState)
+          .SampleAt(20_ms);
+  wpi::math::ExponentialProfile<wpi::units::meters, wpi::units::volts>::State
+      next{sample.position, sample.velocity};
 
   auto pidOutput =
       controller.Calculate(encoder.GetDistance(), setpoint.position / 1_m);

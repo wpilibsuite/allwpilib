@@ -106,13 +106,18 @@ class MyRobot(wpilib.TimedRobot):
         )
 
     @override
+    def disabled_start(self) -> None:
+        # This just makes sure that our simulation code knows that the motor's off.
+        self.flywheel_motor.set_throttle(0.0)
+
+    @override
     def simulation_periodic(self) -> None:
         """Update our simulation. This should be run every robot loop in simulation."""
         # To update our simulation, we set motor voltage inputs, update the
         # simulation, and write the simulated velocities to our simulated encoder
         self.flywheel_sim.set_input_voltage(
             self.flywheel_motor.get_throttle()
-            * wpilib.RobotController.get_input_voltage()
+            * wpilib.RobotController.get_battery_voltage()
         )
         self.flywheel_sim.update(0.02)
         self.encoder_sim.set_rate(self.flywheel_sim.get_angular_velocity())

@@ -5,7 +5,7 @@
 /**
  * Simulation counterparts for WPILib devices and robot state. Classes such as {@link
  * org.wpilib.simulation.EncoderSim}, {@link org.wpilib.simulation.DriverStationSim}, and {@link
- * org.wpilib.simulation.RoboRioSim} let simulation code control inputs and inspect simulated
+ * org.wpilib.simulation.SystemcoreSim} let simulation code control inputs and inspect simulated
  * hardware.
  */
 package org.wpilib.simulation;

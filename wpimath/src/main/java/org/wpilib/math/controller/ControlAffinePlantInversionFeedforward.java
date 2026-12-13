@@ -4,6 +4,8 @@
 
 package org.wpilib.math.controller;
 
+import static org.wpilib.util.ErrorMessages.requireNonNullParam;
+
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import org.wpilib.math.linalg.Matrix;
@@ -11,6 +13,7 @@ import org.wpilib.math.numbers.N1;
 import org.wpilib.math.system.NumericalJacobian;
 import org.wpilib.math.util.Nat;
 import org.wpilib.math.util.Num;
+import org.wpilib.util.UsageReporting;
 
 /**
  * Constructs a control-affine plant inversion model-based feedforward from given model dynamics.
@@ -32,6 +35,8 @@ import org.wpilib.math.util.Num;
  * @param <Inputs> Number of inputs.
  */
 public class ControlAffinePlantInversionFeedforward<States extends Num, Inputs extends Num> {
+  private static int instances;
+
   /** The current reference state. */
   private Matrix<States, N1> m_r;
 
@@ -64,6 +69,9 @@ public class ControlAffinePlantInversionFeedforward<States extends Num, Inputs e
       Nat<Inputs> inputs,
       BiFunction<Matrix<States, N1>, Matrix<Inputs, N1>, Matrix<States, N1>> f,
       double dt) {
+    requireNonNullParam(states, "states", "ControlAffinePlantInversionFeedforward");
+    requireNonNullParam(inputs, "inputs", "ControlAffinePlantInversionFeedforward");
+    requireNonNullParam(f, "f", "ControlAffinePlantInversionFeedforward");
     this.m_dt = dt;
     this.m_f = f;
     this.m_states = states;
@@ -75,6 +83,9 @@ public class ControlAffinePlantInversionFeedforward<States extends Num, Inputs e
     m_uff = new Matrix<>(inputs, Nat.N1());
 
     reset();
+
+    instances++;
+    UsageReporting.reportUsage("ControlAffinePlantInversionFeedforward", String.valueOf(instances));
   }
 
   /**
@@ -94,6 +105,10 @@ public class ControlAffinePlantInversionFeedforward<States extends Num, Inputs e
       Function<Matrix<States, N1>, Matrix<States, N1>> f,
       Matrix<States, Inputs> B,
       double dt) {
+    requireNonNullParam(states, "states", "ControlAffinePlantInversionFeedforward");
+    requireNonNullParam(inputs, "inputs", "ControlAffinePlantInversionFeedforward");
+    requireNonNullParam(f, "f", "ControlAffinePlantInversionFeedforward");
+    requireNonNullParam(B, "B", "ControlAffinePlantInversionFeedforward");
     this.m_dt = dt;
     this.m_states = states;
     this.m_inputs = inputs;
@@ -105,6 +120,9 @@ public class ControlAffinePlantInversionFeedforward<States extends Num, Inputs e
     m_uff = new Matrix<>(inputs, Nat.N1());
 
     reset();
+
+    instances++;
+    UsageReporting.reportUsage("ControlAffinePlantInversionFeedforward", String.valueOf(instances));
   }
 
   /**

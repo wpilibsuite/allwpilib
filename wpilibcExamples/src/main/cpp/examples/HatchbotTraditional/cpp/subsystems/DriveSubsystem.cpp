@@ -11,8 +11,10 @@ using namespace DriveConstants;
 DriveSubsystem::DriveSubsystem()
     : left1{LEFT_MOTOR1_PORT},
       right1{RIGHT_MOTOR1_PORT},
-      leftEncoder{LEFT_ENCODER_PORTS[0], LEFT_ENCODER_PORTS[1]},
-      rightEncoder{RIGHT_ENCODER_PORTS[0], RIGHT_ENCODER_PORTS[1]} {
+      leftEncoder{LEFT_ENCODER_PORTS[0], LEFT_ENCODER_PORTS[1],
+                  LEFT_ENCODER_REVERSED},
+      rightEncoder{RIGHT_ENCODER_PORTS[0], RIGHT_ENCODER_PORTS[1],
+                   RIGHT_ENCODER_REVERSED} {
   // We need to invert one side of the drivetrain so that positive voltages
   // result in both sides moving forward. Depending on how your robot's
   // gearbox is constructed, you might have to invert the left side instead.

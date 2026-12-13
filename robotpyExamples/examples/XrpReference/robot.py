@@ -41,8 +41,17 @@
 from typing import override
 
 import commands2
+import commands2.button
+import tunables
+import wpilib
+import xrp
 
-from robotcontainer import RobotContainer
+from commands.arcadedrive import ArcadeDrive
+from commands.autonomousdistance import AutonomousDistance
+from commands.autonomoustime import AutonomousTime
+
+from subsystems.arm import Arm
+from subsystems.drivetrain import Drivetrain
 
 
 class MyRobot(commands2.TimedCommandRobot):
@@ -60,22 +69,77 @@ class MyRobot(commands2.TimedCommandRobot):
         """
         super().__init__()
 
-        # Instantiate our RobotContainer.  This will perform all our button bindings, and put our
-        # autonomous chooser on the dashboard.
-        self.container = RobotContainer()
+        self.drivetrain = Drivetrain()
+        self.onboard_io = xrp.XRPOnBoardIO()
+        self.arm = Arm()
+
+        # Assumes a gamepad plugged into channnel 0
+        self.controller = wpilib.Joystick(0)
+
+        # Create a tunable selector for autonomous routines.
+        self.chooser = tunables.Selectable()
+
+        self._configure_button_bindings()
+
+    def _configure_button_bindings(self):
+        """Use this method to define your button->command mappings. Buttons can be created by
+        instantiating a :class:`.GenericHID` or one of its subclasses (:class`.Joystick or
+        :class:`.XboxController`), and then passing it to a :class:`.JoystickButton`.
+        """
+
+        # Default command is arcade drive. This will run unless another command
+        # is scheduled over it
+        self.drivetrain.set_default_command(
+            ArcadeDrive(
+                self.drivetrain,
+                lambda: -self.controller.get_raw_axis(1),
+                lambda: -self.controller.get_raw_axis(2),
+            )
+        )
+
+        # Example of how to use the onboard IO
+        onboard_button_a = commands2.button.Trigger(
+            self.onboard_io.get_user_button_pressed
+        )
+        onboard_button_a.on_true(
+            commands2.PrintCommand("USER Button Pressed")
+        ).on_false(commands2.PrintCommand("USER Button Released"))
+
+        joystick_a_button = commands2.button.JoystickButton(self.controller, 1)
+        joystick_a_button.on_true(
+            commands2.InstantCommand(lambda: self.arm.set_angle(45.0), self.arm)
+        )
+        joystick_a_button.on_false(
+            commands2.InstantCommand(lambda: self.arm.set_angle(0.0), self.arm)
+        )
+
+        joystick_b_button = commands2.button.JoystickButton(self.controller, 2)
+        joystick_b_button.on_true(
+            commands2.InstantCommand(lambda: self.arm.set_angle(90.0), self.arm)
+        )
+        joystick_b_button.on_false(
+            commands2.InstantCommand(lambda: self.arm.set_angle(0.0), self.arm)
+        )
+
+        # Set up autonomous options.
+        self.chooser.add_default(
+            "Auto Routine Distance", AutonomousDistance(self.drivetrain)
+        )
+        self.chooser.add("Auto Routine Time", AutonomousTime(self.drivetrain))
+        tunables.publish("Autonomous", self.chooser)
 
     @override
-    def disabled_init(self) -> None:
-        """This function is called once each time the robot enters Disabled mode."""
+    def disabled_start(self) -> None:
+        """This function is called each time Disabled mode starts."""
 
     @override
     def disabled_periodic(self) -> None:
         """This function is called periodically when disabled"""
 
     @override
-    def autonomous_init(self) -> None:
-        """This autonomous runs the autonomous command selected by your RobotContainer class."""
-        self.autonomous_command = self.container.get_autonomous_command()
+    def autonomous_start(self) -> None:
+        """This autonomous runs the autonomous command selected by the chooser."""
+        self.autonomous_command = self.chooser.get_selected()
 
         if self.autonomous_command:
             self.autonomous_command.schedule()
@@ -85,7 +149,7 @@ class MyRobot(commands2.TimedCommandRobot):
         """This function is called periodically during autonomous"""
 
     @override
-    def teleop_init(self) -> None:
+    def teleop_start(self) -> None:
         # This makes sure that the autonomous stops running when
         # teleop starts running. If you want the autonomous to
         # continue until interrupted by another command, remove
@@ -95,9 +159,9 @@ class MyRobot(commands2.TimedCommandRobot):
 
     @override
     def teleop_periodic(self) -> None:
-        """This function is called periodically during operator control"""
+        """This function is called periodically during teleoperated mode"""
 
     @override
-    def utility_init(self) -> None:
+    def utility_start(self) -> None:
         # Cancels all running commands at the start of utility mode
         commands2.CommandScheduler.get_instance().cancel_all()

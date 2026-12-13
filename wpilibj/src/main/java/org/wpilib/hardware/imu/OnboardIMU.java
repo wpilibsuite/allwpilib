@@ -4,10 +4,14 @@
 
 package org.wpilib.hardware.imu;
 
+import static org.wpilib.units.Units.Radians;
+
 import org.wpilib.hardware.hal.IMUJNI;
 import org.wpilib.math.geometry.Quaternion;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.units.measure.Angle;
+import org.wpilib.util.UsageReporting;
 
 /** Systemcore onboard IMU. */
 public class OnboardIMU {
@@ -28,6 +32,8 @@ public class OnboardIMU {
    */
   public OnboardIMU(MountOrientation mountOrientation) {
     m_mountOrientation = mountOrientation;
+
+    UsageReporting.reportUsage("OnboardIMU", "");
   }
 
   /**
@@ -45,6 +51,24 @@ public class OnboardIMU {
    */
   public void resetYaw() {
     m_yawOffset = getYawNoOffset();
+  }
+
+  /**
+   * Set the yaw trim in radians per revolution.
+   *
+   * @param yawTrimRadPerRev the yaw trim in radians per revolution
+   */
+  public void setYawTrim(double yawTrimRadPerRev) {
+    IMUJNI.setIMUYawTrim(yawTrimRadPerRev);
+  }
+
+  /**
+   * Set the yaw trim per revolution.
+   *
+   * @param yawTrim the yaw trim per revolution
+   */
+  public void setYawTrim(Angle yawTrim) {
+    IMUJNI.setIMUYawTrim(yawTrim.in(Radians));
   }
 
   /**

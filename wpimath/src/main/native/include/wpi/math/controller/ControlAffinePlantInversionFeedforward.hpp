@@ -6,14 +6,21 @@
 
 #include <functional>
 #include <optional>
+#include <string>
 
 #include <Eigen/QR>
 
 #include "wpi/math/linalg/EigenCore.hpp"
 #include "wpi/math/system/NumericalJacobian.hpp"
 #include "wpi/units/time.hpp"
+#include "wpi/util/SymbolExports.hpp"
+#include "wpi/util/UsageReporting.hpp"
 
 namespace wpi::math {
+namespace detail {
+WPILIB_DLLEXPORT
+int IncrementAndGetControlAffinePlantInversionFeedforwardInstances();
+}  // namespace detail
 
 /**
  * Constructs a control-affine plant inversion model-based feedforward from
@@ -59,6 +66,11 @@ class ControlAffinePlantInversionFeedforward {
       wpi::units::second_t dt)
       : m_dt(dt), m_f(f) {
     Reset();
+
+    int instances = detail::
+        IncrementAndGetControlAffinePlantInversionFeedforwardInstances();
+    wpi::util::ReportUsage("ControlAffinePlantInversionFeedforward",
+                           std::to_string(instances));
   }
 
   /**
@@ -79,6 +91,11 @@ class ControlAffinePlantInversionFeedforward {
     };
 
     Reset();
+
+    int instances = detail::
+        IncrementAndGetControlAffinePlantInversionFeedforwardInstances();
+    wpi::util::ReportUsage("ControlAffinePlantInversionFeedforward",
+                           std::to_string(instances));
   }
 
   ControlAffinePlantInversionFeedforward(

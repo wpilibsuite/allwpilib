@@ -15,11 +15,6 @@ PromiseFactoryBase::~PromiseFactoryBase() {
   m_resultCv.notify_all();  // wake up any waiters
 }
 
-void PromiseFactoryBase::IgnoreResult(uint64_t request) {
-  std::unique_lock lock(m_resultMutex);
-  EraseRequest(request);
-}
-
 uint64_t PromiseFactoryBase::CreateRequest() {
   std::unique_lock lock(m_resultMutex);
   uint64_t req = ++m_uid;
@@ -41,6 +36,12 @@ bool PromiseFactoryBase::EraseRequest(uint64_t request) {
 }
 
 }  // namespace detail
+
+void PromiseFactory<void>::IgnoreResult(uint64_t request) {
+  std::unique_lock lock(GetResultMutex());
+  EraseRequest(request);
+  std::erase(m_results, request);
+}
 
 future<void> PromiseFactory<void>::MakeReadyFuture() {
   std::unique_lock lock(GetResultMutex());

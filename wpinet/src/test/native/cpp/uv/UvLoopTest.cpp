@@ -29,9 +29,25 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "wpi/net/uv/Poll.hpp"
 #include "wpi/net/uv/Timer.hpp"
 
 namespace wpi::net::uv {
+
+TEST_CASE("UvLoopTest FailedPollInitialization", "[uv][loop]") {
+  auto loop = Loop::Create();
+  int errors = 0;
+  loop->error.connect([&](Error) { ++errors; });
+  for (int i = 0; i < 1000; ++i) {
+    CHECK(Poll::Create(loop, -1) == nullptr);
+    CHECK(Poll::CreateSocket(loop, static_cast<uv_os_sock_t>(-1)) == nullptr);
+  }
+  CHECK(errors == 2000);
+  loop->Run();
+  int handles = 0;
+  loop->Walk([&](Handle&) { ++handles; });
+  CHECK(handles == 0);
+}
 
 TEST_CASE("UvLoopTest Walk", "[uv][loop]") {
   int seen_timer_handle = 0;

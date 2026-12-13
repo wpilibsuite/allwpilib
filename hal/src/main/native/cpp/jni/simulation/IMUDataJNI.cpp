@@ -4,8 +4,11 @@
 
 #include <jni.h>
 
+#include "CallbackStore.hpp"
 #include "org_wpilib_hardware_hal_simulation_IMUDataJNI.h"
 #include "wpi/hal/simulation/IMUData.h"
+
+using namespace wpi::hal;
 
 extern "C" {
 
@@ -127,6 +130,56 @@ Java_org_wpilib_hardware_hal_simulation_IMUDataJNI_setYaw
   (JNIEnv*, jclass, jdouble angle)
 {
   return HALSIM_SetIMUYaw(angle);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_IMUDataJNI
+ * Method:    registerYawTrimCallback
+ * Signature: (Ljava/lang/Object;Z)I
+ */
+JNIEXPORT jint JNICALL
+Java_org_wpilib_hardware_hal_simulation_IMUDataJNI_registerYawTrimCallback
+  (JNIEnv* env, jclass, jobject callback, jboolean initialNotify)
+{
+  return sim::AllocateCallbackNoIndex(env, callback, initialNotify,
+                                      &HALSIM_RegisterIMUYawTrimCallback);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_IMUDataJNI
+ * Method:    cancelYawTrimCallback
+ * Signature: (I)V
+ */
+JNIEXPORT void JNICALL
+Java_org_wpilib_hardware_hal_simulation_IMUDataJNI_cancelYawTrimCallback
+  (JNIEnv* env, jclass, jint handle)
+{
+  return sim::FreeCallbackNoIndex(env, handle,
+                                  &HALSIM_CancelIMUYawTrimCallback);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_IMUDataJNI
+ * Method:    getYawTrim
+ * Signature: ()D
+ */
+JNIEXPORT jdouble JNICALL
+Java_org_wpilib_hardware_hal_simulation_IMUDataJNI_getYawTrim
+  (JNIEnv*, jclass)
+{
+  return HALSIM_GetIMUYawTrim();
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_IMUDataJNI
+ * Method:    setYawTrim
+ * Signature: (D)V
+ */
+JNIEXPORT void JNICALL
+Java_org_wpilib_hardware_hal_simulation_IMUDataJNI_setYawTrim
+  (JNIEnv*, jclass, jdouble yawTrim)
+{
+  HALSIM_SetIMUYawTrim(yawTrim);
 }
 
 }  // extern "C"

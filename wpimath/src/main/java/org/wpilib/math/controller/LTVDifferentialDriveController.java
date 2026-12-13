@@ -4,6 +4,8 @@
 
 package org.wpilib.math.controller;
 
+import static org.wpilib.util.ErrorMessages.requireNonNullParam;
+
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.linalg.DARE;
 import org.wpilib.math.linalg.MatBuilder;
@@ -19,6 +21,7 @@ import org.wpilib.math.trajectory.DifferentialSample;
 import org.wpilib.math.util.MathUtil;
 import org.wpilib.math.util.Nat;
 import org.wpilib.math.util.StateSpaceUtil;
+import org.wpilib.util.UsageReporting;
 
 /**
  * The linear time-varying differential drive controller has a similar form to the LQR, but the
@@ -33,6 +36,8 @@ import org.wpilib.math.util.StateSpaceUtil;
  * in one shot.
  */
 public class LTVDifferentialDriveController {
+  private static int instances;
+
   private final double m_trackwidth;
 
   // Continuous velocity dynamics
@@ -46,7 +51,8 @@ public class LTVDifferentialDriveController {
   private final double m_dt;
 
   private Matrix<N5, N1> m_error = new Matrix<>(Nat.N5(), Nat.N1());
-  private Matrix<N5, N1> m_tolerance = new Matrix<>(Nat.N5(), Nat.N1());
+  private Matrix<N5, N1> m_tolerance =
+      VecBuilder.fill(0.05, 0.05, 0.05, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY);
 
   /**
    * Constructs a linear time-varying differential drive controller.
@@ -68,12 +74,18 @@ public class LTVDifferentialDriveController {
       Vector<N5> qelems,
       Vector<N2> relems,
       double dt) {
+    requireNonNullParam(plant, "plant", "LTVDifferentialDriveController");
+    requireNonNullParam(qelems, "qelems", "LTVDifferentialDriveController");
+    requireNonNullParam(relems, "relems", "LTVDifferentialDriveController");
     m_trackwidth = trackwidth;
     m_A = plant.getA();
     m_B = plant.getB();
     m_Q = StateSpaceUtil.costMatrix(qelems);
     m_R = StateSpaceUtil.costMatrix(relems);
     m_dt = dt;
+
+    instances++;
+    UsageReporting.reportUsage("LTVDifferentialDriveController", String.valueOf(instances));
   }
 
   /**
@@ -82,6 +94,9 @@ public class LTVDifferentialDriveController {
    * @return True if the pose error is within tolerance of the reference.
    */
   public boolean atReference() {
+    if (m_error == null || m_tolerance == null) {
+      return false;
+    }
     return Math.abs(m_error.get(0, 0)) < m_tolerance.get(0, 0)
         && Math.abs(m_error.get(1, 0)) < m_tolerance.get(1, 0)
         && Math.abs(m_error.get(2, 0)) < m_tolerance.get(2, 0)
@@ -91,6 +106,9 @@ public class LTVDifferentialDriveController {
 
   /**
    * Sets the pose error which is considered tolerable for use with atReference().
+   *
+   * <p>The default tolerance is (x = 0.05 m, y = 0.05 m, heading = 0.05 rad, left velocity = ∞,
+   * right velocity = ∞).
    *
    * @param poseTolerance Pose error which is tolerable.
    * @param leftVelocityTolerance Left velocity error which is tolerable in meters per second.
@@ -128,6 +146,10 @@ public class LTVDifferentialDriveController {
       Pose2d poseRef,
       double leftVelocityRef,
       double rightVelocityRef) {
+    if (currentPose == null || poseRef == null) {
+      return new DifferentialDriveWheelVoltages(0.0, 0.0);
+    }
+
     // See theorem 8.7.4 of
     // https://file.tavsys.net/control/controls-engineering-in-frc.pdf
 
@@ -213,6 +235,9 @@ public class LTVDifferentialDriveController {
       double leftVelocity,
       double rightVelocity,
       DifferentialSample desiredState) {
+    if (currentPose == null || desiredState == null || desiredState.pose == null) {
+      return new DifferentialDriveWheelVoltages(0.0, 0.0);
+    }
     return calculate(
         currentPose,
         leftVelocity,

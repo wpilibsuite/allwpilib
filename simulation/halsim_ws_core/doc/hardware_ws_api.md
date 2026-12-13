@@ -10,7 +10,7 @@
   - [Hardware Behavior](#hardware-behavior)
   - [Hardware Messages](#hardware-messages)
   - [CAN Messages](#can-messages)
-  - [RoboRIO Messages](#roborio-messages)
+  - [Systemcore Messages](#systemcore-messages)
   - [Other Device Messages ("SimDevice")](#other-device-messages-simdevice)
 
 ## Summary
@@ -84,7 +84,7 @@ The “hardware“ (which might be a full-fledged 3D simulation engine, a physic
 | [``"DutyCycle"``][]     | Duty cycle input           | Arbitrary device name     |
 | [``"Encoder"``][]       | Quadrature encoder         | Arbitrary device number   |
 | [``"Gyro"``][]          | Gyro                       | Arbitrary device name     |
-| [``"HAL"``][]           | HAL data                   | ``"HAL"``                 |
+| [``"HAL"``][]           | HAL data                   | Blank                     |
 | [``"Joystick"``][]      | Joystick data              | Joystick number           |
 | [``"PWM"``][]           | PWM output                 | Port index, e.g. "1", "2" |
 | [``"Solenoid"``][]      | Solenoid output            | Module +Port index, e.g. "0,1", "2,5" |
@@ -96,10 +96,11 @@ The “hardware“ (which might be a full-fledged 3D simulation engine, a physic
 | Data Key           | Type    | Description                                          |
 | ------------------ | ------- | ---------------------------------------------------- |
 | ``"<init"``        | Boolean | If the led strip is initialized in the robot program |
-| ``"<output_port"`` | Integer | DIO pin number                                       |
-| ``"<length"``      | Integer | The number of leds in the strip                      |
-| ``"<running"``     | Boolean | Whether the strip is outputting data                 |
-| ``"<data"``        | Array   | One value per led; value is an object with ``"r"``, ``"g"``, and ``"b"`` keys, representing the rgb (0-255) components of the color |
+| ``"<start"``       | Integer | Start index in the shared LED buffer |
+| ``"<length"``      | Integer | Number of LEDs in this strip |
+| ``"<data"``        | Array   | One value per LED; value is an object with ``"r"``, ``"g"``, and ``"b"`` keys, representing the rgb (0-255) components of the color |
+
+All strips share one 1024-LED buffer.
 
 #### Analog Input ("AI")
 
@@ -121,7 +122,6 @@ The basic analog input just reads a voltage. An analog input can also be configu
 | ``"<init"``   | Boolean | If DIO is initialized in the robot program |
 | ``"<input"``  | Boolean | True if input, false if output             |
 | ``"<>value"`` | Boolean | Input or output state                      |
-| ``"<pulse_length"`` | Float | Reserved for future use                |
 
 #### Driver Station ("DriverStation")
 
@@ -134,15 +134,22 @@ The basic analog input just reads a voltage. An analog input can also be configu
 | ``">robotMode"``  | Integer | Robot mode: 0 = unknown, 1 = autonomous, 2 = teleoperated, 3 = utility. Independent of enabled state. |
 | ``">autonomous"`` | Boolean | Legacy output flag: true for autonomous mode; false for other modes. Sent with ``">robotMode"`` for compatibility. |
 | ``">test"``       | Boolean | Legacy output flag: true for utility mode; false for other modes. Sent with ``">robotMode"`` for compatibility. |
+| ``">opMode"``     | String  | ID of the selected OpMode, as a decimal string (one of the ``"id"`` values from ``"<opModes"``).  ``"0"`` or an empty string selects no OpMode. |
+| ``"<opModes"``    | Array   | OpModes registered by the robot program; value is an object with ``"id"`` (decimal string), ``"name"``, ``"group"``, ``"description"``, and ``"robotMode"`` (same values as ``">robotMode"``) keys |
 | ``">estop"``      | Boolean | True to emergency stop (no motor outputs) |
 | ``">fms"``        | Boolean | True if the DS is connected to a Field Management System (FMS) |
 | ``">ds"``         | Boolean | True if a DS application is connected |
-| ``">station"``    | String  | Station color and number; supported values are ``"red1"``, ``"red2"``, ``"red3"``, ``"blue1"``, ``"blue2"``, ``"blue3"``. |
+| ``">station"``    | String  | Station color and number; values are ``"red1"``, ``"red2"``, ``"red3"``, ``"blue1"``, ``"blue2"``, ``"blue3"``, or ``"unknown"``. |
 | ``">match_time"`` | Float   | Match time countdown, in seconds, for each match period (e.g. for 15 second period, starts at 15 and counts down to 0).  If not in a match, -1. |
 | ``">game_data"``  | String  | Game-specific data; arbitrary string contents |
 
 Use ``">robotMode"`` to set the mode from a WebSocket client. The legacy
 ``">autonomous"`` and ``">test"`` fields are only emitted by WPILib.
+
+OpMode IDs are 64-bit integers that do not fit in a double, so they are sent as
+decimal strings instead of JSON numbers.  The robot program sees the selected
+OpMode combined with the current ``">robotMode"``, so select an OpMode whose
+``"robotMode"`` matches it.
 
 #### Duty Cycle Input ("DutyCycle")
 
@@ -170,6 +177,7 @@ A relative encoder.  For absolute encoders, use ``"DutyCycle"``.
 | ``"<channel_b"``         | Integer | Digital channel number for “B” phase                |
 | ``">count"``             | Integer | Accumulated count (pulses)                          |
 | ``">rate"``              | Float   | Encoder rate in distance units per second           |
+| ``">period"``            | Float   | Encoder period in seconds per pulse. Note: the WPILib server implementation accepts this value but does not send it. |
 | ``"<reverse_direction"`` | Boolean | If the encoder direction should be inverted         |
 
 #### Gyro ("Gyro")
@@ -214,11 +222,11 @@ Joystick data is an input to the robot program and should be updated for each in
 | Data Key            | Type             | Description |
 | ------------------- | ---------------- | --- |
 | ``">axes"``         | Array of float   | One array element per axis; value is -1 to 1 range |
-| ``">povs"``         | Array of integer | One array element per POV; value is angle in degrees of the POV (e.g. 0, 90, 315) if pressed, or -1 if the POV is not pressed |
+| ``">povs"``         | Array of integer | One array element per POV; value is a bitmask of pressed directions: 0 centered, 1 up, 2 right, 4 down, 8 left |
 | ``">buttons"``      | Array of boolean | One array element per button; true if button is pressed, false if button is released |
 | ``"<leds"``         | Integer          | LED Output Color (0xRRGGBB) |
-| ``"<rumble_left"``  | Float            | Left rumble, value is 0-1 range |
-| ``"<rumble_right"`` | Float            | Right rumble, value is 0-1 range |
+| ``"<rumble_left"``  | Integer          | Left rumble (16 bit unsigned integer, 0-65535) |
+| ``"<rumble_right"`` | Integer          | Right rumble (16 bit unsigned integer, 0-65535) |
 
 #### PCM Data ("CTREPCM")
 
@@ -238,7 +246,7 @@ A pneumatic control module is used to regulate the pressure in a pneumatic syste
 
 [``"PWM"``]:#pwm-output-pwm
 
-PWMs may be used to control either motor controllers or servos.  Typically only one of either ``"<duty_cycle"`` (for a motor controller) ``"<position"`` (for a servo), or ``"raw"`` is used for a given PWM.
+PWMs may be used to control either motor controllers or servos.
 
 | Data Key            | Type    | Description                                |
 | ------------------- | ------- | ------------------------------------------ |
@@ -254,7 +262,6 @@ Solenoids are used to control pneumatic pistons
 
 | Data Key        | Type    | Description                                     |
 | --------------- | ------- | ----------------------------------------------- |
-| ``"<init"``     | Boolean | If Solenoid is initialized in the robot program |
 | ``"<output"``   | Boolean | The state of the solenoid                       |
 
 ### CAN Messages
@@ -291,10 +298,6 @@ A relative encoder (typically quadrature).  For absolute encoders, use ``"CANDut
 
 Uses the same keys as [``"Gyro"``][].
 
-#### CANAccel
-
-Uses the same keys as [``"Accel"``][].
-
 #### CANAIn
 
 Uses the same keys as [``"AI"``][].
@@ -313,19 +316,19 @@ Uses the same keys as [``"DutyCycle"``][].
 
 The device value may have a suffix for multiple inputs on a single CAN device; ``"-"`` followed by the input name or number is recommended but not required.
 
-### RoboRIO Messages
+### Systemcore Messages
 
-These messages are specific to the RoboRIO and will not likely be found in other simulators or hardware devices except in a very limited capacity (e.g. Vin voltage).
+These messages are specific to the Systemcore and will not likely be found in other simulators or hardware devices except in a very limited capacity (e.g. Vin voltage).
 
 | Type value        | Description         | Device value |
 | ----------------- | ------------------- | ------------ |
-| [``"RoboRIO"``][] | RoboRIO information | Blank        |
+| [``"Systemcore"``][] | Systemcore information | Blank        |
 
-#### RoboRIO
+#### Systemcore
 
-[``"RoboRIO"``]:#roborio
+[``"Systemcore"``]:#systemcore
 
-The RoboRIO.
+The Systemcore.
 
 | Data Key           | Type    | Description                                 |
 | ------------------ | ------- | ------------------------------------------- |
@@ -339,4 +342,4 @@ The RoboRIO.
 
 [``"SimDevice"``]:#other-device-messages-simdevice
 
-A device type of ``"SimDevice"`` may be used for extending the protocol for arbitrary complex devices.  The device value is an arbitrary string, generally ``"DeviceName[Port/Index]"``, and the data keys are arbitrary and device-dependent.
+A device type of ``"SimDevice"`` may be used for extending the protocol for arbitrary complex devices.  The device value is an arbitrary string, generally ``"DeviceName[Port/Index]"``, and the data keys are arbitrary and device-dependent. Values are boolean, number, or string.

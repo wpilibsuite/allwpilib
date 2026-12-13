@@ -1,3 +1,7 @@
+functions:
+  IncrementAndGetLinearPlantInversionFeedforwardInstances:
+    ignore: true
+
 classes:
   wpi::math::LinearPlantInversionFeedforward:
     template_params:

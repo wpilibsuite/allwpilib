@@ -85,13 +85,6 @@ bool RobotController::IsSystemTimeValid() {
   return retVal;
 }
 
-double RobotController::GetInputVoltage() {
-  int32_t status = 0;
-  double retVal = HAL_GetVinVoltage(&status);
-  WPILIB_CheckErrorStatus(status, "GetInputVoltage");
-  return retVal;
-}
-
 double RobotController::GetVoltage3V3() {
   int32_t status = 0;
   double retVal = HAL_GetUserVoltage3V3(&status);

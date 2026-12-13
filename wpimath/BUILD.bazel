@@ -34,12 +34,7 @@ filegroup(
 filegroup(
     name = "proto_files",
     srcs = glob(["src/main/proto/**/*.proto"]),
-)
-
-filegroup(
-    name = "proto_resources",
-    srcs = glob(["src/main/proto/**"]),
-    visibility = ["//wpimath/src/main/java:__pkg__"],
+    visibility = ["//wpimath:__subpackages__"],
 )
 
 py_binary(
@@ -70,6 +65,18 @@ py_binary(
 )
 
 py_binary(
+    name = "generate_python_protobuf",
+    srcs = ["generate_python_protobuf.py"],
+    target_compatible_with = select({
+        "@wpilib_toolchains//constraints/is_systemcore:systemcore": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        "//:generation",
+    ],
+)
+
+py_binary(
     name = "generate_quickbuf",
     srcs = ["generate_quickbuf.py"],
     target_compatible_with = select({
@@ -92,6 +99,7 @@ py_binary(
     deps = [
         ":generate_nanopb",
         ":generate_numbers",
+        ":generate_python_protobuf",
         ":generate_quickbuf",
     ],
 )
@@ -99,6 +107,14 @@ py_binary(
 generate_wpimath(
     name = "generate_wpimath",
     tags = ["pregeneration"],
+)
+
+filegroup(
+    name = "generate_wpimath_python",
+    srcs = [":generate_wpimath"],
+    output_group = "python",
+    tags = ["pregeneration"],
+    visibility = ["//wpimath/src/main/python:__pkg__"],
 )
 
 write_source_files(
@@ -233,7 +249,10 @@ wpilib_cc_static_library(
 
 wpilib_jni_cc_library(
     name = "wpimathjni",
-    srcs = glob(["src/main/native/cpp/jni/**"]),
+    srcs = glob([
+        "src/main/native/cpp/jni/**/*.cpp",
+        "src/main/native/cpp/jni/**/*.hpp",
+    ]),
     java_dep = "//wpimath/src/main/java:wpimath-java",
     visibility = ["//visibility:public"],
     deps = [

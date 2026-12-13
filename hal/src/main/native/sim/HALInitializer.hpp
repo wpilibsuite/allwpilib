@@ -31,7 +31,7 @@ extern void InitializeCTREPCMData();
 extern void InitializeREVPHData();
 extern void InitializePowerDistributionData();
 extern void InitializePWMData();
-extern void InitializeRoboRioData();
+extern void InitializeSystemcoreData();
 extern void InitializeSimDeviceData();
 extern void InitializeAddressableLED();
 extern void InitializeAnalogInput();

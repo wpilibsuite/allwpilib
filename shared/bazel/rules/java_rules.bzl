@@ -59,7 +59,7 @@ def wpilib_java_junit5_test(
         runtime_deps = [],
         args = [],
         tags = [],
-        package = "edu",
+        package = "org.wpilib",
         **kwargs):
     """
     Convenience helper to make a junit5 test
@@ -79,7 +79,7 @@ def wpilib_java_junit5_test(
         name = name,
         deps = deps + junit_deps,
         runtime_deps = runtime_deps + junit_runtime_deps,
-        args = args + ["--select-package", package],
+        args = args + ["--fail-if-no-tests", "--select-package", package],
         main_class = "org.junit.platform.console.ConsoleLauncher",
         use_testrunner = False,
         testonly = True,

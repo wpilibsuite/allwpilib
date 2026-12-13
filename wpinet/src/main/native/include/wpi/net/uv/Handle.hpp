@@ -252,6 +252,8 @@ class Handle : public std::enable_shared_from_this<Handle> {
  protected:
   explicit Handle(uv_handle_t* uv_handle) : m_uv_handle{uv_handle} {
     m_uv_handle->data = this;
+    // Failed initialization must not close a handle libuv never initialized.
+    m_uv_handle->type = UV_UNKNOWN_HANDLE;
   }
 
   void Keep() noexcept { m_self = shared_from_this(); }

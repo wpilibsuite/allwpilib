@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -11,6 +12,7 @@
 #include "wpi/math/trajectory/HolonomicSample.hpp"
 #include "wpi/math/trajectory/Trajectory.hpp"
 #include "wpi/util/SymbolExports.hpp"
+#include "wpi/util/UsageReporting.hpp"
 
 namespace wpi::math {
 
@@ -30,7 +32,10 @@ class WPILIB_DLLEXPORT HolonomicTrajectory
    * @throws std::invalid_argument if the vector of samples is empty.
    */
   explicit HolonomicTrajectory(std::vector<HolonomicSample> samples)
-      : Trajectory<HolonomicSample>(std::move(samples)) {}
+      : Trajectory<HolonomicSample>(std::move(samples)) {
+    ++instances;
+    wpi::util::ReportUsage("HolonomicTrajectory", std::to_string(instances));
+  }
 
   /**
    * Interpolates between two samples using kinematic interpolation.
@@ -76,6 +81,9 @@ class WPILIB_DLLEXPORT HolonomicTrajectory
   HolonomicTrajectory operator+(const HolonomicTrajectory& other) const {
     return Concatenate(other);
   }
+
+ private:
+  inline static int instances = 0;
 };
 
 WPILIB_DLLEXPORT

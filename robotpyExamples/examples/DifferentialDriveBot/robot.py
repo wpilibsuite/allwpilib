@@ -17,7 +17,7 @@ class MyRobot(wpilib.TimedRobot):
     def __init__(self) -> None:
         super().__init__()
 
-        self.controller = wpilib.XboxController(0)
+        self.controller = wpilib.LogitechF310Controller(0)
         self.drive = Drivetrain()
 
         # Slew rate limiters to make joystick inputs more gentle; 1/3 sec from 0 to 1.
@@ -31,7 +31,7 @@ class MyRobot(wpilib.TimedRobot):
 
     @override
     def teleop_periodic(self) -> None:
-        # Get the x velocity. We are inverting this because Xbox controllers return
+        # Get the x velocity. We are inverting this because Logitech F310 controllers return
         # negative values when we push forward.
         x_velocity = (
             -self.velocity_limiter.calculate(self.controller.get_left_y())
@@ -40,7 +40,7 @@ class MyRobot(wpilib.TimedRobot):
 
         # Get the rate of angular rotation. We are inverting this because we want a
         # positive value when we pull to the left (remember, CCW is positive in
-        # mathematics). Xbox controllers return positive values when you pull to
+        # mathematics). Logitech F310 controllers return positive values when you pull to
         # the right by default.
         rot = (
             -self.rot_limiter.calculate(self.controller.get_right_x())

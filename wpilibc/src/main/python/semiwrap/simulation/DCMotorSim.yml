@@ -12,7 +12,8 @@ classes:
       SetState:
       GetAngularPosition:
       GetAngularVelocity:
-      GetCurrentDraw:
+      GetMotorCurrent:
+      GetSupplyCurrent:
       SetInputVoltage:
       GetAngularAcceleration:
       GetTorque:
