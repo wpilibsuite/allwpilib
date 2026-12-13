@@ -679,11 +679,11 @@ void HAL_CAN_SetBusMode(int32_t busId, HAL_CANBusMode mode, int32_t* status) {
     MRC_CanBus_GetLastError(busId, &reason);
     if (reason.str != nullptr && reason.len > 0) {
       *status =
-          MakeError(HAL_INCOMPATIBLE_STATE,
+          MakeError(HAL_ERR_CANSessionMux_NotAllowed,
                     std::format("CAN bus {} mode change refused: {}", busId,
                                 std::string_view{reason.str, reason.len}));
     } else {
-      *status = MakeError(HAL_INCOMPATIBLE_STATE,
+      *status = MakeError(HAL_ERR_CANSessionMux_NotAllowed,
                           std::format("CAN bus {} mode change refused", busId));
     }
     MRC_FreeString(&reason);
