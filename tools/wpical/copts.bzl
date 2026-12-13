@@ -36,7 +36,6 @@ CLANG_CXXOPTS = UNIX_CXXOPTS + [
     "-Wno-unused-variable",
     "-Wno-unused-function",
     "-Wno-sign-compare",
-    "-Wno-sometimes-uninitialized",
 ]
 
 CXXOPTS = select({
