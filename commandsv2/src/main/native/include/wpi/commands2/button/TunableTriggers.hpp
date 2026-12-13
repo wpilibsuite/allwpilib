@@ -6,11 +6,11 @@
 
 #include <concepts>
 #include <cstdint>
+#include <memory>
 #include <type_traits>
 
 #include "wpi/commands2/CommandScheduler.hpp"
 #include "wpi/commands2/button/Trigger.hpp"
-#include "wpi/event/BooleanEvent.hpp"
 #include "wpi/event/EventLoop.hpp"
 #include "wpi/tunables/TunableRegistry.hpp"
 
@@ -102,17 +102,20 @@ class TunableTriggers {
    */
   template <detail::TuneRevisionSource Tunable>
   static Trigger Tuned(wpi::EventLoop* loop, const Tunable& tunable) {
-    wpi::BooleanEvent event{
-        loop,
-        [&tunable, lastSeen = wpi::tunables::TunableRegistry::GetTuneRevision(
-                       tunable)]() mutable {
-          uint64_t current =
-              wpi::tunables::TunableRegistry::GetTuneRevision(tunable);
-          bool tuned = current != lastSeen;
-          lastSeen = current;
-          return tuned;
-        }};
-    return event.CastTo<Trigger>();
+    using wpi::tunables::TunableRegistry;
+    auto tuned = std::make_shared<bool>(false);
+    // The loop can outlive the trigger and its bindings. Only read the
+    // tunable while at least one of them still owns the cached result.
+    loop->Bind(
+        [&tunable, state = std::weak_ptr{tuned},
+         lastSeen = TunableRegistry::GetTuneRevision(tunable)]() mutable {
+          if (auto result = state.lock()) {
+            uint64_t current = TunableRegistry::GetTuneRevision(tunable);
+            *result = current != lastSeen;
+            lastSeen = current;
+          }
+        });
+    return Trigger{loop, [tuned] { return *tuned; }};
   }
 
   /**

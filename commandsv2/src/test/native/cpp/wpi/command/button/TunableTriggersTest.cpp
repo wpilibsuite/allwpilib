@@ -104,6 +104,33 @@ TEST_CASE_METHOD(TunableTriggersTest,
 }
 
 TEST_CASE_METHOD(TunableTriggersTest,
+                 "TunableTriggersTest DiscardedTriggerStopsReadingTunable",
+                 "[commandsv2][command]") {
+  struct CountingTunable {
+    wpi::tunables::TunableDouble gain{1.0};
+    mutable int reads = 0;
+
+    const auto& GetInnerTunable() const {
+      ++reads;
+      return gain;
+    }
+  } tunable;
+
+  wpi::EventLoop loop;
+  {
+    auto trigger = wpi::cmd::TunableTriggers::Tuned(&loop, tunable);
+    int before = tunable.reads;
+    loop.Poll();
+    CHECK(tunable.reads == before + 1);
+    CHECK_FALSE(trigger.Get());
+  }
+
+  int before = tunable.reads;
+  loop.Poll();
+  CHECK(tunable.reads == before);
+}
+
+TEST_CASE_METHOD(TunableTriggersTest,
                  "TunableTriggersTest ConsecutiveAndCoalescedTunes",
                  "[commandsv2][command]") {
   wpi::EventLoop loop;

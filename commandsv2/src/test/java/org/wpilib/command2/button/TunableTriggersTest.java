@@ -18,6 +18,7 @@ import org.wpilib.command2.CommandScheduler;
 import org.wpilib.command2.CommandTestBase;
 import org.wpilib.command2.Commands;
 import org.wpilib.event.EventLoop;
+import org.wpilib.tunable.ComplexTunable;
 import org.wpilib.tunable.MockTunableBackend;
 import org.wpilib.tunable.TunableDouble;
 import org.wpilib.tunable.TunableRegistry;
@@ -94,11 +95,39 @@ class TunableTriggersTest extends CommandTestBase {
   }
 
   @Test
+  void complexTriggerObservesNestedTunesOnItsOwnLoop() {
+    TunableDouble gain = TunableDouble.create(1.0);
+    ComplexTunable child = table -> table.publish("gain", gain);
+    ComplexTunable parent = table -> table.publish("child", child);
+    Tunables.publish("parent", parent);
+    tune("/parent/child/gain", 2.0);
+
+    EventLoop loop = new EventLoop();
+    Trigger parentTrigger = TunableTriggers.tuned(loop, parent);
+    final Trigger childTrigger = TunableTriggers.tuned(child);
+    loop.poll();
+    assertFalse(parentTrigger.getAsBoolean());
+
+    // Even applying the same value counts as a tune.
+    tune("/parent/child/gain", 2.0);
+    loop.poll();
+    assertTrue(parentTrigger.getAsBoolean());
+    assertFalse(childTrigger.getAsBoolean());
+    CommandScheduler.getInstance().getDefaultButtonLoop().poll();
+    assertTrue(childTrigger.getAsBoolean());
+
+    gain.set(3.0);
+    TunableRegistry.update();
+    loop.poll();
+    assertFalse(parentTrigger.getAsBoolean());
+  }
+
+  @Test
   void multipleBindingsRepeatedReadsAndIndependentObserversSeeCachedPollState() {
     EventLoop loop = new EventLoop();
     TunableDouble gain = Tunables.addDouble("gain", 1.0);
     Trigger first = TunableTriggers.tuned(loop, gain);
-    Trigger second = TunableTriggers.tuned(loop, gain);
+    final Trigger second = TunableTriggers.tuned(loop, gain);
     AtomicInteger firstCount = new AtomicInteger();
     AtomicInteger secondCount = new AtomicInteger();
 
@@ -126,9 +155,9 @@ class TunableTriggersTest extends CommandTestBase {
     EventLoop slowLoop = new EventLoop();
     TunableDouble gain = Tunables.addDouble("gain", 1.0);
     Trigger fast = TunableTriggers.tuned(fastLoop, gain);
-    Trigger slow = TunableTriggers.tuned(slowLoop, gain);
+    final Trigger slow = TunableTriggers.tuned(slowLoop, gain);
     AtomicBoolean gate = new AtomicBoolean(false);
-    Trigger gatedFast = fast.and(gate::get);
+    final Trigger gatedFast = fast.and(gate::get);
 
     tune("/gain", 2.0);
 
@@ -179,10 +208,9 @@ class TunableTriggersTest extends CommandTestBase {
 
   @Test
   void defaultLoopSelectionAndExplicitLoopIsolation() {
-    CommandScheduler scheduler = CommandScheduler.getInstance();
     EventLoop explicitLoop = new EventLoop();
     TunableDouble gain = Tunables.addDouble("gain", 1.0);
-    Trigger defaultTrigger = TunableTriggers.tuned(gain);
+    final Trigger defaultTrigger = TunableTriggers.tuned(gain);
     Trigger explicitTrigger = TunableTriggers.tuned(explicitLoop, gain);
 
     tune("/gain", 2.0);
@@ -191,7 +219,7 @@ class TunableTriggersTest extends CommandTestBase {
     assertTrue(explicitTrigger.getAsBoolean());
     assertFalse(defaultTrigger.getAsBoolean());
 
-    scheduler.getDefaultButtonLoop().poll();
+    CommandScheduler.getInstance().getDefaultButtonLoop().poll();
     assertTrue(defaultTrigger.getAsBoolean());
   }
 

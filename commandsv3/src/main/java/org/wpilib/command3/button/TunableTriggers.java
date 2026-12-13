@@ -7,22 +7,21 @@ package org.wpilib.command3.button;
 import static org.wpilib.util.ErrorMessages.requireNonNullParam;
 
 import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 import org.wpilib.command3.Scheduler;
 import org.wpilib.command3.Trigger;
 import org.wpilib.event.EventLoop;
+import org.wpilib.tunable.ComplexTunable;
 import org.wpilib.tunable.TunableBase;
 import org.wpilib.tunable.TunableRegistry;
 
 /**
  * Static {@link Trigger} factories for reacting to tunable changes.
  *
- * <p>Each call to {@link #tuned(TunableBase)}, {@link #tuned(EventLoop, TunableBase)}, {@link
- * #tuned(Scheduler, TunableBase)}, or {@link #tuned(Scheduler, EventLoop, TunableBase)} creates an
- * independent observer of the supplied tunable. The returned trigger reports whether that observer
- * detected a tuning revision change during the current event-loop poll. It initially reports {@code
- * false}, including when the tunable was tuned before observation began. Multiple backend-applied
- * tunes between polls coalesce into one {@code true} poll, and local writes do not activate the
- * trigger.
+ * <p>Each call to {@code tuned} creates an independent observer. The trigger starts out {@code
+ * false} and reports {@code true} for each poll where the backend has applied one or more tunes
+ * since the last poll or trigger creation. For a {@link ComplexTunable}, this includes tunes to any
+ * published descendant. Local writes do not activate the trigger.
  *
  * <p>Use {@link Trigger#ifTrue(org.wpilib.command3.Command)} to react to every poll containing a
  * tune. {@link Trigger#onTrue(org.wpilib.command3.Command)} keeps ordinary rising-edge semantics
@@ -41,9 +40,8 @@ import org.wpilib.tunable.TunableRegistry;
  * }</pre>
  *
  * <p>Triggers created with an explicit {@link EventLoop} are only updated when that loop is polled
- * by its owner. Command scheduling still follows the selected {@link Scheduler scheduler's} rules;
- * an explicit loop without an explicit scheduler uses {@link Scheduler#getDefault()} for command
- * scheduling.
+ * by its owner. Commands run on the selected {@link Scheduler}, which defaults to {@link
+ * Scheduler#getDefault()}.
  */
 public final class TunableTriggers {
   private TunableTriggers() {
@@ -87,16 +85,14 @@ public final class TunableTriggers {
    * @return a trigger that is true for polls where this observer detected a new tuning revision
    */
   public static Trigger tuned(Scheduler scheduler, TunableBase tunable) {
-    Scheduler checkedScheduler = requireNonNullParam(scheduler, "scheduler", "tuned");
-    return tuned(checkedScheduler, checkedScheduler.getDefaultEventLoop(), tunable);
+    requireNonNullParam(scheduler, "scheduler", "tuned");
+    return tuned(scheduler, scheduler.getDefaultEventLoop(), tunable);
   }
 
   /**
    * Creates a trigger for detecting backend-applied tunes to a tunable.
    *
-   * <p>The supplied event loop must be polled by its owner. The returned trigger observes the
-   * supplied object directly, so the tunable must outlive the returned trigger and any bindings
-   * made from it.
+   * <p>The supplied event loop must be polled by its owner.
    *
    * @param scheduler the scheduler that should execute triggered commands
    * @param loop the event loop that polls this trigger
@@ -104,18 +100,66 @@ public final class TunableTriggers {
    * @return a trigger that is true for polls where this observer detected a new tuning revision
    */
   public static Trigger tuned(Scheduler scheduler, EventLoop loop, TunableBase tunable) {
-    Scheduler checkedScheduler = requireNonNullParam(scheduler, "scheduler", "tuned");
-    EventLoop checkedLoop = requireNonNullParam(loop, "loop", "tuned");
-    TunableBase checkedTunable = requireNonNullParam(tunable, "tunable", "tuned");
+    requireNonNullParam(tunable, "tunable", "tuned");
+    return observe(scheduler, loop, () -> TunableRegistry.getTuneRevision(tunable));
+  }
+
+  /**
+   * Creates a trigger for backend-applied tunes to any published descendant of a complex tunable.
+   *
+   * @param tunable the complex tunable to observe
+   * @return a trigger using {@link Scheduler#getDefault()} and its default event loop
+   */
+  public static Trigger tuned(ComplexTunable tunable) {
+    return tuned(Scheduler.getDefault(), tunable);
+  }
+
+  /**
+   * Creates a trigger for backend-applied tunes to any published descendant of a complex tunable.
+   *
+   * @param loop the event loop that polls this trigger
+   * @param tunable the complex tunable to observe
+   * @return a trigger using {@link Scheduler#getDefault()} and the supplied event loop
+   */
+  public static Trigger tuned(EventLoop loop, ComplexTunable tunable) {
+    return tuned(Scheduler.getDefault(), loop, tunable);
+  }
+
+  /**
+   * Creates a trigger for backend-applied tunes to any published descendant of a complex tunable.
+   *
+   * @param scheduler the scheduler that should execute triggered commands
+   * @param tunable the complex tunable to observe
+   * @return a trigger polled by the supplied scheduler's {@link Scheduler#getDefaultEventLoop()}
+   */
+  public static Trigger tuned(Scheduler scheduler, ComplexTunable tunable) {
+    requireNonNullParam(scheduler, "scheduler", "tuned");
+    return tuned(scheduler, scheduler.getDefaultEventLoop(), tunable);
+  }
+
+  /**
+   * Creates a trigger for backend-applied tunes to any published descendant of a complex tunable.
+   *
+   * @param scheduler the scheduler that should execute triggered commands
+   * @param loop the event loop that polls this trigger
+   * @param tunable the complex tunable to observe
+   * @return a trigger that is true for polls where a descendant was tuned
+   */
+  public static Trigger tuned(Scheduler scheduler, EventLoop loop, ComplexTunable tunable) {
+    requireNonNullParam(tunable, "tunable", "tuned");
+    return observe(scheduler, loop, () -> TunableRegistry.getTuneRevision(tunable));
+  }
+
+  private static Trigger observe(Scheduler scheduler, EventLoop loop, LongSupplier revision) {
     return new Trigger(
-        checkedScheduler,
-        checkedLoop,
+        scheduler,
+        loop,
         new BooleanSupplier() {
-          private long m_lastSeen = TunableRegistry.getTuneRevision(checkedTunable);
+          private long m_lastSeen = revision.getAsLong();
 
           @Override
           public boolean getAsBoolean() {
-            long current = TunableRegistry.getTuneRevision(checkedTunable);
+            long current = revision.getAsLong();
             boolean tuned = current != m_lastSeen;
             m_lastSeen = current;
             return tuned;

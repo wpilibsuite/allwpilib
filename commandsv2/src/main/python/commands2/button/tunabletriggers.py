@@ -1,4 +1,4 @@
-from types import SimpleNamespace
+import weakref
 from typing import overload
 
 from tunables import ComplexTunable, Tunable, TunableRegistry
@@ -8,6 +8,21 @@ from wpilib import EventLoop
 from ..commandscheduler import CommandScheduler
 from ..util import format_args_kwargs
 from .trigger import Trigger
+
+
+class _TuneObserver:
+    def __init__(self, tunable: Tunable | ComplexTunable):
+        self._tunable = tunable
+        self._last_seen = TunableRegistry.get_tune_revision(tunable)
+        self._tuned = False
+
+    def poll(self) -> None:
+        current = TunableRegistry.get_tune_revision(self._tunable)
+        self._tuned = current != self._last_seen
+        self._last_seen = current
+
+    def __call__(self) -> bool:
+        return self._tuned
 
 
 class TunableTriggers:
@@ -61,9 +76,7 @@ class TunableTriggers:
         """
         Creates a trigger for detecting backend-applied tunes to a tunable.
 
-        The supplied event loop must be polled by its owner. The returned trigger observes
-        the supplied object directly, so the tunable must outlive the returned trigger and
-        any bindings made from it.
+        The supplied event loop must be polled by its owner.
 
         :param loop: the event loop that polls this trigger
         :param tunable: the tunable to observe; the returned trigger does not copy it
@@ -78,9 +91,7 @@ class TunableTriggers:
 
         With one argument, the trigger is polled by
         :meth:`commands2.CommandScheduler.get_default_button_loop`. With an explicit
-        :class:`wpilib.EventLoop`, that loop must be polled by its owner. The returned
-        trigger observes the supplied object directly, so the tunable must outlive the
-        returned trigger and any bindings made from it.
+        :class:`wpilib.EventLoop`, that loop must be polled by its owner.
 
         :param args: either ``(tunable)`` or ``(loop, tunable)``
         :returns: a trigger that is true for polls where this observer detected a new tuning revision
@@ -89,20 +100,16 @@ class TunableTriggers:
         def init_loop_tunable(
             loop: EventLoop, tunable: Tunable | ComplexTunable
         ) -> Trigger:
-            if loop is None:
-                raise TypeError("loop cannot be None")
-
-            state = SimpleNamespace(
-                last_seen=TunableRegistry.get_tune_revision(tunable), tuned=False
-            )
+            # Only the trigger and its bindings should keep the tunable alive.
+            observer = _TuneObserver(tunable)
+            ref = weakref.ref(observer)
 
             @loop.bind
             def _():
-                current = TunableRegistry.get_tune_revision(tunable)
-                state.tuned = current != state.last_seen
-                state.last_seen = current
+                if (active := ref()) is not None:
+                    active.poll()
 
-            return Trigger(loop, lambda: state.tuned)
+            return Trigger(loop, observer)
 
         def init_tunable(tunable: Tunable | ComplexTunable) -> Trigger:
             return init_loop_tunable(
@@ -121,7 +128,7 @@ class TunableTriggers:
                 loop = kwargs["loop"]
             if "tunable" in kwargs:
                 tunable = kwargs["tunable"]
-            if loop is not None and tunable is not None:
+            if isinstance(loop, EventLoop) and tunable is not None:
                 return init_loop_tunable(loop, tunable)
 
         raise TypeError(f"""

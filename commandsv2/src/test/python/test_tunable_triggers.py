@@ -1,3 +1,5 @@
+import weakref
+
 import commands2
 import pytest
 import tunables
@@ -38,6 +40,22 @@ def test_initial_false_and_first_poll_detection(backend):
 
     loop.poll()
     assert not trigger.get_as_boolean()
+
+
+def test_loop_does_not_retain_discarded_trigger_tunable():
+    class Gains(tunables.ComplexTunable):
+        def publish_tunable(self, table: tunables.TunableTable) -> None:
+            pass
+
+    loop = wpilib.EventLoop()
+    gains = Gains()
+    ref = weakref.ref(gains)
+    trigger = commands2.button.TunableTriggers.tuned(loop=loop, tunable=gains)
+    del gains
+    assert ref() is not None
+    del trigger
+    loop.poll()
+    assert ref() is None
 
 
 def test_consecutive_and_coalesced_tunes(backend):
