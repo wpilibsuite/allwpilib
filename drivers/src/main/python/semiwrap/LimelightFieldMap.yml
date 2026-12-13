@@ -1,0 +1,12 @@
+defaults:
+  subpackage: limelight
+
+classes:
+  wpi::limelight::FieldMap:
+    methods:
+      FromString:
+      FromDeployDirectory:
+      IsValid:
+      GetLoadStatus:
+      GetContents:
+      GetSizeBytes:

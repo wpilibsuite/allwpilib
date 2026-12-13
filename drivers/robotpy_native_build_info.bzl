@@ -25,6 +25,7 @@ def define_native_wrapper(name, pyproject_toml = None):
         name = name,
         pyproject_toml = pyproject_toml,
         pc_deps = [
+            "//datalog:native/datalog/robotpy-native-datalog.pc",
             "//wpilibc:native/wpilib/robotpy-native-wpilib.pc",
         ],
         libinit_files = libinit_files,
@@ -47,10 +48,11 @@ def define_native_wrapper(name, pyproject_toml = None):
             "{}.copy_headers".format(name),
         ],
         deps = [
+            "//datalog:robotpy-native-datalog",
             "//wpilibc:robotpy-native-wpilib",
         ],
         summary = "WPILib third-party drivers library",
-        requires = ["robotpy-native-wpilib==0.0.0"],
+        requires = ["robotpy-native-datalog==0.0.0", "robotpy-native-wpilib==0.0.0"],
         python_requires = ">=3.12",
         strip_path_prefixes = ["drivers"],
         entry_points = {

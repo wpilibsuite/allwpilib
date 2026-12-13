@@ -1,0 +1,124 @@
+defaults:
+  subpackage: limelight
+
+classes:
+  wpi::limelight::Limelight:
+    methods:
+      WithTelemetry:
+        overloads:
+          TelemetryMode:
+          wpi::log::DataLog&:
+            keepalive:
+            - [1, 2]
+      Limelight:
+        overloads:
+          "":
+          std::string_view:
+          std::string_view, const wpi::math::Pose3d&:
+          ? std::string_view, wpi::units::meter_t, wpi::units::meter_t, wpi::units::meter_t, wpi::units::degree_t, wpi::units::degree_t, wpi::units::degree_t
+          :
+      WithStaleFrameThreshold:
+      WithPoseEstimateConfigMT1:
+      WithPoseEstimateConfigMT2:
+      GetName:
+      GetProtocolVersion:
+      GetLatestResults:
+      Decode:
+        overloads:
+          std::span<const uint8_t>:
+          std::span<const uint8_t>, int64_t:
+      GetStatus:
+      IsConnected:
+      HasTarget:
+      GetTX:
+      GetTY:
+      GetTXNoCrosshair:
+      GetTYNoCrosshair:
+      GetTargetAreaPercent:
+      GetTargetDistance:
+      GetPrimaryTagId:
+      GetTargetCount:
+      GetCurrentPipelineIndex:
+      GetCurrentPipelineType:
+      GetTargetingLatency:
+      GetCaptureLatency:
+      GetIMUData:
+      GetFPS:
+      GetHardwareData:
+      GetCameraIntrinsics:
+      IsUsingCustomCalibration:
+      GetPythonScriptData:
+      GetPoseEstimate:
+        overloads:
+          PoseEstimateType [const]:
+          PoseEstimateType, const LimelightResults& [const]:
+      ReadResultsQueue:
+      ReadPoseEstimateQueue:
+      ReadAcceptedPoseEstimates:
+      GetLatestRawFrame:
+      ReadRawFrameQueue:
+      GetRobotPose:
+      GetCameraPoseRobotSpace:
+      SetPipelineIndex:
+      SetPipelineConfigurationOverride:
+      ClearPipelineConfigurationOverride:
+      SetUsePipelineConfigurationOverride:
+      IsPipelineConfigurationOverrideEnabled:
+      GetPipelineConfigurationOverrideState:
+      IsSharedMapActive:
+      GetSharedMapState:
+      SetSharedMap:
+      ClearSharedMap:
+      SetPriorityTagIdOverride:
+      ClearPriorityTagIdOverride:
+      SetLEDMode:
+      SetCropWindowOverride:
+      ClearCropWindowOverride:
+      SetKeystoneOverride:
+      ClearKeystoneOverride:
+      SetFiducial3DOffsetOverride:
+        overloads:
+          wpi::units::meter_t, wpi::units::meter_t, wpi::units::meter_t:
+          const wpi::math::Translation3d&:
+      ClearFiducial3DOffsetOverride:
+      SetRobotOrientation:
+        overloads:
+          wpi::units::degree_t, bool:
+          ? wpi::units::degree_t, wpi::units::degrees_per_second_t, wpi::units::degree_t, wpi::units::degrees_per_second_t, wpi::units::degree_t, wpi::units::degrees_per_second_t, bool
+          :
+      SetUseSharedOrientation:
+      SetSharedRobotOrientation:
+        overloads:
+          wpi::units::degree_t:
+          const wpi::math::Rotation2d&:
+          ? wpi::units::degree_t, wpi::units::degrees_per_second_t, wpi::units::degree_t, wpi::units::degrees_per_second_t, wpi::units::degree_t, wpi::units::degrees_per_second_t
+          :
+      SetIMUMode:
+      SetIMUAssistAlpha:
+      SetThrottle:
+      SetFiducialIdFiltersOverride:
+      ClearFiducialIdFiltersOverride:
+      SetFiducialDownscalingOverride:
+      ClearFiducialDownscalingOverride:
+      SetCameraPoseRobotSpaceOverride:
+        overloads:
+          ? wpi::units::meter_t, wpi::units::meter_t, wpi::units::meter_t, wpi::units::degree_t, wpi::units::degree_t, wpi::units::degree_t, bool
+          :
+          const wpi::math::Pose3d&, bool:
+      ClearCameraPoseRobotSpaceOverride:
+      SetPythonScriptData:
+      TriggerSnapshot:
+      ResetCounter:
+      SetRewindEnabled:
+      TriggerRewindCapture:
+      FlushNT:
+    attributes:
+      STALE_FRAME_SECONDS:
+      MAX_PIPELINE_CONFIGURATION_OVERRIDE_BYTES:
+      MAX_SHARED_MAP_BYTES:
+      SUPPORTED_PROTOCOL_VERSION:
+      SYSTEMCORE_USB0:
+      SYSTEMCORE_USB1:
+      SYSTEMCORE_USB2:
+      SYSTEMCORE_USB3:
+      TELEMETRY_TABLE:
