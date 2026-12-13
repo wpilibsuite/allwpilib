@@ -130,11 +130,13 @@ public class MecanumDrive extends RobotDriveBase implements TelemetryLoggable {
    * @param frontRightMotor Front-right motor setter.
    * @param rearRightMotor Rear-right motor setter.
    */
+  @SuppressWarnings("this-escape")
   public MecanumDrive(
       DoubleConsumer frontLeftMotor,
       DoubleConsumer rearLeftMotor,
       DoubleConsumer frontRightMotor,
       DoubleConsumer rearRightMotor) {
+    super(false);
     requireNonNullParam(frontLeftMotor, "frontLeftMotor", "MecanumDrive");
     requireNonNullParam(rearLeftMotor, "rearLeftMotor", "MecanumDrive");
     requireNonNullParam(frontRightMotor, "frontRightMotor", "MecanumDrive");
@@ -144,6 +146,8 @@ public class MecanumDrive extends RobotDriveBase implements TelemetryLoggable {
     m_rearLeftMotor = rearLeftMotor;
     m_frontRightMotor = frontRightMotor;
     m_rearRightMotor = rearRightMotor;
+
+    setSafetyEnabled(true);
   }
 
   /**
