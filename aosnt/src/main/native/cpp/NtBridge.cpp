@@ -35,6 +35,8 @@
 #include "aosnt/types/string_array_generated.h"
 #include "aosnt/types/string_generated.h"
 #include "wpi/nt/NetworkTableValue.hpp"
+#include "wpi/util/StringExtras.hpp"
+#include "wpi/util/json.hpp"
 
 namespace wpi::aosnt {
 namespace {
@@ -61,6 +63,29 @@ wpi::nt::PubSubOptions BridgeOptions(const aos::Channel* channel) {
   options.keepDuplicates = true;
   options.periodic = 1.0 / channel->frequency();
   return options;
+}
+
+// Only called for channels tagged nt:publish. AOS merges tags as a set, so
+// two different values for the same property have no defined precedence.
+wpi::util::json BridgeProperties(const aos::Channel* channel) {
+  auto properties = wpi::util::json::object();
+  for (const auto* tag : *channel->tags()) {
+    auto property = wpi::util::remove_prefix(tag->string_view(), "nt:");
+    if (!property) {
+      continue;
+    }
+    auto [key, value] = wpi::util::split(*property, '=');
+    if ((key != "unit" && key != "detail") || value.empty()) {
+      continue;
+    }
+    if (properties.contains(key)) {
+      throw std::invalid_argument(
+          std::format("Channel {} has conflicting values for nt:{}.",
+                      channel->name()->string_view(), key));
+    }
+    properties[key] = value;
+  }
+  return properties;
 }
 
 // Copies a flatbuffer vector, which is null when the field is unset.
@@ -175,6 +200,7 @@ NtBridge::NtBridge(aos::EventLoop* eventLoop,
   // watchers behind.
   struct Pending {
     const aos::Channel* channel;
+    wpi::util::json properties;
     std::unique_ptr<FlatbufferToProto> translator;
     std::vector<ProtoFile> files;
   };
@@ -207,7 +233,7 @@ NtBridge::NtBridge(aos::EventLoop* eventLoop,
             aos::configuration::CleanedChannelToString(channel), PUBLISH_TAG));
       }
     }
-    Pending pending{channel, nullptr, {}};
+    Pending pending{channel, BridgeProperties(channel), nullptr, {}};
     if (!FindPrimitiveType(channel)) {
       pending.translator =
           std::make_unique<FlatbufferToProto>(channel->schema());
@@ -279,7 +305,8 @@ NtBridge::NtBridge(aos::EventLoop* eventLoop,
     if (const PrimitiveType* primitive = FindPrimitiveType(channel)) {
       publisher->primitive =
           m_instance.GetTopic(GetTopicName(channel))
-              .GenericPublish(primitive->ntType, BridgeOptions(channel));
+              .GenericPublishEx(primitive->ntType, pending.properties,
+                                BridgeOptions(channel));
       m_eventLoop->MakeRawWatcher(
           channel, [this, raw, primitive](const aos::Context& context,
                                           const void* data) {
@@ -304,7 +331,8 @@ NtBridge::NtBridge(aos::EventLoop* eventLoop,
 
     publisher->publisher =
         m_instance.GetRawTopic(GetTopicName(channel))
-            .Publish(GetTypeString(channel), BridgeOptions(channel));
+            .PublishEx(GetTypeString(channel), pending.properties,
+                       BridgeOptions(channel));
 
     m_eventLoop->MakeRawWatcher(
         channel, [this, raw](const aos::Context& context, const void* data) {
