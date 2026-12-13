@@ -314,15 +314,39 @@ def test_linear_system_matrix_dimensions_are_validated():
         LinearSystemProto.unpack(msg)
 
 
-def test_matrix_is_column_major_like_cpp():
-    msg = protobuf.wpimath_pb2.ProtobufMatrix()
-    MatrixProto.pack(msg, np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]))
-    assert (msg.num_rows, msg.num_cols) == (2, 3)
-    assert list(msg.data) == [1.0, 4.0, 2.0, 5.0, 3.0, 6.0]
+# Keep this fixture in sync with the Java and C++ MatrixProtoTest.
+_ROW_MAJOR_MATRIX_PROTO = bytes.fromhex(
+    "080210031a30"
+    "000000000000f03f"
+    "0000000000000040"
+    "0000000000000840"
+    "0000000000001040"
+    "0000000000001440"
+    "0000000000001840"
+)
 
-    # and it reads back the same way
-    assert np.array_equal(
-        MatrixProto.unpack(msg), np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+
+@pytest.mark.parametrize(
+    "matrix",
+    [
+        np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], order="C"),
+        np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], order="F"),
+        np.repeat(np.arange(1.0, 7.0).reshape(2, 3), 2, axis=1)[:, ::2],
+    ],
+    ids=["row_major", "column_major", "strided"],
+)
+def test_matrix_pack_row_major_wire_format(matrix):
+    msg = protobuf.wpimath_pb2.ProtobufMatrix()
+    MatrixProto.pack(msg, matrix)
+    assert (msg.num_rows, msg.num_cols) == (2, 3)
+    assert list(msg.data) == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    assert MatrixProto.serialize(matrix) == _ROW_MAJOR_MATRIX_PROTO
+
+
+def test_matrix_unpack_row_major_wire_format():
+    np.testing.assert_array_equal(
+        MatrixProto.deserialize(_ROW_MAJOR_MATRIX_PROTO),
+        [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]],
     )
 
 
