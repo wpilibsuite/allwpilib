@@ -38,7 +38,7 @@ public class SingleJointedArmSim extends LinearSystemSim<N2, N1, N2> {
    * Creates a simulated arm mechanism.
    *
    * @param plant The linear system that represents the arm. This system can be created with {@link
-   *     org.wpilib.math.system.Models#singleJointedArmFromPhysicalConstants(DCMotor, double,
+   *     org.wpilib.math.system.Models#angularPositionFromPhysicalConstants(DCMotor, double,
    *     double)}.
    * @param gearbox The type of and number of motors in the arm gearbox.
    * @param gearing The gearing of the arm (numbers greater than 1 represent reductions).
@@ -103,7 +103,7 @@ public class SingleJointedArmSim extends LinearSystemSim<N2, N1, N2> {
       double startingAngleRads,
       double... measurementStdDevs) {
     this(
-        Models.singleJointedArmFromPhysicalConstants(gearbox, j, gearing),
+        Models.angularPositionFromPhysicalConstants(gearbox, j, gearing),
         gearbox,
         gearing,
         armLength,
@@ -182,15 +182,33 @@ public class SingleJointedArmSim extends LinearSystemSim<N2, N1, N2> {
   }
 
   /**
-   * Returns the arm current draw.
+   * Returns the current drawn by the arm motor from its motor controller. A positive value
+   * corresponds to torque output in the positive (forward) direction, while a negative value
+   * corresponds to torque output in the negative (reverse) direction.
    *
-   * @return The arm current draw in amps.
+   * @return The arm motor current draw in amps.
    */
-  public double getCurrentDraw() {
+  public double getMotorCurrent() {
     // Reductions are greater than 1, so a reduction of 10:1 would mean the motor is
     // spinning 10x faster than the output
     var motorVelocity = m_x.get(1, 0) * m_gearing;
-    return m_gearbox.getCurrent(motorVelocity, m_u.get(0, 0)) * Math.signum(m_u.get(0, 0));
+    return m_gearbox.getCurrent(motorVelocity, m_u.get(0, 0));
+  }
+
+  /**
+   * Returns the current drawn by the arm motor controller from the battery. A positive value
+   * corresponds to current being drawn from the battery, while a negative value corresponds to
+   * current being regenerated into the battery.
+   *
+   * @return The arm motor controller current draw in amps.
+   */
+  public double getSupplyCurrent() {
+    // I_supply = I_stator * duty cycle
+    double supplyVoltage = RobotController.getBatteryVoltage();
+    if (supplyVoltage < 1e-6) {
+      return 0.0;
+    }
+    return getMotorCurrent() * (m_u.get(0, 0) / supplyVoltage);
   }
 
   /**

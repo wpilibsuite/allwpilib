@@ -2,7 +2,6 @@ classes:
   wpi::AnalogInput:
     methods:
       AnalogInput:
-      GetValue:
       GetVoltage:
       GetChannel:
       SetSimDevice:

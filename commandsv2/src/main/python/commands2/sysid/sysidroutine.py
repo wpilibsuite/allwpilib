@@ -1,15 +1,15 @@
 # validated: 2024-02-20 DV ee15cc172a5e sysid/SysIdRoutine.java
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass
 from enum import Enum
+from typing import assert_never
 
-from wpilib.sysid import SysIdRoutineLog, State
-from ..command import Command
-from ..subsystem import Subsystem
 from wpilib import Timer
-
+from wpilib.sysid import State, SysIdRoutineLog
 from wpimath.units import seconds, volts
 
-from typing import Callable, Optional
+from ..command import Command
+from ..subsystem import Subsystem
 
 volts_per_second = float
 
@@ -51,7 +51,7 @@ class SysIdRoutine(SysIdRoutineLog):
         ramp_rate: volts_per_second = 1.0
         step_voltage: volts = 7.0
         timeout: seconds = 10.0
-        record_state: Optional[Callable[[State], None]] = None
+        record_state: Callable[[State], None] | None = None
 
     @dataclass
     class Mechanism:
@@ -112,20 +112,24 @@ class SysIdRoutine(SysIdRoutineLog):
 
         :returns: A command to run the test.
         """
+        match direction:
+            case self.Direction.FORWARD:
+                state = State.QUASISTATIC_FORWARD
+            case self.Direction.REVERSE:
+                state = State.QUASISTATIC_REVERSE
+            case _:
+                assert_never(direction)
+        output_sign = direction.value
 
         timer = Timer()
-        if direction == self.Direction.FORWARD:
-            state = State.QUASISTATIC_FORWARD
-        else:
-            state = State.QUASISTATIC_REVERSE
 
-        def execute():
-            self.output_volts = direction.value * timer.get() * self.config.ramp_rate
+        def execute() -> None:
+            self.output_volts = output_sign * timer.get() * self.config.ramp_rate
             self.mechanism.drive(self.output_volts)
             self.mechanism.log(self)
             self.log_state(state)
 
-        def end(interrupted: bool):
+        def end(interrupted: bool) -> None:
             self.mechanism.drive(0.0)
             self.log_state(State.NONE)
             timer.stop()
@@ -149,26 +153,28 @@ class SysIdRoutine(SysIdRoutineLog):
 
         :returns: A command to run the test.
         """
+        match direction:
+            case self.Direction.FORWARD:
+                state = State.DYNAMIC_FORWARD
+            case self.Direction.REVERSE:
+                state = State.DYNAMIC_REVERSE
+            case _:
+                assert_never(direction)
 
-        if direction == self.Direction.FORWARD:
-            state = State.DYNAMIC_FORWARD
-        else:
-            state = State.DYNAMIC_REVERSE
-
-        def command():
+        def init() -> None:
             self.output_volts = direction.value * self.config.step_voltage
 
-        def execute():
+        def execute() -> None:
             self.mechanism.drive(self.output_volts)
             self.mechanism.log(self)
             self.log_state(state)
 
-        def end(interrupted: bool):
+        def end(interrupted: bool) -> None:
             self.mechanism.drive(0.0)
             self.log_state(State.NONE)
 
         return (
-            self.mechanism.subsystem.run_once(command)
+            self.mechanism.subsystem.run_once(init)
             .and_then(self.mechanism.subsystem.run(execute))
             .finally_do(end)
             .with_name(f"sysid-{state}-{self.mechanism.name}")

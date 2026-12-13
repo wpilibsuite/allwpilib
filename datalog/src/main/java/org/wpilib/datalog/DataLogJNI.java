@@ -91,6 +91,23 @@ public class DataLogJNI {
   static native void bgSetFilename(long impl, String filename);
 
   /**
+   * Requests a background transfer to another directory.
+   *
+   * @param impl data log background writer implementation handle
+   * @param dir destination directory
+   * @param maxSize maximum file size to transfer, in bytes
+   */
+  static native void bgSetDir(long impl, String dir, long maxSize);
+
+  /**
+   * Gets the current log directory.
+   *
+   * @param impl data log background writer implementation handle
+   * @return log directory
+   */
+  static native String bgGetDir(long impl);
+
+  /**
    * Create a new Data Log foreground writer.
    *
    * @param filename filename to use
@@ -148,6 +165,15 @@ public class DataLogJNI {
    * @param impl data log background writer implementation handle
    */
   static native void stop(long impl);
+
+  /**
+   * Gets the remaining capacity in the outgoing buffer in bytes, or 0 if the log is stopped,
+   * paused, blocked, or has exceeded its buffer capacity.
+   *
+   * @param impl data log implementation handle
+   * @return Remaining buffer capacity in bytes
+   */
+  static native int getBufferFreeSpace(long impl);
 
   /**
    * Registers a data schema. Data schemas provide information for how a certain data type string

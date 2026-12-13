@@ -10,7 +10,6 @@ classes:
     nodelete: true
     methods:
       GetSerialNumber:
-      GetComments:
       GetTeamNumber:
       SetTimeSource:
       GetTime:
@@ -19,7 +18,6 @@ classes:
       IsBrownedOut:
       GetRSLState:
       IsSystemTimeValid:
-      GetInputVoltage:
       GetVoltage3V3:
       GetCurrent3V3:
       SetEnabled3V3:

@@ -10,9 +10,12 @@ import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Transform2d;
 import org.wpilib.math.util.MathUtil;
+import org.wpilib.util.UsageReporting;
 
 /** A trajectory for spline-based path following. */
 public class DrivetrainSplineTrajectory extends Trajectory<DrivetrainSplineSample> {
+  private static int instances;
+
   /**
    * Constructs a DrivetrainSplineTrajectory.
    *
@@ -21,6 +24,9 @@ public class DrivetrainSplineTrajectory extends Trajectory<DrivetrainSplineSampl
    */
   public DrivetrainSplineTrajectory(DrivetrainSplineSample[] samples) {
     super(samples);
+
+    instances++;
+    UsageReporting.reportUsage("DrivetrainSplineTrajectory", String.valueOf(instances));
   }
 
   /**
@@ -31,6 +37,9 @@ public class DrivetrainSplineTrajectory extends Trajectory<DrivetrainSplineSampl
    */
   public DrivetrainSplineTrajectory(List<DrivetrainSplineSample> samples) {
     super(samples.toArray(DrivetrainSplineSample[]::new));
+
+    instances++;
+    UsageReporting.reportUsage("DrivetrainSplineTrajectory", String.valueOf(instances));
   }
 
   /**
@@ -95,7 +104,6 @@ public class DrivetrainSplineTrajectory extends Trajectory<DrivetrainSplineSampl
    * @param transform The transform to apply to the trajectory.
    * @return The transformed trajectory.
    */
-  @Override
   public DrivetrainSplineTrajectory transformBy(Transform2d transform) {
     Pose2d firstPose = start().pose;
     Pose2d transformedFirstPose = firstPose.transformBy(transform);
@@ -134,7 +142,6 @@ public class DrivetrainSplineTrajectory extends Trajectory<DrivetrainSplineSampl
    * @param other the other trajectory to concatenate with this one.
    * @return a new trajectory that is the concatenation of this trajectory and the other trajectory.
    */
-  @Override
   public DrivetrainSplineTrajectory concatenate(Trajectory<DrivetrainSplineSample> other) {
     if (other.samples.isEmpty()) {
       return this;
@@ -145,7 +152,7 @@ public class DrivetrainSplineTrajectory extends Trajectory<DrivetrainSplineSampl
             .map(
                 s ->
                     new DrivetrainSplineSample(
-                        s.time + this.duration, s.pose, s.velocity, s.acceleration, s.curvature));
+                        s.time + duration(), s.pose, s.velocity, s.acceleration, s.curvature));
 
     return new DrivetrainSplineTrajectory(Stream.concat(samples.stream(), timeShifted).toList());
   }
@@ -156,7 +163,6 @@ public class DrivetrainSplineTrajectory extends Trajectory<DrivetrainSplineSampl
    * @param other the pose to which the trajectory should be relative.
    * @return a new trajectory relative to the given pose.
    */
-  @Override
   public DrivetrainSplineTrajectory relativeTo(Pose2d other) {
     return new DrivetrainSplineTrajectory(samples.stream().map(s -> s.relativeTo(other)).toList());
   }

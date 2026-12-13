@@ -100,13 +100,13 @@ MecanumDrive::WheelVelocities MecanumDrive::DriveCartesianIK(
 
   double wheelVelocities[4];
   wheelVelocities[static_cast<int>(MotorType::FRONT_LEFT)] =
-      input.X().value() + input.Y().value() + zRotation;
-  wheelVelocities[static_cast<int>(MotorType::FRONT_RIGHT)] =
       input.X().value() - input.Y().value() - zRotation;
+  wheelVelocities[static_cast<int>(MotorType::FRONT_RIGHT)] =
+      input.X().value() + input.Y().value() + zRotation;
   wheelVelocities[static_cast<int>(MotorType::REAR_LEFT)] =
-      input.X().value() - input.Y().value() + zRotation;
-  wheelVelocities[static_cast<int>(MotorType::REAR_RIGHT)] =
       input.X().value() + input.Y().value() - zRotation;
+  wheelVelocities[static_cast<int>(MotorType::REAR_RIGHT)] =
+      input.X().value() - input.Y().value() + zRotation;
 
   Desaturate(wheelVelocities);
 

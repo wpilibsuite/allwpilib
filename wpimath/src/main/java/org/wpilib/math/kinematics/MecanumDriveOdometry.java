@@ -31,7 +31,7 @@ public class MecanumDriveOdometry extends Odometry<MecanumDriveWheelPositions> {
       MecanumDriveWheelPositions wheelPositions,
       Pose2d initialPose) {
     super(kinematics, gyroAngle, wheelPositions, initialPose);
-    UsageReporting.reportUsage("MecanumDriveOdometry", "");
+    UsageReporting.reportUsage("Odometry", "MecanumDriveOdometry");
   }
 
   /**

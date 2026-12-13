@@ -6,12 +6,13 @@
 
 #include "wpi/hal/IMU.h"
 #include "wpi/system/Errors.hpp"
+#include "wpi/util/UsageReporting.hpp"
 
 using namespace wpi;
 
 OnboardIMU::OnboardIMU(MountOrientation mountOrientation)
     : m_mountOrientation{mountOrientation} {
-  // TODO: usage reporting
+  wpi::util::ReportUsage("OnboardIMU", "");
 }
 
 wpi::units::radian_t OnboardIMU::GetYawNoOffset() {
@@ -39,6 +40,12 @@ wpi::units::radian_t OnboardIMU::GetYaw() {
 
 void OnboardIMU::ResetYaw() {
   m_yawOffset = GetYawNoOffset();
+}
+
+void OnboardIMU::SetYawTrim(wpi::units::radian_t yawTrim) {
+  int32_t status = 0;
+  HAL_SetIMUYawTrim(yawTrim.value(), &status);
+  WPILIB_CheckErrorStatus(status, "Onboard IMU");
 }
 
 wpi::math::Rotation2d OnboardIMU::GetRotation2d() {

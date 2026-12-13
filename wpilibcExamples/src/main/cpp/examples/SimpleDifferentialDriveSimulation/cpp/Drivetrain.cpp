@@ -25,6 +25,11 @@ void Drivetrain::Drive(wpi::units::meters_per_second_t xVelocity,
   SetVelocities(kinematics.ToWheelVelocities({xVelocity, 0_mps, rot}));
 }
 
+void Drivetrain::Stop() {
+  leftLeader.SetThrottle(0.0);
+  rightLeader.SetThrottle(0.0);
+}
+
 void Drivetrain::UpdateOdometry() {
   odometry.Update(imu.GetRotation2d(),
                   wpi::units::meter_t{leftEncoder.GetDistance()},
@@ -43,17 +48,16 @@ void Drivetrain::SimulationPeriodic() {
   // simulation, and write the simulated positions and velocities to our
   // simulated encoder and gyro. We negate the right side so that positive
   // voltages make the right side move forward.
-  drivetrainSimulator.SetInputs(wpi::units::volt_t{leftLeader.GetThrottle()} *
-                                    wpi::RobotController::GetInputVoltage(),
-                                wpi::units::volt_t{rightLeader.GetThrottle()} *
-                                    wpi::RobotController::GetInputVoltage());
+  drivetrainSimulator.SetInputs(
+      leftLeader.GetThrottle() * wpi::RobotController::GetBatteryVoltage(),
+      rightLeader.GetThrottle() * wpi::RobotController::GetBatteryVoltage());
   drivetrainSimulator.Update(20_ms);
 
   leftEncoderSim.SetDistance(drivetrainSimulator.GetLeftPosition().value());
   leftEncoderSim.SetRate(drivetrainSimulator.GetLeftVelocity().value());
   rightEncoderSim.SetDistance(drivetrainSimulator.GetRightPosition().value());
   rightEncoderSim.SetRate(drivetrainSimulator.GetRightVelocity().value());
-  // gyroSim.SetAngle(-drivetrainSimulator.GetHeading().Degrees().value());
+  imuSim.SetYaw(drivetrainSimulator.GetHeading().Radians());
 }
 
 void Drivetrain::Periodic() {

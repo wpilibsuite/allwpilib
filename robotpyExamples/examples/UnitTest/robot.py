@@ -5,6 +5,8 @@
 # the WPILib BSD license file in the root directory of this project.
 #
 
+from typing import override
+
 import wpilib
 
 import constants
@@ -23,8 +25,9 @@ class MyRobot(wpilib.TimedRobot):
         self.intake = Intake()
         self.joystick = wpilib.Joystick(constants.JOYSTICK_INDEX)
 
+    @override
     def teleop_periodic(self) -> None:
-        """This function is called periodically during operator control."""
+        """This function is called periodically during teleoperated mode."""
         # Activate the intake while the trigger is held
         if self.joystick.get_trigger():
             self.intake.activate(constants.IntakeConstants.INTAKE_VELOCITY)

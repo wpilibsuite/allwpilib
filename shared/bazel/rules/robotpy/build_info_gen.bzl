@@ -85,7 +85,7 @@ def generate_robotpy_pybind_build_info(
         pkgcfgs = [],
         additional_srcs = [],
         generated_file_name = "robotpy_pybind_build_info.bzl",
-        pyproject_toml = "src/main/python/pyproject.toml",
+        pyproject_toml = "pyproject.toml",
         stripped_include_prefix = None,
         yml_prefix = None):
     """
@@ -108,6 +108,7 @@ def generate_robotpy_pybind_build_info(
         cmd += " --stripped_include_prefix=" + stripped_include_prefix
     if yml_prefix:
         cmd += " --yml_prefix=" + yml_prefix
+    cmd += " --package_name=" + native.package_name()
 
     if pkgcfgs:
         cmd += " --pkgcfgs "

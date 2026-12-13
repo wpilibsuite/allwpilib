@@ -15,10 +15,9 @@
 #include "wpi/halsim/ws_core/WSProvider_Joystick.hpp"
 #include "wpi/halsim/ws_core/WSProvider_PCM.hpp"
 #include "wpi/halsim/ws_core/WSProvider_PWM.hpp"
-#include "wpi/halsim/ws_core/WSProvider_RoboRIO.hpp"
 #include "wpi/halsim/ws_core/WSProvider_SimDevice.hpp"
 #include "wpi/halsim/ws_core/WSProvider_Solenoid.hpp"
-#include "wpi/halsim/ws_core/WSProvider_dPWM.hpp"
+#include "wpi/halsim/ws_core/WSProvider_Systemcore.hpp"
 #include "wpi/net/EventLoopRunner.hpp"
 
 using namespace wpilibws;
@@ -40,13 +39,12 @@ bool HALSimWSClient::Initialize() {
     HALSimWSProviderAddressableLED::Initialize(registerFunc);
     HALSimWSProviderAnalogIn::Initialize(registerFunc);
     HALSimWSProviderDIO::Initialize(registerFunc);
-    HALSimWSProviderDigitalPWM::Initialize(registerFunc);
     HALSimWSProviderDriverStation::Initialize(registerFunc);
     HALSimWSProviderEncoder::Initialize(registerFunc);
     HALSimWSProviderJoystick::Initialize(registerFunc);
     HALSimWSProviderPCM::Initialize(registerFunc);
     HALSimWSProviderPWM::Initialize(registerFunc);
-    HALSimWSProviderRoboRIO::Initialize(registerFunc);
+    HALSimWSProviderSystemcore::Initialize(registerFunc);
     HALSimWSProviderSolenoid::Initialize(registerFunc);
 
     simDevices.Initialize(loop);

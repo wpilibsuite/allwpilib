@@ -27,14 +27,6 @@ std::string RobotController::GetSerialNumber() {
   return ret;
 }
 
-std::string RobotController::GetComments() {
-  WPI_String comments;
-  HAL_GetComments(&comments);
-  std::string ret{wpi::util::to_string_view(&comments)};
-  WPI_FreeString(&comments);
-  return ret;
-}
-
 int32_t RobotController::GetTeamNumber() {
   return HAL_GetTeamNumber();
 }
@@ -90,13 +82,6 @@ bool RobotController::IsSystemTimeValid() {
   int32_t status = 0;
   bool retVal = HAL_GetSystemTimeValid(&status);
   WPILIB_CheckErrorStatus(status, "IsSystemTimeValid");
-  return retVal;
-}
-
-double RobotController::GetInputVoltage() {
-  int32_t status = 0;
-  double retVal = HAL_GetVinVoltage(&status);
-  WPILIB_CheckErrorStatus(status, "GetInputVoltage");
   return retVal;
 }
 

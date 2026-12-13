@@ -28,6 +28,12 @@ class HALSimGui {
 void AddGuiInit(std::function<void()> initialize);
 void AddGuiLateExecute(std::function<void()> execute);
 void AddGuiEarlyExecute(std::function<void()> execute);
+/**
+ * Adds a callback that draws items in the simulator's main menu bar.
+ *
+ * @param menu function to run while the main menu bar is open.
+ */
+void AddMainMenu(std::function<void()> menu);
 void GuiExit();
 
 }  // namespace halsimgui

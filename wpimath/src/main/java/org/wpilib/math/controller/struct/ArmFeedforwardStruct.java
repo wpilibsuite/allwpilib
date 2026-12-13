@@ -21,12 +21,12 @@ public class ArmFeedforwardStruct implements Struct<ArmFeedforward> {
 
   @Override
   public int getSize() {
-    return DOUBLE_SIZE * 5;
+    return DOUBLE_SIZE * 4;
   }
 
   @Override
   public String getSchema() {
-    return "double ks;double kg;double kv;double ka;double dt";
+    return "double ks;double kg;double kv;double ka";
   }
 
   @Override
@@ -35,8 +35,7 @@ public class ArmFeedforwardStruct implements Struct<ArmFeedforward> {
     double kg = bb.getDouble();
     double kv = bb.getDouble();
     double ka = bb.getDouble();
-    double dt = bb.getDouble();
-    return new ArmFeedforward(ks, kg, kv, ka, dt);
+    return new ArmFeedforward(ks, kg, kv, ka);
   }
 
   @Override
@@ -45,6 +44,5 @@ public class ArmFeedforwardStruct implements Struct<ArmFeedforward> {
     bb.putDouble(value.getKg());
     bb.putDouble(value.getKv());
     bb.putDouble(value.getKa());
-    bb.putDouble(value.getDt());
   }
 }

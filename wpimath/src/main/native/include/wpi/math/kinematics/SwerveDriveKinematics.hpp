@@ -100,7 +100,7 @@ class SwerveDriveKinematics
     m_secondOrderForwardKinematics =
         m_secondOrderInverseKinematics.householderQr();
 
-    wpi::util::ReportUsage("SwerveDriveKinematics", "");
+    wpi::util::ReportUsage("Kinematics", "SwerveDriveKinematics");
   }
 
   explicit SwerveDriveKinematics(
@@ -123,7 +123,7 @@ class SwerveDriveKinematics
     m_secondOrderForwardKinematics =
         m_secondOrderInverseKinematics.householderQr();
 
-    wpi::util::ReportUsage("Kinematics_SwerveDrive", "");
+    wpi::util::ReportUsage("Kinematics", "SwerveDriveKinematics");
   }
 
   SwerveDriveKinematics(const SwerveDriveKinematics&) = default;

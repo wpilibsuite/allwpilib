@@ -255,11 +255,12 @@ bool InputExpr(const char* label, V* v, const char* format,
 #endif
   }
 
-  ImGui::InputText(label, inputBuffer, BUFFER_SIZE, flags);
+  bool inputResult = ImGui::InputText(label, inputBuffer, BUFFER_SIZE, flags);
   bool active = ImGui::IsItemActive();
   bool changed = ImGui::IsItemDeactivatedAfterEdit();
 
-  if (active || changed) {
+  bool valid = false;
+  if (active || changed || inputResult) {
     InputExprState& state = exprStates[id];
     if (!hasState) {
       // State was just created, copy in contents of preview buffer
@@ -270,6 +271,7 @@ bool InputExpr(const char* label, V* v, const char* format,
     auto result = wpi::glass::expression::TryParseExpr<V>(state.inputBuffer);
     if (result) {
       *v = result.value();
+      valid = true;
     } else if (active) {
       ImGui::TextColored(ImVec4(1.0f, 0.0f, 0.0f, 1.0f), "%s",
                          result.error().c_str());
@@ -281,7 +283,8 @@ bool InputExpr(const char* label, V* v, const char* format,
     exprStates.erase(id);
   }
 
-  return changed;
+  return (flags & ImGuiInputTextFlags_EnterReturnsTrue) ? inputResult && valid
+                                                        : changed;
 }
 
 template bool InputExpr(const char*, int64_t*, const char*,

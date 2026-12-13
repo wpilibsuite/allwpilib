@@ -6,10 +6,12 @@
 #
 
 import math
+from typing import override
+
 import wpilib
 import wpilib_drivers
-import wpimath.units
 import wpimath
+import wpimath.units
 
 MOTOR_PORT = 0
 ENCODER_A_CHANNEL = 0
@@ -33,13 +35,10 @@ class MyRobot(wpilib.TimedRobot):
     def __init__(self) -> None:
         super().__init__()
 
-        self.profile = wpimath.TrapezoidProfile(
-            wpimath.TrapezoidProfile.Constraints(
-                wpimath.units.degrees_to_radians(45),
-                wpimath.units.degrees_to_radians(
-                    90
-                ),  # Max arm velocity and acceleration.
-            )
+        # Max arm velocity and acceleration.
+        self.constraints = wpimath.TrapezoidProfile.Constraints(
+            wpimath.units.degrees_to_radians(45),
+            wpimath.units.degrees_to_radians(90),
         )
 
         self.last_profiled_reference = wpimath.TrapezoidProfile.State()
@@ -49,7 +48,7 @@ class MyRobot(wpilib.TimedRobot):
         # States: [position, velocity], in radians and radians per second.
         # Inputs (what we can "put in"): [voltage], in volts.
         # Outputs (what we can measure): [position], in radians.
-        self.arm_plant = wpimath.Models.single_jointed_arm_from_physical_constants(
+        self.arm_plant = wpimath.Models.angular_position_from_physical_constants(
             wpimath.DCMotor.neo(2),
             ARM_MOI,
             ARM_GEARING,
@@ -104,7 +103,8 @@ class MyRobot(wpilib.TimedRobot):
         # We go 2 pi radians in 1 rotation, or 4096 counts.
         self.encoder.set_distance_per_pulse(math.tau / 4096)
 
-    def teleop_init(self) -> None:
+    @override
+    def teleop_start(self) -> None:
         # Reset our loop to make sure it's in a known state.
         self.loop.reset([self.encoder.get_distance(), self.encoder.get_rate()])
 
@@ -113,6 +113,7 @@ class MyRobot(wpilib.TimedRobot):
             self.encoder.get_distance(), self.encoder.get_rate()
         )
 
+    @override
     def teleop_periodic(self) -> None:
         # Sets the target position of our arm. This is similar to setting the setpoint of a
         # PID controller.
@@ -126,8 +127,11 @@ class MyRobot(wpilib.TimedRobot):
             goal = wpimath.TrapezoidProfile.State(LOWERED_POSITION, 0.0)
 
         # Step our TrapezoidalProfile forward 20ms and set it as our next reference
-        self.last_profiled_reference = self.profile.calculate(
-            0.020, self.last_profiled_reference, goal
+        sample = wpimath.TrapezoidProfile.generate(
+            self.constraints, self.last_profiled_reference, goal
+        ).sample_at(0.020)
+        self.last_profiled_reference = wpimath.TrapezoidProfile.State(
+            sample.position, sample.velocity
         )
         self.loop.set_next_r(
             [

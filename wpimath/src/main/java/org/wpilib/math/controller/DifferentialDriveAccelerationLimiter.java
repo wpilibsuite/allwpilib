@@ -4,6 +4,8 @@
 
 package org.wpilib.math.controller;
 
+import static org.wpilib.util.ErrorMessages.requireNonNullParam;
+
 import org.wpilib.math.linalg.MatBuilder;
 import org.wpilib.math.linalg.Matrix;
 import org.wpilib.math.linalg.VecBuilder;
@@ -11,6 +13,7 @@ import org.wpilib.math.numbers.N1;
 import org.wpilib.math.numbers.N2;
 import org.wpilib.math.system.LinearSystem;
 import org.wpilib.math.util.Nat;
+import org.wpilib.util.UsageReporting;
 
 /**
  * Filters the provided voltages to limit a differential drive's linear and angular acceleration.
@@ -19,6 +22,8 @@ import org.wpilib.math.util.Nat;
  * org.wpilib.math.system.Models}.
  */
 public class DifferentialDriveAccelerationLimiter {
+  private static int instances;
+
   private final LinearSystem<N2, N2, N2> m_system;
   private final double m_trackwidth;
   private final double m_minLinearAccel;
@@ -39,7 +44,12 @@ public class DifferentialDriveAccelerationLimiter {
       double trackwidth,
       double maxLinearAccel,
       double maxAngularAccel) {
-    this(system, trackwidth, -maxLinearAccel, maxLinearAccel, maxAngularAccel);
+    this(
+        requireNonNullParam(system, "system", "DifferentialDriveAccelerationLimiter"),
+        trackwidth,
+        -maxLinearAccel,
+        maxLinearAccel,
+        maxAngularAccel);
   }
 
   /**
@@ -62,6 +72,7 @@ public class DifferentialDriveAccelerationLimiter {
       double minLinearAccel,
       double maxLinearAccel,
       double maxAngularAccel) {
+    requireNonNullParam(system, "system", "DifferentialDriveAccelerationLimiter");
     if (minLinearAccel > maxLinearAccel) {
       throw new IllegalArgumentException("maxLinearAccel must be greater than minLinearAccel");
     }
@@ -70,6 +81,9 @@ public class DifferentialDriveAccelerationLimiter {
     m_minLinearAccel = minLinearAccel;
     m_maxLinearAccel = maxLinearAccel;
     m_maxAngularAccel = maxAngularAccel;
+
+    instances++;
+    UsageReporting.reportUsage("DifferentialDriveAccelerationLimiter", String.valueOf(instances));
   }
 
   /**

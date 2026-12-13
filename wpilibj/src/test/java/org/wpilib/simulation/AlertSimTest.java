@@ -18,6 +18,7 @@ import org.junit.jupiter.api.TestInfo;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.util.Alert;
 import org.wpilib.util.Alert.Level;
+import org.wpilib.util.AlertDataJNI;
 
 class AlertSimTest {
   private String m_groupName;
@@ -52,6 +53,14 @@ class AlertSimTest {
 
   private Alert makeAlert(String text, Alert.Level type) {
     return new Alert(m_groupName, text, text, type);
+  }
+
+  @Test
+  void unknownProducerLevelUsesLowPriority() {
+    var raw = new AlertDataJNI.AlertInfo("group", "vendor", "message", 42, 255);
+    var alert = new AlertSim.AlertInfo(raw);
+    assertEquals(Level.LOW, alert.level);
+    assertTrue(alert.isActive());
   }
 
   @Test
@@ -110,8 +119,10 @@ class AlertSimTest {
       b.set(true);
       c.set(true);
 
+      // getAll() reports alerts in storage-slot order, and new alerts reuse
+      // slots freed by earlier tests, so only membership is checked here.
       var startState = List.of(getActiveAlerts(Level.LOW));
-      assertEquals(List.of("A", "B", "C"), startState);
+      assertEquals(Set.of("A", "B", "C"), Set.copyOf(startState));
 
       b.set(true);
       assertState(Level.LOW, startState);
