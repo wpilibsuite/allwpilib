@@ -12,6 +12,7 @@ wpilib_java_library(
     maven_group_id = "org.wpilib.drivers",
     visibility = ["//visibility:public"],
     deps = [
+        "//datalog/src/main/java",
         "//hal/src/main/java",
         "//ntcore/src/main/java",
         "//telemetry/src/main/java",

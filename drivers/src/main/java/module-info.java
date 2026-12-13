@@ -5,11 +5,14 @@
 /** WPILib third-party device drivers. */
 module wpilib.drivers {
   requires transitive wpilib.core;
+  requires transitive wpilib.datalog;
   requires transitive wpilib.math;
+  requires transitive wpilib.ntcore;
   requires transitive wpilib.units;
   requires wpilib.hal;
   requires wpilib.util;
 
   exports org.wpilib.drivers.motor;
   exports org.wpilib.drivers.odometry;
+  exports org.wpilib.drivers.vision.limelight;
 }
