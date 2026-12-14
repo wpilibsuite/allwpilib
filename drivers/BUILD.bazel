@@ -78,8 +78,8 @@ wpilib_cc_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
-        "//datalog",
         "//ntcore",
+        "//telemetry",
         "//wpilibc",
     ],
 )

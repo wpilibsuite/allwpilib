@@ -424,7 +424,7 @@ class LimelightPoseEstimateTest {
 
   private static Limelight camera() {
     return new Limelight("pose-test-" + CAMERA_NUMBER.incrementAndGet())
-        .withTelemetry(TelemetryMode.OFF);
+        .withTelemetryEnabled(false);
   }
 
   private static LimelightResults results(double[] pose, FiducialTarget... fiducials) {
@@ -433,7 +433,7 @@ class LimelightPoseEstimateTest {
 
   private static Pose3d pose3d(double... p) {
     if (p == null || p.length < 6) {
-      return Pose3d.ZERO;
+      return new Pose3d();
     }
     return new Pose3d(
         new Translation3d(p[0], p[1], p[2]),

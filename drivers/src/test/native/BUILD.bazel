@@ -12,9 +12,9 @@ cc_test(
         "no-ubsan",
     ],
     deps = [
-        "//datalog",
         "//drivers",
         "//ntcore",
+        "//telemetry",
         "//thirdparty/catch2",
     ],
 )

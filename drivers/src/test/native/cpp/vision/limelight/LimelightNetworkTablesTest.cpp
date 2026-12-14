@@ -8,24 +8,24 @@
 #include <limits>
 #include <memory>
 #include <numbers>
-#include <set>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
-#include <wpi/datalog/DataLogReader.hpp>
-#include <wpi/datalog/DataLogWriter.hpp>
+#include <wpi/backend/NetworkTablesTelemetryBackend.hpp>
+#include <wpi/math/geometry/Pose2d.hpp>
 #include <wpi/math/geometry/Pose3d.hpp>
 #include <wpi/nt/NetworkTable.hpp>
 #include <wpi/nt/NetworkTableInstance.hpp>
 #include <wpi/nt/RawTopic.hpp>
 #include <wpi/nt/StructArrayTopic.hpp>
 #include <wpi/nt/ntcore_cpp.hpp>
-#include <wpi/util/MemoryBuffer.hpp>
-#include <wpi/util/raw_ostream.hpp>
+#include <wpi/telemetry/Telemetry.hpp>
+#include <wpi/telemetry/TelemetryRegistry.hpp>
 
 #include "MsgPackFixture.hpp"
 #include "wpi/drivers/vision/limelight/Limelight.hpp"
@@ -48,6 +48,16 @@ std::atomic<int> gCameraNumber{0};
 std::string CameraName() {
   return "nt-test-" + std::to_string(++gCameraNumber);
 }
+
+struct ScopedTelemetryBackend {
+  explicit ScopedTelemetryBackend(wpi::nt::NetworkTableInstance nt) {
+    wpi::telemetry::TelemetryRegistry::Reset();
+    wpi::telemetry::TelemetryRegistry::RegisterBackend(
+        "", std::make_shared<wpi::backend::NetworkTablesTelemetryBackend>(
+                nt, "/Telemetry"));
+  }
+  ~ScopedTelemetryBackend() { wpi::telemetry::TelemetryRegistry::Reset(); }
+};
 
 wpi::nt::RawPublisher Publisher(wpi::nt::NetworkTableInstance nt,
                                 const std::string& name) {
@@ -80,7 +90,7 @@ TEST_CASE("LimelightNetworkTablesTest.StatusTracksFreshFramesAndDecodeErrors",
   wpi::nt::NetworkTableInstance nt =
       wpi::nt::NetworkTableInstance::GetDefault();
   Limelight camera{name};
-  camera.WithTelemetry(wpi::limelight::TelemetryMode::OFF);
+  camera.WithTelemetryEnabled(false);
   wpi::nt::RawPublisher publisher = Publisher(nt, name);
 
   CHECK(Status::NO_DATA == camera.GetStatus());
@@ -106,8 +116,7 @@ TEST_CASE("LimelightNetworkTablesTest.StaleFrameMarksTheCameraUnhealthy",
   wpi::nt::NetworkTableInstance nt =
       wpi::nt::NetworkTableInstance::GetDefault();
   Limelight camera{name};
-  camera.WithStaleFrameThreshold(0.01_s).WithTelemetry(
-      wpi::limelight::TelemetryMode::OFF);
+  camera.WithStaleFrameThreshold(0.01_s).WithTelemetryEnabled(false);
   wpi::nt::RawPublisher publisher = Publisher(nt, name);
 
   std::this_thread::sleep_for(std::chrono::milliseconds(25));
@@ -143,7 +152,7 @@ TEST_CASE("LimelightNetworkTablesTest.StaleThresholdClampsInfinity",
   camera
       .WithStaleFrameThreshold(
           wpi::units::second_t{std::numeric_limits<double>::infinity()})
-      .WithTelemetry(wpi::limelight::TelemetryMode::OFF);
+      .WithTelemetryEnabled(false);
   wpi::nt::RawPublisher publisher = Publisher(nt, infiniteName);
   publisher.Set(Frame(3, true, 0.1),
                 wpi::nt::Now() -
@@ -158,7 +167,7 @@ TEST_CASE("LimelightNetworkTablesTest.QueueReturnsEveryFrameAndCachesTheNewest",
   wpi::nt::NetworkTableInstance nt =
       wpi::nt::NetworkTableInstance::GetDefault();
   Limelight camera{name};
-  camera.WithTelemetry(wpi::limelight::TelemetryMode::OFF);
+  camera.WithTelemetryEnabled(false);
   wpi::nt::RawPublisher publisher = Publisher(nt, name);
 
   int64_t now = wpi::nt::Now();
@@ -183,7 +192,7 @@ TEST_CASE("LimelightNetworkTablesTest.AcceptedQueueDropsRejectedFrames",
   wpi::nt::NetworkTableInstance nt =
       wpi::nt::NetworkTableInstance::GetDefault();
   Limelight camera{name};
-  camera.WithTelemetry(wpi::limelight::TelemetryMode::OFF);
+  camera.WithTelemetryEnabled(false);
   wpi::nt::RawPublisher publisher = Publisher(nt, name);
 
   int64_t now = wpi::nt::Now();
@@ -206,6 +215,7 @@ TEST_CASE(
   std::string name = CameraName();
   wpi::nt::NetworkTableInstance nt =
       wpi::nt::NetworkTableInstance::GetDefault();
+  ScopedTelemetryBackend backend{nt};
   Limelight camera{name};
   wpi::nt::RawPublisher publisher = Publisher(nt, name);
 
@@ -217,8 +227,8 @@ TEST_CASE(
 
   std::vector<PoseEstimate> mt1 =
       camera.ReadPoseEstimateQueue(PoseEstimateType::MT1_WPIBLUE);
-  std::shared_ptr<wpi::nt::NetworkTable> counts = nt.GetTable(
-      std::string{Limelight::TELEMETRY_TABLE} + "/" + name + "/counts");
+  std::shared_ptr<wpi::nt::NetworkTable> counts =
+      nt.GetTable("/Telemetry/limelight/" + name + "/counts");
 
   CHECK(3u == mt1.size());
   CHECK(3 == counts->GetEntry("processed").GetInteger(-1));
@@ -244,8 +254,9 @@ TEST_CASE(
   std::string name = CameraName();
   wpi::nt::NetworkTableInstance nt =
       wpi::nt::NetworkTableInstance::GetDefault();
+  ScopedTelemetryBackend backend{nt};
   std::shared_ptr<wpi::nt::NetworkTable> telemetry =
-      nt.GetTable(std::string{Limelight::TELEMETRY_TABLE} + "/" + name);
+      nt.GetTable("/Telemetry/limelight/" + name);
   std::shared_ptr<wpi::nt::NetworkTable> poseTelemetry =
       telemetry->GetSubTable("MT2_WPIBLUE");
 
@@ -268,6 +279,12 @@ TEST_CASE(
   std::string name = CameraName();
   wpi::nt::NetworkTableInstance nt =
       wpi::nt::NetworkTableInstance::GetDefault();
+  ScopedTelemetryBackend backend{nt};
+  std::shared_ptr<wpi::nt::NetworkTable> fieldTable =
+      nt.GetTable("/Telemetry/limelight/" + name + "/Field");
+  wpi::nt::StructArraySubscriber<wpi::math::Pose2d> fieldSub =
+      fieldTable->GetStructArrayTopic<wpi::math::Pose2d>(name + "-MT2_WPIBLUE")
+          .Subscribe({});
   Limelight camera{name};
 
   LimelightResults results =
@@ -275,17 +292,17 @@ TEST_CASE(
 
   PoseEstimate estimate =
       camera.GetPoseEstimate(PoseEstimateType::MT2_WPIBLUE, results);
+  nt.FlushLocal();
 
-  std::vector<double> fieldPose =
-      nt.GetTable(std::string{Limelight::TELEMETRY_TABLE} + "/Field")
-          ->GetEntry(name + "-MT2_WPIBLUE")
-          .GetDoubleArray({});
+  std::vector<wpi::math::Pose2d> fieldPoses = fieldSub.Get();
   CHECK(Status::NO_DATA == camera.GetStatus());
   CHECK(estimate.IsValid());
-  REQUIRE(3u == fieldPose.size());
-  CHECK(fieldPose[0] == Catch::Approx(1).margin(1e-9));
-  CHECK(fieldPose[1] == Catch::Approx(2).margin(1e-9));
-  CHECK(fieldPose[2] == Catch::Approx(15).margin(1e-9));
+  CHECK("Field2d" == fieldTable->GetEntry(".type").GetString(""));
+  REQUIRE(1u == fieldPoses.size());
+  CHECK(fieldPoses[0].X().value() == Catch::Approx(1).margin(1e-9));
+  CHECK(fieldPoses[0].Y().value() == Catch::Approx(2).margin(1e-9));
+  CHECK(fieldPoses[0].Rotation().Degrees().value() ==
+        Catch::Approx(15).margin(1e-9));
 }
 
 TEST_CASE("LimelightNetworkTablesTest.TelemetryPublishesCameraPoseInFieldSpace",
@@ -293,8 +310,9 @@ TEST_CASE("LimelightNetworkTablesTest.TelemetryPublishesCameraPoseInFieldSpace",
   std::string name = CameraName();
   wpi::nt::NetworkTableInstance nt =
       wpi::nt::NetworkTableInstance::GetDefault();
-  std::shared_ptr<wpi::nt::NetworkTable> poseTable = nt.GetTable(
-      std::string{Limelight::TELEMETRY_TABLE} + "/" + name + "/MT2_WPIBLUE");
+  ScopedTelemetryBackend backend{nt};
+  std::shared_ptr<wpi::nt::NetworkTable> poseTable =
+      nt.GetTable("/Telemetry/limelight/" + name + "/MT2_WPIBLUE");
   wpi::nt::StructArraySubscriber<wpi::math::Pose3d> cameraPoseSub =
       poseTable->GetStructArrayTopic<wpi::math::Pose3d>("cameraPose_fieldspace")
           .Subscribe({});
@@ -333,7 +351,7 @@ TEST_CASE("LimelightNetworkTablesTest.TypeOutsideTheEnumGivesARejectedEstimate",
           "[LimelightNetworkTablesTest]") {
   std::string name = CameraName();
   Limelight camera{name};
-  camera.WithTelemetry(wpi::limelight::TelemetryMode::OFF);
+  camera.WithTelemetryEnabled(false);
   LimelightResults results =
       Limelight::Decode(Frame(60, true, 0.1), 100'000'000);
 
@@ -348,55 +366,43 @@ TEST_CASE("LimelightNetworkTablesTest.TypeOutsideTheEnumGivesARejectedEstimate",
   CHECK(PoseEstimateConfig::REJECT_MISSING_POSE == above.rejectionFlags);
 }
 
-TEST_CASE("LimelightNetworkTablesTest.LogOnlyTelemetryWritesDataLogWithoutNt",
+TEST_CASE("LimelightNetworkTablesTest.TelemetryPathDisableAndManualLogToWork",
           "[LimelightNetworkTablesTest]") {
   std::string name = CameraName();
   wpi::nt::NetworkTableInstance nt =
       wpi::nt::NetworkTableInstance::GetDefault();
-  std::shared_ptr<wpi::nt::NetworkTable> telemetry =
-      nt.GetTable(std::string{Limelight::TELEMETRY_TABLE} + "/" + name);
+  ScopedTelemetryBackend backend{nt};
+  std::shared_ptr<wpi::nt::NetworkTable> defaultTable =
+      nt.GetTable("/Telemetry/limelight/" + name);
+  std::shared_ptr<wpi::nt::NetworkTable> customTable =
+      nt.GetTable("/Telemetry/vision/" + name);
+  std::shared_ptr<wpi::nt::NetworkTable> manualTable =
+      nt.GetTable("/Telemetry/manual/" + name);
 
-  std::string buffer;
-  {
-    wpi::log::DataLogWriter log{
-        std::make_unique<wpi::util::raw_string_ostream>(buffer)};
-    Limelight camera{name};
-    camera.WithTelemetry(log);
-    wpi::nt::RawPublisher publisher = Publisher(nt, name);
-    publisher.Set(Frame(1, true, 0.1));
-    nt.FlushLocal();
+  Limelight camera{name};
+  CHECK_THROWS_AS(camera.WithTelemetryPath(""), std::invalid_argument);
+  camera.WithTelemetryPath("vision/" + name).WithTelemetryEnabled(false);
+  wpi::nt::RawPublisher publisher = Publisher(nt, name);
+  publisher.Set(Frame(1, true, 0.1), wpi::nt::Now());
+  nt.FlushLocal();
 
-    std::vector<PoseEstimate> estimates =
-        camera.ReadPoseEstimateQueue(PoseEstimateType::MT2_WPIBLUE);
-    nt.FlushLocal();
-    log.Flush();
+  std::vector<PoseEstimate> estimates =
+      camera.ReadPoseEstimateQueue(PoseEstimateType::MT2_WPIBLUE);
+  nt.FlushLocal();
+  REQUIRE(1u == estimates.size());
+  CHECK(estimates[0].IsValid());
+  CHECK_FALSE(defaultTable->GetTopic("status").Exists());
+  CHECK_FALSE(customTable->GetTopic("status").Exists());
 
-    REQUIRE(1u == estimates.size());
-    CHECK(estimates[0].IsValid());
-    CHECK_FALSE(telemetry->GetTopic("status").Exists());
-    CHECK_FALSE(telemetry->GetTopic("connected").Exists());
-    CHECK_FALSE(
-        telemetry->GetSubTable("MT2_WPIBLUE")->GetTopic("accepted").Exists());
-  }
+  wpi::telemetry::Log("manual/" + name, camera);
+  nt.FlushLocal();
+  CHECK("OK" == manualTable->GetEntry("status").GetString(""));
+  CHECK(
+      1 ==
+      manualTable->GetSubTable("counts")->GetEntry("accepted").GetInteger(-1));
 
-  wpi::log::DataLogReader reader{wpi::util::MemoryBuffer::GetMemBuffer(
-      std::span<const uint8_t>{reinterpret_cast<const uint8_t*>(buffer.data()),
-                               buffer.size()},
-      "mem")};
-  REQUIRE(reader.IsValid());
-  std::set<std::string> entryNames;
-  for (const wpi::log::DataLogRecord& record : reader) {
-    if (record.IsStart()) {
-      wpi::log::StartRecordData data;
-      if (record.GetStartData(&data)) {
-        entryNames.emplace(data.name);
-      }
-    }
-  }
-  std::string prefix =
-      "/" + std::string{Limelight::TELEMETRY_TABLE} + "/" + name + "/";
-  CHECK(entryNames.contains(prefix + "status"));
-  CHECK(entryNames.contains(prefix + "connected"));
-  CHECK(entryNames.contains(prefix + "MT2_WPIBLUE/accepted"));
-  CHECK(entryNames.contains(prefix + "counts/accepted"));
+  camera.WithTelemetryEnabled(true);
+  camera.GetStatus();
+  nt.FlushLocal();
+  CHECK("OK" == customTable->GetEntry("status").GetString(""));
 }

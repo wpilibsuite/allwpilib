@@ -5,9 +5,9 @@
 /** WPILib third-party device drivers. */
 module wpilib.drivers {
   requires transitive wpilib.core;
-  requires transitive wpilib.datalog;
   requires transitive wpilib.math;
   requires transitive wpilib.ntcore;
+  requires transitive wpilib.telemetry;
   requires transitive wpilib.units;
   requires wpilib.hal;
   requires wpilib.util;

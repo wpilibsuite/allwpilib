@@ -4,7 +4,6 @@ requires = [
     "hatchling",
     "hatch-nativelib==0.0.0",
     "hatch-robotpy==0.0.0",
-    "robotpy-native-datalog==0.0.0",
     "robotpy-native-wpilib==0.0.0",
 ]
 
@@ -16,7 +15,6 @@ requires-python = ">=3.12"
 license = "BSD-3-Clause"
 
 dependencies = [
-    "robotpy-native-datalog==0.0.0",
     "robotpy-native-wpilib==0.0.0",
 ]
 
@@ -39,4 +37,4 @@ name = "wpilib_drivers"
 includedir = "src/native/wpilib_drivers/include"
 libdir = "src/native/wpilib_drivers/lib"
 shared_libraries = ["drivers"]
-requires = ["robotpy-native-datalog", "robotpy-native-wpilib"]
+requires = ["robotpy-native-wpilib"]

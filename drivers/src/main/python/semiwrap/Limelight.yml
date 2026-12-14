@@ -4,12 +4,6 @@ defaults:
 classes:
   wpi::limelight::Limelight:
     methods:
-      WithTelemetry:
-        overloads:
-          TelemetryMode:
-          wpi::log::DataLog&:
-            keepalive:
-            - [1, 2]
       Limelight:
         overloads:
           "":
@@ -20,6 +14,9 @@ classes:
       WithStaleFrameThreshold:
       WithPoseEstimateConfigMT1:
       WithPoseEstimateConfigMT2:
+      WithTelemetryEnabled:
+      WithTelemetryPath:
+      LogTo:
       GetName:
       GetProtocolVersion:
       GetLatestResults:
@@ -121,4 +118,3 @@ classes:
       SYSTEMCORE_USB1:
       SYSTEMCORE_USB2:
       SYSTEMCORE_USB3:
-      TELEMETRY_TABLE:

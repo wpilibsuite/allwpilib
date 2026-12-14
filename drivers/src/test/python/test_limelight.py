@@ -23,7 +23,8 @@ def test_limelight_api():
 
     config = limelight.PoseEstimateConfig.default_mt2().with_min_tag_count(2)
     camera.with_pose_estimate_config_mt2(config)
-    camera.with_telemetry(limelight.TelemetryMode.OFF)
+    camera.with_telemetry_enabled(False)
+    camera.with_telemetry_path("vision/test")
 
     with pytest.raises(ValueError):
         limelight.FieldMap.from_string("")

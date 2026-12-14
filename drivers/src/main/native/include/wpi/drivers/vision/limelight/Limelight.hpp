@@ -12,7 +12,6 @@
 #include <string_view>
 #include <vector>
 
-#include "wpi/datalog/DataLog.hpp"
 #include "wpi/drivers/vision/limelight/BarcodeTarget.hpp"
 #include "wpi/drivers/vision/limelight/CameraIntrinsics.hpp"
 #include "wpi/drivers/vision/limelight/ClassifierTarget.hpp"
@@ -38,11 +37,11 @@
 #include "wpi/drivers/vision/limelight/RobotOrientationData.hpp"
 #include "wpi/drivers/vision/limelight/SharedMapState.hpp"
 #include "wpi/drivers/vision/limelight/Status.hpp"
-#include "wpi/drivers/vision/limelight/TelemetryMode.hpp"
 #include "wpi/math/geometry/Pose3d.hpp"
 #include "wpi/math/geometry/Rotation2d.hpp"
 #include "wpi/math/geometry/Translation3d.hpp"
 #include "wpi/nt/RawTopic.hpp"
+#include "wpi/telemetry/TelemetryLoggable.hpp"
 #include "wpi/units/angle.hpp"
 #include "wpi/units/angular_velocity.hpp"
 #include "wpi/units/length.hpp"
@@ -56,7 +55,7 @@ namespace wpi::limelight {
  * NetworkTables. All 3D data uses right-handed NWU (x forward, y left, z up).
  * Use from a single thread (the robot loop).
  */
-class WPILIB_DLLEXPORT Limelight {
+class WPILIB_DLLEXPORT Limelight : public wpi::telemetry::TelemetryLoggable {
  public:
   /** Default stale frame threshold. */
   static constexpr wpi::units::second_t STALE_FRAME_SECONDS{0.25};
@@ -79,9 +78,6 @@ class WPILIB_DLLEXPORT Limelight {
   /** Systemcore USB port 3 vision instance name. */
   static constexpr std::string_view SYSTEMCORE_USB3 = "limelightsc3";
 
-  /** Root telemetry table (`limelight_telemetry/<name>/`). */
-  static constexpr std::string_view TELEMETRY_TABLE = "limelight_telemetry";
-
   /** Creates an interface to the default "limelight" camera. */
   Limelight();
 
@@ -103,8 +99,8 @@ class WPILIB_DLLEXPORT Limelight {
   Limelight(Limelight&&) noexcept;
   Limelight& operator=(Limelight&&) noexcept;
 
-  /** Releases NetworkTables subscriptions and unpublishes telemetry topics. */
-  ~Limelight();
+  /** Releases NetworkTables subscriptions and publishers. */
+  ~Limelight() override;
 
   /** Sets the maximum frame age before GetStatus() reports Status::STALE. */
   Limelight& WithStaleFrameThreshold(wpi::units::second_t seconds);
@@ -115,20 +111,18 @@ class WPILIB_DLLEXPORT Limelight {
   /** Sets filtering and standard-deviation config for MegaTag2 estimates. */
   Limelight& WithPoseEstimateConfigMT2(const PoseEstimateConfig& config);
 
-  /**
-   * Sets the automatic telemetry mode under TELEMETRY_TABLE. In
-   * TelemetryMode::LOG_ONLY, writes to wpi::DataLogManager::GetLog() (which
-   * starts DataLogManager if not already started); use
-   * WithTelemetry(wpi::log::DataLog&) to write directly without touching
-   * DataLogManager.
-   */
-  Limelight& WithTelemetry(TelemetryMode mode);
+  /** Enables or disables automatic telemetry logging (enabled by default). */
+  Limelight& WithTelemetryEnabled(bool enabled);
 
   /**
-   * Switches telemetry to TelemetryMode::LOG_ONLY writing directly to the given
-   * DataLog without starting DataLogManager. The log must outlive this camera.
+   * Sets the telemetry path used for automatic logging (default
+   * `limelight/<name>`).
+   *
+   * @throws std::invalid_argument if path is empty.
    */
-  Limelight& WithTelemetry(wpi::log::DataLog& log);
+  Limelight& WithTelemetryPath(std::string_view path);
+
+  void LogTo(wpi::telemetry::TelemetryTable& table) const override;
 
   /** Returns the camera's NetworkTables name. */
   const std::string& GetName() const;

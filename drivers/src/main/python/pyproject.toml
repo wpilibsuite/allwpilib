@@ -6,7 +6,6 @@ requires = [
     "hatch-robotpy==0.0.0",
     "hatchling",
     "robotpy-native-wpilib-drivers==0.0.0",
-    "robotpy-wpilog==0.0.0",
     "wpilib==0.0.0",
 ]
 
@@ -21,7 +20,6 @@ authors = [
 license = "BSD-3-Clause"
 dependencies = [
     "robotpy-native-wpilib-drivers==0.0.0",
-    "robotpy-wpilog==0.0.0",
     "wpilib==0.0.0",
 ]
 
@@ -52,7 +50,7 @@ known_words = ["2D", "3D", "3V3", "5V", "CAN", "CPU", "DS", "FMS", "FPGA", "FPS"
 [tool.semiwrap.extension_modules."wpilib_drivers._drivers"]
 name = "drivers"
 wraps = ["robotpy-native-wpilib-drivers"]
-depends = ["wpilib", "wpilog"]
+depends = ["wpilib"]
 
 [tool.semiwrap.extension_modules."wpilib_drivers._drivers".headers]
 LimelightBarcodeTarget = "wpi/drivers/vision/limelight/BarcodeTarget.hpp"
@@ -81,7 +79,6 @@ LimelightRewindData = "wpi/drivers/vision/limelight/RewindData.hpp"
 LimelightRobotOrientationData = "wpi/drivers/vision/limelight/RobotOrientationData.hpp"
 LimelightSharedMapState = "wpi/drivers/vision/limelight/SharedMapState.hpp"
 LimelightStatus = "wpi/drivers/vision/limelight/Status.hpp"
-LimelightTelemetryMode = "wpi/drivers/vision/limelight/TelemetryMode.hpp"
 GoBildaPinpoint = "wpi/drivers/odometry/GoBildaPinpoint.hpp"
 Koors40 = "wpi/drivers/motor/Koors40.hpp"
 PWMSparkFlex = "wpi/drivers/motor/PWMSparkFlex.hpp"

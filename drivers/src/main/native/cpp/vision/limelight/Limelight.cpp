@@ -23,11 +23,11 @@
 
 #include "detail/Decode.hpp"
 #include "detail/Loaders.hpp"
-#include "detail/PoseCountsTelemetry.hpp"
 #include "detail/PoseEstimateTypeUtil.hpp"
-#include "detail/PoseTelemetry.hpp"
-#include "wpi/datalog/DataLog.hpp"
-#include "wpi/nt/BooleanTopic.hpp"
+#include "detail/RejectionFlags.hpp"
+#include "wpi/math/geometry/Pose2d.hpp"
+#include "wpi/math/geometry/Quaternion.hpp"
+#include "wpi/math/geometry/Transform3d.hpp"
 #include "wpi/nt/DoubleArrayTopic.hpp"
 #include "wpi/nt/DoubleTopic.hpp"
 #include "wpi/nt/IntegerTopic.hpp"
@@ -35,8 +35,9 @@
 #include "wpi/nt/NetworkTableInstance.hpp"
 #include "wpi/nt/StringTopic.hpp"
 #include "wpi/nt/ntcore_cpp.hpp"
-#include "wpi/system/DataLogManager.hpp"
 #include "wpi/system/Errors.hpp"
+#include "wpi/telemetry/Telemetry.hpp"
+#include "wpi/telemetry/TelemetryTable.hpp"
 #include "wpi/util/UsageReporting.hpp"
 
 namespace wpi::limelight {
@@ -140,22 +141,37 @@ std::string_view StatusName(Status status) {
   }
 }
 
-std::shared_ptr<wpi::nt::NetworkTable> SharedFieldTable() {
-  return wpi::nt::NetworkTableInstance::GetDefault().GetTable(
-      std::string{Limelight::TELEMETRY_TABLE} + "/Field");
+bool IsFinitePose3d(const wpi::math::Pose3d& pose) {
+  const wpi::math::Quaternion& q = pose.Rotation().GetQuaternion();
+  return std::isfinite(pose.X().value()) && std::isfinite(pose.Y().value()) &&
+         std::isfinite(pose.Z().value()) && std::isfinite(q.W()) &&
+         std::isfinite(q.X()) && std::isfinite(q.Y()) && std::isfinite(q.Z());
 }
 
 }  // namespace detail
 
 struct Limelight::Impl {
+  struct PoseTelemetrySlot {
+    std::vector<wpi::math::Pose2d> accepted;
+    std::vector<wpi::math::Pose2d> rejected;
+    std::vector<wpi::math::Pose3d> cameraPoses;
+    std::string rejectionReasons;
+
+    void Clear() {
+      accepted.clear();
+      rejected.clear();
+      cameraPoses.clear();
+      rejectionReasons.clear();
+    }
+  };
+
   explicit Impl(std::string_view cameraName)
-      : name(cameraName.empty() ? "limelight" : cameraName) {
+      : name(cameraName.empty() ? "limelight" : cameraName),
+        telemetryPath("limelight/" + name) {
     wpi::util::ReportUsage("Limelight", name);
     latestResults.fromLiveSubscriber = true;
     std::shared_ptr<wpi::nt::NetworkTable> table =
         wpi::nt::NetworkTableInstance::GetDefault().GetTable(name);
-    telemetryTable = wpi::nt::NetworkTableInstance::GetDefault().GetTable(
-        std::string{TELEMETRY_TABLE} + "/" + name);
     wpi::nt::PubSubOptions options;
     options.periodic = 0.005;
     options.sendAll = true;
@@ -243,29 +259,67 @@ struct Limelight::Impl {
     return detail::UsesMT2(type) ? megaTag2Config : megaTag1Config;
   }
 
-  void UnpublishTelemetry() {
-    for (std::unique_ptr<detail::PoseTelemetry>& telemetry : poseTelemetry) {
-      telemetry.reset();
+  void LogTo(wpi::telemetry::TelemetryTable& table) const {
+    Status status = ComputeStatus();
+    bool connected = status == Status::OK || status == Status::DECODE_ERROR;
+    table.Log("connected", connected);
+    table.Log("customCalibration", latestResults.intrinsics.customCalibration);
+    table.Log("status", detail::StatusName(status));
+
+    bool anyPose = false;
+    for (size_t i = 0; i < kPoseEstimateTypeCount; i++) {
+      if (!poseSlots[i].has_value()) {
+        continue;
+      }
+      anyPose = true;
+      const PoseTelemetrySlot& slot = *poseSlots[i];
+      std::string_view typeName =
+          detail::PoseEstimateTypeName(static_cast<PoseEstimateType>(i));
+      wpi::telemetry::TelemetryTable& typeTable = table.GetTable(typeName);
+      typeTable.Log("accepted",
+                    std::span<const wpi::math::Pose2d>{slot.accepted});
+      typeTable.Log("rejected",
+                    std::span<const wpi::math::Pose2d>{slot.rejected});
+      typeTable.Log("cameraPose_fieldspace",
+                    std::span<const wpi::math::Pose3d>{slot.cameraPoses});
+      typeTable.Log("rejectionReasons",
+                    std::string_view{slot.rejectionReasons});
     }
-    poseCountsTelemetry.reset();
-    fieldTypeTelemetry.reset();
-    connectedTelemetry.reset();
-    customCalibrationTelemetry.reset();
-    statusTelemetry.reset();
-    connectedLogTelemetry.reset();
-    customCalibrationLogTelemetry.reset();
-    statusLogTelemetry.reset();
+    if (anyPose) {
+      wpi::telemetry::TelemetryTable& fieldTable = table.GetTable("Field");
+      fieldTable.SetType("Field2d");
+      for (size_t i = 0; i < kPoseEstimateTypeCount; i++) {
+        if (!poseSlots[i].has_value()) {
+          continue;
+        }
+        const PoseTelemetrySlot& slot = *poseSlots[i];
+        std::string key = name + "-" +
+                          std::string{detail::PoseEstimateTypeName(
+                              static_cast<PoseEstimateType>(i))};
+        fieldTable.Log(key, std::span<const wpi::math::Pose2d>{slot.accepted});
+        fieldTable.Log(key + "-rejected",
+                       std::span<const wpi::math::Pose2d>{slot.rejected});
+      }
+    }
+    if (processedTotal > 0) {
+      wpi::telemetry::TelemetryTable& countsTable = table.GetTable("counts");
+      countsTable.Log("processed", processedTotal);
+      countsTable.Log("accepted", acceptedTotal);
+      countsTable.Log("rejected", rejectedTotal);
+      for (size_t i = 0; i < detail::kRejectionFlags.size(); i++) {
+        countsTable.Log(detail::kRejectionNames[i], rejectionTotals[i]);
+      }
+    }
   }
 
-  wpi::log::DataLog& ResolveDataLog() {
-    return telemetryLog ? *telemetryLog : wpi::DataLogManager::GetLog();
+  void AutoLogTelemetry() const {
+    if (telemetryEnabled) {
+      LogTo(wpi::telemetry::GetTable(telemetryPath));
+    }
   }
 
   void PublishPoseTelemetry(const PoseEstimate& estimate,
                             const LimelightResults& results) {
-    if (telemetryMode == TelemetryMode::OFF) {
-      return;
-    }
     if (results.fromLiveSubscriber &&
         (results.receiveTimestamp.value() == 0 ||
          results.GetAge().value() > staleFrameSeconds ||
@@ -277,84 +331,64 @@ struct Limelight::Impl {
     if (i >= kPoseEstimateTypeCount) {
       return;
     }
-    if (!poseTelemetry[i]) {
-      if (telemetryMode == TelemetryMode::LOG_AND_BROADCAST) {
-        std::shared_ptr<wpi::nt::NetworkTable> fieldTable =
-            detail::SharedFieldTable();
-        if (!fieldTypeTelemetry) {
-          fieldTypeTelemetry = fieldTable->GetStringTopic(".type").Publish();
-          fieldTypeTelemetry->Set("Field2d");
-        }
-        poseTelemetry[i] = std::make_unique<detail::PoseTelemetry>(
-            *telemetryTable, *fieldTable, name, estimate.type);
-      } else {
-        poseTelemetry[i] = std::make_unique<detail::PoseTelemetry>(
-            ResolveDataLog(), TELEMETRY_TABLE, name, estimate.type);
-      }
+    if (!poseSlots[i].has_value()) {
+      poseSlots[i].emplace();
     }
-    poseTelemetry[i]->Publish(estimate, results.cameraPoseRobotSpace);
+    PoseTelemetrySlot& slot = *poseSlots[i];
+    bool drawRejected =
+        estimate.fieldedTagCount > 0 && estimate.rejectionFlags != 0 &&
+        (estimate.rejectionFlags & PoseEstimateConfig::REJECT_MISSING_POSE) ==
+            0 &&
+        std::isfinite(estimate.pose.X().value()) &&
+        std::isfinite(estimate.pose.Y().value()) &&
+        std::isfinite(estimate.pose.Rotation().Radians().value());
+    slot.accepted.clear();
+    if (estimate.IsValid()) {
+      slot.accepted.push_back(estimate.pose);
+    }
+    slot.rejected.clear();
+    if (drawRejected) {
+      slot.rejected.push_back(estimate.pose);
+    }
+    slot.cameraPoses.clear();
+    if (estimate.IsValid() &&
+        detail::IsFinitePose3d(results.cameraPoseRobotSpace)) {
+      slot.cameraPoses.push_back(wpi::math::Pose3d{estimate.pose}.TransformBy(
+          wpi::math::Transform3d{results.cameraPoseRobotSpace.Translation(),
+                                 results.cameraPoseRobotSpace.Rotation()}));
+    }
+    slot.rejectionReasons =
+        PoseEstimateConfig::DescribeRejection(estimate.rejectionFlags);
+    AutoLogTelemetry();
   }
 
   void CountPoseEstimate(const PoseEstimate& estimate) {
-    if (telemetryMode == TelemetryMode::OFF) {
-      return;
-    }
-    if (!poseCountsTelemetry) {
-      if (telemetryMode == TelemetryMode::LOG_AND_BROADCAST) {
-        poseCountsTelemetry =
-            std::make_unique<detail::PoseCountsTelemetry>(*telemetryTable);
-      } else {
-        poseCountsTelemetry = std::make_unique<detail::PoseCountsTelemetry>(
-            ResolveDataLog(), TELEMETRY_TABLE, name);
-      }
-    }
-    poseCountsTelemetry->Count(estimate);
-  }
-
-  void PublishHealthTelemetry() {
-    if (telemetryMode == TelemetryMode::OFF) {
-      return;
-    }
-    Status status = ComputeStatus();
-    bool connected = status == Status::OK || status == Status::DECODE_ERROR;
-    if (telemetryMode == TelemetryMode::LOG_AND_BROADCAST) {
-      if (!connectedTelemetry) {
-        connectedTelemetry =
-            telemetryTable->GetBooleanTopic("connected").Publish();
-        customCalibrationTelemetry =
-            telemetryTable->GetBooleanTopic("customCalibration").Publish();
-        statusTelemetry = telemetryTable->GetStringTopic("status").Publish();
-      }
-      connectedTelemetry->Set(connected);
-      customCalibrationTelemetry->Set(
-          latestResults.intrinsics.customCalibration);
-      statusTelemetry->Set(detail::StatusName(status));
+    processedTotal++;
+    if (estimate.IsValid()) {
+      acceptedTotal++;
     } else {
-      if (!connectedLogTelemetry) {
-        wpi::log::DataLog& log = ResolveDataLog();
-        std::string prefix =
-            "/" + std::string{TELEMETRY_TABLE} + "/" + name + "/";
-        connectedLogTelemetry.emplace(log, prefix + "connected");
-        customCalibrationLogTelemetry.emplace(log,
-                                              prefix + "customCalibration");
-        statusLogTelemetry.emplace(log, prefix + "status");
-      }
-      connectedLogTelemetry->Update(connected);
-      customCalibrationLogTelemetry->Update(
-          latestResults.intrinsics.customCalibration);
-      statusLogTelemetry->Update(detail::StatusName(status));
-    }
-    if (status != Status::OK) {
-      for (std::unique_ptr<detail::PoseTelemetry>& telemetry : poseTelemetry) {
-        if (telemetry) {
-          telemetry->Clear();
+      rejectedTotal++;
+      for (size_t i = 0; i < detail::kRejectionFlags.size(); i++) {
+        if ((estimate.rejectionFlags & detail::kRejectionFlags[i]) != 0) {
+          rejectionTotals[i]++;
         }
       }
     }
+    AutoLogTelemetry();
+  }
+
+  void PublishHealthTelemetry() {
+    if (ComputeStatus() != Status::OK) {
+      for (std::optional<PoseTelemetrySlot>& slot : poseSlots) {
+        if (slot.has_value()) {
+          slot->Clear();
+        }
+      }
+    }
+    AutoLogTelemetry();
   }
 
   std::string name;
-  std::shared_ptr<wpi::nt::NetworkTable> telemetryTable;
   wpi::nt::RawSubscriber resultsSubscriber;
   wpi::nt::IntegerSubscriber protocolVersionSubscriber;
 
@@ -388,18 +422,14 @@ struct Limelight::Impl {
 
   PoseEstimateConfig megaTag1Config = PoseEstimateConfig::DefaultMT1();
   PoseEstimateConfig megaTag2Config = PoseEstimateConfig::DefaultMT2();
-  TelemetryMode telemetryMode = TelemetryMode::LOG_AND_BROADCAST;
-  wpi::log::DataLog* telemetryLog = nullptr;
-  std::array<std::unique_ptr<detail::PoseTelemetry>, kPoseEstimateTypeCount>
-      poseTelemetry;
-  std::unique_ptr<detail::PoseCountsTelemetry> poseCountsTelemetry;
-  std::optional<wpi::nt::StringPublisher> fieldTypeTelemetry;
-  std::optional<wpi::nt::BooleanPublisher> connectedTelemetry;
-  std::optional<wpi::nt::BooleanPublisher> customCalibrationTelemetry;
-  std::optional<wpi::nt::StringPublisher> statusTelemetry;
-  std::optional<wpi::log::BooleanLogEntry> connectedLogTelemetry;
-  std::optional<wpi::log::BooleanLogEntry> customCalibrationLogTelemetry;
-  std::optional<wpi::log::StringLogEntry> statusLogTelemetry;
+  bool telemetryEnabled = true;
+  std::string telemetryPath;
+  std::array<std::optional<PoseTelemetrySlot>, kPoseEstimateTypeCount>
+      poseSlots;
+  std::array<int64_t, detail::kRejectionFlags.size()> rejectionTotals{};
+  int64_t processedTotal = 0;
+  int64_t acceptedTotal = 0;
+  int64_t rejectedTotal = 0;
 };
 
 Limelight::Limelight() : Limelight("limelight") {}
@@ -442,21 +472,21 @@ Limelight& Limelight::WithPoseEstimateConfigMT2(
   return *this;
 }
 
-Limelight& Limelight::WithTelemetry(TelemetryMode mode) {
-  if (mode != m_impl->telemetryMode ||
-      (mode == TelemetryMode::LOG_ONLY && m_impl->telemetryLog != nullptr)) {
-    m_impl->UnpublishTelemetry();
-  }
-  m_impl->telemetryMode = mode;
-  m_impl->telemetryLog = nullptr;
+Limelight& Limelight::WithTelemetryEnabled(bool enabled) {
+  m_impl->telemetryEnabled = enabled;
   return *this;
 }
 
-Limelight& Limelight::WithTelemetry(wpi::log::DataLog& log) {
-  m_impl->UnpublishTelemetry();
-  m_impl->telemetryMode = TelemetryMode::LOG_ONLY;
-  m_impl->telemetryLog = &log;
+Limelight& Limelight::WithTelemetryPath(std::string_view path) {
+  if (path.empty()) {
+    throw std::invalid_argument("Telemetry path must not be empty");
+  }
+  m_impl->telemetryPath = std::string{path};
   return *this;
+}
+
+void Limelight::LogTo(wpi::telemetry::TelemetryTable& table) const {
+  m_impl->LogTo(table);
 }
 
 const std::string& Limelight::GetName() const {

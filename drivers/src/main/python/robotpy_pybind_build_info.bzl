@@ -341,14 +341,6 @@ def drivers_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
             trampolines = [],
         ),
         struct(
-            class_name = "LimelightTelemetryMode",
-            yml_file = "semiwrap/LimelightTelemetryMode.yml",
-            header_root = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)",
-            header_file = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)/wpi/drivers/vision/limelight/TelemetryMode.hpp",
-            tmpl_class_names = [],
-            trampolines = [],
-        ),
-        struct(
             class_name = "GoBildaPinpoint",
             yml_file = "semiwrap/GoBildaPinpoint.yml",
             header_root = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)",
@@ -460,7 +452,7 @@ def drivers_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
     gen_libinit(
         name = "drivers.gen_lib_init",
         output_file = "wpilib_drivers/_init__drivers.py",
-        modules = ["native.wpilib_drivers._init_robotpy_native_wpilib_drivers", "wpilib._init__wpilib", "wpilog._init__wpilog"],
+        modules = ["native.wpilib_drivers._init_robotpy_native_wpilib_drivers", "wpilib._init__wpilib"],
     )
 
     gen_pkgconf(
@@ -511,14 +503,11 @@ def drivers_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
         deps = [
             ":drivers.tmpl_hdrs",
             ":drivers.trampoline_hdrs",
-            "//datalog/src/main/python:wpilog_pybind_library",
-            "//datalog:datalog",
             "//drivers:drivers",
             "//wpilibc/src/main/python:wpilib_pybind_library",
             "//wpilibc:wpilibc",
         ],
         dynamic_deps = [
-            "//datalog:shared/datalog",
             "//drivers:shared/drivers",
             "//wpilibc:shared/wpilibc",
         ],
@@ -601,7 +590,6 @@ def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_
         pyi_deps = extra_pyi_deps,
         imports = ["."],
         deps = [
-            "//datalog/src/main/python",
             "//drivers:robotpy-native-wpilib-drivers",
             "//wpilibc/src/main/python",
         ],
@@ -609,7 +597,7 @@ def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_
         summary = "RobotPy bindings for WPILib third-party drivers",
         project_urls = {"Source code": "https://github.com/robotpy/mostrobotpy"},
         author_email = "RobotPy Development Team <robotpy@googlegroups.com>",
-        requires = ["robotpy-native-wpilib-drivers==0.0.0", "robotpy-wpilog==0.0.0", "wpilib==0.0.0"],
+        requires = ["robotpy-native-wpilib-drivers==0.0.0", "wpilib==0.0.0"],
         python_requires = ">=3.12",
         entry_points = {
             "pkg_config": ["drivers = wpilib_drivers"],

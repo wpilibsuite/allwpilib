@@ -26,7 +26,6 @@ from .._drivers.limelight import (
     RobotOrientationData,
     SharedMapState,
     Status,
-    TelemetryMode,
 )
 
 __all__ = [
@@ -56,5 +55,4 @@ __all__ = [
     "RobotOrientationData",
     "SharedMapState",
     "Status",
-    "TelemetryMode",
 ]

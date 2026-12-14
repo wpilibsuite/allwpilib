@@ -62,7 +62,7 @@ TEST_CASE(
   std::shared_ptr<wpi::nt::NetworkTable> table =
       wpi::nt::NetworkTableInstance::GetDefault().GetTable(name);
   Limelight camera{name};
-  camera.WithTelemetry(wpi::limelight::TelemetryMode::OFF);
+  camera.WithTelemetryEnabled(false);
 
   camera.SetPipelineIndex(42);
   camera.SetPriorityTagIdOverride(-5);
@@ -246,7 +246,7 @@ TEST_CASE(
   std::shared_ptr<wpi::nt::NetworkTable> table =
       wpi::nt::NetworkTableInstance::GetDefault().GetTable(name);
   Limelight camera{name};
-  camera.WithTelemetry(wpi::limelight::TelemetryMode::OFF);
+  camera.WithTelemetryEnabled(false);
 
   camera.SetPipelineConfigurationOverride(
       PipelineConfiguration::FromString("vpr-contents"));
@@ -280,7 +280,7 @@ TEST_CASE(
   std::shared_ptr<wpi::nt::NetworkTable> table =
       wpi::nt::NetworkTableInstance::GetDefault().GetTable(name);
   Limelight camera{name};
-  camera.WithTelemetry(wpi::limelight::TelemetryMode::OFF);
+  camera.WithTelemetryEnabled(false);
 
   auto fromString = PipelineConfiguration::FromString("vpr-wrapped");
   CHECK(std::string("vpr-wrapped").size() == fromString.GetSizeBytes());
@@ -354,7 +354,7 @@ TEST_CASE(
   std::shared_ptr<wpi::nt::NetworkTable> table =
       wpi::nt::NetworkTableInstance::GetDefault().GetTable(name);
   Limelight camera{name};
-  camera.WithTelemetry(wpi::limelight::TelemetryMode::OFF);
+  camera.WithTelemetryEnabled(false);
 
   constexpr double kInf = std::numeric_limits<double>::infinity();
 

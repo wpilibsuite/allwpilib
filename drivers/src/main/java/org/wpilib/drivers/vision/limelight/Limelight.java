@@ -11,15 +11,13 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Objects;
-import org.wpilib.datalog.BooleanLogEntry;
-import org.wpilib.datalog.DataLog;
-import org.wpilib.datalog.StringLogEntry;
 import org.wpilib.driverstation.DriverStationErrors;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Quaternion;
 import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Transform3d;
 import org.wpilib.math.geometry.Translation3d;
-import org.wpilib.networktables.BooleanPublisher;
 import org.wpilib.networktables.DoubleArrayEntry;
 import org.wpilib.networktables.DoubleArrayPublisher;
 import org.wpilib.networktables.DoubleEntry;
@@ -32,15 +30,17 @@ import org.wpilib.networktables.PubSubOption;
 import org.wpilib.networktables.RawSubscriber;
 import org.wpilib.networktables.StringPublisher;
 import org.wpilib.networktables.TimestampedRaw;
-import org.wpilib.system.DataLogManager;
 import org.wpilib.system.Filesystem;
+import org.wpilib.telemetry.Telemetry;
+import org.wpilib.telemetry.TelemetryLoggable;
+import org.wpilib.telemetry.TelemetryTable;
 import org.wpilib.util.UsageReporting;
 
 /**
  * Interface to one Limelight camera or Systemcore vision instance over NetworkTables. All 3D data
  * uses right-handed NWU (x forward, y left, z up). Use from a single thread (the robot loop).
  */
-public class Limelight implements AutoCloseable {
+public class Limelight implements AutoCloseable, TelemetryLoggable {
   static final int[] REJECTION_FLAGS = {
     PoseEstimateConfig.REJECT_TAG_COUNT,
     PoseEstimateConfig.REJECT_AMBIGUITY,
@@ -97,11 +97,7 @@ public class Limelight implements AutoCloseable {
   /** Systemcore USB port 3 vision instance name. */
   public static final String SYSTEMCORE_USB3 = "limelightsc3";
 
-  /** Root telemetry table ({@code limelight_telemetry/<name>/}). */
-  public static final String TELEMETRY_TABLE = "limelight_telemetry";
-
   private final String name;
-  private final NetworkTable telemetryTable;
   private final RawSubscriber resultsSubscriber;
   private final IntegerSubscriber protocolVersionSubscriber;
 
@@ -135,22 +131,32 @@ public class Limelight implements AutoCloseable {
 
   private PoseEstimateConfig megaTag1Config = PoseEstimateConfig.defaultMT1();
   private PoseEstimateConfig megaTag2Config = PoseEstimateConfig.defaultMT2();
-  private TelemetryMode telemetryMode = TelemetryMode.LOG_AND_BROADCAST;
-  private DataLog telemetryLog;
-  private final PoseTelemetry[] poseTelemetry = new PoseTelemetry[PoseEstimateType.values().length];
+  private boolean telemetryEnabled = true;
+  private String telemetryPath;
+  private final PoseTelemetrySlot[] poseSlots =
+      new PoseTelemetrySlot[PoseEstimateType.values().length];
+  private final long[] rejectionTotals = new long[REJECTION_FLAGS.length];
+  private long processedTotal;
+  private long acceptedTotal;
+  private long rejectedTotal;
 
   // Kept lazy so map_set is only published when setSharedMap() is called.
   private static StringPublisher sharedMapPublisher;
   private static DoubleArrayPublisher sharedOrientationPublisher;
 
-  private PoseCountsTelemetry poseCountsTelemetry;
-  private StringPublisher fieldTypeTelemetry;
-  private BooleanPublisher connectedTelemetry;
-  private BooleanPublisher customCalibrationTelemetry;
-  private StringPublisher statusTelemetry;
-  private BooleanLogEntry connectedLogTelemetry;
-  private BooleanLogEntry customCalibrationLogTelemetry;
-  private StringLogEntry statusLogTelemetry;
+  private static final class PoseTelemetrySlot {
+    Pose2d[] accepted = new Pose2d[0];
+    Pose2d[] rejected = new Pose2d[0];
+    Pose3d[] cameraPoses = new Pose3d[0];
+    String rejectionReasons = "";
+
+    void clear() {
+      accepted = new Pose2d[0];
+      rejected = new Pose2d[0];
+      cameraPoses = new Pose3d[0];
+      rejectionReasons = "";
+    }
+  }
 
   /** Creates an interface to the default "limelight" camera. */
   public Limelight() {
@@ -167,12 +173,12 @@ public class Limelight implements AutoCloseable {
       name = "limelight";
     }
     this.name = name;
+    this.telemetryPath = "limelight/" + name;
     UsageReporting.reportUsage("Limelight", name);
     LimelightResults.Builder empty = new LimelightResults.Builder();
     empty.fromLiveSubscriber = true;
     this.latestResults = empty.build();
     NetworkTable table = NetworkTableInstance.getDefault().getTable(name);
-    this.telemetryTable = NetworkTableInstance.getDefault().getTable(TELEMETRY_TABLE + "/" + name);
     this.resultsSubscriber =
         table
             .getRawTopic("results_msgpack")
@@ -291,66 +297,77 @@ public class Limelight implements AutoCloseable {
   }
 
   /**
-   * Sets the automatic telemetry mode under {@link #TELEMETRY_TABLE} (null disables telemetry).
+   * Enables or disables automatic telemetry logging (enabled by default).
    *
-   * @param mode Telemetry mode.
+   * @param enabled True to log automatically.
    * @return This instance for chaining.
    */
-  public Limelight withTelemetry(TelemetryMode mode) {
-    TelemetryMode next = mode != null ? mode : TelemetryMode.OFF;
-    if (next != telemetryMode || next == TelemetryMode.LOG_ONLY && telemetryLog != null) {
-      unpublishTelemetry();
-    }
-    this.telemetryMode = next;
-    this.telemetryLog = null;
+  public Limelight withTelemetryEnabled(boolean enabled) {
+    this.telemetryEnabled = enabled;
     return this;
   }
 
   /**
-   * Switches telemetry to {@link TelemetryMode#LOG_ONLY} writing directly to the given {@link
-   * DataLog} (null disables telemetry). Never starts {@code DataLogManager}.
+   * Sets the telemetry path used for automatic logging (default {@code limelight/<name>}).
    *
-   * @param log Target DataLog, or null to disable telemetry.
+   * @param path Telemetry path.
    * @return This instance for chaining.
+   * @throws NullPointerException if {@code path} is null.
+   * @throws IllegalArgumentException if {@code path} is empty.
    */
-  public Limelight withTelemetry(DataLog log) {
-    unpublishTelemetry();
-    if (log == null) {
-      this.telemetryMode = TelemetryMode.OFF;
-      this.telemetryLog = null;
-    } else {
-      this.telemetryMode = TelemetryMode.LOG_ONLY;
-      this.telemetryLog = log;
+  public Limelight withTelemetryPath(String path) {
+    Objects.requireNonNull(path, "path");
+    if (path.isEmpty()) {
+      throw new IllegalArgumentException("Telemetry path must not be empty");
     }
+    this.telemetryPath = path;
     return this;
   }
 
-  private void unpublishTelemetry() {
-    for (int i = 0; i < poseTelemetry.length; i++) {
-      if (poseTelemetry[i] != null) {
-        poseTelemetry[i].unpublish();
-        poseTelemetry[i] = null;
+  @Override
+  public void logTo(TelemetryTable table) {
+    Status status = computeStatus();
+    boolean connected = status == Status.OK || status == Status.DECODE_ERROR;
+    table.log("connected", connected);
+    table.log("customCalibration", latestResults.intrinsics.customCalibration);
+    table.log("status", status.toString());
+
+    boolean anyPose = false;
+    PoseEstimateType[] types = PoseEstimateType.values();
+    for (int i = 0; i < poseSlots.length; i++) {
+      PoseTelemetrySlot slot = poseSlots[i];
+      if (slot == null) {
+        continue;
+      }
+      anyPose = true;
+      TelemetryTable typeTable = table.getTable(types[i].name());
+      typeTable.log("accepted", slot.accepted, Pose2d.struct);
+      typeTable.log("rejected", slot.rejected, Pose2d.struct);
+      typeTable.log("cameraPose_fieldspace", slot.cameraPoses, Pose3d.struct);
+      typeTable.log("rejectionReasons", slot.rejectionReasons);
+    }
+    if (anyPose) {
+      TelemetryTable fieldTable = table.getTable("Field");
+      fieldTable.setType("Field2d");
+      for (int i = 0; i < poseSlots.length; i++) {
+        PoseTelemetrySlot slot = poseSlots[i];
+        if (slot == null) {
+          continue;
+        }
+        String typeName = types[i].name();
+        fieldTable.log(name + "-" + typeName, slot.accepted, Pose2d.struct);
+        fieldTable.log(name + "-" + typeName + "-rejected", slot.rejected, Pose2d.struct);
       }
     }
-    if (poseCountsTelemetry != null) {
-      poseCountsTelemetry.unpublish();
-      poseCountsTelemetry = null;
+    if (processedTotal > 0) {
+      TelemetryTable countsTable = table.getTable("counts");
+      countsTable.log("processed", processedTotal);
+      countsTable.log("accepted", acceptedTotal);
+      countsTable.log("rejected", rejectedTotal);
+      for (int i = 0; i < REJECTION_FLAGS.length; i++) {
+        countsTable.log(REJECTION_NAMES[i], rejectionTotals[i]);
+      }
     }
-    if (fieldTypeTelemetry != null) {
-      fieldTypeTelemetry.close();
-      fieldTypeTelemetry = null;
-    }
-    if (connectedTelemetry != null) {
-      connectedTelemetry.close();
-      customCalibrationTelemetry.close();
-      statusTelemetry.close();
-      connectedTelemetry = null;
-      customCalibrationTelemetry = null;
-      statusTelemetry = null;
-    }
-    connectedLogTelemetry = null;
-    customCalibrationLogTelemetry = null;
-    statusLogTelemetry = null;
   }
 
   /**
@@ -509,9 +526,7 @@ public class Limelight implements AutoCloseable {
     snapshotEntry.close();
     resetCounterEntry.close();
     captureRewindEntry.close();
-    unpublishTelemetry();
-    telemetryMode = TelemetryMode.OFF;
-    telemetryLog = null;
+    telemetryEnabled = false;
   }
 
   /**
@@ -926,17 +941,13 @@ public class Limelight implements AutoCloseable {
     return Double.isFinite(value) && value > 0;
   }
 
-  private DataLog resolveDataLog() {
-    if (telemetryLog != null) {
-      return telemetryLog;
+  private void autoLogTelemetry() {
+    if (telemetryEnabled) {
+      Telemetry.log(telemetryPath, this);
     }
-    return DataLogManager.getLogDir().isEmpty() ? null : DataLogManager.getLog();
   }
 
   private void publishPoseTelemetry(PoseEstimate estimate, LimelightResults results) {
-    if (telemetryMode == TelemetryMode.OFF) {
-      return;
-    }
     if (results.fromLiveSubscriber
         && (results.receiveTimestampSeconds == 0
             || results.getAgeSeconds() > staleFrameSeconds
@@ -945,88 +956,74 @@ public class Limelight implements AutoCloseable {
       return;
     }
     int i = estimate.type.ordinal();
-    if (poseTelemetry[i] == null) {
-      if (telemetryMode == TelemetryMode.LOG_AND_BROADCAST) {
-        NetworkTable fieldTable = sharedFieldTable();
-        if (fieldTypeTelemetry == null) {
-          fieldTypeTelemetry = fieldTable.getStringTopic(".type").publish();
-          fieldTypeTelemetry.set("Field2d");
-        }
-        poseTelemetry[i] = new PoseTelemetry(telemetryTable, fieldTable, name, estimate.type);
-      } else {
-        DataLog log = resolveDataLog();
-        if (log == null) {
-          return;
-        }
-        poseTelemetry[i] = new PoseTelemetry(log, name, estimate.type);
-      }
+    PoseTelemetrySlot slot = poseSlots[i];
+    if (slot == null) {
+      slot = new PoseTelemetrySlot();
+      poseSlots[i] = slot;
     }
-    poseTelemetry[i].publish(estimate, results.cameraPoseRobotSpace);
+    boolean drawRejected =
+        estimate.fieldedTagCount > 0
+            && estimate.rejectionFlags != 0
+            && (estimate.rejectionFlags & PoseEstimateConfig.REJECT_MISSING_POSE) == 0
+            && Double.isFinite(estimate.pose.getX())
+            && Double.isFinite(estimate.pose.getY())
+            && Double.isFinite(estimate.pose.getRotation().getRadians());
+    slot.accepted = estimate.isValid() ? new Pose2d[] {estimate.pose} : new Pose2d[0];
+    slot.rejected = drawRejected ? new Pose2d[] {estimate.pose} : new Pose2d[0];
+    if (estimate.isValid() && isFinitePose3d(results.cameraPoseRobotSpace)) {
+      slot.cameraPoses =
+          new Pose3d[] {
+            new Pose3d(estimate.pose)
+                .transformBy(
+                    new Transform3d(
+                        results.cameraPoseRobotSpace.getTranslation(),
+                        results.cameraPoseRobotSpace.getRotation()))
+          };
+    } else {
+      slot.cameraPoses = new Pose3d[0];
+    }
+    slot.rejectionReasons = PoseEstimateConfig.describeRejection(estimate.rejectionFlags);
+    autoLogTelemetry();
   }
 
   private void countPoseEstimate(PoseEstimate estimate) {
-    if (telemetryMode == TelemetryMode.OFF) {
-      return;
-    }
-    if (poseCountsTelemetry == null) {
-      if (telemetryMode == TelemetryMode.LOG_AND_BROADCAST) {
-        poseCountsTelemetry = new PoseCountsTelemetry(telemetryTable);
-      } else {
-        DataLog log = resolveDataLog();
-        if (log == null) {
-          return;
+    processedTotal++;
+    if (estimate.isValid()) {
+      acceptedTotal++;
+    } else {
+      rejectedTotal++;
+      for (int i = 0; i < REJECTION_FLAGS.length; i++) {
+        if ((estimate.rejectionFlags & REJECTION_FLAGS[i]) != 0) {
+          rejectionTotals[i]++;
         }
-        poseCountsTelemetry = new PoseCountsTelemetry(log, name);
       }
     }
-    poseCountsTelemetry.count(estimate);
+    autoLogTelemetry();
   }
 
   private void publishHealthTelemetry() {
-    if (telemetryMode == TelemetryMode.OFF) {
-      return;
-    }
-    Status status = computeStatus();
-    boolean connected = status == Status.OK || status == Status.DECODE_ERROR;
-    if (telemetryMode == TelemetryMode.LOG_AND_BROADCAST) {
-      if (connectedTelemetry == null) {
-        connectedTelemetry = telemetryTable.getBooleanTopic("connected").publish();
-        customCalibrationTelemetry = telemetryTable.getBooleanTopic("customCalibration").publish();
-        statusTelemetry = telemetryTable.getStringTopic("status").publish();
-      }
-      connectedTelemetry.set(connected);
-      customCalibrationTelemetry.set(latestResults.intrinsics.customCalibration);
-      statusTelemetry.set(status.toString());
-    } else {
-      if (connectedLogTelemetry == null) {
-        DataLog log = resolveDataLog();
-        if (log == null) {
-          return;
-        }
-        String prefix = "/" + TELEMETRY_TABLE + "/" + name + "/";
-        connectedLogTelemetry = new BooleanLogEntry(log, prefix + "connected");
-        customCalibrationLogTelemetry = new BooleanLogEntry(log, prefix + "customCalibration");
-        statusLogTelemetry = new StringLogEntry(log, prefix + "status");
-      }
-      connectedLogTelemetry.update(connected);
-      customCalibrationLogTelemetry.update(latestResults.intrinsics.customCalibration);
-      statusLogTelemetry.update(status.toString());
-    }
-    if (status != Status.OK) {
-      for (PoseTelemetry telemetry : poseTelemetry) {
-        if (telemetry != null) {
-          telemetry.clear();
+    if (computeStatus() != Status.OK) {
+      for (PoseTelemetrySlot slot : poseSlots) {
+        if (slot != null) {
+          slot.clear();
         }
       }
     }
+    autoLogTelemetry();
   }
 
-  private static NetworkTable sharedFieldTable() {
-    return NetworkTableInstance.getDefault().getTable(TELEMETRY_TABLE + "/Field");
-  }
-
-  static double[] fieldPose(Pose2d pose) {
-    return new double[] {pose.getX(), pose.getY(), pose.getRotation().getDegrees()};
+  private static boolean isFinitePose3d(Pose3d pose) {
+    if (pose == null) {
+      return false;
+    }
+    Quaternion q = pose.getRotation().getQuaternion();
+    return Double.isFinite(pose.getX())
+        && Double.isFinite(pose.getY())
+        && Double.isFinite(pose.getZ())
+        && Double.isFinite(q.getW())
+        && Double.isFinite(q.getX())
+        && Double.isFinite(q.getY())
+        && Double.isFinite(q.getZ());
   }
 
   // ---- Control ----
