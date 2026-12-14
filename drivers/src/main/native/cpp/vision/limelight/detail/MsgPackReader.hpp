@@ -17,7 +17,11 @@
 #include <string_view>
 #include <vector>
 
-#include "wpi/drivers/vision/limelight/Geometry.hpp"
+#include "wpi/math/geometry/Pose3d.hpp"
+#include "wpi/math/geometry/Rotation3d.hpp"
+#include "wpi/math/geometry/Translation3d.hpp"
+#include "wpi/units/angle.hpp"
+#include "wpi/units/length.hpp"
 
 namespace wpi::limelight::detail {
 
@@ -205,22 +209,39 @@ class MsgPackReader {
     return b <= 0x7F || b >= 0xE0 || (b >= 0xCA && b <= 0xD3);
   }
 
-  // Reads a 6-element pose array; shorter or non-numeric elements read as six
-  // zeros.
-  std::array<double, kPoseArrayLength> ReadPoseArray() {
-    std::array<double, kPoseArrayLength> out{};
+  // Reads a 6-element [x, y, z, roll, pitch, yaw] array (meters, degrees) as a
+  // Pose3d. Shorter or non-numeric arrays read as Pose3d{}.
+  wpi::math::Pose3d ReadPose3d() {
+    std::array<double, 6> raw = ReadStdDevArray();
+    if (raw[0] == 0 && raw[1] == 0 && raw[2] == 0 && raw[3] == 0 &&
+        raw[4] == 0 && raw[5] == 0) {
+      return wpi::math::Pose3d{};
+    }
+    return wpi::math::Pose3d{
+        wpi::math::Translation3d{wpi::units::meter_t{raw[0]},
+                                 wpi::units::meter_t{raw[1]},
+                                 wpi::units::meter_t{raw[2]}},
+        wpi::math::Rotation3d{wpi::units::degree_t{raw[3]},
+                              wpi::units::degree_t{raw[4]},
+                              wpi::units::degree_t{raw[5]}}};
+  }
+
+  // Reads a 6-element numeric array; shorter or non-numeric elements read as
+  // six zeros.
+  std::array<double, 6> ReadStdDevArray() {
+    std::array<double, 6> out{};
     int n = ReadArrayHeader();
-    bool malformed = static_cast<size_t>(n) < kPoseArrayLength;
+    bool malformed = n < 6;
     for (int i = 0; i < n; i++) {
       RequireBytes(1);
       if (IsNumericTag(m_buf[m_pos])) {
         double value = ReadDouble();
-        if (static_cast<size_t>(i) < kPoseArrayLength) {
+        if (i < 6) {
           out[static_cast<size_t>(i)] = value;
         }
       } else {
         SkipValue();
-        if (static_cast<size_t>(i) < kPoseArrayLength) {
+        if (i < 6) {
           malformed = true;
         }
       }

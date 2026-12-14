@@ -10,7 +10,6 @@
 #include <vector>
 
 #include "wpi/drivers/vision/limelight/FiducialTarget.hpp"
-#include "wpi/drivers/vision/limelight/Geometry.hpp"
 #include "wpi/drivers/vision/limelight/PoseEstimateConfig.hpp"
 #include "wpi/drivers/vision/limelight/PoseEstimateType.hpp"
 #include "wpi/math/geometry/Pose2d.hpp"
@@ -52,7 +51,7 @@ class WPILIB_DLLEXPORT PoseEstimate {
       PoseEstimateConfig::UNTRUSTED_THETA.value()};
   /** Camera-reported standard deviations [x, y, z, roll, pitch, yaw]
    *  (telemetry only). */
-  std::array<double, kPoseArrayLength> reportedStdDevs{};
+  std::array<double, 6> reportedStdDevs{};
   /** Visible fiducials in this frame. */
   std::vector<FiducialTarget> rawFiducials;
   /** Estimate algorithm and field origin. */

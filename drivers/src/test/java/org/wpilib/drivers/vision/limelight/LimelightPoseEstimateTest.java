@@ -12,6 +12,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.math.geometry.Translation3d;
 
 class LimelightPoseEstimateTest {
   private static final double EPSILON = 1e-9;
@@ -299,11 +302,11 @@ class LimelightPoseEstimateTest {
   void poseTypeSelectsTheMatchingArrayAndReportedStandardDeviations() {
     LimelightResults.Builder b =
         resultsBuilder(new double[] {1, 0, 0, 0, 0, 0}, fiducial(1, true, 0.1));
-    b.robotPoseMT1 = new double[] {5, 0, 0, 0, 0, 0};
-    b.robotPoseMT1WpiRed = new double[] {2, 0, 0, 0, 0, 0};
-    b.robotPoseMT2 = new double[] {6, 0, 0, 0, 0, 0};
-    b.robotPoseMT2WpiBlue = new double[] {3, 0, 0, 0, 0, 0};
-    b.robotPoseMT2WpiRed = new double[] {4, 0, 0, 0, 0, 0};
+    b.robotPoseMT1 = pose3d(5, 0, 0, 0, 0, 0);
+    b.robotPoseMT1WpiRed = pose3d(2, 0, 0, 0, 0, 0);
+    b.robotPoseMT2 = pose3d(6, 0, 0, 0, 0, 0);
+    b.robotPoseMT2WpiBlue = pose3d(3, 0, 0, 0, 0, 0);
+    b.robotPoseMT2WpiRed = pose3d(4, 0, 0, 0, 0, 0);
     b.stdDevsMT1 = new double[] {1, 1, 1, 1, 1, 1};
     b.stdDevsMT2 = new double[] {2, 2, 2, 2, 2, 2};
     LimelightResults results = b.build();
@@ -399,10 +402,10 @@ class LimelightPoseEstimateTest {
         new PoseEstimateConfig().withFieldBounds(16.0, 8.0).withFieldBoundsMargin(0);
     LimelightResults.Builder insideB =
         resultsBuilder(new double[] {0, 0, 0, 0, 0, 0}, fiducial(1, true, 0.1));
-    insideB.robotPoseMT2 = new double[] {-7.5, -3.5, 0, 0, 0, 0};
+    insideB.robotPoseMT2 = pose3d(-7.5, -3.5, 0, 0, 0, 0);
     LimelightResults.Builder outsideB =
         resultsBuilder(new double[] {0, 0, 0, 0, 0, 0}, fiducial(1, true, 0.1));
-    outsideB.robotPoseMT2 = new double[] {8.5, 0, 0, 0, 0, 0};
+    outsideB.robotPoseMT2 = pose3d(8.5, 0, 0, 0, 0, 0);
 
     try (Limelight limelight = camera().withPoseEstimateConfigMT2(config)) {
       assertAll(
@@ -428,16 +431,26 @@ class LimelightPoseEstimateTest {
     return resultsBuilder(pose, fiducials).build();
   }
 
+  private static Pose3d pose3d(double... p) {
+    if (p == null || p.length < 6) {
+      return Pose3d.ZERO;
+    }
+    return new Pose3d(
+        new Translation3d(p[0], p[1], p[2]),
+        new Rotation3d(Math.toRadians(p[3]), Math.toRadians(p[4]), Math.toRadians(p[5])));
+  }
+
   private static LimelightResults.Builder resultsBuilder(
       double[] pose, FiducialTarget... fiducials) {
     LimelightResults.Builder results = new LimelightResults.Builder();
     results.receiveTimestampSeconds = 100;
     results.captureLatencyMillis = 5;
     results.targetingLatencyMillis = 15;
-    results.robotPoseMT1WpiBlue = pose;
-    results.robotPoseMT1WpiRed = pose;
-    results.robotPoseMT2WpiBlue = pose;
-    results.robotPoseMT2WpiRed = pose;
+    Pose3d pose3d = pose3d(pose);
+    results.robotPoseMT1WpiBlue = pose3d;
+    results.robotPoseMT1WpiRed = pose3d;
+    results.robotPoseMT2WpiBlue = pose3d;
+    results.robotPoseMT2WpiRed = pose3d;
     results.reportedTagCount = fiducials.length;
     results.avgTagDistanceMeters = 4;
     results.avgTagAreaPercent = 2;

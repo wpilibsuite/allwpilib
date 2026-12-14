@@ -16,6 +16,10 @@ import static org.wpilib.drivers.vision.limelight.MsgPackFixture.map;
 
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Quaternion;
+import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.math.geometry.Translation3d;
 
 class LimelightDecodeTest {
   private static final double EPSILON = 1e-9;
@@ -145,7 +149,10 @@ class LimelightDecodeTest {
         () -> assertEquals(7, results.getPrimaryTagId()),
         () -> assertEquals(-1, new LimelightResults().getPrimaryTagId()),
         () ->
-            assertArrayEquals(new double[] {1.1, 2.1, 0.4, 0, 0, 31}, results.robotPoseMT2WpiBlue),
+            assertEquals(
+                new Pose3d(
+                    new Translation3d(1.1, 2.1, 0.4), new Rotation3d(0, 0, Math.toRadians(31))),
+                results.robotPoseMT2WpiBlue),
         () -> assertArrayEquals(new double[] {7, 8, 9}, results.pythonOutput));
 
     assertAll(
@@ -174,7 +181,7 @@ class LimelightDecodeTest {
         () -> assertEquals("123.4 psi", results.ocrTargets[0].text));
 
     assertAll(
-        () -> assertArrayEquals(new double[] {0.5, 0.5, 0.5, 0.5}, results.imu.quaternion),
+        () -> assertEquals(new Quaternion(0.5, 0.5, 0.5, 0.5), results.imu.quaternion),
         () -> assertEquals(40, results.imu.robotYawDegrees, EPSILON),
         () -> assertEquals(9, results.imu.yawOffsetDegrees, EPSILON),
         () -> assertEquals(1, results.imu.rollDegrees, EPSILON),
@@ -273,7 +280,7 @@ class LimelightDecodeTest {
     assertAll(
         () -> assertTrue(results.error.isEmpty(), results.error),
         () -> assertEquals(0.0, results.txDegrees, EPSILON),
-        () -> assertArrayEquals(new double[6], results.robotPoseMT1),
+        () -> assertEquals(Pose3d.ZERO, results.robotPoseMT1),
         () -> assertEquals("", results.pipelineType),
         () -> assertEquals(2.5, results.tyDegrees, EPSILON));
   }
@@ -294,10 +301,15 @@ class LimelightDecodeTest {
 
     assertAll(
         () -> assertTrue(results.error.isEmpty(), results.error),
-        () -> assertArrayEquals(new double[6], results.robotPoseMT1WpiBlue),
-        () -> assertArrayEquals(new double[] {1, 2, 3, 4, 5, 6, 7}, results.robotPoseMT2WpiBlue),
+        () -> assertEquals(Pose3d.ZERO, results.robotPoseMT1WpiBlue),
+        () ->
+            assertEquals(
+                new Pose3d(
+                    new Translation3d(1, 2, 3),
+                    new Rotation3d(Math.toRadians(4), Math.toRadians(5), Math.toRadians(6))),
+                results.robotPoseMT2WpiBlue),
         () -> assertArrayEquals(new double[6], results.stdDevsMT1),
-        () -> assertArrayEquals(new double[6], results.robotPoseMT2WpiRed));
+        () -> assertEquals(Pose3d.ZERO, results.robotPoseMT2WpiRed));
   }
 
   @Test
@@ -318,9 +330,9 @@ class LimelightDecodeTest {
 
     assertAll(
         () -> assertTrue(results.error.isEmpty(), results.error),
-        () -> assertArrayEquals(new double[6], results.robotPoseMT1WpiBlue),
-        () -> assertArrayEquals(new double[6], results.robotPoseMT2WpiBlue),
-        () -> assertArrayEquals(new double[6], results.robotPoseMT2WpiRed),
+        () -> assertEquals(Pose3d.ZERO, results.robotPoseMT1WpiBlue),
+        () -> assertEquals(Pose3d.ZERO, results.robotPoseMT2WpiBlue),
+        () -> assertEquals(Pose3d.ZERO, results.robotPoseMT2WpiRed),
         () -> assertEquals(3.5, results.txDegrees, EPSILON));
   }
 
@@ -366,7 +378,7 @@ class LimelightDecodeTest {
         () -> assertFalse(failed.error.isEmpty()),
         () -> assertFalse(failed.valid),
         () -> assertEquals(Double.POSITIVE_INFINITY, new LimelightResults().getAgeSeconds()),
-        () -> assertArrayEquals(new double[] {1, 0, 0, 0}, shortQuat.imu.quaternion));
+        () -> assertEquals(new Quaternion(1, 0, 0, 0), shortQuat.imu.quaternion));
   }
 
   private static Map<String, Object> retroTarget() {

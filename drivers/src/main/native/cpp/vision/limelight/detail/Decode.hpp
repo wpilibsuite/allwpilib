@@ -125,15 +125,15 @@ struct Decoder {
           continue;
         }
         if (key == "t6c_ts") {
-          t.cameraPoseTargetSpace = r.ReadPoseArray();
+          t.cameraPoseTargetSpace = r.ReadPose3d();
         } else if (key == "t6t_cs") {
-          t.targetPoseCameraSpace = r.ReadPoseArray();
+          t.targetPoseCameraSpace = r.ReadPose3d();
         } else if (key == "t6t_rs") {
-          t.targetPoseRobotSpace = r.ReadPoseArray();
+          t.targetPoseRobotSpace = r.ReadPose3d();
         } else if (key == "t6r_ts") {
-          t.robotPoseTargetSpace = r.ReadPoseArray();
+          t.robotPoseTargetSpace = r.ReadPose3d();
         } else if (key == "t6r_fs") {
-          t.robotPoseFieldSpace = r.ReadPoseArray();
+          t.robotPoseFieldSpace = r.ReadPose3d();
         } else {
           r.SkipValue();
         }
@@ -175,17 +175,17 @@ struct Decoder {
         } else if (key == "tiltsig") {
           t.tiltSigma = wpi::units::degree_t{r.ReadDouble()};
         } else if (key == "t6c_ts") {
-          t.cameraPoseTargetSpace = r.ReadPoseArray();
+          t.cameraPoseTargetSpace = r.ReadPose3d();
         } else if (key == "t6t_cs") {
-          t.targetPoseCameraSpace = r.ReadPoseArray();
+          t.targetPoseCameraSpace = r.ReadPose3d();
         } else if (key == "t6t_rs") {
-          t.targetPoseRobotSpace = r.ReadPoseArray();
+          t.targetPoseRobotSpace = r.ReadPose3d();
         } else if (key == "t6r_ts") {
-          t.robotPoseTargetSpace = r.ReadPoseArray();
+          t.robotPoseTargetSpace = r.ReadPose3d();
         } else if (key == "t6r_fs") {
-          t.robotPoseFieldSpace = r.ReadPoseArray();
+          t.robotPoseFieldSpace = r.ReadPose3d();
         } else if (key == "t6r_fs_orb") {
-          t.robotPoseFieldSpaceMT2 = r.ReadPoseArray();
+          t.robotPoseFieldSpaceMT2 = r.ReadPose3d();
         } else {
           r.SkipValue();
         }
@@ -366,7 +366,7 @@ struct Decoder {
       if (key == "quat") {
         std::vector<double> q = r.ReadDoubleArray();
         if (q.size() >= 4) {
-          imu.quaternion = {q[0], q[1], q[2], q[3]};
+          imu.quaternion = wpi::math::Quaternion{q[0], q[1], q[2], q[3]};
         }
       } else if (key == "yaw_offset") {
         imu.yawOffset = wpi::units::degree_t{r.ReadDouble()};
@@ -522,21 +522,21 @@ struct Decoder {
       } else if (key == "focus_metric") {
         out.focusMetric = r.ReadDouble();
       } else if (key == "stdev_mt1") {
-        out.stdDevsMT1 = r.ReadPoseArray();
+        out.stdDevsMT1 = r.ReadStdDevArray();
       } else if (key == "stdev_mt2") {
-        out.stdDevsMT2 = r.ReadPoseArray();
+        out.stdDevsMT2 = r.ReadStdDevArray();
       } else if (key == "botpose") {
-        out.robotPoseMT1 = r.ReadPoseArray();
+        out.robotPoseMT1 = r.ReadPose3d();
       } else if (key == "botpose_wpired") {
-        out.robotPoseMT1WpiRed = r.ReadPoseArray();
+        out.robotPoseMT1WpiRed = r.ReadPose3d();
       } else if (key == "botpose_wpiblue") {
-        out.robotPoseMT1WpiBlue = r.ReadPoseArray();
+        out.robotPoseMT1WpiBlue = r.ReadPose3d();
       } else if (key == "botpose_orb") {
-        out.robotPoseMT2 = r.ReadPoseArray();
+        out.robotPoseMT2 = r.ReadPose3d();
       } else if (key == "botpose_orb_wpired") {
-        out.robotPoseMT2WpiRed = r.ReadPoseArray();
+        out.robotPoseMT2WpiRed = r.ReadPose3d();
       } else if (key == "botpose_orb_wpiblue") {
-        out.robotPoseMT2WpiBlue = r.ReadPoseArray();
+        out.robotPoseMT2WpiBlue = r.ReadPose3d();
       } else if (key == "botpose_tagcount") {
         out.reportedTagCount = static_cast<int>(r.ReadLong());
       } else if (key == "botpose_span") {
@@ -546,7 +546,7 @@ struct Decoder {
       } else if (key == "botpose_avgarea") {
         out.avgTagAreaPercent = r.ReadDouble();
       } else if (key == "t6c_rs") {
-        out.cameraPoseRobotSpace = r.ReadPoseArray();
+        out.cameraPoseRobotSpace = r.ReadPose3d();
       } else if (key == "PythonOut") {
         out.pythonOutput = r.ReadDoubleArray();
       } else if (key == "tx") {

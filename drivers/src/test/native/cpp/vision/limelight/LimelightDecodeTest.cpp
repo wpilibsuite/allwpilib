@@ -14,6 +14,8 @@
 #include "MsgPackFixture.hpp"
 #include "wpi/drivers/vision/limelight/Limelight.hpp"
 
+using namespace wpi::units::literals;
+
 using msgpack_fixture::Binary;
 using msgpack_fixture::Doubles;
 using msgpack_fixture::Encode;
@@ -209,9 +211,9 @@ TEST_CASE("Decodes a complete results envelope") {
   CHECK(results.GetTargetCount() == 6);
   CHECK(results.GetPrimaryTagId() == 7);
   CHECK(wpi::limelight::LimelightResults{}.GetPrimaryTagId() == -1);
-  CHECK(
-      results.GetRobotPose(wpi::limelight::PoseEstimateType::MT2_WPIBLUE) ==
-      wpi::limelight::ToPose3d(std::array<double, 6>{1.1, 2.1, 0.4, 0, 0, 31}));
+  CHECK(results.GetRobotPose(wpi::limelight::PoseEstimateType::MT2_WPIBLUE) ==
+        wpi::math::Pose3d{wpi::math::Translation3d{1.1_m, 2.1_m, 0.4_m},
+                          wpi::math::Rotation3d{0_deg, 0_deg, 31_deg}});
   CHECK(results.pythonOutput == Doubles({7, 8, 9}));
 
   REQUIRE(results.fiducialTargets.size() == 2u);
@@ -248,7 +250,7 @@ TEST_CASE("Decodes a complete results envelope") {
   REQUIRE(results.ocrTargets.size() == 1u);
   CHECK(results.ocrTargets[0].text == "123.4 psi");
 
-  CHECK(results.imu.quaternion == std::array<double, 4>{0.5, 0.5, 0.5, 0.5});
+  CHECK(results.imu.quaternion == wpi::math::Quaternion{0.5, 0.5, 0.5, 0.5});
   CHECK(results.imu.robotYaw.value() == Catch::Approx(40).margin(kEpsilon));
   CHECK(results.imu.yawOffset.value() == Catch::Approx(9).margin(kEpsilon));
   CHECK(results.imu.roll.value() == Catch::Approx(1).margin(kEpsilon));
@@ -332,7 +334,7 @@ TEST_CASE("Known key with unexpected type is skipped not fatal") {
 
   CHECK(results.error.empty());
   CHECK(results.tx.value() == Catch::Approx(0.0).margin(kEpsilon));
-  CHECK(results.GetRobotPoseMT1() == wpi::math::Pose3d{});
+  CHECK(results.robotPoseMT1 == wpi::math::Pose3d{});
   CHECK(results.pipelineType == "");
   CHECK(results.ty.value() == Catch::Approx(2.5).margin(kEpsilon));
 }
@@ -350,7 +352,8 @@ TEST_CASE("Short pose arrays read as no pose and long ones truncate to six") {
   CHECK(results.GetRobotPose(wpi::limelight::PoseEstimateType::MT1_WPIBLUE) ==
         wpi::math::Pose3d{});
   CHECK(results.GetRobotPose(wpi::limelight::PoseEstimateType::MT2_WPIBLUE) ==
-        wpi::limelight::ToPose3d(std::array<double, 6>{1, 2, 3, 4, 5, 6}));
+        wpi::math::Pose3d{wpi::math::Translation3d{1_m, 2_m, 3_m},
+                          wpi::math::Rotation3d{4_deg, 5_deg, 6_deg}});
   CHECK(results.stdDevsMT1 == std::array<double, 6>{});
   CHECK(results.GetRobotPose(wpi::limelight::PoseEstimateType::MT2_WPIRED) ==
         wpi::math::Pose3d{});
@@ -420,5 +423,5 @@ TEST_CASE(
 
   LimelightResults shortQuat = Limelight::Decode(
       Encode(MakeMap({{"imu", MakeMap({{"quat", Doubles({0.5, 0.5})}})}})));
-  CHECK(shortQuat.imu.quaternion == std::array<double, 4>{1, 0, 0, 0});
+  CHECK(shortQuat.imu.quaternion == wpi::math::Quaternion{1, 0, 0, 0});
 }

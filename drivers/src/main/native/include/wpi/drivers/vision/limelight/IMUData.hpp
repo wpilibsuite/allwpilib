@@ -4,8 +4,7 @@
 
 #pragma once
 
-#include <array>
-
+#include "wpi/math/geometry/Quaternion.hpp"
 #include "wpi/units/angle.hpp"
 #include "wpi/units/angular_velocity.hpp"
 
@@ -15,8 +14,8 @@ namespace wpi::limelight {
  * The state of the camera's internal IMU.
  */
 struct IMUData {
-  /** Orientation quaternion [w, x, y, z] */
-  std::array<double, 4> quaternion{1, 0, 0, 0};
+  /** Orientation quaternion */
+  wpi::math::Quaternion quaternion;
   /** Final fused robot yaw in degrees. MegaTag2 uses this value. Includes
    *  yawOffset */
   wpi::units::degree_t robotYaw{0.0};

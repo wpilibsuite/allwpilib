@@ -5,6 +5,9 @@
 package org.wpilib.drivers.vision.limelight;
 
 import java.nio.charset.StandardCharsets;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.math.geometry.Translation3d;
 
 /** MessagePack reader for Limelight results envelopes. */
 final class MsgPackReader {
@@ -249,25 +252,39 @@ final class MsgPackReader {
     return b <= 0x7F || b >= 0xE0 || b >= 0xCA && b <= 0xD3;
   }
 
-  /** Reads a 6-element pose array; shorter or non-numeric elements read as six zeros. */
-  double[] readPoseArray() {
+  /** Reads a 6-element [x, y, z, roll, pitch, yaw] array (meters, degrees) as a Pose3d. */
+  Pose3d readPose3d() {
+    double[] raw = readStdDevArray();
+    if (raw[0] == 0 && raw[1] == 0 && raw[2] == 0 && raw[3] == 0 && raw[4] == 0 && raw[5] == 0) {
+      return Pose3d.ZERO;
+    }
+    return new Pose3d(
+        new Translation3d(raw[0], raw[1], raw[2]),
+        new Rotation3d(Math.toRadians(raw[3]), Math.toRadians(raw[4]), Math.toRadians(raw[5])));
+  }
+
+  /** Reads a 6-element numeric array; shorter or non-numeric elements read as six zeros. */
+  double[] readStdDevArray() {
     int n = readArrayHeader();
     if (n == 0) {
-      return new double[Limelight.POSE_ARRAY_LENGTH];
+      return new double[6];
     }
-    double[] out = new double[n];
-    boolean malformed = n < Limelight.POSE_ARRAY_LENGTH;
+    double[] out = new double[6];
+    boolean malformed = n < 6;
     for (int i = 0; i < n; i++) {
       if (isNumericTag(buf[pos] & 0xFF)) {
-        out[i] = readDouble();
+        double v = readDouble();
+        if (i < 6) {
+          out[i] = v;
+        }
       } else {
         skipValue();
-        if (i < Limelight.POSE_ARRAY_LENGTH) {
+        if (i < 6) {
           malformed = true;
         }
       }
     }
-    return malformed ? new double[Limelight.POSE_ARRAY_LENGTH] : out;
+    return malformed ? new double[6] : out;
   }
 
   double[][] readPointArray() {

@@ -21,7 +21,6 @@
 #include "wpi/drivers/vision/limelight/DownscaleOverride.hpp"
 #include "wpi/drivers/vision/limelight/FiducialTarget.hpp"
 #include "wpi/drivers/vision/limelight/FieldMap.hpp"
-#include "wpi/drivers/vision/limelight/Geometry.hpp"
 #include "wpi/drivers/vision/limelight/HardwareData.hpp"
 #include "wpi/drivers/vision/limelight/IMUData.hpp"
 #include "wpi/drivers/vision/limelight/IMUMode.hpp"

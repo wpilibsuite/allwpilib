@@ -4,9 +4,9 @@ defaults:
 classes:
   wpi::limelight::RetroTarget:
     force_no_trampoline: true
-    methods:
-      GetCameraPoseTargetSpace:
-      GetTargetPoseCameraSpace:
-      GetTargetPoseRobotSpace:
-      GetRobotPoseTargetSpace:
-      GetRobotPoseFieldSpace:
+    attributes:
+      cameraPoseTargetSpace:
+      targetPoseCameraSpace:
+      targetPoseRobotSpace:
+      robotPoseTargetSpace:
+      robotPoseFieldSpace:

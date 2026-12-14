@@ -17,10 +17,17 @@ classes:
       focusMetric:
       stdDevsMT1:
       stdDevsMT2:
+      robotPoseMT1:
+      robotPoseMT1WpiRed:
+      robotPoseMT1WpiBlue:
+      robotPoseMT2:
+      robotPoseMT2WpiRed:
+      robotPoseMT2WpiBlue:
       reportedTagCount:
       tagSpan:
       avgTagDistance:
       avgTagAreaPercent:
+      cameraPoseRobotSpace:
       pythonOutput:
       tx:
       ty:
@@ -57,7 +64,4 @@ classes:
       GetAge:
       GetPrimaryTagId:
       GetTargetCount:
-      GetRobotPoseMT1:
-      GetRobotPoseMT2:
       GetRobotPose:
-      GetCameraPoseRobotSpace:

@@ -9,6 +9,7 @@ import org.wpilib.datalog.StringLogEntry;
 import org.wpilib.datalog.StructArrayLogEntry;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Quaternion;
 import org.wpilib.math.geometry.Transform3d;
 import org.wpilib.networktables.DoubleArrayPublisher;
 import org.wpilib.networktables.NetworkTable;
@@ -65,7 +66,7 @@ final class PoseTelemetry {
     rejectionReasonsLog = new StringLogEntry(log, prefix + "rejectionReasons");
   }
 
-  void publish(PoseEstimate estimate, double[] cameraPoseRobotSpace) {
+  void publish(PoseEstimate estimate, Pose3d cameraPoseRobotSpace) {
     boolean drawRejected =
         estimate.fieldedTagCount > 0
             && estimate.rejectionFlags != 0
@@ -76,13 +77,13 @@ final class PoseTelemetry {
     Pose2d[] acceptedPoses = estimate.isValid() ? new Pose2d[] {estimate.pose} : new Pose2d[0];
     Pose2d[] rejectedPoses = drawRejected ? new Pose2d[] {estimate.pose} : new Pose2d[0];
     Pose3d[] cameraPoses = new Pose3d[0];
-    if (estimate.isValid() && isFinitePoseArray(cameraPoseRobotSpace)) {
-      Pose3d cameraRobot = Limelight.toPose3d(cameraPoseRobotSpace);
+    if (estimate.isValid() && isFinitePose3d(cameraPoseRobotSpace)) {
       cameraPoses =
           new Pose3d[] {
             new Pose3d(estimate.pose)
                 .transformBy(
-                    new Transform3d(cameraRobot.getTranslation(), cameraRobot.getRotation()))
+                    new Transform3d(
+                        cameraPoseRobotSpace.getTranslation(), cameraPoseRobotSpace.getRotation()))
           };
     }
     String reasons = PoseEstimateConfig.describeRejection(estimate.rejectionFlags);
@@ -101,16 +102,18 @@ final class PoseTelemetry {
     }
   }
 
-  private static boolean isFinitePoseArray(double[] pose) {
-    if (pose == null || pose.length < Limelight.POSE_ARRAY_LENGTH) {
+  private static boolean isFinitePose3d(Pose3d pose) {
+    if (pose == null) {
       return false;
     }
-    for (int i = 0; i < Limelight.POSE_ARRAY_LENGTH; i++) {
-      if (!Double.isFinite(pose[i])) {
-        return false;
-      }
-    }
-    return true;
+    Quaternion q = pose.getRotation().getQuaternion();
+    return Double.isFinite(pose.getX())
+        && Double.isFinite(pose.getY())
+        && Double.isFinite(pose.getZ())
+        && Double.isFinite(q.getW())
+        && Double.isFinite(q.getX())
+        && Double.isFinite(q.getY())
+        && Double.isFinite(q.getZ());
   }
 
   void clear() {

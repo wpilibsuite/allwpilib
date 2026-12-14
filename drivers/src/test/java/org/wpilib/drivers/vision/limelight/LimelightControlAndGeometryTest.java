@@ -17,9 +17,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.wpilib.driverstation.RobotState;
-import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Translation3d;
 import org.wpilib.networktables.NetworkTable;
 import org.wpilib.networktables.NetworkTableInstance;
@@ -178,22 +178,33 @@ class LimelightControlAndGeometryTest {
   }
 
   @Test
-  void targetPoseAccessorsConvertArraysToPose3d() {
-    FiducialTarget tag = new FiducialTarget();
-    tag.cameraPoseTargetSpace = new double[] {1, 2, 3, 0, 0, 90};
-    tag.robotPoseFieldSpaceMT2 = new double[] {4, 5, 6, 0, 0, 0};
-    Pose3d cam = tag.getCameraPoseTargetSpace();
+  void targetPoseFieldsDecodeToPose3d() {
+    LimelightResults decoded =
+        Limelight.decode(
+            MsgPackFixture.encode(
+                MsgPackFixture.map(
+                    "Fiducial",
+                    MsgPackFixture.list(
+                        MsgPackFixture.map(
+                            "t6c_ts",
+                            new double[] {1, 2, 3, 0, 0, 90},
+                            "t6r_fs_orb",
+                            new double[] {4, 5, 6, 0, 0, 0})),
+                    "Retro",
+                    MsgPackFixture.list(
+                        MsgPackFixture.map("t6r_fs", new double[] {7, 8, 9, 0, 0, 0})))));
+    FiducialTarget tag = decoded.fiducialTargets[0];
+    Pose3d cam = tag.cameraPoseTargetSpace;
     assertAll(
         () -> assertEquals(1, cam.getX(), EPSILON),
         () -> assertEquals(2, cam.getY(), EPSILON),
         () -> assertEquals(3, cam.getZ(), EPSILON),
         () -> assertEquals(Math.toRadians(90), cam.getRotation().getZ(), EPSILON),
-        () -> assertEquals(4, tag.getRobotPoseFieldSpaceMT2().getX(), EPSILON),
-        () -> assertEquals(new Pose3d(), tag.getTargetPoseRobotSpace()));
+        () -> assertEquals(4, tag.robotPoseFieldSpaceMT2.getX(), EPSILON),
+        () -> assertEquals(Pose3d.ZERO, tag.targetPoseRobotSpace));
 
-    RetroTarget retro = new RetroTarget();
-    retro.robotPoseFieldSpace = new double[] {7, 8, 9, 0, 0, 0};
-    assertEquals(7, retro.getRobotPoseFieldSpace().getX(), EPSILON);
+    RetroTarget retro = decoded.retroTargets[0];
+    assertEquals(7, retro.robotPoseFieldSpace.getX(), EPSILON);
   }
 
   @Test
@@ -400,42 +411,27 @@ class LimelightControlAndGeometryTest {
   }
 
   @Test
-  void geometryConversionsUseMetersAndDegrees() {
-    double[] raw = {1, 2, 3, 10, 20, 30};
-
-    Pose2d pose2d = Limelight.toPose2d(raw);
-    Pose3d pose3d = Limelight.toPose3d(raw);
-
+  void poseDecodingUsesMetersAndDegrees() {
+    LimelightResults decoded =
+        Limelight.decode(
+            MsgPackFixture.encode(
+                MsgPackFixture.map("botpose", new double[] {1, 2, 3, 10, 20, 30})));
+    Pose3d pose3d = decoded.robotPoseMT1;
     assertAll(
-        () -> assertEquals(1, pose2d.getX(), EPSILON),
-        () -> assertEquals(2, pose2d.getY(), EPSILON),
-        () -> assertEquals(30, pose2d.getRotation().getDegrees(), EPSILON),
         () -> assertEquals(1, pose3d.getX(), EPSILON),
         () -> assertEquals(2, pose3d.getY(), EPSILON),
         () -> assertEquals(3, pose3d.getZ(), EPSILON),
         () -> assertEquals(Math.toRadians(10), pose3d.getRotation().getX(), EPSILON),
         () -> assertEquals(Math.toRadians(20), pose3d.getRotation().getY(), EPSILON),
-        () -> assertEquals(Math.toRadians(30), pose3d.getRotation().getZ(), EPSILON));
-  }
-
-  @Test
-  void invalidGeometryArraysReturnOriginPoses() {
-    Pose2d pose2d = Limelight.toPose2d(new double[] {1, 2});
-    Pose3d pose3d = Limelight.toPose3d(null);
-
-    assertAll(
-        () -> assertEquals(0, pose2d.getX(), EPSILON),
-        () -> assertEquals(0, pose2d.getY(), EPSILON),
-        () -> assertEquals(0, pose3d.getX(), EPSILON),
-        () -> assertEquals(0, pose3d.getY(), EPSILON),
-        () -> assertEquals(0, pose3d.getZ(), EPSILON));
+        () -> assertEquals(Math.toRadians(30), pose3d.getRotation().getZ(), EPSILON),
+        () -> assertEquals(30, pose3d.toPose2d().getRotation().getDegrees(), EPSILON));
   }
 
   @Test
   void fiducialDistanceHelpersUseThreeDimensionalTranslation() {
     FiducialTarget target = new FiducialTarget();
-    target.targetPoseCameraSpace = new double[] {3, 4, 12, 0, 0, 0};
-    target.targetPoseRobotSpace = new double[] {6, 8, 0, 0, 0, 0};
+    target.targetPoseCameraSpace = new Pose3d(new Translation3d(3, 4, 12), new Rotation3d());
+    target.targetPoseRobotSpace = new Pose3d(new Translation3d(6, 8, 0), new Rotation3d());
 
     assertAll(
         () -> assertEquals(13, target.getDistanceToCamera(), EPSILON),

@@ -101,7 +101,7 @@ public class PoseEstimate {
             PoseEstimateConfig.UNTRUSTED,
             PoseEstimateConfig.UNTRUSTED,
             PoseEstimateConfig.UNTRUSTED);
-    double[] reportedStdDevs = new double[Limelight.POSE_ARRAY_LENGTH];
+    double[] reportedStdDevs = new double[6];
     FiducialTarget[] rawFiducials = new FiducialTarget[0];
     PoseEstimateType type = PoseEstimateType.MT1_WPIBLUE;
     long frameIndex = -1;

@@ -187,18 +187,18 @@ TEST_CASE(
       })));
   REQUIRE(decoded.fiducialTargets.size() == 1u);
   const FiducialTarget& tag = decoded.fiducialTargets[0];
-  wpi::math::Pose3d cam = tag.GetCameraPoseTargetSpace();
+  const wpi::math::Pose3d& cam = tag.cameraPoseTargetSpace;
   CHECK(cam.X().value() == Catch::Approx(1).margin(kEpsilon));
   CHECK(cam.Y().value() == Catch::Approx(2).margin(kEpsilon));
   CHECK(cam.Z().value() == Catch::Approx(3).margin(kEpsilon));
   CHECK(cam.Rotation().Z().value() ==
         Catch::Approx(std::numbers::pi / 2).margin(kEpsilon));
-  CHECK(tag.GetRobotPoseFieldSpaceMT2().X().value() ==
+  CHECK(tag.robotPoseFieldSpaceMT2.X().value() ==
         Catch::Approx(4).margin(kEpsilon));
-  CHECK(wpi::math::Pose3d{} == tag.GetTargetPoseRobotSpace());
+  CHECK(wpi::math::Pose3d{} == tag.targetPoseRobotSpace);
 
   REQUIRE(decoded.retroTargets.size() == 1u);
-  CHECK(decoded.retroTargets[0].GetRobotPoseFieldSpace().X().value() ==
+  CHECK(decoded.retroTargets[0].robotPoseFieldSpace.X().value() ==
         Catch::Approx(7).margin(kEpsilon));
 }
 
@@ -388,18 +388,13 @@ TEST_CASE(
                         table->GetEntry("keystone_set").GetDoubleArray({}));
 }
 
-TEST_CASE(
-    "LimelightControlAndGeometryTest.GeometryConversionsUseMetersAndDegrees",
-    "[LimelightControlAndGeometryTest]") {
-  std::vector<double> raw = {1, 2, 3, 10, 20, 30};
+TEST_CASE("LimelightControlAndGeometryTest.PoseDecodingUsesMetersAndDegrees",
+          "[LimelightControlAndGeometryTest]") {
+  wpi::limelight::LimelightResults decoded =
+      Limelight::Decode(msgpack_fixture::Encode(msgpack_fixture::MakeMap(
+          {{"botpose", msgpack_fixture::Doubles({1, 2, 3, 10, 20, 30})}})));
+  const wpi::math::Pose3d& pose3d = decoded.robotPoseMT1;
 
-  wpi::math::Pose2d pose2d = wpi::limelight::ToPose2d(raw);
-  wpi::math::Pose3d pose3d = wpi::limelight::ToPose3d(raw);
-
-  CHECK(pose2d.X().value() == Catch::Approx(1).margin(kEpsilon));
-  CHECK(pose2d.Y().value() == Catch::Approx(2).margin(kEpsilon));
-  CHECK(pose2d.Rotation().Degrees().value() ==
-        Catch::Approx(30).margin(kEpsilon));
   CHECK(pose3d.X().value() == Catch::Approx(1).margin(kEpsilon));
   CHECK(pose3d.Y().value() == Catch::Approx(2).margin(kEpsilon));
   CHECK(pose3d.Z().value() == Catch::Approx(3).margin(kEpsilon));
@@ -409,20 +404,8 @@ TEST_CASE(
         Catch::Approx(20 * std::numbers::pi / 180.0).margin(kEpsilon));
   CHECK(pose3d.Rotation().Z().value() ==
         Catch::Approx(30 * std::numbers::pi / 180.0).margin(kEpsilon));
-}
-
-TEST_CASE(
-    "LimelightControlAndGeometryTest.InvalidGeometryArraysReturnOriginPoses",
-    "[LimelightControlAndGeometryTest]") {
-  std::vector<double> tooShort = {1, 2};
-  wpi::math::Pose2d pose2d = wpi::limelight::ToPose2d(tooShort);
-  wpi::math::Pose3d pose3d = wpi::limelight::ToPose3d({});
-
-  CHECK(pose2d.X().value() == Catch::Approx(0).margin(kEpsilon));
-  CHECK(pose2d.Y().value() == Catch::Approx(0).margin(kEpsilon));
-  CHECK(pose3d.X().value() == Catch::Approx(0).margin(kEpsilon));
-  CHECK(pose3d.Y().value() == Catch::Approx(0).margin(kEpsilon));
-  CHECK(pose3d.Z().value() == Catch::Approx(0).margin(kEpsilon));
+  CHECK(pose3d.ToPose2d().Rotation().Degrees().value() ==
+        Catch::Approx(30).margin(kEpsilon));
 }
 
 TEST_CASE(

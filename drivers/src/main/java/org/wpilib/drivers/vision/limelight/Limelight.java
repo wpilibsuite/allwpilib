@@ -15,8 +15,6 @@ import org.wpilib.driverstation.DriverStationErrors;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Rotation2d;
-import org.wpilib.math.geometry.Rotation3d;
-import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.geometry.Translation3d;
 import org.wpilib.networktables.BooleanPublisher;
 import org.wpilib.networktables.DoubleArrayEntry;
@@ -40,9 +38,6 @@ import org.wpilib.util.UsageReporting;
  * uses right-handed NWU (x forward, y left, z up). Use from a single thread (the robot loop).
  */
 public class Limelight implements AutoCloseable {
-  /** Length of a pose array: [x, y, z, roll, pitch, yaw]. */
-  static final int POSE_ARRAY_LENGTH = 6;
-
   static final int[] REJECTION_FLAGS = {
     PoseEstimateConfig.REJECT_TAG_COUNT,
     PoseEstimateConfig.REJECT_AMBIGUITY,
@@ -690,17 +685,6 @@ public class Limelight implements AutoCloseable {
 
   // ---- Pose Estimates ----
 
-  static double[] poseArray(LimelightResults results, PoseEstimateType type) {
-    return switch (type) {
-      case MT1_WPIBLUE -> results.robotPoseMT1WpiBlue;
-      case MT1_WPIRED -> results.robotPoseMT1WpiRed;
-      case MT1_CENTERED -> results.robotPoseMT1;
-      case MT2_WPIBLUE -> results.robotPoseMT2WpiBlue;
-      case MT2_WPIRED -> results.robotPoseMT2WpiRed;
-      case MT2_CENTERED -> results.robotPoseMT2;
-    };
-  }
-
   private static double[] reportedStdDevs(LimelightResults results, PoseEstimateType type) {
     return switch (type) {
       case MT1_WPIBLUE, MT1_WPIRED, MT1_CENTERED -> results.stdDevsMT1;
@@ -776,22 +760,16 @@ public class Limelight implements AutoCloseable {
       builder.rejectionFlags |= PoseEstimateConfig.REJECT_NO_FIELDED_TAGS;
     }
 
-    // A missing pose array or the all-zero sentinel means no estimate.
-    double[] poseArray = poseArray(results, type);
-    if (poseArray.length < 6
-        || poseArray[0] == 0
-            && poseArray[1] == 0
-            && poseArray[2] == 0
-            && poseArray[3] == 0
-            && poseArray[4] == 0
-            && poseArray[5] == 0) {
+    // A missing pose or the all-zero sentinel means no estimate.
+    Pose3d pose3d = results.getRobotPose(type);
+    if (pose3d.equals(Pose3d.ZERO)) {
       builder.rejectionFlags |= PoseEstimateConfig.REJECT_MISSING_POSE;
       PoseEstimate estimate = builder.build();
       publishPoseTelemetry(estimate, results);
       return estimate;
     }
 
-    builder.pose = toPose2d(poseArray);
+    builder.pose = pose3d.toPose2d();
     PoseEstimateConfig config = configFor(type);
     config.applyTo(builder);
 
@@ -907,7 +885,7 @@ public class Limelight implements AutoCloseable {
    * @return Camera pose in robot space.
    */
   public Pose3d getCameraPoseRobotSpace() {
-    return toPose3d(getLatestResults().cameraPoseRobotSpace);
+    return getLatestResults().cameraPoseRobotSpace;
   }
 
   private static int countFieldedFiducials(FiducialTarget[] fiducials) {
@@ -1575,37 +1553,5 @@ public class Limelight implements AutoCloseable {
   /** Flushes the default NetworkTables instance immediately. */
   public static void flushNT() {
     NetworkTableInstance.getDefault().flush();
-  }
-
-  // ---- Geometry utilities ----
-
-  /**
-   * Converts a 6-element [x, y, z, roll, pitch, yaw] array (meters, degrees) to a Pose3d.
-   *
-   * @param inData 6-element pose array (meters, degrees).
-   * @return Equivalent Pose3d, or origin pose if null or short.
-   */
-  public static Pose3d toPose3d(double[] inData) {
-    if (inData == null || inData.length < 6) {
-      return new Pose3d();
-    }
-    return new Pose3d(
-        new Translation3d(inData[0], inData[1], inData[2]),
-        new Rotation3d(
-            Math.toRadians(inData[3]), Math.toRadians(inData[4]), Math.toRadians(inData[5])));
-  }
-
-  /**
-   * Converts a 6-element [x, y, z, roll, pitch, yaw] array (meters, degrees) to a Pose2d.
-   *
-   * @param inData 6-element pose array (meters, degrees).
-   * @return Equivalent Pose2d, or origin pose if null or short.
-   */
-  public static Pose2d toPose2d(double[] inData) {
-    if (inData == null || inData.length < 6) {
-      return new Pose2d();
-    }
-    return new Pose2d(
-        new Translation2d(inData[0], inData[1]), new Rotation2d(Math.toRadians(inData[5])));
   }
 }

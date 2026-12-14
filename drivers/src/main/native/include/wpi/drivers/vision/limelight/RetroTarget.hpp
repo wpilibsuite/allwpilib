@@ -4,53 +4,25 @@
 
 #pragma once
 
-#include <array>
-
-#include "wpi/drivers/vision/limelight/Geometry.hpp"
 #include "wpi/drivers/vision/limelight/LimelightTarget.hpp"
 #include "wpi/math/geometry/Pose3d.hpp"
-namespace wpi::limelight {
 
-namespace detail {
-struct Decoder;
-}  // namespace detail
+namespace wpi::limelight {
 
 /**
  * A color/retroreflective target.
  */
 struct RetroTarget : public LimelightTarget {
-  /** @return Camera pose in target space as a Pose3d */
-  wpi::math::Pose3d GetCameraPoseTargetSpace() const {
-    return ToPose3d(cameraPoseTargetSpace);
-  }
-
-  /** @return Target pose in camera space as a Pose3d */
-  wpi::math::Pose3d GetTargetPoseCameraSpace() const {
-    return ToPose3d(targetPoseCameraSpace);
-  }
-
-  /** @return Target pose in robot space as a Pose3d */
-  wpi::math::Pose3d GetTargetPoseRobotSpace() const {
-    return ToPose3d(targetPoseRobotSpace);
-  }
-
-  /** @return Robot pose in target space as a Pose3d */
-  wpi::math::Pose3d GetRobotPoseTargetSpace() const {
-    return ToPose3d(robotPoseTargetSpace);
-  }
-
-  /** @return Robot pose in field space as a Pose3d */
-  wpi::math::Pose3d GetRobotPoseFieldSpace() const {
-    return ToPose3d(robotPoseFieldSpace);
-  }
-
- private:
-  friend struct detail::Decoder;
-  std::array<double, kPoseArrayLength> cameraPoseTargetSpace{};
-  std::array<double, kPoseArrayLength> targetPoseCameraSpace{};
-  std::array<double, kPoseArrayLength> targetPoseRobotSpace{};
-  std::array<double, kPoseArrayLength> robotPoseTargetSpace{};
-  std::array<double, kPoseArrayLength> robotPoseFieldSpace{};
+  /** Camera pose in target space. */
+  wpi::math::Pose3d cameraPoseTargetSpace;
+  /** Target pose in camera space. */
+  wpi::math::Pose3d targetPoseCameraSpace;
+  /** Target pose in robot space. */
+  wpi::math::Pose3d targetPoseRobotSpace;
+  /** Robot pose in target space. */
+  wpi::math::Pose3d robotPoseTargetSpace;
+  /** Robot pose in field space. */
+  wpi::math::Pose3d robotPoseFieldSpace;
 };
 
 }  // namespace wpi::limelight

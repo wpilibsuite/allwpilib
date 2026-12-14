@@ -48,8 +48,8 @@ static_assert(Limelight::MAX_SHARED_MAP_BYTES == detail::kMaxSharedMapBytes);
 
 namespace detail {
 
-const std::array<double, kPoseArrayLength>& ReportedStdDevs(
-    const LimelightResults& results, PoseEstimateType type) {
+const std::array<double, 6>& ReportedStdDevs(const LimelightResults& results,
+                                             PoseEstimateType type) {
   switch (type) {
     case PoseEstimateType::MT1_WPIBLUE:
     case PoseEstimateType::MT1_WPIRED:
@@ -195,25 +195,6 @@ struct Limelight::Impl {
     resetCounterEntry = table->GetDoubleTopic("reset_counter_set").GetEntry(0);
     captureRewindEntry =
         table->GetDoubleArrayTopic("capture_rewind").GetEntry({});
-  }
-
-  static const std::array<double, kPoseArrayLength>& PoseArray(
-      const LimelightResults& results, PoseEstimateType type) {
-    switch (type) {
-      case PoseEstimateType::MT1_WPIBLUE:
-        return results.robotPoseMT1WpiBlue;
-      case PoseEstimateType::MT1_WPIRED:
-        return results.robotPoseMT1WpiRed;
-      case PoseEstimateType::MT1_CENTERED:
-        return results.robotPoseMT1;
-      case PoseEstimateType::MT2_WPIBLUE:
-        return results.robotPoseMT2WpiBlue;
-      case PoseEstimateType::MT2_WPIRED:
-        return results.robotPoseMT2WpiRed;
-      case PoseEstimateType::MT2_CENTERED:
-      default:
-        return results.robotPoseMT2;
-    }
   }
 
   static LimelightResults DecodeFrame(std::span<const uint8_t> envelope,
@@ -662,7 +643,7 @@ wpi::math::Pose3d Limelight::GetRobotPose(PoseEstimateType type) const {
 }
 
 wpi::math::Pose3d Limelight::GetCameraPoseRobotSpace() const {
-  return ToPose3d(m_impl->LatestResults().cameraPoseRobotSpace);
+  return m_impl->LatestResults().cameraPoseRobotSpace;
 }
 
 PoseEstimate Limelight::GetPoseEstimate(PoseEstimateType type,
@@ -670,13 +651,11 @@ PoseEstimate Limelight::GetPoseEstimate(PoseEstimateType type,
   PoseEstimate estimate;
   estimate.type = type;
   if (static_cast<size_t>(type) >= kPoseEstimateTypeCount) {
-    // An enum value outside the known set has no pose array. Reject it here
-    // so nothing downstream indexes by type.
+    // An enum value outside the known set has no pose. Reject it here so
+    // nothing downstream indexes by type.
     estimate.rejectionFlags = PoseEstimateConfig::REJECT_MISSING_POSE;
     return estimate;
   }
-  const std::array<double, kPoseArrayLength>& poseArray =
-      Impl::PoseArray(results, type);
 
   estimate.frameIndex = results.frameIndex;
   estimate.latency = results.captureLatency + results.targetingLatency;
@@ -707,14 +686,14 @@ PoseEstimate Limelight::GetPoseEstimate(PoseEstimateType type,
   }
 
   // The all-zero sentinel means no estimate.
-  if (poseArray[0] == 0 && poseArray[1] == 0 && poseArray[2] == 0 &&
-      poseArray[3] == 0 && poseArray[4] == 0 && poseArray[5] == 0) {
+  wpi::math::Pose3d pose3d = results.GetRobotPose(type);
+  if (pose3d == wpi::math::Pose3d{}) {
     estimate.rejectionFlags |= PoseEstimateConfig::REJECT_MISSING_POSE;
     m_impl->PublishPoseTelemetry(estimate, results);
     return estimate;
   }
 
-  estimate.pose = ToPose2d(poseArray);
+  estimate.pose = pose3d.ToPose2d();
   const PoseEstimateConfig& config = m_impl->ConfigFor(type);
   config.ApplyTo(estimate);
 

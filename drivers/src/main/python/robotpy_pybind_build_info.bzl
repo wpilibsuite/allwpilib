@@ -173,14 +173,6 @@ def drivers_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
             ],
         ),
         struct(
-            class_name = "LimelightGeometry",
-            yml_file = "semiwrap/LimelightGeometry.yml",
-            header_root = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)",
-            header_file = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)/wpi/drivers/vision/limelight/Geometry.hpp",
-            tmpl_class_names = [],
-            trampolines = [],
-        ),
-        struct(
             class_name = "LimelightHardwareData",
             yml_file = "semiwrap/LimelightHardwareData.yml",
             header_root = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)",

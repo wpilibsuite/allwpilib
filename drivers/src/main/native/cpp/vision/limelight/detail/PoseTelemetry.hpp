@@ -14,7 +14,6 @@
 
 #include "PoseEstimateTypeUtil.hpp"
 #include "wpi/datalog/DataLog.hpp"
-#include "wpi/drivers/vision/limelight/Geometry.hpp"
 #include "wpi/drivers/vision/limelight/PoseEstimate.hpp"
 #include "wpi/drivers/vision/limelight/PoseEstimateConfig.hpp"
 #include "wpi/drivers/vision/limelight/PoseEstimateType.hpp"
@@ -74,7 +73,7 @@ class PoseTelemetry {
   }
 
   void Publish(const PoseEstimate& estimate,
-               std::span<const double> cameraPoseRobotSpace) {
+               const wpi::math::Pose3d& cameraPoseRobotSpace) {
     bool drawRejected =
         estimate.fieldedTagCount > 0 && estimate.rejectionFlags != 0 &&
         (estimate.rejectionFlags & PoseEstimateConfig::REJECT_MISSING_POSE) ==
@@ -87,11 +86,10 @@ class PoseTelemetry {
     std::span<const wpi::math::Pose3d> noPoses3d{};
     wpi::math::Pose3d cameraField;
     bool hasCameraField = false;
-    if (estimate.IsValid() && IsFinitePoseArray(cameraPoseRobotSpace)) {
-      wpi::math::Pose3d cameraRobot = ToPose3d(cameraPoseRobotSpace);
-      cameraField =
-          wpi::math::Pose3d{estimate.pose}.TransformBy(wpi::math::Transform3d{
-              cameraRobot.Translation(), cameraRobot.Rotation()});
+    if (estimate.IsValid() && IsFinitePose3d(cameraPoseRobotSpace)) {
+      cameraField = wpi::math::Pose3d{estimate.pose}.TransformBy(
+          wpi::math::Transform3d{cameraPoseRobotSpace.Translation(),
+                                 cameraPoseRobotSpace.Rotation()});
       hasCameraField = true;
     }
     std::span<const wpi::math::Pose3d> cameraSpan =
@@ -162,16 +160,11 @@ class PoseTelemetry {
   }
 
  private:
-  static bool IsFinitePoseArray(std::span<const double> pose) {
-    if (pose.size() < kPoseArrayLength) {
-      return false;
-    }
-    for (size_t i = 0; i < kPoseArrayLength; i++) {
-      if (!std::isfinite(pose[i])) {
-        return false;
-      }
-    }
-    return true;
+  static bool IsFinitePose3d(const wpi::math::Pose3d& pose) {
+    const auto& q = pose.Rotation().GetQuaternion();
+    return std::isfinite(pose.X().value()) && std::isfinite(pose.Y().value()) &&
+           std::isfinite(pose.Z().value()) && std::isfinite(q.W()) &&
+           std::isfinite(q.X()) && std::isfinite(q.Y()) && std::isfinite(q.Z());
   }
 
   static std::array<double, 3> FieldPose(const wpi::math::Pose2d& pose) {

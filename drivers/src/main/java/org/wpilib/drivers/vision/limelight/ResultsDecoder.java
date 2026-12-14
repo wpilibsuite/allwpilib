@@ -5,6 +5,7 @@
 package org.wpilib.drivers.vision.limelight;
 
 import java.util.Arrays;
+import org.wpilib.math.geometry.Quaternion;
 
 /** Decodes MessagePack results envelopes into {@link LimelightResults}. */
 final class ResultsDecoder {
@@ -25,19 +26,19 @@ final class ResultsDecoder {
         case "pID" -> out.pipelineIndex = (int) r.readLong();
         case "pTYPE" -> out.pipelineType = r.readString();
         case "focus_metric" -> out.focusMetric = r.readDouble();
-        case "stdev_mt1" -> out.stdDevsMT1 = r.readPoseArray();
-        case "stdev_mt2" -> out.stdDevsMT2 = r.readPoseArray();
-        case "botpose" -> out.robotPoseMT1 = r.readPoseArray();
-        case "botpose_wpired" -> out.robotPoseMT1WpiRed = r.readPoseArray();
-        case "botpose_wpiblue" -> out.robotPoseMT1WpiBlue = r.readPoseArray();
-        case "botpose_orb" -> out.robotPoseMT2 = r.readPoseArray();
-        case "botpose_orb_wpired" -> out.robotPoseMT2WpiRed = r.readPoseArray();
-        case "botpose_orb_wpiblue" -> out.robotPoseMT2WpiBlue = r.readPoseArray();
+        case "stdev_mt1" -> out.stdDevsMT1 = r.readStdDevArray();
+        case "stdev_mt2" -> out.stdDevsMT2 = r.readStdDevArray();
+        case "botpose" -> out.robotPoseMT1 = r.readPose3d();
+        case "botpose_wpired" -> out.robotPoseMT1WpiRed = r.readPose3d();
+        case "botpose_wpiblue" -> out.robotPoseMT1WpiBlue = r.readPose3d();
+        case "botpose_orb" -> out.robotPoseMT2 = r.readPose3d();
+        case "botpose_orb_wpired" -> out.robotPoseMT2WpiRed = r.readPose3d();
+        case "botpose_orb_wpiblue" -> out.robotPoseMT2WpiBlue = r.readPose3d();
         case "botpose_tagcount" -> out.reportedTagCount = (int) r.readLong();
         case "botpose_span" -> out.tagSpanMeters = r.readDouble();
         case "botpose_avgdist" -> out.avgTagDistanceMeters = r.readDouble();
         case "botpose_avgarea" -> out.avgTagAreaPercent = r.readDouble();
-        case "t6c_rs" -> out.cameraPoseRobotSpace = r.readPoseArray();
+        case "t6c_rs" -> out.cameraPoseRobotSpace = r.readPose3d();
         case "PythonOut" -> out.pythonOutput = r.readDoubleArray();
         case "tx" -> out.txDegrees = r.readDouble();
         case "ty" -> out.tyDegrees = r.readDouble();
@@ -110,11 +111,11 @@ final class ResultsDecoder {
           continue;
         }
         switch (key) {
-          case "t6c_ts" -> t.cameraPoseTargetSpace = r.readPoseArray();
-          case "t6t_cs" -> t.targetPoseCameraSpace = r.readPoseArray();
-          case "t6t_rs" -> t.targetPoseRobotSpace = r.readPoseArray();
-          case "t6r_ts" -> t.robotPoseTargetSpace = r.readPoseArray();
-          case "t6r_fs" -> t.robotPoseFieldSpace = r.readPoseArray();
+          case "t6c_ts" -> t.cameraPoseTargetSpace = r.readPose3d();
+          case "t6t_cs" -> t.targetPoseCameraSpace = r.readPose3d();
+          case "t6t_rs" -> t.targetPoseRobotSpace = r.readPose3d();
+          case "t6r_ts" -> t.robotPoseTargetSpace = r.readPose3d();
+          case "t6r_fs" -> t.robotPoseFieldSpace = r.readPose3d();
           default -> r.skipValue();
         }
       }
@@ -148,12 +149,12 @@ final class ResultsDecoder {
           case "cnoise" -> t.cornerNoisePixels = r.readDouble();
           case "cnoise_n" -> t.cornerNoiseFrameCount = (int) r.readLong();
           case "tiltsig" -> t.tiltSigmaDegrees = r.readDouble();
-          case "t6c_ts" -> t.cameraPoseTargetSpace = r.readPoseArray();
-          case "t6t_cs" -> t.targetPoseCameraSpace = r.readPoseArray();
-          case "t6t_rs" -> t.targetPoseRobotSpace = r.readPoseArray();
-          case "t6r_ts" -> t.robotPoseTargetSpace = r.readPoseArray();
-          case "t6r_fs" -> t.robotPoseFieldSpace = r.readPoseArray();
-          case "t6r_fs_orb" -> t.robotPoseFieldSpaceMT2 = r.readPoseArray();
+          case "t6c_ts" -> t.cameraPoseTargetSpace = r.readPose3d();
+          case "t6t_cs" -> t.targetPoseCameraSpace = r.readPose3d();
+          case "t6t_rs" -> t.targetPoseRobotSpace = r.readPose3d();
+          case "t6r_ts" -> t.robotPoseTargetSpace = r.readPose3d();
+          case "t6r_fs" -> t.robotPoseFieldSpace = r.readPose3d();
+          case "t6r_fs_orb" -> t.robotPoseFieldSpaceMT2 = r.readPose3d();
           default -> r.skipValue();
         }
       }
@@ -308,7 +309,7 @@ final class ResultsDecoder {
         case "quat" -> {
           double[] q = r.readDoubleArray();
           if (q.length >= 4) {
-            imu.quaternion = q;
+            imu.quaternion = new Quaternion(q[0], q[1], q[2], q[3]);
           }
         }
         case "yaw_offset" -> imu.yawOffsetDegrees = r.readDouble();

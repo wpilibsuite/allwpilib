@@ -54,12 +54,23 @@ public class LimelightResults {
    */
   public final double[] stdDevsMT2;
 
-  final double[] robotPoseMT1;
-  final double[] robotPoseMT1WpiRed;
-  final double[] robotPoseMT1WpiBlue;
-  final double[] robotPoseMT2;
-  final double[] robotPoseMT2WpiRed;
-  final double[] robotPoseMT2WpiBlue;
+  /** MegaTag1 robot pose in field space (field-center origin). */
+  public final Pose3d robotPoseMT1;
+
+  /** MegaTag1 robot pose in field space (red alliance origin). */
+  public final Pose3d robotPoseMT1WpiRed;
+
+  /** MegaTag1 robot pose in field space (blue alliance origin). */
+  public final Pose3d robotPoseMT1WpiBlue;
+
+  /** MegaTag2 robot pose in field space (field-center origin). */
+  public final Pose3d robotPoseMT2;
+
+  /** MegaTag2 robot pose in field space (red alliance origin). */
+  public final Pose3d robotPoseMT2WpiRed;
+
+  /** MegaTag2 robot pose in field space (blue alliance origin). */
+  public final Pose3d robotPoseMT2WpiBlue;
 
   /** Number of AprilTags contributing to the botpose estimates. */
   public final int reportedTagCount;
@@ -73,7 +84,8 @@ public class LimelightResults {
   /** Average area of contributing tags (percentage of image). */
   public final double avgTagAreaPercent;
 
-  final double[] cameraPoseRobotSpace;
+  /** Camera pose in robot space. */
+  public final Pose3d cameraPoseRobotSpace;
 
   /** Data set by a python snapscript via llpython. */
   public final double[] pythonOutput;
@@ -250,19 +262,19 @@ public class LimelightResults {
     int pipelineIndex = -1;
     String pipelineType = "";
     double focusMetric;
-    double[] stdDevsMT1 = new double[Limelight.POSE_ARRAY_LENGTH];
-    double[] stdDevsMT2 = new double[Limelight.POSE_ARRAY_LENGTH];
-    double[] robotPoseMT1 = new double[Limelight.POSE_ARRAY_LENGTH];
-    double[] robotPoseMT1WpiRed = new double[Limelight.POSE_ARRAY_LENGTH];
-    double[] robotPoseMT1WpiBlue = new double[Limelight.POSE_ARRAY_LENGTH];
-    double[] robotPoseMT2 = new double[Limelight.POSE_ARRAY_LENGTH];
-    double[] robotPoseMT2WpiRed = new double[Limelight.POSE_ARRAY_LENGTH];
-    double[] robotPoseMT2WpiBlue = new double[Limelight.POSE_ARRAY_LENGTH];
+    double[] stdDevsMT1 = new double[6];
+    double[] stdDevsMT2 = new double[6];
+    Pose3d robotPoseMT1 = Pose3d.ZERO;
+    Pose3d robotPoseMT1WpiRed = Pose3d.ZERO;
+    Pose3d robotPoseMT1WpiBlue = Pose3d.ZERO;
+    Pose3d robotPoseMT2 = Pose3d.ZERO;
+    Pose3d robotPoseMT2WpiRed = Pose3d.ZERO;
+    Pose3d robotPoseMT2WpiBlue = Pose3d.ZERO;
     int reportedTagCount;
     double tagSpanMeters;
     double avgTagDistanceMeters;
     double avgTagAreaPercent;
-    double[] cameraPoseRobotSpace = new double[Limelight.POSE_ARRAY_LENGTH];
+    Pose3d cameraPoseRobotSpace = Pose3d.ZERO;
     double[] pythonOutput = new double[0];
     double txDegrees;
     double tyDegrees;
@@ -340,24 +352,6 @@ public class LimelightResults {
   }
 
   /**
-   * Returns MegaTag1 robot pose in field space (field-center origin).
-   *
-   * @return MegaTag1 robot pose in field space
-   */
-  public Pose3d getRobotPoseMT1() {
-    return Limelight.toPose3d(robotPoseMT1);
-  }
-
-  /**
-   * Returns MegaTag2 robot pose in field space (field-center origin).
-   *
-   * @return MegaTag2 robot pose in field space
-   */
-  public Pose3d getRobotPoseMT2() {
-    return Limelight.toPose3d(robotPoseMT2);
-  }
-
-  /**
    * Returns the full 3D robot pose for the given estimate type.
    *
    * @param type Estimate algorithm and origin
@@ -365,17 +359,15 @@ public class LimelightResults {
    */
   public Pose3d getRobotPose(PoseEstimateType type) {
     if (type == null) {
-      return new Pose3d();
+      return Pose3d.ZERO;
     }
-    return Limelight.toPose3d(Limelight.poseArray(this, type));
-  }
-
-  /**
-   * Returns camera pose in robot space.
-   *
-   * @return Camera pose in robot space
-   */
-  public Pose3d getCameraPoseRobotSpace() {
-    return Limelight.toPose3d(cameraPoseRobotSpace);
+    return switch (type) {
+      case MT1_WPIBLUE -> robotPoseMT1WpiBlue;
+      case MT1_WPIRED -> robotPoseMT1WpiRed;
+      case MT1_CENTERED -> robotPoseMT1;
+      case MT2_WPIBLUE -> robotPoseMT2WpiBlue;
+      case MT2_WPIRED -> robotPoseMT2WpiRed;
+      case MT2_CENTERED -> robotPoseMT2;
+    };
   }
 }

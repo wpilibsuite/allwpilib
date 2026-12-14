@@ -10,54 +10,18 @@ import org.wpilib.math.geometry.Pose3d;
 public class RetroTarget extends LimelightTarget {
   RetroTarget() {}
 
-  double[] cameraPoseTargetSpace = new double[Limelight.POSE_ARRAY_LENGTH];
-  double[] targetPoseCameraSpace = new double[Limelight.POSE_ARRAY_LENGTH];
-  double[] targetPoseRobotSpace = new double[Limelight.POSE_ARRAY_LENGTH];
-  double[] robotPoseTargetSpace = new double[Limelight.POSE_ARRAY_LENGTH];
-  double[] robotPoseFieldSpace = new double[Limelight.POSE_ARRAY_LENGTH];
+  /** Camera pose in target space. */
+  public Pose3d cameraPoseTargetSpace = Pose3d.ZERO;
 
-  /**
-   * Returns camera pose in target space as a Pose3d.
-   *
-   * @return Camera pose in target space as a Pose3d
-   */
-  public Pose3d getCameraPoseTargetSpace() {
-    return Limelight.toPose3d(cameraPoseTargetSpace);
-  }
+  /** Target pose in camera space. */
+  public Pose3d targetPoseCameraSpace = Pose3d.ZERO;
 
-  /**
-   * Returns target pose in camera space as a Pose3d.
-   *
-   * @return Target pose in camera space as a Pose3d
-   */
-  public Pose3d getTargetPoseCameraSpace() {
-    return Limelight.toPose3d(targetPoseCameraSpace);
-  }
+  /** Target pose in robot space. */
+  public Pose3d targetPoseRobotSpace = Pose3d.ZERO;
 
-  /**
-   * Returns target pose in robot space as a Pose3d.
-   *
-   * @return Target pose in robot space as a Pose3d
-   */
-  public Pose3d getTargetPoseRobotSpace() {
-    return Limelight.toPose3d(targetPoseRobotSpace);
-  }
+  /** Robot pose in target space. */
+  public Pose3d robotPoseTargetSpace = Pose3d.ZERO;
 
-  /**
-   * Returns robot pose in target space as a Pose3d.
-   *
-   * @return Robot pose in target space as a Pose3d
-   */
-  public Pose3d getRobotPoseTargetSpace() {
-    return Limelight.toPose3d(robotPoseTargetSpace);
-  }
-
-  /**
-   * Returns robot pose in field space as a Pose3d.
-   *
-   * @return Robot pose in field space as a Pose3d
-   */
-  public Pose3d getRobotPoseFieldSpace() {
-    return Limelight.toPose3d(robotPoseFieldSpace);
-  }
+  /** Robot pose in field space. */
+  public Pose3d robotPoseFieldSpace = Pose3d.ZERO;
 }

@@ -10,15 +10,15 @@ classes:
       skew:
       ambiguity:
       fielded:
+      cameraPoseTargetSpace:
+      targetPoseCameraSpace:
+      targetPoseRobotSpace:
+      robotPoseTargetSpace:
+      robotPoseFieldSpace:
+      robotPoseFieldSpaceMT2:
       cornerNoisePixels:
       cornerNoiseFrameCount:
       tiltSigma:
     methods:
       GetDistanceToCamera:
       GetDistanceToRobot:
-      GetCameraPoseTargetSpace:
-      GetTargetPoseCameraSpace:
-      GetTargetPoseRobotSpace:
-      GetRobotPoseTargetSpace:
-      GetRobotPoseFieldSpace:
-      GetRobotPoseFieldSpaceMT2:

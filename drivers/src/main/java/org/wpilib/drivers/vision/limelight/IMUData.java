@@ -4,12 +4,14 @@
 
 package org.wpilib.drivers.vision.limelight;
 
+import org.wpilib.math.geometry.Quaternion;
+
 /** The state of the camera's internal IMU. */
 public class IMUData {
   IMUData() {}
 
-  /** Orientation quaternion [w, x, y, z]. */
-  public double[] quaternion = {1, 0, 0, 0};
+  /** Orientation quaternion. */
+  public Quaternion quaternion = new Quaternion();
 
   /** Final fused robot yaw in degrees, the value MegaTag2 uses (includes yawOffsetDegrees). */
   public double robotYawDegrees;
