@@ -293,7 +293,7 @@ TEST_CASE_METHOD(HALSimulationTest,
         HALSIM_SetDriverStationEnabled(enabled);
         HALSIM_SetDriverStationEStop(stopped);
         bool expected = attached && enabled && !stopped;
-        CHECK(MakeControl(xrp)[2] == expected);
+        CHECK(MakeControl(xrp)[2] == static_cast<uint8_t>(expected));
         CHECK(xrp.GetDataSnapshot().control.enabled == expected);
       }
     }
