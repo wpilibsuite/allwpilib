@@ -429,7 +429,7 @@ public interface Command {
     return new Command() {
       @Override
       public void run(Coroutine coroutine) {
-        originalCommand.run(coroutine);
+        coroutine.await(originalCommand);
       }
 
       @Override
@@ -447,10 +447,6 @@ public interface Command {
         return originalCommand.priority();
       }
 
-      @Override
-      public void onCancel() {
-        originalCommand.onCancel();
-      }
 
       @Override
       public String toString() {
