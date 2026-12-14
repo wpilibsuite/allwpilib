@@ -26,20 +26,22 @@ void ServerClient4Base::ClientPublish(int pubuid, std::string_view name,
     WARN("client {} publish of reserved topic '{}' ignored", m_id, name);
     return;
   }
-  auto topic = m_storage.CreateTopic(this, name, typeStr, properties);
-
-  // create publisher
-  auto [publisherIt, isNew] = m_publishers.try_emplace(
-      pubuid, std::make_unique<ServerPublisher>(GetName(), topic, pubuid));
-  if (!isNew) {
+  // CreateTopic announces new topics, so check the pubuid first.
+  auto publisherIt = m_publishers.find(pubuid);
+  if (publisherIt != m_publishers.end()) {
     WARN("client {} duplicate publish of pubuid {}", m_id, pubuid);
-  } else {
-    // add publisher to topic
-    topic->AddPublisher(this, publisherIt->getSecond().get());
-
-    // update meta data
-    m_storage.UpdateMetaTopicPub(topic);
+    auto topic = publisherIt->getSecond()->GetTopic();
+    if (topic->name == name) {
+      SendAnnounce(topic, pubuid);
+    }
+    return;
   }
+
+  auto topic = m_storage.CreateTopic(this, name, typeStr, properties);
+  auto& publisher = m_publishers[pubuid];
+  publisher = std::make_unique<ServerPublisher>(GetName(), topic, pubuid);
+  topic->AddPublisher(this, publisher.get());
+  m_storage.UpdateMetaTopicPub(topic);
 
   // respond with announce with pubuid to client
   DEBUG4("client {}: announce {} pubuid {} properties {}", m_id, topic->name,
