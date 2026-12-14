@@ -5,6 +5,7 @@
 package org.wpilib.drivers.vision.limelight;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -959,7 +960,7 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
   }
 
   static String readDeployFile(
-      String deployRelativePath, String extension, int maxBytes, String what) throws IOException {
+      String deployRelativePath, String extension, int maxBytes, String what) {
     Objects.requireNonNull(deployRelativePath, "deployRelativePath");
     if (deployRelativePath.isEmpty()) {
       throw new IllegalArgumentException(what + " path must not be empty");
@@ -974,13 +975,17 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
           what + " path must be relative to the deploy directory: " + name);
     }
     Path path = Filesystem.getDeployDirectory().toPath().resolve(relative);
-    if (!Files.isRegularFile(path)) {
-      throw new IOException("Could not read " + what + " file " + path);
+    try {
+      if (!Files.isRegularFile(path)) {
+        throw new IOException("Not a regular file: " + path);
+      }
+      if (Files.size(path) > maxBytes) {
+        throw new IllegalArgumentException(what + " exceeds " + maxBytes + " bytes");
+      }
+      return Files.readString(path, StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new UncheckedIOException("Could not read " + what + " file " + path, e);
     }
-    if (Files.size(path) > maxBytes) {
-      throw new IllegalArgumentException(what + " exceeds " + maxBytes + " bytes");
-    }
-    return Files.readString(path, StandardCharsets.UTF_8);
   }
 
   /**

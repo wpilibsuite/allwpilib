@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -234,7 +235,7 @@ class LimelightControlAndGeometryTest {
   }
 
   @Test
-  void pipelineConfigurationOverridePublishesContentsAndEnableFlag() throws IOException {
+  void pipelineConfigurationOverridePublishesContentsAndEnableFlag() {
     String name = "control-test-" + CAMERA_NUMBER.incrementAndGet();
     NetworkTable table = NetworkTableInstance.getDefault().getTable(name);
     try (Limelight limelight = new Limelight(name)) {
@@ -286,7 +287,7 @@ class LimelightControlAndGeometryTest {
       assertAll(
           () ->
               assertThrows(
-                  IOException.class,
+                  UncheckedIOException.class,
                   () -> PipelineConfiguration.fromDeployDirectory(name + "-missing")),
           () ->
               assertThrows(
@@ -348,7 +349,8 @@ class LimelightControlAndGeometryTest {
       assertAll(
           () ->
               assertThrows(
-                  IOException.class, () -> FieldMap.fromDeployDirectory("fieldmap-missing")),
+                  UncheckedIOException.class,
+                  () -> FieldMap.fromDeployDirectory("fieldmap-missing")),
           () ->
               assertThrows(
                   IllegalArgumentException.class,

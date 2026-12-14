@@ -4,7 +4,7 @@
 
 package org.wpilib.drivers.vision.limelight;
 
-import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
@@ -55,10 +55,9 @@ public final class PipelineConfiguration {
    * @throws NullPointerException if {@code deployRelativePath} is null.
    * @throws IllegalArgumentException if the path is empty or absolute, or the file is empty or
    *     larger than {@link Limelight#MAX_PIPELINE_CONFIGURATION_OVERRIDE_BYTES} bytes.
-   * @throws IOException if the file cannot be read.
+   * @throws UncheckedIOException if the file cannot be read.
    */
-  public static PipelineConfiguration fromDeployDirectory(String deployRelativePath)
-      throws IOException {
+  public static PipelineConfiguration fromDeployDirectory(String deployRelativePath) {
     return fromString(
         Limelight.readDeployFile(
             deployRelativePath,

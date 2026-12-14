@@ -4,7 +4,7 @@
 
 package org.wpilib.drivers.vision.limelight;
 
-import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
@@ -49,9 +49,9 @@ public final class FieldMap {
    * @throws NullPointerException if {@code deployRelativePath} is null.
    * @throws IllegalArgumentException if the path is empty or absolute, or the file is empty or
    *     larger than {@link Limelight#MAX_SHARED_MAP_BYTES} bytes.
-   * @throws IOException if the file cannot be read.
+   * @throws UncheckedIOException if the file cannot be read.
    */
-  public static FieldMap fromDeployDirectory(String deployRelativePath) throws IOException {
+  public static FieldMap fromDeployDirectory(String deployRelativePath) {
     return fromString(
         Limelight.readDeployFile(
             deployRelativePath, ".fmap", Limelight.MAX_SHARED_MAP_BYTES, "field map"));
