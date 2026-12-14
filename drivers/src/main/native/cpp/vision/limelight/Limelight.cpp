@@ -709,6 +709,7 @@ PoseEstimate Limelight::GetPoseEstimate(PoseEstimateType type,
 
 void Limelight::SetPipelineIndex(int pipelineIndex) {
   m_impl->pipelinePublisher.Set(std::clamp(pipelineIndex, 0, 9));
+  FlushNT();
 }
 
 void Limelight::SetPipelineConfigurationOverride(
@@ -719,17 +720,16 @@ void Limelight::SetPipelineConfigurationOverride(
   }
   m_impl->codePipelinePublisher.Set(config.m_contents);
   SetUsePipelineConfigurationOverride(enable);
-  FlushNT();
 }
 
 void Limelight::ClearPipelineConfigurationOverride() {
   m_impl->codePipelinePublisher.Set("");
   SetUsePipelineConfigurationOverride(false);
-  FlushNT();
 }
 
 void Limelight::SetUsePipelineConfigurationOverride(bool use) {
   m_impl->codePipelineEnablePublisher.Set(use ? 1 : 0);
+  FlushNT();
 }
 
 bool Limelight::IsPipelineConfigurationOverrideEnabled() const {
@@ -755,12 +755,10 @@ void Limelight::SetSharedMap(const FieldMap& fieldMap) {
     return;
   }
   wpi::nt::SetString(detail::SharedMapPublisher(), fieldMap.m_contents);
-  FlushNT();
 }
 
 void Limelight::ClearSharedMap() {
   wpi::nt::SetString(detail::SharedMapPublisher(), "");
-  FlushNT();
 }
 
 void Limelight::SetPriorityTagIdOverride(int id) {

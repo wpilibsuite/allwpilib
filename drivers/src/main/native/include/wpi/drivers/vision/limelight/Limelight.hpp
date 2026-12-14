@@ -274,7 +274,7 @@ class WPILIB_DLLEXPORT Limelight {
 
   // ---- Control ----
 
-  /** Switches to the given pipeline index (0-9). */
+  /** Switches to the given pipeline index (0-9) and flushes NetworkTables. */
   void SetPipelineIndex(int pipelineIndex);
 
   /**
@@ -287,7 +287,10 @@ class WPILIB_DLLEXPORT Limelight {
   /** Clears the pipeline configuration override and flushes NetworkTables. */
   void ClearPipelineConfigurationOverride();
 
-  /** Enables or disables the published pipeline configuration override. */
+  /**
+   * Enables or disables the published pipeline configuration override and
+   * flushes NetworkTables.
+   */
   void SetUsePipelineConfigurationOverride(bool use);
 
   /** Returns true if the camera reports the pipeline override is active. */
@@ -304,10 +307,10 @@ class WPILIB_DLLEXPORT Limelight {
   /** Returns the shared field map state from the latest frame. */
   SharedMapState GetSharedMapState() const;
 
-  /** Publishes a shared field map for all cameras and flushes NetworkTables. */
+  /** Publishes a shared field map for all cameras. */
   static void SetSharedMap(const FieldMap& fieldMap);
 
-  /** Clears the shared field map and flushes NetworkTables. */
+  /** Clears the shared field map. */
   static void ClearSharedMap();
 
   /** Sets the priority AprilTag ID for targeting. */

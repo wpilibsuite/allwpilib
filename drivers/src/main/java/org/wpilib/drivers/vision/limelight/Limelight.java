@@ -1051,12 +1051,13 @@ public class Limelight implements AutoCloseable {
   }
 
   /**
-   * Switches to the given pipeline index (0-9).
+   * Switches to the given pipeline index (0-9) and flushes NetworkTables.
    *
    * @param pipelineIndex Pipeline index (0-9).
    */
   public void setPipelineIndex(int pipelineIndex) {
     pipelinePublisher.set(Math.clamp(pipelineIndex, 0, 9));
+    flushNT();
   }
 
   /**
@@ -1081,23 +1082,22 @@ public class Limelight implements AutoCloseable {
     }
     codePipelinePublisher.set(config.contents);
     setUsePipelineConfigurationOverride(enable);
-    flushNT();
   }
 
   /** Clears the pipeline configuration override and flushes NetworkTables. */
   public void clearPipelineConfigurationOverride() {
     codePipelinePublisher.set("");
     setUsePipelineConfigurationOverride(false);
-    flushNT();
   }
 
   /**
-   * Enables or disables the published pipeline configuration override.
+   * Enables or disables the published pipeline configuration override and flushes NetworkTables.
    *
    * @param use True to enable the override.
    */
   public void setUsePipelineConfigurationOverride(boolean use) {
     codePipelineEnablePublisher.set(use ? 1 : 0);
+    flushNT();
   }
 
   /**
@@ -1137,7 +1137,7 @@ public class Limelight implements AutoCloseable {
   }
 
   /**
-   * Publishes a shared field map for all cameras and flushes NetworkTables.
+   * Publishes a shared field map for all cameras.
    *
    * @param fieldMap Field map to publish.
    */
@@ -1147,13 +1147,11 @@ public class Limelight implements AutoCloseable {
       return;
     }
     getSharedMapPublisher().set(fieldMap.contents);
-    flushNT();
   }
 
-  /** Clears the shared field map and flushes NetworkTables. */
+  /** Clears the shared field map. */
   public static void clearSharedMap() {
     getSharedMapPublisher().set("");
-    flushNT();
   }
 
   @SuppressWarnings("PMD.AvoidCatchingGenericException")
