@@ -124,9 +124,9 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
   private final DoubleArrayEntry captureRewindEntry;
 
   private LimelightResults latestResults;
-  private volatile long lastDecodedTimestamp = -1;
+  private long lastDecodedTimestamp = -1;
 
-  private volatile double staleFrameSeconds = STALE_FRAME_SECONDS;
+  private double staleFrameSeconds = STALE_FRAME_SECONDS;
   private boolean protocolWarningPrinted;
 
   private PoseEstimateConfig megaTag1Config = PoseEstimateConfig.defaultMT1();
@@ -139,9 +139,32 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
   private long acceptedTotal;
   private long rejectedTotal;
 
-  // Kept lazy so map_set is only published when setSharedMap() is called.
-  private static StringPublisher sharedMapPublisher;
-  private static DoubleArrayPublisher sharedOrientationPublisher;
+  private static final class SharedPublishers {
+    private static StringPublisher mapPublisher;
+    private static DoubleArrayPublisher orientationPublisher;
+
+    static synchronized StringPublisher map() {
+      if (mapPublisher == null || !mapPublisher.isValid()) {
+        mapPublisher =
+            NetworkTableInstance.getDefault()
+                .getTable("limelightshared")
+                .getStringTopic("map_set")
+                .publish();
+      }
+      return mapPublisher;
+    }
+
+    static synchronized DoubleArrayPublisher orientation() {
+      if (orientationPublisher == null || !orientationPublisher.isValid()) {
+        orientationPublisher =
+            NetworkTableInstance.getDefault()
+                .getTable("limelightshared")
+                .getDoubleArrayTopic("robot_orientation_set")
+                .publish();
+      }
+      return orientationPublisher;
+    }
+  }
 
   private static final class PoseTelemetrySlot {
     Pose2d[] accepted = new Pose2d[0];
@@ -873,28 +896,6 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
 
   // ---- Control ----
 
-  private static synchronized StringPublisher getSharedMapPublisher() {
-    if (sharedMapPublisher == null || !sharedMapPublisher.isValid()) {
-      sharedMapPublisher =
-          NetworkTableInstance.getDefault()
-              .getTable("limelightshared")
-              .getStringTopic("map_set")
-              .publish();
-    }
-    return sharedMapPublisher;
-  }
-
-  private static synchronized DoubleArrayPublisher getSharedOrientationPublisher() {
-    if (sharedOrientationPublisher == null || !sharedOrientationPublisher.isValid()) {
-      sharedOrientationPublisher =
-          NetworkTableInstance.getDefault()
-              .getTable("limelightshared")
-              .getDoubleArrayTopic("robot_orientation_set")
-              .publish();
-    }
-    return sharedOrientationPublisher;
-  }
-
   /**
    * Switches to the given pipeline index (0-9) and flushes NetworkTables.
    *
@@ -949,12 +950,12 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
    */
   public static void setSharedMap(FieldMap fieldMap) {
     Objects.requireNonNull(fieldMap, "fieldMap");
-    getSharedMapPublisher().set(fieldMap.contents);
+    SharedPublishers.map().set(fieldMap.contents);
   }
 
   /** Clears the shared field map. */
   public static void clearSharedMap() {
-    getSharedMapPublisher().set("");
+    SharedPublishers.map().set("");
   }
 
   static String readDeployFile(
@@ -1146,7 +1147,7 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
    */
   public static void setSharedRobotOrientation(
       double yaw, double yawRate, double pitch, double pitchRate, double roll, double rollRate) {
-    getSharedOrientationPublisher()
+    SharedPublishers.orientation()
         .set(new double[] {yaw, yawRate, pitch, pitchRate, roll, rollRate});
     flushNT();
   }
