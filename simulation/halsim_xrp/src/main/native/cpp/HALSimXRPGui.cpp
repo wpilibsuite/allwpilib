@@ -11,7 +11,6 @@
 #include <cinttypes>
 #include <cstdio>
 #include <format>
-#include <functional>
 #include <future>
 #include <memory>
 #include <string>
@@ -98,31 +97,15 @@ struct GuiDataSources {
   bool initialized = false;
 };
 
-struct CommandResult {
-  int exitCode = -1;
-  std::string output;
-  std::vector<wpi::net::BluetoothLEDeviceInfo> devices;
-  std::string targetAddress;
-  XRPBluetoothAddressType addressType = XRPBluetoothAddressType::RANDOM;
-  bool robotForgotten = false;
-};
-
-enum class CommandKind { NONE, SCAN, UNPAIR };
-
 struct GuiState {
   bool initializedFromConnection = false;
   char address[128] = "";
   int addressType = 1;
   int selectedDevice = -1;
   std::vector<wpi::net::BluetoothLEDeviceInfo> devices;
-  std::future<CommandResult> pendingCommand;
-  CommandKind pendingKind = CommandKind::NONE;
-  std::string unpairTarget;
-  XRPBluetoothAddressType unpairAddressType = XRPBluetoothAddressType::RANDOM;
-  bool unpairConnected = false;
+  std::future<wpi::net::BluetoothLEDeviceScanResult> pendingScan;
   std::string scanStatus;
   std::string commandStatus;
-  std::string commandOutput;
   bool showAddress = false;
   GuiDataSources dataSources;
   std::string renameDeviceNameSuffix;
@@ -254,13 +237,6 @@ static std::string_view GetDeviceSortKey(
   return displayName.empty() ? std::string_view{device.target} : displayName;
 }
 
-// CoreBluetooth hides bond state. Remember a successful connection as a UI
-// hint for the next launch. The OS still authenticates every connection.
-static std::string& LastConnectedPeripheral() {
-  return wpi::glass::GetStorageRoot().GetChild("XRP").GetString(
-      "lastConnectedPeripheral");
-}
-
 static std::string GetDeviceLabel(const wpi::net::BluetoothLEDeviceInfo& device,
                                   bool unique) {
   std::string_view displayName = GetDeviceDisplayName(device.name);
@@ -273,11 +249,6 @@ static std::string GetDeviceLabel(const wpi::net::BluetoothLEDeviceInfo& device,
     label = std::string{displayName};
   }
 
-  if (device.paired) {
-    label += wpi::net::BluetoothLEPacketClient::IsPairingSupported()
-                 ? " (paired)"
-                 : " (previously connected)";
-  }
   if (unique) {
     label += "###";
     label += device.target;
@@ -357,124 +328,40 @@ static std::string FormatXRPDeviceCount(size_t count) {
   return std::format("{} XRP {}", count, count == 1 ? "device" : "devices");
 }
 
-static CommandResult ScanDevices(std::chrono::milliseconds timeout) {
-  CommandResult result;
-  auto scan = wpi::net::BluetoothLEPacketClient::ScanDevices(timeout);
-  result.devices = std::move(scan.devices);
-  FilterAndSortXRPDevices(&result.devices);
-  result.exitCode = scan.error.empty() ? 0 : 1;
-  result.output = scan.error.empty()
-                      ? FormatXRPDeviceCount(result.devices.size())
-                      : std::move(scan.error);
-  return result;
-}
-
-static CommandResult ForgetDevice(std::string target,
-                                  XRPBluetoothAddressType type,
-                                  std::shared_future<bool> acknowledgement) {
-  CommandResult result;
-  result.targetAddress = target;
-  result.addressType = type;
-  if (acknowledgement.valid()) {
-    if (acknowledgement.wait_for(6s) != std::future_status::ready ||
-        !acknowledgement.get()) {
-      result.output =
-          "The XRP did not confirm unpairing. This computer kept its bond.";
-      return result;
-    }
-    result.robotForgotten = true;
-  }
-  auto error = wpi::net::BluetoothLEPacketClient::UnpairDevice(target, type);
-  result.exitCode = error.empty() ? 0 : 1;
-  if (!error.empty()) {
-    result.output =
-        (result.robotForgotten ? "The XRP forgot this computer. " : "") + error;
-  } else if (result.robotForgotten) {
-    result.output = "The XRP and this computer have forgotten each other.";
-  } else {
-    result.output =
-        "This computer forgot the XRP. Use the USER reset procedure if the XRP "
-        "still holds its bond.";
-  }
-  return result;
-}
-
-static void StartCommand(CommandKind kind, std::string status,
-                         std::function<CommandResult()> command) {
-  if (gGui.pendingCommand.valid()) {
-    return;
-  }
-
-  gGui.pendingKind = kind;
-  if (kind == CommandKind::SCAN) {
-    gGui.scanStatus = std::move(status);
-    gGui.commandStatus.clear();
-  } else {
-    gGui.commandStatus = std::move(status);
-  }
-  gGui.commandOutput.clear();
-  // The worker owns its task; destroying the result future must not wait for
-  // a platform scan or pairing call during simulator shutdown.
-  std::packaged_task<CommandResult()> task{std::move(command)};
-  gGui.pendingCommand = task.get_future();
+static void StartScan() {
+  gGui.scanStatus = "Scanning...";
+  gGui.commandStatus.clear();
+  // A detached worker lets the simulator shut down during a platform scan.
+  std::packaged_task<wpi::net::BluetoothLEDeviceScanResult()> task{[] {
+    auto scan = wpi::net::BluetoothLEPacketClient::ScanDevices(8s);
+    FilterAndSortXRPDevices(&scan.devices);
+    return scan;
+  }};
+  gGui.pendingScan = task.get_future();
   std::thread{std::move(task)}.detach();
 }
 
-static void UpdatePendingCommand(HALSimXRP& simXRP) {
-  if (!gGui.pendingCommand.valid() ||
-      gGui.pendingCommand.wait_for(0s) != std::future_status::ready) {
+static void UpdateScan() {
+  if (!gGui.pendingScan.valid() ||
+      gGui.pendingScan.wait_for(0s) != std::future_status::ready) {
     return;
   }
 
-  CommandKind commandKind = gGui.pendingKind;
-  CommandResult result = gGui.pendingCommand.get();
-  gGui.commandOutput.clear();
-  if (commandKind == CommandKind::SCAN) {
-    if (!wpi::net::BluetoothLEPacketClient::IsPairingSupported()) {
-      for (auto& device : result.devices) {
-        int index = FindDevice(device.target, device.addressType);
-        device.paired = (index >= 0 && gGui.devices[index].paired) ||
-                        device.target == LastConnectedPeripheral();
-      }
-    }
-    gGui.devices = std::move(result.devices);
-    int currentDevice = FindDevice(gGui.address, GetGuiAddressType());
-    int selectedDevice =
-        currentDevice >= 0
-            ? currentDevice
-            : (gGui.devices.empty()
-                   ? -1
-                   : std::clamp(gGui.selectedDevice, 0,
-                                static_cast<int>(gGui.devices.size()) - 1));
-    SelectDevice(selectedDevice);
-    gGui.scanStatus =
-        result.exitCode == 0 ? std::move(result.output) : "Scan failed";
-    if (result.exitCode != 0)
-      gGui.commandOutput = std::move(result.output);
-    gGui.commandStatus.clear();
-  } else {
-    gGui.commandStatus = std::move(result.output);
-    if (result.robotForgotten || result.exitCode == 0) {
-      if (!wpi::net::BluetoothLEPacketClient::IsPairingSupported() &&
-          LastConnectedPeripheral() == result.targetAddress) {
-        LastConnectedPeripheral().clear();
-      }
-      if (simXRP.GetTargetAddress() == result.targetAddress &&
-          simXRP.GetTargetAddressType() == result.addressType) {
-        simXRP.RememberBluetoothTarget({}, result.addressType);
-      }
-      int index = FindDevice(result.targetAddress, result.addressType);
-      if (index >= 0) {
-        // A local failure leaves a stale host bond which can still be
-        // forgotten.
-        gGui.devices[index].paired =
-            result.exitCode != 0 &&
-            wpi::net::BluetoothLEPacketClient::IsPairingSupported();
-        gGui.devices[index].pairable = result.exitCode == 0;
-      }
-    }
-  }
-  gGui.pendingKind = CommandKind::NONE;
+  auto scan = gGui.pendingScan.get();
+  gGui.devices = std::move(scan.devices);
+  int currentDevice = FindDevice(gGui.address, GetGuiAddressType());
+  int selectedDevice =
+      currentDevice >= 0
+          ? currentDevice
+          : (gGui.devices.empty()
+                 ? -1
+                 : std::clamp(gGui.selectedDevice, 0,
+                              static_cast<int>(gGui.devices.size()) - 1));
+  SelectDevice(selectedDevice);
+  gGui.scanStatus = scan.error.empty()
+                        ? FormatXRPDeviceCount(gGui.devices.size())
+                        : "Scan failed";
+  gGui.commandStatus = std::move(scan.error);
 }
 
 static void InitializeFromConnection(const XRPConnectionStatus& status) {
@@ -486,11 +373,6 @@ static void InitializeFromConnection(const XRPConnectionStatus& status) {
   gGui.addressType =
       status.addressType == XRPBluetoothAddressType::PUBLIC ? 0 : 1;
   UpsertDevice(status.targetAddress, status.addressType, status.targetName);
-  if (gGui.selectedDevice >= 0 &&
-      !wpi::net::BluetoothLEPacketClient::IsPairingSupported() &&
-      status.targetAddress == LastConnectedPeripheral()) {
-    gGui.devices[gGui.selectedDevice].paired = true;
-  }
   gGui.initializedFromConnection = true;
 }
 
@@ -562,11 +444,10 @@ static void UpdateRenameReconnect(HALSimXRP& simXRP) {
                           gGui.renameReconnectName);
   // Use the live connection status for reconnect progress from here on.
   gGui.commandStatus.clear();
-  gGui.commandOutput.clear();
 }
 
 static bool IsCommandRunning() {
-  return gGui.pendingCommand.valid() || gGui.pendingRename.valid() ||
+  return gGui.pendingScan.valid() || gGui.pendingRename.valid() ||
          gGui.pendingIdentify.valid() || gGui.renameReconnectPending;
 }
 
@@ -1246,8 +1127,7 @@ static std::string GetSelectedDeviceName(std::string_view target,
 static void DrawDeviceControls(bool commandRunning) {
   ImGui::BeginDisabled(commandRunning);
   if (ImGui::Button("Scan")) {
-    StartCommand(CommandKind::SCAN, "Scanning...",
-                 [] { return ScanDevices(8s); });
+    StartScan();
   }
   ImGui::EndDisabled();
   if (!gGui.scanStatus.empty()) {
@@ -1324,7 +1204,6 @@ static void RenameConnectedXRP(HALSimXRP& simXRP,
   gGui.renameReconnectAddressType = status.addressType;
   gGui.renameReconnectName = newName;
   gGui.commandStatus = "Sending rename request";
-  gGui.commandOutput.clear();
 }
 
 static void DrawRenameDialog(HALSimXRP& simXRP,
@@ -1361,80 +1240,15 @@ static void ConnectXRP(HALSimXRP& simXRP) {
   std::string target = gGui.address;
   XRPBluetoothAddressType addressType = GetGuiAddressType();
   gGui.commandStatus.clear();
-  gGui.commandOutput.clear();
   simXRP.ConnectBluetooth(target, addressType,
                           GetSelectedDeviceName(target, addressType));
-}
-
-static const char* ConnectionActionLabel(const XRPConnectionStatus& status) {
-  if (status.connected)
-    return "Connected";
-  if (status.connecting)
-    return status.pairing ? "Pairing..." : "Connecting...";
-  int index = FindDevice(gGui.address, GetGuiAddressType());
-  if (index >= 0) {
-    if (gGui.devices[index].paired)
-      return "Connect";
-    if (gGui.devices[index].pairable)
-      return "Pair & Connect";
-  }
-  return "Connect or Pair";
-}
-
-static void DrawUnpairDialog(HALSimXRP& simXRP,
-                             const XRPConnectionStatus& status) {
-  if (!ImGui::BeginPopupModal("Forget Bluetooth bond", nullptr,
-                              ImGuiWindowFlags_AlwaysAutoResize))
-    return;
-  int index = FindDevice(gGui.unpairTarget, gGui.unpairAddressType);
-  if (index >= 0 && !gGui.devices[index].name.empty()) {
-    ImGui::TextUnformatted(gGui.devices[index].name.c_str());
-  }
-  ImGui::TextUnformatted(gGui.unpairTarget.c_str());
-  if (gGui.unpairConnected) {
-    ImGui::TextUnformatted(
-        "Unpairing disables the robot and releases it for a new laptop.");
-    if (!wpi::net::BluetoothLEPacketClient::IsPairingSupported()) {
-      ImGui::TextUnformatted(
-          "Then forget the XRP in this Mac's Bluetooth settings.");
-    }
-  } else {
-    ImGui::TextUnformatted("Forget this XRP on this computer only?");
-    ImGui::TextUnformatted(
-        "To clear the XRP's bond offline, hold USER through reset");
-    ImGui::TextUnformatted("and for five seconds after calibration.");
-  }
-  const bool sameConnection = status.connected &&
-                              status.targetAddress == gGui.unpairTarget &&
-                              status.addressType == gGui.unpairAddressType;
-  bool available =
-      gGui.unpairConnected ? sameConnection : !IsConnectionActive(status);
-  ImGui::BeginDisabled(!available);
-  if (ImGui::Button(gGui.unpairConnected ? "Unpair"
-                                         : "Forget on this computer")) {
-    auto ack = gGui.unpairConnected
-                   ? simXRP
-                         .UnpairBluetoothDevice(gGui.unpairTarget,
-                                                gGui.unpairAddressType)
-                         .share()
-                   : std::shared_future<bool>{};
-    StartCommand(CommandKind::UNPAIR, "Forgetting Bluetooth bond...",
-                 [target = gGui.unpairTarget, type = gGui.unpairAddressType,
-                  ack] { return ForgetDevice(target, type, ack); });
-    ImGui::CloseCurrentPopup();
-  }
-  ImGui::EndDisabled();
-  ImGui::SameLine();
-  if (ImGui::Button("Cancel"))
-    ImGui::CloseCurrentPopup();
-  ImGui::EndPopup();
 }
 
 static void DrawConnectionControls(HALSimXRP& simXRP,
                                    const XRPConnectionStatus& status,
                                    bool commandRunning) {
   ImGui::BeginDisabled(!CanConnectXRP(status, commandRunning));
-  if (ImGui::Button(ConnectionActionLabel(status))) {
+  if (ImGui::Button("Connect")) {
     ConnectXRP(simXRP);
   }
   ImGui::EndDisabled();
@@ -1451,7 +1265,6 @@ static void DrawConnectionControls(HALSimXRP& simXRP,
   if (ImGui::Button("Identify")) {
     gGui.pendingIdentify = simXRP.Identify();
     gGui.commandStatus = "Requesting LED flash";
-    gGui.commandOutput.clear();
   }
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
@@ -1464,23 +1277,6 @@ static void DrawConnectionControls(HALSimXRP& simXRP,
     OpenRenameDialog(status);
   }
   ImGui::EndDisabled();
-
-  int index = FindDevice(gGui.address, GetGuiAddressType());
-  bool canForgetLocal = index >= 0 && gGui.devices[index].paired &&
-                        wpi::net::BluetoothLEPacketClient::IsPairingSupported();
-  if (status.connected || canForgetLocal) {
-    ImGui::BeginDisabled(status.connecting || commandRunning);
-    if (ImGui::Button(status.connected ? "Unpair..."
-                                       : "Forget on this computer...")) {
-      gGui.unpairConnected = status.connected;
-      gGui.unpairTarget =
-          status.connected ? status.targetAddress : gGui.address;
-      gGui.unpairAddressType =
-          status.connected ? status.addressType : GetGuiAddressType();
-      ImGui::OpenPopup("Forget Bluetooth bond");
-    }
-    ImGui::EndDisabled();
-  }
 }
 
 static void DrawXRPBluetoothWindow() {
@@ -1495,26 +1291,6 @@ static void DrawXRPBluetoothWindow() {
                        : status.connecting ? ImVec4{0.95f, 0.7f, 0.25f, 1.0f}
                                            : ImVec4{0.75f, 0.75f, 0.75f, 1.0f};
   ImGui::TextColored(statusColor, "%s", status.status.c_str());
-  if (status.supported && !status.connected) {
-    int index = FindDevice(
-        status.connecting ? status.targetAddress.c_str() : gGui.address,
-        status.connecting ? status.addressType : GetGuiAddressType());
-    bool knownBond = index >= 0 && gGui.devices[index].paired;
-    if (status.pairing) {
-      ImGui::TextWrapped(
-          "When the XRP LED blinks rapidly, press and release USER to approve "
-          "pairing.");
-    } else if (!knownBond && status.connecting &&
-               !wpi::net::BluetoothLEPacketClient::IsPairingSupported()) {
-      ImGui::TextWrapped(
-          "If the XRP LED blinks rapidly, press and release USER to approve "
-          "pairing.");
-    } else if (!knownBond && !status.connecting) {
-      ImGui::TextWrapped(
-          "For first-time pairing, hold USER on the disabled XRP for two "
-          "seconds. Release at the slow blink, then start the connection.");
-    }
-  }
   if (!status.error.empty()) {
     ImGui::TextWrapped("%s", status.error.c_str());
   }
@@ -1533,9 +1309,6 @@ static void DrawXRPBluetoothWindow() {
     ImGui::Separator();
     ImGui::TextWrapped("%s", gGui.commandStatus.c_str());
   }
-  if (!gGui.commandOutput.empty()) {
-    ImGui::TextWrapped("%s", gGui.commandOutput.c_str());
-  }
 
   ImGui::Separator();
   ImGui::Text("Packets: sent %" PRIu64 ", received %" PRIu64,
@@ -1543,7 +1316,6 @@ static void DrawXRPBluetoothWindow() {
 
   DrawLatencyPlot(status);
   DrawRenameDialog(*simXRP, status);
-  DrawUnpairDialog(*simXRP, status);
 }
 
 enum class XRPMenuIcon { CONNECT, DISCONNECT, BLUETOOTH };
@@ -1682,7 +1454,7 @@ static void DrawXRPMenuBarStatusControls() {
 
   DrawXRPConnectionBadge(status);
   ImGui::SameLine();
-  if (XRPMenuIconButton("##XRPConnect", ConnectionActionLabel(status),
+  if (XRPMenuIconButton("##XRPConnect", "Connect XRP",
                         simXRP && CanConnectXRP(status, commandRunning),
                         XRPMenuIcon::CONNECT)) {
     ConnectXRP(*simXRP);
@@ -1710,24 +1482,9 @@ static void DrawGuiImpl() {
     return;
   }
 
-  UpdatePendingCommand(*simXRP);
-
-  bool wasConnected = gGui.connectionStatus.connected;
+  UpdateScan();
   gGui.connectionStatus = simXRP->GetConnectionStatus();
   InitializeFromConnection(gGui.connectionStatus);
-  if (gGui.connectionStatus.connected &&
-      gGui.pendingKind != CommandKind::UNPAIR) {
-    if (!wasConnected &&
-        !wpi::net::BluetoothLEPacketClient::IsPairingSupported()) {
-      LastConnectedPeripheral() = gGui.connectionStatus.targetAddress;
-    }
-    int index = FindDevice(gGui.connectionStatus.targetAddress,
-                           gGui.connectionStatus.addressType);
-    if (index >= 0) {
-      gGui.devices[index].paired = true;
-      gGui.devices[index].pairable = false;
-    }
-  }
   UpdateIdentify();
   UpdateRenameReconnect(*simXRP);
   gGui.data = simXRP->GetDataSnapshot();

@@ -348,7 +348,7 @@ bool HALSimXRP::Initialize() {
     }
   } else {
     wpi::util::println(
-        "Set HALSIMXRP_BT_ADDRESS or use the XRP pairing window in the "
+        "Set HALSIMXRP_BT_ADDRESS or use the XRP Bluetooth window in the "
         "simulator GUI.");
   }
 
@@ -399,7 +399,6 @@ void HALSimXRP::ConnectBluetooth(std::string address,
     config.address = m_targetAddress;
     config.addressType = m_targetAddressType;
     config.psm = XRP_BLUETOOTH_PSM;
-    config.pairOnConnect = true;
     config.gattServiceUuid = XRP_GATT_SERVICE_UUID;
     config.gattControlCharacteristicUuid = XRP_GATT_CONTROL_CHARACTERISTIC_UUID;
     config.gattStatusCharacteristicUuid = XRP_GATT_STATUS_CHARACTERISTIC_UUID;
@@ -453,18 +452,12 @@ std::future<bool> HALSimXRP::RenameBluetoothDevice(
   return QueueDeviceCommand(CONTROL_DEVICE_NAME, deviceName);
 }
 
-std::future<bool> HALSimXRP::UnpairBluetoothDevice(
-    std::string_view address, XRPBluetoothAddressType type) {
-  return QueueDeviceCommand(CONTROL_UNPAIR, {}, address, type);
-}
-
 std::future<bool> HALSimXRP::Identify() {
   return QueueDeviceCommand(CONTROL_IDENTIFY);
 }
 
-std::future<bool> HALSimXRP::QueueDeviceCommand(
-    uint16_t fieldMask, std::string_view deviceName,
-    std::string_view expectedAddress, XRPBluetoothAddressType expectedType) {
+std::future<bool> HALSimXRP::QueueDeviceCommand(uint16_t fieldMask,
+                                                std::string_view deviceName) {
   auto result = std::make_shared<std::promise<bool>>();
   auto future = result->get_future();
   if (!m_exec || m_loop.IsClosing() || !m_bluetoothClient) {
@@ -473,16 +466,7 @@ std::future<bool> HALSimXRP::QueueDeviceCommand(
   }
   auto deadline = std::chrono::steady_clock::now() + COMMAND_ACK_TIMEOUT;
   m_exec->Send([self = shared_from_this(), result, fieldMask, deadline,
-                name = std::string{deviceName},
-                target = std::string{expectedAddress}, expectedType] {
-    if (fieldMask == CONTROL_UNPAIR) {
-      auto status = self->m_bluetoothClient->GetStatus();
-      if (!status.connected || status.targetAddress != target ||
-          status.addressType != expectedType) {
-        result->set_value(false);
-        return;
-      }
-    }
+                name = std::string{deviceName}] {
     self->SendDeviceCommandOnLoop(fieldMask, name, deadline, result);
   });
   return future;
@@ -508,7 +492,7 @@ void HALSimXRP::SendDeviceCommandOnLoop(
                                   }};
   uint16_t controlSeq = fieldMask == CONTROL_DEVICE_NAME
                             ? m_xrp.SetupRenameDeviceBuffer(stream, deviceName)
-                            : m_xrp.SetupDeviceCommandBuffer(stream, fieldMask);
+                            : m_xrp.SetupIdentifyBuffer(stream);
 
   size_t packetSize = 0;
   for (const auto& buf : sendBufs) {
@@ -571,8 +555,7 @@ uv::SimpleBufferPool<4>& HALSimXRP::GetBufferPool() {
 
 void HALSimXRP::SendStateToXRP(XRPControlData control) {
   CheckPendingCommandTimeout();
-  if ((m_connectedAt && control.packet.lastUpdate < *m_connectedAt) ||
-      (m_pendingCommandResult && m_pendingCommandFieldMask == CONTROL_UNPAIR)) {
+  if (m_connectedAt && control.packet.lastUpdate < *m_connectedAt) {
     return;
   }
 
@@ -675,11 +658,7 @@ void HALSimXRP::UpdateCommandAckFromXRP(std::span<const uint8_t> packet) {
     return;
   }
 
-  bool success = commandAck->result == COMMAND_ACK_SUCCESS;
-  CompletePendingCommand(success);
-  if (success && commandAck->controlFieldMask == CONTROL_UNPAIR) {
-    m_bluetoothClient->Disconnect("Unpaired from XRP");
-  }
+  CompletePendingCommand(commandAck->result == COMMAND_ACK_SUCCESS);
 }
 
 void HALSimXRP::ArmCommandTimeout() {

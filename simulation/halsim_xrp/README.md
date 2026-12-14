@@ -10,20 +10,18 @@ the corresponding HAL simulation data.
 
 ## Configuration
 
-The XRP client can be configured through the XRP Bluetooth window in the simulator GUI. The window can scan for nearby XRP Bluetooth LE devices on supported platforms and pair with the selected target where the platform exposes explicit pairing.
+After the XRP finishes calibrating, leave the Driver Station disabled. Open
+**XRP Bluetooth** in the simulator, click **Scan**, select your XRP, and click
+**Connect**. Use **Identify** to flash the onboard LED. The **USER** button
+is available to robot code on DIO 0.
 
-The XRP remembers one laptop. After calibration, hold the disabled XRP's USER
-button for two seconds and release it when the LED blinks slowly. Select the
-robot and click **Connect**. Press USER again when the LED blinks rapidly to
-approve enrollment. The approval prompt expires after 20 seconds. Later
-connections use the encrypted bond automatically. After each connection,
-the simulator sends disabled controls until it observes a disabled Driver
-Station cycle. Disable and re-enable the robot if it was already enabled
-when the connection opened.
+**Any nearby computer can connect to an available XRP, control it, or rename
+it.** No Bluetooth pairing or encryption is required. To switch computers,
+click **Disconnect** on the first computer, then connect from the second.
 
-To switch laptops, hold USER through a reset and keep holding for five seconds
-after calibration. Release USER, then repeat enrollment. If the laptop still
-remembers an erased bond, remove the XRP in its Bluetooth settings first.
+After each connection, the simulator sends disabled controls until it observes
+a disabled Driver Station cycle. Disable and re-enable the robot if it was
+already enabled when the connection opened.
 
 The client also has environment variable configuration for headless use.
 
