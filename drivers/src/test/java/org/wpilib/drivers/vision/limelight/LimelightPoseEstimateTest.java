@@ -22,15 +22,14 @@ class LimelightPoseEstimateTest {
 
   @Test
   void poseUsesFieldedTagsForValidityScalingAndTimestamp() {
-    LimelightResults.Builder b =
-        resultsBuilder(
+    LimelightResults results =
+        results(
             new double[] {1.5, 2.5, 0.2, 0, 0, 30},
             fiducial(7, true, 0.1),
             fiducial(8, false, 0.9));
-    b.frameIndex = 314;
-    b.reportedTagCount = 99;
-    b.stdDevsMT2 = new double[] {1, 2, 3, 4, 5, 6};
-    LimelightResults results = b.build();
+    results.frameIndex = 314;
+    results.reportedTagCount = 99;
+    results.stdDevsMT2 = new double[] {1, 2, 3, 4, 5, 6};
 
     try (Limelight limelight = camera()) {
       PoseEstimate estimate = limelight.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE, results);
@@ -72,11 +71,9 @@ class LimelightPoseEstimateTest {
 
   @Test
   void visibleButUnfieldedTagsUseTheDedicatedRejection() {
-    LimelightResults.Builder b =
-        resultsBuilder(
-            new double[] {1, 2, 0, 0, 0, 10}, fiducial(1, false, 0.2), fiducial(2, false, 0.3));
-    b.avgTagDistanceMeters = 0;
-    LimelightResults results = b.build();
+    LimelightResults results =
+        results(new double[] {1, 2, 0, 0, 0, 10}, fiducial(1, false, 0.2), fiducial(2, false, 0.3));
+    results.avgTagDistanceMeters = 0;
 
     try (Limelight limelight = camera()) {
       PoseEstimate estimate = limelight.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE, results);
@@ -119,10 +116,8 @@ class LimelightPoseEstimateTest {
             .withMinAvgTagArea(1.0)
             .withFieldBounds(17.0, 8.0)
             .withFieldBoundsMargin(0);
-    LimelightResults.Builder b =
-        resultsBuilder(new double[] {18, 9, 0, 0, 0, 0}, fiducial(1, true, 0.8));
-    b.avgTagAreaPercent = 0.5;
-    LimelightResults results = b.build();
+    LimelightResults results = results(new double[] {18, 9, 0, 0, 0, 0}, fiducial(1, true, 0.8));
+    results.avgTagAreaPercent = 0.5;
 
     try (Limelight limelight = camera().withPoseEstimateConfigMT2(config)) {
       PoseEstimate estimate = limelight.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE, results);
@@ -145,18 +140,12 @@ class LimelightPoseEstimateTest {
   @Test
   void structuralRejectionsRemainDistinct() {
     LimelightResults missingPose = results(new double[] {0, 0, 0, 0, 0, 0}, fiducial(1, true, 0.1));
-    LimelightResults.Builder noTimestampB =
-        resultsBuilder(new double[] {1, 2, 0, 0, 0, 0}, fiducial(1, true, 0.1));
-    noTimestampB.receiveTimestampSeconds = 0;
-    LimelightResults noTimestamp = noTimestampB.build();
-    LimelightResults.Builder badMetadataB =
-        resultsBuilder(new double[] {1, 2, 0, 0, 0, 0}, fiducial(1, true, 0.1));
-    badMetadataB.avgTagDistanceMeters = 0;
-    LimelightResults badMetadata = badMetadataB.build();
-    LimelightResults.Builder decodeErrorB =
-        resultsBuilder(new double[] {1, 2, 0, 0, 0, 0}, fiducial(1, true, 0.1));
-    decodeErrorB.error = "test decode error";
-    LimelightResults decodeError = decodeErrorB.build();
+    LimelightResults noTimestamp = results(new double[] {1, 2, 0, 0, 0, 0}, fiducial(1, true, 0.1));
+    noTimestamp.receiveTimestampSeconds = 0;
+    LimelightResults badMetadata = results(new double[] {1, 2, 0, 0, 0, 0}, fiducial(1, true, 0.1));
+    badMetadata.avgTagDistanceMeters = 0;
+    LimelightResults decodeError = results(new double[] {1, 2, 0, 0, 0, 0}, fiducial(1, true, 0.1));
+    decodeError.error = "test decode error";
 
     try (Limelight limelight = camera()) {
       assertAll(
@@ -186,11 +175,9 @@ class LimelightPoseEstimateTest {
   @Test
   void noFilteringUsesConservativeFixedDefaults() {
     PoseEstimateConfig config = PoseEstimateConfig.noFiltering();
-    LimelightResults.Builder b =
-        resultsBuilder(
-            new double[] {1, 2, 0, 0, 0, 0}, fiducial(1, true, 0.1), fiducial(2, true, 0.1));
-    b.avgTagDistanceMeters = 8;
-    LimelightResults results = b.build();
+    LimelightResults results =
+        results(new double[] {1, 2, 0, 0, 0, 0}, fiducial(1, true, 0.1), fiducial(2, true, 0.1));
+    results.avgTagDistanceMeters = 8;
 
     try (Limelight limelight = camera().withPoseEstimateConfigMT2(config)) {
       PoseEstimate estimate = limelight.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE, results);
@@ -222,11 +209,9 @@ class LimelightPoseEstimateTest {
   @Test
   void noFilteringUsesFixedStandardDeviations() {
     PoseEstimateConfig config = PoseEstimateConfig.noFiltering(0.25, 0.4);
-    LimelightResults.Builder b =
-        resultsBuilder(
-            new double[] {1, 2, 0, 0, 0, 0}, fiducial(1, true, 0.1), fiducial(2, true, 0.1));
-    b.avgTagDistanceMeters = 8;
-    LimelightResults results = b.build();
+    LimelightResults results =
+        results(new double[] {1, 2, 0, 0, 0, 0}, fiducial(1, true, 0.1), fiducial(2, true, 0.1));
+    results.avgTagDistanceMeters = 8;
 
     try (Limelight limelight = camera().withPoseEstimateConfigMT2(config)) {
       PoseEstimate estimate = limelight.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE, results);
@@ -307,16 +292,14 @@ class LimelightPoseEstimateTest {
 
   @Test
   void poseTypeSelectsTheMatchingArrayAndReportedStandardDeviations() {
-    LimelightResults.Builder b =
-        resultsBuilder(new double[] {1, 0, 0, 0, 0, 0}, fiducial(1, true, 0.1));
-    b.robotPoseMT1 = pose3d(5, 0, 0, 0, 0, 0);
-    b.robotPoseMT1WpiRed = pose3d(2, 0, 0, 0, 0, 0);
-    b.robotPoseMT2 = pose3d(6, 0, 0, 0, 0, 0);
-    b.robotPoseMT2WpiBlue = pose3d(3, 0, 0, 0, 0, 0);
-    b.robotPoseMT2WpiRed = pose3d(4, 0, 0, 0, 0, 0);
-    b.stdDevsMT1 = new double[] {1, 1, 1, 1, 1, 1};
-    b.stdDevsMT2 = new double[] {2, 2, 2, 2, 2, 2};
-    LimelightResults results = b.build();
+    LimelightResults results = results(new double[] {1, 0, 0, 0, 0, 0}, fiducial(1, true, 0.1));
+    results.robotPoseMT1 = pose3d(5, 0, 0, 0, 0, 0);
+    results.robotPoseMT1WpiRed = pose3d(2, 0, 0, 0, 0, 0);
+    results.robotPoseMT2 = pose3d(6, 0, 0, 0, 0, 0);
+    results.robotPoseMT2WpiBlue = pose3d(3, 0, 0, 0, 0, 0);
+    results.robotPoseMT2WpiRed = pose3d(4, 0, 0, 0, 0, 0);
+    results.stdDevsMT1 = new double[] {1, 1, 1, 1, 1, 1};
+    results.stdDevsMT2 = new double[] {2, 2, 2, 2, 2, 2};
 
     try (Limelight limelight = camera()) {
       PoseEstimate mt1Blue = limelight.getPoseEstimate(PoseEstimateType.MT1_WPIBLUE, results);
@@ -352,15 +335,14 @@ class LimelightPoseEstimateTest {
 
   @Test
   void untrustedHeadingStaysUntrustedRegardlessOfDistanceAndTagCount() {
-    LimelightResults.Builder b =
-        resultsBuilder(
+    LimelightResults results =
+        results(
             new double[] {1, 2, 0, 0, 0, 0},
             fiducial(1, true, 0.1),
             fiducial(2, true, 0.1),
             fiducial(3, true, 0.1),
             fiducial(4, true, 0.1));
-    b.avgTagDistanceMeters = 0.25;
-    LimelightResults results = b.build();
+    results.avgTagDistanceMeters = 0.25;
 
     try (Limelight limelight = camera()) {
       PoseEstimate estimate = limelight.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE, results);
@@ -374,20 +356,15 @@ class LimelightPoseEstimateTest {
   @Test
   void nanAmbiguityAreaAndNegativeLatencyAreRejected() {
     PoseEstimateConfig config = PoseEstimateConfig.defaultMT1().withMinAvgTagArea(0.5);
-    LimelightResults.Builder nanAmbigB =
-        resultsBuilder(new double[] {1, 2, 0, 0, 0, 0}, fiducial(1, true, Double.NaN));
-    nanAmbigB.avgTagDistanceMeters = 2;
-    LimelightResults nanAmbig = nanAmbigB.build();
-    LimelightResults.Builder nanAreaB =
-        resultsBuilder(new double[] {1, 2, 0, 0, 0, 0}, fiducial(1, true, 0.1));
-    nanAreaB.avgTagDistanceMeters = 2;
-    nanAreaB.avgTagAreaPercent = Double.NaN;
-    LimelightResults nanArea = nanAreaB.build();
-    LimelightResults.Builder negLatencyB =
-        resultsBuilder(new double[] {1, 2, 0, 0, 0, 0}, fiducial(1, true, 0.1));
-    negLatencyB.avgTagDistanceMeters = 2;
-    negLatencyB.captureLatencyMillis = -5;
-    LimelightResults negLatency = negLatencyB.build();
+    LimelightResults nanAmbig =
+        results(new double[] {1, 2, 0, 0, 0, 0}, fiducial(1, true, Double.NaN));
+    nanAmbig.avgTagDistanceMeters = 2;
+    LimelightResults nanArea = results(new double[] {1, 2, 0, 0, 0, 0}, fiducial(1, true, 0.1));
+    nanArea.avgTagDistanceMeters = 2;
+    nanArea.avgTagAreaPercent = Double.NaN;
+    LimelightResults negLatency = results(new double[] {1, 2, 0, 0, 0, 0}, fiducial(1, true, 0.1));
+    negLatency.avgTagDistanceMeters = 2;
+    negLatency.captureLatencyMillis = -5;
 
     try (Limelight limelight = camera().withPoseEstimateConfigMT1(config)) {
       PoseEstimate ambigEst = limelight.getPoseEstimate(PoseEstimateType.MT1_WPIBLUE, nanAmbig);
@@ -407,34 +384,26 @@ class LimelightPoseEstimateTest {
   void centeredFieldBoundsCenterAroundOrigin() {
     PoseEstimateConfig config =
         new PoseEstimateConfig().withFieldBounds(16.0, 8.0).withFieldBoundsMargin(0);
-    LimelightResults.Builder insideB =
-        resultsBuilder(new double[] {0, 0, 0, 0, 0, 0}, fiducial(1, true, 0.1));
-    insideB.robotPoseMT2 = pose3d(-7.5, -3.5, 0, 0, 0, 0);
-    LimelightResults.Builder outsideB =
-        resultsBuilder(new double[] {0, 0, 0, 0, 0, 0}, fiducial(1, true, 0.1));
-    outsideB.robotPoseMT2 = pose3d(8.5, 0, 0, 0, 0, 0);
+    LimelightResults inside = results(new double[] {0, 0, 0, 0, 0, 0}, fiducial(1, true, 0.1));
+    inside.robotPoseMT2 = pose3d(-7.5, -3.5, 0, 0, 0, 0);
+    LimelightResults outside = results(new double[] {0, 0, 0, 0, 0, 0}, fiducial(1, true, 0.1));
+    outside.robotPoseMT2 = pose3d(8.5, 0, 0, 0, 0, 0);
 
     try (Limelight limelight = camera().withPoseEstimateConfigMT2(config)) {
       assertAll(
           () ->
               assertTrue(
-                  limelight
-                      .getPoseEstimate(PoseEstimateType.MT2_CENTERED, insideB.build())
-                      .isValid()),
+                  limelight.getPoseEstimate(PoseEstimateType.MT2_CENTERED, inside).isValid()),
           () ->
               assertTrue(
                   has(
-                      limelight.getPoseEstimate(PoseEstimateType.MT2_CENTERED, outsideB.build()),
+                      limelight.getPoseEstimate(PoseEstimateType.MT2_CENTERED, outside),
                       PoseEstimateConfig.REJECT_FIELD_BOUNDS)));
     }
   }
 
   private static Limelight camera() {
     return new Limelight("pose-test-" + CAMERA_NUMBER.incrementAndGet());
-  }
-
-  private static LimelightResults results(double[] pose, FiducialTarget... fiducials) {
-    return resultsBuilder(pose, fiducials).build();
   }
 
   private static Pose3d pose3d(double... p) {
@@ -446,9 +415,8 @@ class LimelightPoseEstimateTest {
         new Rotation3d(Math.toRadians(p[3]), Math.toRadians(p[4]), Math.toRadians(p[5])));
   }
 
-  private static LimelightResults.Builder resultsBuilder(
-      double[] pose, FiducialTarget... fiducials) {
-    LimelightResults.Builder results = new LimelightResults.Builder();
+  private static LimelightResults results(double[] pose, FiducialTarget... fiducials) {
+    LimelightResults results = new LimelightResults();
     results.receiveTimestampSeconds = 100;
     results.captureLatencyMillis = 5;
     results.targetingLatencyMillis = 15;

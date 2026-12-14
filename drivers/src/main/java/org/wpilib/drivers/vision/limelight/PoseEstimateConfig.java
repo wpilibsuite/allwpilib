@@ -163,12 +163,12 @@ public final class PoseEstimateConfig implements Cloneable {
     return copy;
   }
 
-  void applyTo(PoseEstimate.Builder estimate) {
+  void applyTo(PoseEstimate estimate) {
     estimate.stdDevs = compute(estimate);
     estimate.rejectionFlags |= evaluate(estimate);
   }
 
-  private int evaluate(PoseEstimate.Builder estimate) {
+  private int evaluate(PoseEstimate estimate) {
     int flags = 0;
     double maxFieldedAmbiguity = 0;
     boolean nonFiniteAmbiguity = false;
@@ -416,7 +416,7 @@ public final class PoseEstimateConfig implements Cloneable {
     return copy;
   }
 
-  private Vector<N3> compute(PoseEstimate.Builder estimate) {
+  private Vector<N3> compute(PoseEstimate estimate) {
     double scale = 1.0;
     if (distanceExponent != 0) {
       if (!Double.isFinite(estimate.avgTagDistanceMeters) || estimate.avgTagDistanceMeters <= 0) {

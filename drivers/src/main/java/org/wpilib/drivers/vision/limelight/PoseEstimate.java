@@ -12,105 +12,63 @@ import org.wpilib.math.numbers.N3;
 /** A robot pose estimate with the metadata needed for pose-estimator fusion. */
 public class PoseEstimate {
   /** Estimated 2D robot pose on the field. */
-  public final Pose2d pose;
+  public Pose2d pose = new Pose2d();
 
   /**
    * Latency-compensated capture timestamp in the local NetworkTables timebase. Pass this value
    * directly to {@code addVisionMeasurement} in WPILib.
    */
-  public final double timestampSeconds;
+  public double timestampSeconds;
 
   /** Total latency (capture + targeting) in milliseconds. */
-  public final double latencyMillis;
+  public double latencyMillis;
 
   /** Camera-reported botpose tag count, telemetry only. */
-  public final int reportedTagCount;
+  public int reportedTagCount;
 
   /** Number of fielded tags. Used for validity, filtering, and standard deviation scaling. */
-  public final int fieldedTagCount;
+  public int fieldedTagCount;
 
   /** Max distance between contributing tags in meters. */
-  public final double tagSpanMeters;
+  public double tagSpanMeters;
 
   /** Average distance to contributing tags in meters. */
-  public final double avgTagDistanceMeters;
+  public double avgTagDistanceMeters;
 
   /** Average area of contributing tags (percentage of image). */
-  public final double avgTagAreaPercent;
+  public double avgTagAreaPercent;
 
   /**
    * Fusion-ready standard deviations [x meters, y meters, theta radians]. Pass this value as the
    * third argument to {@code addVisionMeasurement}.
    */
-  public final Vector<N3> stdDevs;
+  public Vector<N3> stdDevs =
+      VecBuilder.fill(
+          PoseEstimateConfig.UNTRUSTED, PoseEstimateConfig.UNTRUSTED, PoseEstimateConfig.UNTRUSTED);
 
   /**
    * Standard deviations [x, y, z, roll, pitch, yaw] reported by the camera. Telemetry only; use
    * {@link #stdDevs} for fusion.
    */
-  public final double[] reportedStdDevs;
+  public double[] reportedStdDevs = new double[6];
 
   /** The fiducials visible in this frame. */
-  public final FiducialTarget[] rawFiducials;
+  public FiducialTarget[] rawFiducials = new FiducialTarget[0];
 
   /** Which pose estimate output this is (origin + algorithm). */
-  public final PoseEstimateType type;
+  public PoseEstimateType type = PoseEstimateType.MT1_WPIBLUE;
 
   /** Frame index reported by the source camera. Resets if the camera restarts. */
-  public final long frameIndex;
+  public long frameIndex = -1;
 
   /**
    * OR of the {@link PoseEstimateConfig} REJECT_* flags for every check this estimate failed (0 =
    * accepted). Decode with {@link PoseEstimateConfig#describeRejection}.
    */
-  public final int rejectionFlags;
+  public int rejectionFlags;
 
   /** Creates an empty default pose estimate. */
-  public PoseEstimate() {
-    this(new Builder());
-  }
-
-  PoseEstimate(Builder b) {
-    this.pose = b.pose;
-    this.timestampSeconds = b.timestampSeconds;
-    this.latencyMillis = b.latencyMillis;
-    this.reportedTagCount = b.reportedTagCount;
-    this.fieldedTagCount = b.fieldedTagCount;
-    this.tagSpanMeters = b.tagSpanMeters;
-    this.avgTagDistanceMeters = b.avgTagDistanceMeters;
-    this.avgTagAreaPercent = b.avgTagAreaPercent;
-    this.stdDevs = b.stdDevs;
-    this.reportedStdDevs = b.reportedStdDevs;
-    this.rawFiducials = b.rawFiducials;
-    this.type = b.type;
-    this.frameIndex = b.frameIndex;
-    this.rejectionFlags = b.rejectionFlags;
-  }
-
-  static final class Builder {
-    Pose2d pose = new Pose2d();
-    double timestampSeconds;
-    double latencyMillis;
-    int reportedTagCount;
-    int fieldedTagCount;
-    double tagSpanMeters;
-    double avgTagDistanceMeters;
-    double avgTagAreaPercent;
-    Vector<N3> stdDevs =
-        VecBuilder.fill(
-            PoseEstimateConfig.UNTRUSTED,
-            PoseEstimateConfig.UNTRUSTED,
-            PoseEstimateConfig.UNTRUSTED);
-    double[] reportedStdDevs = new double[6];
-    FiducialTarget[] rawFiducials = new FiducialTarget[0];
-    PoseEstimateType type = PoseEstimateType.MT1_WPIBLUE;
-    long frameIndex = -1;
-    int rejectionFlags;
-
-    PoseEstimate build() {
-      return new PoseEstimate(this);
-    }
-  }
+  public PoseEstimate() {}
 
   /**
    * Returns the visible fiducials that contributed to pose estimation.

@@ -11,7 +11,7 @@ import org.wpilib.math.geometry.Quaternion;
 final class ResultsDecoder {
   private ResultsDecoder() {}
 
-  static void decodeResults(MsgPackReader r, LimelightResults.Builder out) {
+  static void decodeResults(MsgPackReader r, LimelightResults out) {
     int n = r.expectMapHeader();
     for (int i = 0; i < n; i++) {
       switch (r.readString()) {

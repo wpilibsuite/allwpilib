@@ -198,9 +198,8 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
     this.name = name;
     this.telemetryPath = "limelight/" + name;
     UsageReporting.reportUsage("Limelight", name);
-    LimelightResults.Builder empty = new LimelightResults.Builder();
-    empty.fromLiveSubscriber = true;
-    this.latestResults = empty.build();
+    this.latestResults = new LimelightResults();
+    this.latestResults.fromLiveSubscriber = true;
     NetworkTable table = NetworkTableInstance.getDefault().getTable(name);
     this.resultsSubscriber =
         table
@@ -443,8 +442,19 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
    * @param envelope Raw MessagePack results payload.
    * @return Decoded results.
    */
+  // Every decoder failure, including index and cast errors, becomes results.error.
+  @SuppressWarnings("PMD.AvoidCatchingGenericException")
   public static LimelightResults decode(byte[] envelope) {
-    return decodeToBuilder(envelope).build();
+    LimelightResults results = new LimelightResults();
+    long start = System.nanoTime();
+    try {
+      ResultsDecoder.decodeResults(new MsgPackReader(envelope), results);
+    } catch (RuntimeException e) {
+      results = new LimelightResults();
+      results.error = "llmsgpack decode error: " + e.getMessage();
+    }
+    results.parseLatencyMillis = (System.nanoTime() - start) / 1.0e6;
+    return results;
   }
 
   /**
@@ -455,31 +465,15 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
    * @return Decoded results
    */
   public static LimelightResults decode(byte[] envelope, long receiveTimestampNanos) {
-    LimelightResults.Builder builder = decodeToBuilder(envelope);
-    builder.receiveTimestampSeconds = receiveTimestampNanos / NT_TICKS_PER_SECOND;
-    return builder.build();
-  }
-
-  // Every decoder failure, including index and cast errors, becomes results.error.
-  @SuppressWarnings("PMD.AvoidCatchingGenericException")
-  private static LimelightResults.Builder decodeToBuilder(byte[] envelope) {
-    LimelightResults.Builder builder = new LimelightResults.Builder();
-    long start = System.nanoTime();
-    try {
-      ResultsDecoder.decodeResults(new MsgPackReader(envelope), builder);
-    } catch (RuntimeException e) {
-      builder = new LimelightResults.Builder();
-      builder.error = "llmsgpack decode error: " + e.getMessage();
-    }
-    builder.parseLatencyMillis = (System.nanoTime() - start) / 1.0e6;
-    return builder;
+    LimelightResults results = decode(envelope);
+    results.receiveTimestampSeconds = receiveTimestampNanos / NT_TICKS_PER_SECOND;
+    return results;
   }
 
   private static LimelightResults decodeFrame(byte[] envelope, long receiveTimestampNanos) {
-    LimelightResults.Builder builder = decodeToBuilder(envelope);
-    builder.receiveTimestampSeconds = receiveTimestampNanos / NT_TICKS_PER_SECOND;
-    builder.fromLiveSubscriber = true;
-    return builder.build();
+    LimelightResults results = decode(envelope, receiveTimestampNanos);
+    results.fromLiveSubscriber = true;
+    return results;
   }
 
   /**
@@ -638,63 +632,61 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
    * @return Filtered pose estimate.
    */
   public PoseEstimate getPoseEstimate(PoseEstimateType type, LimelightResults results) {
-    PoseEstimate.Builder builder = new PoseEstimate.Builder();
+    PoseEstimate estimate = new PoseEstimate();
     if (type != null) {
-      builder.type = type;
+      estimate.type = type;
     }
     if (results == null || type == null) {
-      builder.rejectionFlags = PoseEstimateConfig.REJECT_MISSING_POSE;
-      return builder.build();
+      estimate.rejectionFlags = PoseEstimateConfig.REJECT_MISSING_POSE;
+      return estimate;
     }
-    builder.frameIndex = results.frameIndex;
-    builder.latencyMillis = results.captureLatencyMillis + results.targetingLatencyMillis;
-    builder.timestampSeconds = results.receiveTimestampSeconds - (builder.latencyMillis / 1000.0);
-    builder.reportedTagCount = results.reportedTagCount;
-    builder.fieldedTagCount = countFieldedFiducials(results.fiducialTargets);
-    builder.tagSpanMeters = results.tagSpanMeters;
-    builder.avgTagDistanceMeters = results.avgTagDistanceMeters;
-    builder.avgTagAreaPercent = results.avgTagAreaPercent;
-    builder.reportedStdDevs = reportedStdDevs(results, type);
-    builder.rawFiducials = results.fiducialTargets;
+    estimate.frameIndex = results.frameIndex;
+    estimate.latencyMillis = results.captureLatencyMillis + results.targetingLatencyMillis;
+    estimate.timestampSeconds = results.receiveTimestampSeconds - (estimate.latencyMillis / 1000.0);
+    estimate.reportedTagCount = results.reportedTagCount;
+    estimate.fieldedTagCount = countFieldedFiducials(results.fiducialTargets);
+    estimate.tagSpanMeters = results.tagSpanMeters;
+    estimate.avgTagDistanceMeters = results.avgTagDistanceMeters;
+    estimate.avgTagAreaPercent = results.avgTagAreaPercent;
+    estimate.reportedStdDevs = reportedStdDevs(results, type);
+    estimate.rawFiducials = results.fiducialTargets;
 
     if (!results.error.isEmpty()) {
-      builder.rejectionFlags |= PoseEstimateConfig.REJECT_DECODE_ERROR;
+      estimate.rejectionFlags |= PoseEstimateConfig.REJECT_DECODE_ERROR;
     }
     if (results.receiveTimestampSeconds <= 0
-        || builder.timestampSeconds <= 0
+        || estimate.timestampSeconds <= 0
         || results.captureLatencyMillis < 0
         || results.targetingLatencyMillis < 0) {
-      builder.rejectionFlags |= PoseEstimateConfig.REJECT_NO_TIMESTAMP;
+      estimate.rejectionFlags |= PoseEstimateConfig.REJECT_NO_TIMESTAMP;
     }
     if (results.fromLiveSubscriber
         && results.receiveTimestampSeconds > 0
         && results.getAgeSeconds() > staleFrameSeconds) {
-      builder.rejectionFlags |= PoseEstimateConfig.REJECT_STALE;
+      estimate.rejectionFlags |= PoseEstimateConfig.REJECT_STALE;
     }
-    if (builder.fieldedTagCount == 0 && builder.rawFiducials.length > 0) {
-      builder.rejectionFlags |= PoseEstimateConfig.REJECT_NO_FIELDED_TAGS;
+    if (estimate.fieldedTagCount == 0 && estimate.rawFiducials.length > 0) {
+      estimate.rejectionFlags |= PoseEstimateConfig.REJECT_NO_FIELDED_TAGS;
     }
 
     // A missing pose or the all-zero sentinel means no estimate.
     Pose3d pose3d = results.getRobotPose(type);
     if (pose3d.equals(Pose3d.ZERO)) {
-      builder.rejectionFlags |= PoseEstimateConfig.REJECT_MISSING_POSE;
-      PoseEstimate estimate = builder.build();
+      estimate.rejectionFlags |= PoseEstimateConfig.REJECT_MISSING_POSE;
       publishPoseTelemetry(estimate, results);
       return estimate;
     }
 
-    builder.pose = pose3d.toPose2d();
+    estimate.pose = pose3d.toPose2d();
     PoseEstimateConfig config = configFor(type);
-    config.applyTo(builder);
+    config.applyTo(estimate);
 
-    if (hasNonfiniteData(builder)) {
-      builder.rejectionFlags |= PoseEstimateConfig.REJECT_NONFINITE;
+    if (hasNonfiniteData(estimate)) {
+      estimate.rejectionFlags |= PoseEstimateConfig.REJECT_NONFINITE;
     }
-    if (builder.fieldedTagCount > 0 && builder.avgTagDistanceMeters <= 0) {
-      builder.rejectionFlags |= PoseEstimateConfig.REJECT_BAD_METADATA;
+    if (estimate.fieldedTagCount > 0 && estimate.avgTagDistanceMeters <= 0) {
+      estimate.rejectionFlags |= PoseEstimateConfig.REJECT_BAD_METADATA;
     }
-    PoseEstimate estimate = builder.build();
     publishPoseTelemetry(estimate, results);
     return estimate;
   }
@@ -794,7 +786,7 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
     return count;
   }
 
-  private static boolean hasNonfiniteData(PoseEstimate.Builder estimate) {
+  private static boolean hasNonfiniteData(PoseEstimate estimate) {
     if (!(Double.isFinite(estimate.pose.getX())
         && Double.isFinite(estimate.pose.getY())
         && Double.isFinite(estimate.pose.getRotation().getRadians())
