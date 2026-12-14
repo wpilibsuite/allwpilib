@@ -84,7 +84,7 @@ void ServerStorage::DeleteTopic(ServerTopic* topic) {
 
   // unannounce to all subscribers
   for (auto&& tcd : topic->clients) {
-    if (!tcd.second.subscribers.empty()) {
+    if (tcd.second.announced && !tcd.second.subscribers.empty()) {
       tcd.first->UpdatePeriod(tcd.second, topic);
       tcd.first->SendUnannounce(topic);
     }
@@ -153,6 +153,9 @@ void ServerStorage::RemoveClient(ServerClient* client) {
   // remove all publishers and subscribers for this client
   wpi::util::SmallVector<ServerTopic*, 16> toDelete;
   for (auto&& topic : m_topics) {
+    if (topic->lastValueClient == client) {
+      topic->lastValueClient = nullptr;
+    }
     bool pubChanged = false;
     bool subChanged = false;
     auto tcdIt = topic->clients.find(client);
@@ -234,7 +237,9 @@ void ServerStorage::PropertiesChanged(ServerClient* client, ServerTopic* topic,
   } else {
     // send updated announcement to all subscribers
     for (auto&& tcd : topic->clients) {
-      tcd.first->SendPropertiesUpdate(topic, update, tcd.first == client);
+      if (tcd.second.announced) {
+        tcd.first->SendPropertiesUpdate(topic, update, tcd.first == client);
+      }
     }
   }
 }

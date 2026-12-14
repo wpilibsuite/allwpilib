@@ -231,6 +231,9 @@ bool ServerClient4Base::DoProcessIncomingMessages(
   bool updatepub = false;
   bool updatesub = false;
   for (const auto& elem : msgs) {  // NOLINT
+    if (m_disconnected) {
+      return false;
+    }
     // common case is value, so check that first
     if (auto msg = std::get_if<net::ClientValueMsg>(&elem.contents)) {
       ClientSetValue(msg->pubuid, msg->value);
@@ -251,10 +254,10 @@ bool ServerClient4Base::DoProcessIncomingMessages(
       updatesub = true;
     }
   }
-  if (updatepub) {
+  if (updatepub && !m_disconnected) {
     UpdateMetaClientPub();
   }
-  if (updatesub) {
+  if (updatesub && !m_disconnected) {
     UpdateMetaClientSub();
   }
 

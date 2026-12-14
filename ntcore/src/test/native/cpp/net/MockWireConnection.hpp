@@ -137,11 +137,17 @@ class MockWireConnection : public WireConnection {
 
   void DoSendBinary(std::span<const uint8_t> contents) {
     sendBinaryCalls.emplace_back(contents.begin(), contents.end());
+    if (onSendBinary) {
+      onSendBinary();
+    }
   }
 
   int Flush() override {
     ++flushCalls;
     calls.emplace_back(FlushCall{});
+    if (onFlush) {
+      return onFlush();
+    }
     if (!flushReturns.empty()) {
       int rv = flushReturns.front();
       flushReturns.pop_front();
@@ -185,6 +191,8 @@ class MockWireConnection : public WireConnection {
   uint64_t defaultLastReceivedTime = 0;
   std::function<int(std::string_view)> onWriteText;
   std::function<int(std::span<const uint8_t>)> onWriteBinary;
+  std::function<void()> onSendBinary;
+  std::function<int()> onFlush;
 
   std::vector<uint64_t> sendPingCalls;
   mutable int readyCalls = 0;

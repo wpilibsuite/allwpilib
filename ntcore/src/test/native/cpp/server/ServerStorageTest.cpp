@@ -4,15 +4,54 @@
 
 #include "server/ServerStorage.hpp"
 
+#include <optional>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include "../MockLogger.hpp"
+#include "../net/MockMessageHandler.hpp"
+#include "server/ServerClientLocal.hpp"
 #include "wpi/nt/ntcore_cpp.hpp"
 #include "wpi/util/json.hpp"
 
 using namespace wpi::nt;
 using namespace wpi::nt::server;
 using wpi::util::json;
+
+TEST_CASE("Retained values forget disconnected publishers",
+          "[ntcore][server]") {
+  wpi::MockLogger logger;
+  ServerStorage storage{logger, [](auto, auto) {}};
+  auto topic = storage.CreateTopic(nullptr, "/test", "int",
+                                   json::object("retained", true));
+  std::optional<ServerClientLocal> client;
+  client.emplace(storage, 0, logger);
+  storage.SetValue(&*client, topic, Value::MakeInteger(42, 20));
+  storage.RemoveClient(&*client);
+
+  // Reuse the address. Only the original publisher may backdate a value.
+  client.emplace(storage, 0, logger);
+  storage.SetValue(&*client, topic, Value::MakeInteger(1, 10));
+  CHECK(topic->lastValue.GetInteger() == 42);
+}
+
+TEST_CASE("Announcements belong to a topic's lifetime", "[ntcore][server]") {
+  wpi::MockLogger logger;
+  ServerStorage storage{logger, [](auto, auto) {}};
+  net::MockServerMessageHandler local;
+  ServerClientLocal client{storage, 0, logger};
+  client.SetLocal(&local, nullptr);
+
+  // A publisher without subscriptions gets no unannounce on deletion.
+  // Reuse its topic's address for a subsequent subscription announcement.
+  std::optional<ServerTopic> topic;
+  topic.emplace(logger, "first", "int");
+  client.SendAnnounce(&*topic, 1);
+  topic.emplace(logger, "second", "int");
+  client.SendAnnounce(&*topic, std::nullopt);
+  REQUIRE(local.announceCalls.size() == 2);
+  CHECK(local.announceCalls.back().name == "second");
+}
 
 TEST_CASE("ServerStorage property updates mark persistent data changed",
           "[ntcore][server][persistence]") {
