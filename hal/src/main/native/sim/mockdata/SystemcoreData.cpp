@@ -27,6 +27,9 @@ void SystemcoreData::ResetData() {
   brownoutRecoveryVoltage.Reset(7.25);
   cpuTemp.Reset(45.0);
   teamNumber.Reset(0);
+  for (auto& mode : canBusMode) {
+    mode.Reset(HAL_CAN_BUS_MODE_CLASSIC);
+  }
   m_serialNumber = "";
   m_comments = "";
 }
@@ -82,6 +85,35 @@ DEFINE_CAPI(double, BrownoutVoltage, brownoutVoltage)
 DEFINE_CAPI(double, BrownoutRecoveryVoltage, brownoutRecoveryVoltage)
 DEFINE_CAPI(double, CPUTemp, cpuTemp)
 DEFINE_CAPI(int32_t, TeamNumber, teamNumber)
+
+int32_t HALSIM_RegisterSystemcoreCANBusModeCallback(int32_t busId,
+                                                    HAL_NotifyCallback callback,
+                                                    void* param,
+                                                    HAL_Bool initialNotify) {
+  if (busId < 0 || busId >= NUM_SYSTEMCORE_CAN_BUSES) {
+    return 0;
+  }
+  return SimSystemcoreData->canBusMode[busId].RegisterCallback(callback, param,
+                                                               initialNotify);
+}
+void HALSIM_CancelSystemcoreCANBusModeCallback(int32_t busId, int32_t uid) {
+  if (busId < 0 || busId >= NUM_SYSTEMCORE_CAN_BUSES) {
+    return;
+  }
+  SimSystemcoreData->canBusMode[busId].CancelCallback(uid);
+}
+HAL_CANBusMode HALSIM_GetSystemcoreCANBusMode(int32_t busId) {
+  if (busId < 0 || busId >= NUM_SYSTEMCORE_CAN_BUSES) {
+    return HAL_CAN_BUS_MODE_UNKNOWN;
+  }
+  return SimSystemcoreData->canBusMode[busId];
+}
+void HALSIM_SetSystemcoreCANBusMode(int32_t busId, HAL_CANBusMode mode) {
+  if (busId < 0 || busId >= NUM_SYSTEMCORE_CAN_BUSES) {
+    return;
+  }
+  SimSystemcoreData->canBusMode[busId] = mode;
+}
 
 int32_t HALSIM_RegisterSystemcoreSerialNumberCallback(
     HAL_SystemcoreStringCallback callback, void* param,
