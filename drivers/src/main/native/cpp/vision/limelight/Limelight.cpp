@@ -312,11 +312,7 @@ struct Limelight::Impl {
     }
   }
 
-  void AutoLogTelemetry() const {
-    if (telemetryEnabled) {
-      LogTo(wpi::telemetry::GetTable(telemetryPath));
-    }
-  }
+  void LogTelemetry() const { LogTo(wpi::telemetry::GetTable(telemetryPath)); }
 
   void PublishPoseTelemetry(const PoseEstimate& estimate,
                             const LimelightResults& results) {
@@ -359,7 +355,9 @@ struct Limelight::Impl {
     }
     slot.rejectionReasons =
         PoseEstimateConfig::DescribeRejection(estimate.rejectionFlags);
-    AutoLogTelemetry();
+    if (automaticTelemetry) {
+      LogTelemetry();
+    }
   }
 
   void CountPoseEstimate(const PoseEstimate& estimate) {
@@ -374,7 +372,9 @@ struct Limelight::Impl {
         }
       }
     }
-    AutoLogTelemetry();
+    if (automaticTelemetry) {
+      LogTelemetry();
+    }
   }
 
   void PublishHealthTelemetry() {
@@ -385,7 +385,9 @@ struct Limelight::Impl {
         }
       }
     }
-    AutoLogTelemetry();
+    if (automaticTelemetry) {
+      LogTelemetry();
+    }
   }
 
   std::string name;
@@ -422,7 +424,7 @@ struct Limelight::Impl {
 
   PoseEstimateConfig megaTag1Config = PoseEstimateConfig::DefaultMT1();
   PoseEstimateConfig megaTag2Config = PoseEstimateConfig::DefaultMT2();
-  bool telemetryEnabled = true;
+  bool automaticTelemetry = true;
   std::string telemetryPath;
   std::array<std::optional<PoseTelemetrySlot>, kPoseEstimateTypeCount>
       poseSlots;
@@ -472,8 +474,8 @@ Limelight& Limelight::WithPoseEstimateConfigMT2(
   return *this;
 }
 
-Limelight& Limelight::WithTelemetryEnabled(bool enabled) {
-  m_impl->telemetryEnabled = enabled;
+Limelight& Limelight::WithAutomaticTelemetry(bool enabled) {
+  m_impl->automaticTelemetry = enabled;
   return *this;
 }
 
@@ -483,6 +485,10 @@ Limelight& Limelight::WithTelemetryPath(std::string_view path) {
   }
   m_impl->telemetryPath = std::string{path};
   return *this;
+}
+
+void Limelight::LogTelemetry() const {
+  m_impl->LogTelemetry();
 }
 
 void Limelight::LogTo(wpi::telemetry::TelemetryTable& table) const {

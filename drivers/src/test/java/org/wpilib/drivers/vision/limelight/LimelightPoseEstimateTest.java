@@ -428,7 +428,7 @@ class LimelightPoseEstimateTest {
 
   private static Limelight camera() {
     return new Limelight("pose-test-" + CAMERA_NUMBER.incrementAndGet())
-        .withTelemetryEnabled(false);
+        .withAutomaticTelemetry(false);
   }
 
   private static LimelightResults results(double[] pose, FiducialTarget... fiducials) {

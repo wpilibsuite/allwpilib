@@ -41,7 +41,7 @@ class LimelightControlAndGeometryTest {
   void controlMethodsPublishTheDocumentedValues() {
     String name = "control-test-" + CAMERA_NUMBER.incrementAndGet();
     NetworkTable table = NetworkTableInstance.getDefault().getTable(name);
-    try (Limelight limelight = new Limelight(name).withTelemetryEnabled(false)) {
+    try (Limelight limelight = new Limelight(name).withAutomaticTelemetry(false)) {
       limelight.setPipelineIndex(42);
       limelight.setPriorityTagIdOverride(-5);
       limelight.setLEDMode(LEDMode.FORCE_BLINK);
@@ -237,7 +237,7 @@ class LimelightControlAndGeometryTest {
   void pipelineConfigurationOverridePublishesContentsAndEnableFlag() throws IOException {
     String name = "control-test-" + CAMERA_NUMBER.incrementAndGet();
     NetworkTable table = NetworkTableInstance.getDefault().getTable(name);
-    try (Limelight limelight = new Limelight(name).withTelemetryEnabled(false)) {
+    try (Limelight limelight = new Limelight(name).withAutomaticTelemetry(false)) {
       limelight.setPipelineConfigurationOverride(PipelineConfiguration.fromString("vpr-contents"));
       limelight.setPipelineIndex(99);
 
@@ -267,7 +267,7 @@ class LimelightControlAndGeometryTest {
   void pipelineConfigurationWrapperFrontLoadsIoAndValidation() throws IOException {
     String name = "control-test-" + CAMERA_NUMBER.incrementAndGet();
     NetworkTable table = NetworkTableInstance.getDefault().getTable(name);
-    try (Limelight limelight = new Limelight(name).withTelemetryEnabled(false)) {
+    try (Limelight limelight = new Limelight(name).withAutomaticTelemetry(false)) {
       PipelineConfiguration fromString = PipelineConfiguration.fromString("vpr-wrapped");
       assertEquals("vpr-wrapped".length(), fromString.getSizeBytes());
       limelight.setPipelineConfigurationOverride(fromString);
@@ -375,7 +375,7 @@ class LimelightControlAndGeometryTest {
   void floatingPointControlsClampInfinities() {
     String name = "control-test-" + CAMERA_NUMBER.incrementAndGet();
     NetworkTable table = NetworkTableInstance.getDefault().getTable(name);
-    try (Limelight limelight = new Limelight(name).withTelemetryEnabled(false)) {
+    try (Limelight limelight = new Limelight(name).withAutomaticTelemetry(false)) {
       limelight.setIMUAssistAlpha(Double.POSITIVE_INFINITY);
       limelight.setCropWindowOverride(
           Double.NEGATIVE_INFINITY,

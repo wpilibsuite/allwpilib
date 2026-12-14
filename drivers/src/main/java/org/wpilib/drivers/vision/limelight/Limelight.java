@@ -131,7 +131,7 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
 
   private PoseEstimateConfig megaTag1Config = PoseEstimateConfig.defaultMT1();
   private PoseEstimateConfig megaTag2Config = PoseEstimateConfig.defaultMT2();
-  private boolean telemetryEnabled = true;
+  private boolean automaticTelemetry = true;
   private String telemetryPath;
   private final PoseTelemetrySlot[] poseSlots =
       new PoseTelemetrySlot[PoseEstimateType.values().length];
@@ -295,18 +295,19 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
   }
 
   /**
-   * Enables or disables automatic telemetry logging (enabled by default).
+   * Enables or disables automatic telemetry logging on reads (default true).
    *
-   * @param enabled True to log automatically.
+   * @param enabled True to log automatically to {@link Telemetry}.
    * @return This instance for chaining.
    */
-  public Limelight withTelemetryEnabled(boolean enabled) {
-    this.telemetryEnabled = enabled;
+  public Limelight withAutomaticTelemetry(boolean enabled) {
+    this.automaticTelemetry = enabled;
     return this;
   }
 
   /**
-   * Sets the telemetry path used for automatic logging (default {@code limelight/<name>}).
+   * Sets the telemetry path used by automatic logging and {@link #logTelemetry()} (default {@code
+   * limelight/<name>}).
    *
    * @param path Telemetry path.
    * @return This instance for chaining.
@@ -320,6 +321,11 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
     }
     this.telemetryPath = path;
     return this;
+  }
+
+  /** Logs this camera to WPILib {@link Telemetry} under its configured telemetry path. */
+  public void logTelemetry() {
+    Telemetry.log(telemetryPath, this);
   }
 
   @Override
@@ -501,6 +507,7 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
   /** Closes NetworkTables subscriptions, publishers, and telemetry topics. */
   @Override
   public void close() {
+    automaticTelemetry = false;
     resultsSubscriber.close();
     protocolVersionSubscriber.close();
     pipelinePublisher.close();
@@ -524,7 +531,6 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
     snapshotEntry.close();
     resetCounterEntry.close();
     captureRewindEntry.close();
-    telemetryEnabled = false;
   }
 
   /**
@@ -803,12 +809,6 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
     return Double.isFinite(value) && value > 0;
   }
 
-  private void autoLogTelemetry() {
-    if (telemetryEnabled) {
-      Telemetry.log(telemetryPath, this);
-    }
-  }
-
   private void publishPoseTelemetry(PoseEstimate estimate, LimelightResults results) {
     if (results.fromLiveSubscriber
         && (results.receiveTimestampSeconds == 0
@@ -845,7 +845,9 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
       slot.cameraPoses = new Pose3d[0];
     }
     slot.rejectionReasons = PoseEstimateConfig.describeRejection(estimate.rejectionFlags);
-    autoLogTelemetry();
+    if (automaticTelemetry) {
+      logTelemetry();
+    }
   }
 
   private void countPoseEstimate(PoseEstimate estimate) {
@@ -860,7 +862,9 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
         }
       }
     }
-    autoLogTelemetry();
+    if (automaticTelemetry) {
+      logTelemetry();
+    }
   }
 
   private void publishHealthTelemetry() {
@@ -871,7 +875,9 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
         }
       }
     }
-    autoLogTelemetry();
+    if (automaticTelemetry) {
+      logTelemetry();
+    }
   }
 
   private static boolean isFinitePose3d(Pose3d pose) {

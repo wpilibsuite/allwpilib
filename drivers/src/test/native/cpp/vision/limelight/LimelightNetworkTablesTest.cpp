@@ -90,7 +90,7 @@ TEST_CASE("LimelightNetworkTablesTest.StatusTracksFreshFramesAndDecodeErrors",
   wpi::nt::NetworkTableInstance nt =
       wpi::nt::NetworkTableInstance::GetDefault();
   Limelight camera{name};
-  camera.WithTelemetryEnabled(false);
+  camera.WithAutomaticTelemetry(false);
   wpi::nt::RawPublisher publisher = Publisher(nt, name);
 
   CHECK(Status::NO_DATA == camera.GetStatus());
@@ -116,7 +116,7 @@ TEST_CASE("LimelightNetworkTablesTest.StaleFrameMarksTheCameraUnhealthy",
   wpi::nt::NetworkTableInstance nt =
       wpi::nt::NetworkTableInstance::GetDefault();
   Limelight camera{name};
-  camera.WithStaleFrameThreshold(0.01_s).WithTelemetryEnabled(false);
+  camera.WithStaleFrameThreshold(0.01_s).WithAutomaticTelemetry(false);
   wpi::nt::RawPublisher publisher = Publisher(nt, name);
 
   std::this_thread::sleep_for(std::chrono::milliseconds(25));
@@ -152,7 +152,7 @@ TEST_CASE("LimelightNetworkTablesTest.StaleThresholdClampsInfinity",
   camera
       .WithStaleFrameThreshold(
           wpi::units::second_t{std::numeric_limits<double>::infinity()})
-      .WithTelemetryEnabled(false);
+      .WithAutomaticTelemetry(false);
   wpi::nt::RawPublisher publisher = Publisher(nt, infiniteName);
   publisher.Set(Frame(3, true, 0.1),
                 wpi::nt::Now() -
@@ -167,7 +167,7 @@ TEST_CASE("LimelightNetworkTablesTest.QueueReturnsEveryFrameAndCachesTheNewest",
   wpi::nt::NetworkTableInstance nt =
       wpi::nt::NetworkTableInstance::GetDefault();
   Limelight camera{name};
-  camera.WithTelemetryEnabled(false);
+  camera.WithAutomaticTelemetry(false);
   wpi::nt::RawPublisher publisher = Publisher(nt, name);
 
   int64_t now = wpi::nt::Now();
@@ -192,7 +192,7 @@ TEST_CASE("LimelightNetworkTablesTest.AcceptedQueueDropsRejectedFrames",
   wpi::nt::NetworkTableInstance nt =
       wpi::nt::NetworkTableInstance::GetDefault();
   Limelight camera{name};
-  camera.WithTelemetryEnabled(false);
+  camera.WithAutomaticTelemetry(false);
   wpi::nt::RawPublisher publisher = Publisher(nt, name);
 
   int64_t now = wpi::nt::Now();
@@ -351,7 +351,7 @@ TEST_CASE("LimelightNetworkTablesTest.TypeOutsideTheEnumGivesARejectedEstimate",
           "[LimelightNetworkTablesTest]") {
   std::string name = CameraName();
   Limelight camera{name};
-  camera.WithTelemetryEnabled(false);
+  camera.WithAutomaticTelemetry(false);
   LimelightResults results =
       Limelight::Decode(Frame(60, true, 0.1), 100'000'000);
 
@@ -366,7 +366,7 @@ TEST_CASE("LimelightNetworkTablesTest.TypeOutsideTheEnumGivesARejectedEstimate",
   CHECK(PoseEstimateConfig::REJECT_MISSING_POSE == above.rejectionFlags);
 }
 
-TEST_CASE("LimelightNetworkTablesTest.TelemetryPathDisableAndManualLogToWork",
+TEST_CASE("LimelightNetworkTablesTest.TelemetryPathDisableAndLogTelemetryWork",
           "[LimelightNetworkTablesTest]") {
   std::string name = CameraName();
   wpi::nt::NetworkTableInstance nt =
@@ -376,18 +376,21 @@ TEST_CASE("LimelightNetworkTablesTest.TelemetryPathDisableAndManualLogToWork",
       nt.GetTable("/Telemetry/limelight/" + name);
   std::shared_ptr<wpi::nt::NetworkTable> customTable =
       nt.GetTable("/Telemetry/vision/" + name);
+  std::shared_ptr<wpi::nt::NetworkTable> autoCustomTable =
+      nt.GetTable("/Telemetry/vision2/" + name);
   std::shared_ptr<wpi::nt::NetworkTable> manualTable =
       nt.GetTable("/Telemetry/manual/" + name);
 
   Limelight camera{name};
   CHECK_THROWS_AS(camera.WithTelemetryPath(""), std::invalid_argument);
-  camera.WithTelemetryPath("vision/" + name).WithTelemetryEnabled(false);
+  camera.WithTelemetryPath("vision/" + name).WithAutomaticTelemetry(false);
   wpi::nt::RawPublisher publisher = Publisher(nt, name);
   publisher.Set(Frame(1, true, 0.1), wpi::nt::Now());
   nt.FlushLocal();
 
   std::vector<PoseEstimate> estimates =
       camera.ReadPoseEstimateQueue(PoseEstimateType::MT2_WPIBLUE);
+  CHECK(Status::OK == camera.GetStatus());
   nt.FlushLocal();
   REQUIRE(1u == estimates.size());
   CHECK(estimates[0].IsValid());
@@ -401,8 +404,13 @@ TEST_CASE("LimelightNetworkTablesTest.TelemetryPathDisableAndManualLogToWork",
       1 ==
       manualTable->GetSubTable("counts")->GetEntry("accepted").GetInteger(-1));
 
-  camera.WithTelemetryEnabled(true);
-  camera.GetStatus();
+  camera.LogTelemetry();
   nt.FlushLocal();
   CHECK("OK" == customTable->GetEntry("status").GetString(""));
+  CHECK_FALSE(defaultTable->GetTopic("status").Exists());
+
+  camera.WithTelemetryPath("vision2/" + name).WithAutomaticTelemetry(true);
+  camera.GetStatus();
+  nt.FlushLocal();
+  CHECK("OK" == autoCustomTable->GetEntry("status").GetString(""));
 }

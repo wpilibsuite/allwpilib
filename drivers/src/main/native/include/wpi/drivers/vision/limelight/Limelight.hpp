@@ -111,16 +111,21 @@ class WPILIB_DLLEXPORT Limelight : public wpi::telemetry::TelemetryLoggable {
   /** Sets filtering and standard-deviation config for MegaTag2 estimates. */
   Limelight& WithPoseEstimateConfigMT2(const PoseEstimateConfig& config);
 
-  /** Enables or disables automatic telemetry logging (enabled by default). */
-  Limelight& WithTelemetryEnabled(bool enabled);
+  /** Enables or disables automatic telemetry logging on reads (default true).
+   */
+  Limelight& WithAutomaticTelemetry(bool enabled);
 
   /**
-   * Sets the telemetry path used for automatic logging (default
-   * `limelight/<name>`).
+   * Sets the telemetry path used by automatic logging and LogTelemetry()
+   * (default `limelight/<name>`).
    *
    * @throws std::invalid_argument if path is empty.
    */
   Limelight& WithTelemetryPath(std::string_view path);
+
+  /** Logs this camera to WPILib Telemetry under its configured telemetry path.
+   */
+  void LogTelemetry() const;
 
   void LogTo(wpi::telemetry::TelemetryTable& table) const override;
 

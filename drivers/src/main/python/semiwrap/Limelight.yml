@@ -14,7 +14,6 @@ classes:
       WithStaleFrameThreshold:
       WithPoseEstimateConfigMT1:
       WithPoseEstimateConfigMT2:
-      WithTelemetryEnabled:
       WithTelemetryPath:
       LogTo:
       GetName:
@@ -90,6 +89,8 @@ classes:
       SetRewindEnabled:
       TriggerRewindCapture:
       FlushNT:
+      WithAutomaticTelemetry:
+      LogTelemetry:
     attributes:
       STALE_FRAME_SECONDS:
       MAX_PIPELINE_CONFIGURATION_OVERRIDE_BYTES:
