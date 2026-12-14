@@ -23,7 +23,6 @@
 
 #include "detail/Decode.hpp"
 #include "detail/Loaders.hpp"
-#include "detail/MsgPackReader.hpp"
 #include "detail/PoseCountsTelemetry.hpp"
 #include "detail/PoseEstimateTypeUtil.hpp"
 #include "detail/PoseTelemetry.hpp"
@@ -475,13 +474,7 @@ LimelightResults Limelight::GetLatestResults() const {
 LimelightResults Limelight::Decode(std::span<const uint8_t> envelope) {
   LimelightResults results;
   auto start = std::chrono::steady_clock::now();
-  try {
-    detail::MsgPackReader reader{envelope};
-    detail::Decoder::DecodeResults(reader, results);
-  } catch (const std::exception& e) {
-    results = LimelightResults{};
-    results.error = std::string{"llmsgpack decode error: "} + e.what();
-  }
+  detail::Decoder::DecodeResults(envelope, results);
   results.parseLatency =
       wpi::units::millisecond_t{std::chrono::duration<double, std::milli>(
                                     std::chrono::steady_clock::now() - start)
