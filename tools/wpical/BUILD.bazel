@@ -114,8 +114,6 @@ wpilib_cc_library(
         "//apriltag",
         "//fields",
         "//shared/bazel/thirdparty/ceres",
-        "//shared/bazel/thirdparty/libsdlgpu",
-        "//wpigui",
         "//wpiutil",
         "@bzlmodrio-opencv//libraries/cpp/opencv",
     ],
@@ -139,6 +137,7 @@ cc_binary(
         ":wpical_lib",
         "//glass",
         "//thirdparty/imgui_suite",
+        "//wpigui:with_static_sdl",
     ],
 )
 

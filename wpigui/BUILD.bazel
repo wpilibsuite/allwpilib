@@ -44,6 +44,17 @@ wpilib_cc_library(
     }),
 )
 
+# GNU ld needs the SDL3 archive after wpigui and its ImGui backends.
+# The simulator GUI selects shared SDL3 separately.
+cc_library(
+    name = "with_static_sdl",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":wpigui",
+        "//shared/bazel/thirdparty/libsdlgpu",
+    ],
+)
+
 wpilib_cc_static_library(
     name = "static/wpigui",
     static_deps = [
