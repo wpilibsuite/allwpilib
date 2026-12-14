@@ -218,6 +218,19 @@ class BluetoothLEPacketClient {
       std::chrono::milliseconds timeout);
 
   /**
+   * Scans until a live advertisement from a target is received or the scan
+   * times out. Results can include other devices and cached entries. Only
+   * serviceData received during this scan is included.
+   *
+   * @param timeout Maximum scan duration.
+   * @param stopOnTarget Platform-specific address or peripheral identifier
+   *                     from discovery. Empty requests the full scan.
+   * @return Scan result, including any discovery error.
+   */
+  static BluetoothLEDeviceScanResult ScanDevices(
+      std::chrono::milliseconds timeout, std::string_view stopOnTarget);
+
+  /**
    * Attempts to pair with a Bluetooth LE device and waits for the result.
    * Linux also marks the device trusted in BlueZ. On macOS, the system handles
    * pairing during connection when needed.

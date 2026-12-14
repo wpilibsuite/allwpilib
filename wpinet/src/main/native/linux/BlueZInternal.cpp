@@ -204,7 +204,9 @@ class BlueZClient {
     }
   }
 
-  void CollectServiceData(std::chrono::milliseconds timeout) {
+  void CollectServiceData(std::chrono::milliseconds timeout,
+                          std::string_view stopOnTarget,
+                          std::string targetPath) {
     auto end = std::chrono::steady_clock::now() + timeout;
     while (true) {
       auto wait = std::chrono::ceil<std::chrono::milliseconds>(
@@ -214,7 +216,11 @@ class BlueZClient {
       }
       DBusMessagePtr message{DBus().dbus_connection_pop_message(m_connection)};
       if (message) {
-        ReadAdvertisement(message.Get());
+        if (ReadAdvertisement(message.Get(), stopOnTarget, &targetPath)) {
+          // BlueZ can send RSSI and ServiceData in separate signals.
+          end = std::min(end, std::chrono::steady_clock::now() +
+                                  std::chrono::milliseconds{50});
+        }
       } else if (!DBus().dbus_connection_read_write(
                      m_connection, static_cast<int>(wait.count()))) {
         break;
@@ -563,11 +569,12 @@ class BlueZClient {
     return false;
   }
 
-  void ReadAdvertisement(DBusMessage* message) {
+  bool ReadAdvertisement(DBusMessage* message, std::string_view stopOnTarget,
+                         std::string* targetPath) {
     DBusMessageIter iter, props, data;
     auto member = dbus_message_get_member(message);
     if (!member || !dbus_message_iter_init(message, &iter)) {
-      return;
+      return false;
     }
     std::string path;
     if (std::strcmp(member, "InterfacesAdded") == 0 &&
@@ -575,21 +582,32 @@ class BlueZClient {
       path = GetString(&iter);
       if (!dbus_message_iter_next(&iter) ||
           !Lookup(&iter, BLUEZ_DEVICE_INTERFACE, &props)) {
-        return;
+        return false;
       }
     } else if (std::strcmp(member, "PropertiesChanged") == 0) {
       auto object = DBus().dbus_message_get_path(message);
       if (!object || !dbus_message_iter_next(&iter)) {
-        return;
+        return false;
       }
       path = object;
       props = iter;
     } else {
-      return;
+      return false;
     }
+    // New devices include their address in InterfacesAdded. For known
+    // devices, PropertiesChanged only identifies the device by object path.
+    DBusMessageIter address;
+    if (!stopOnTarget.empty() && path != *targetPath &&
+        Lookup(&props, "Address", &address) &&
+        dbus_message_iter_get_arg_type(&address) == DBUS_TYPE_STRING &&
+        wpi::util::equals_lower(GetString(&address), stopOnTarget)) {
+      *targetPath = path;
+    }
+    bool match = !targetPath->empty() && path == *targetPath;
     if (!Lookup(&props, "ServiceData", &data) ||
         dbus_message_iter_get_arg_type(&data) != DBUS_TYPE_ARRAY) {
-      return;
+      // An idle device can advertise without any service data.
+      return match && Lookup(&props, "RSSI", &data);
     }
     auto& services = m_scanData[path];
     services.clear();
@@ -620,6 +638,7 @@ class BlueZClient {
       }
       dbus_message_iter_next(&entries);
     }
+    return match;
   }
 
   void ParseDeviceProperties(const std::string& path, DBusMessageIter* props,
@@ -862,8 +881,8 @@ DBusHandlerResult CreateBlueZPairingReply(DBusMessage* message,
   return DBUS_HANDLER_RESULT_HANDLED;
 }
 
-BluetoothLEDeviceScanResult ScanBlueZDevices(
-    std::chrono::milliseconds timeout) {
+BluetoothLEDeviceScanResult ScanBlueZDevices(std::chrono::milliseconds timeout,
+                                             std::string_view stopOnTarget) {
   BluetoothLEDeviceScanResult result;
   result.supported = true;
 
@@ -910,7 +929,10 @@ BluetoothLEDeviceScanResult ScanBlueZDevices(
     // stops. Snapshot them first. GetManagedObjects replaces the adapters.
     wpi::util::scope_exit stopDiscovery{
         [&bluez, path = adapter->path] { bluez.StopDiscovery(path); }};
-    bluez.CollectServiceData(timeout);
+    auto* known = stopOnTarget.empty()
+                      ? nullptr
+                      : FindBluetoothDevice(objects.devices, stopOnTarget);
+    bluez.CollectServiceData(timeout, stopOnTarget, known ? known->path : "");
     if (!bluez.GetManagedObjects(&objects, &result.error)) {
       return result;
     }

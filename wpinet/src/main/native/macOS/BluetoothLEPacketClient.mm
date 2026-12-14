@@ -214,7 +214,8 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
 }  // namespace
 
 @interface WPINetMacBluetoothLEDeviceScanner : NSObject <CBCentralManagerDelegate>
-- (BluetoothLEDeviceScanResult)scanForDuration:(NSTimeInterval)duration;
+- (BluetoothLEDeviceScanResult)scanForDuration:(NSTimeInterval)duration
+                                 stopOnTarget:(NSString*)target;
 @end
 
 @implementation WPINetMacBluetoothLEDeviceScanner {
@@ -224,6 +225,7 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
   BOOL _finished;
   BOOL _startedScan;
   NSTimeInterval _duration;
+  NSString* _stopOnTarget;
   std::vector<BluetoothLEDeviceInfo> _devices;
   std::string _error;
 }
@@ -237,7 +239,9 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
   return self;
 }
 
-- (BluetoothLEDeviceScanResult)scanForDuration:(NSTimeInterval)duration {
+- (BluetoothLEDeviceScanResult)scanForDuration:(NSTimeInterval)duration
+                                 stopOnTarget:(NSString*)target {
+  _stopOnTarget = [target copy];
   _duration = duration > 0.0 ? duration : 2.0;
   _done = dispatch_semaphore_create(0);
   _finished = NO;
@@ -349,6 +353,11 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
         [advertisementData[CBAdvertisementDataIsConnectable] boolValue]) {
       it->serviceData = std::move(device.serviceData);
     }
+  }
+  if (_stopOnTarget.length &&
+      [_stopOnTarget caseInsensitiveCompare:peripheral.identifier.UUIDString] ==
+          NSOrderedSame) {
+    [self finishLocked];
   }
 }
 
@@ -1177,9 +1186,15 @@ bool BluetoothLEPacketClient::IsPairingSupported() {
 
 BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
     std::chrono::milliseconds timeout) {
+  return ScanDevices(timeout, {});
+}
+
+BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
+    std::chrono::milliseconds timeout, std::string_view stopOnTarget) {
   WPINetMacBluetoothLEDeviceScanner* scanner =
       [[WPINetMacBluetoothLEDeviceScanner alloc] init];
-  return [scanner scanForDuration:timeout.count() / 1000.0];
+  return [scanner scanForDuration:timeout.count() / 1000.0
+                     stopOnTarget:ToNSString(stopOnTarget)];
 }
 
 BluetoothLEPairingResult BluetoothLEPacketClient::PairDevice(

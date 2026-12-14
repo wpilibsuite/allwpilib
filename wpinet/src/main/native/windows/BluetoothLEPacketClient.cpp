@@ -255,6 +255,8 @@ void AppendUniqueDevice(std::vector<dev::DeviceInformation>* devices,
 // data and scan responses by radio address during the same scan window.
 struct AdvertisementScan {
   std::mutex mutex;
+  std::condition_variable cv;
+  std::string stopOnTarget;
   std::map<std::string, BluetoothLEDeviceInfo> devices;
 
   void Received(const adv::BluetoothLEAdvertisementReceivedEventArgs& args) {
@@ -271,8 +273,9 @@ struct AdvertisementScan {
     if (!name.empty()) {
       device.name = std::move(name);
     }
-    if (args.AdvertisementType() !=
-        adv::BluetoothLEAdvertisementType::ScanResponse) {
+    bool primary = args.AdvertisementType() !=
+                   adv::BluetoothLEAdvertisementType::ScanResponse;
+    if (primary) {
       device.serviceData.clear();
     }
     // AD type 0x21 contains the 128-bit UUID followed by the service data.
@@ -284,6 +287,12 @@ struct AdvertisementScan {
       auto uuid =
           detail::FormatBluetoothServiceUuid(std::span{data}.first<16>());
       device.serviceData[uuid].assign(data.begin() + 16, data.end());
+    }
+    // A scan response may contain only the name. Wait for the primary report.
+    if (primary && !stopOnTarget.empty() &&
+        wpi::util::equals_lower(address, stopOnTarget)) {
+      stopOnTarget.clear();
+      cv.notify_one();
     }
   }
 };
@@ -1061,12 +1070,20 @@ bool BluetoothLEPacketClient::IsPairingSupported() {
 
 BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
     std::chrono::milliseconds timeout) {
+  return ScanDevices(timeout, {});
+}
+
+BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
+    std::chrono::milliseconds timeout, std::string_view stopOnTarget) {
   BluetoothLEDeviceScanResult result;
   result.supported = true;
   try {
     EnsureWinrtApartment();
-    auto devices = FindKnownBluetoothDevices();
+    bool targeted = !stopOnTarget.empty() && timeout.count() > 0;
+    auto devices = targeted ? std::vector<dev::DeviceInformation>{}
+                            : FindKnownBluetoothDevices();
     auto reports = std::make_shared<AdvertisementScan>();
+    reports->stopOnTarget = stopOnTarget;
     if (timeout > std::chrono::milliseconds{0}) {
       adv::BluetoothLEAdvertisementWatcher watcher{nullptr};
       adv::BluetoothLEAdvertisementWatcher::Received_revoker received;
@@ -1087,8 +1104,16 @@ BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
         // Keep ordinary device discovery available without raw reports.
         watcher = nullptr;
       }
-      for (auto const& info : ScanBluetoothDevices(timeout)) {
-        AppendUniqueDevice(&devices, info);
+      if (targeted) {
+        if (watcher) {
+          std::unique_lock lock{reports->mutex};
+          reports->cv.wait_for(lock, timeout,
+                               [&] { return reports->stopOnTarget.empty(); });
+        }
+      } else {
+        for (auto const& info : ScanBluetoothDevices(timeout)) {
+          AppendUniqueDevice(&devices, info);
+        }
       }
       if (watcher) {
         watcher.Stop();
@@ -1116,7 +1141,7 @@ BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
       }
     }
     for (auto& [address, device] : reports->devices) {
-      if (!device.serviceData.empty()) {
+      if (targeted || !device.serviceData.empty()) {
         result.devices.emplace_back(std::move(device));
       }
     }

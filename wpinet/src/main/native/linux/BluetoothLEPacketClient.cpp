@@ -1964,7 +1964,12 @@ bool BluetoothLEPacketClient::IsPairingSupported() {
 
 BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
     std::chrono::milliseconds timeout) {
-  return linuxbluetooth::ScanBlueZDevices(timeout);
+  return ScanDevices(timeout, {});
+}
+
+BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
+    std::chrono::milliseconds timeout, std::string_view stopOnTarget) {
+  return linuxbluetooth::ScanBlueZDevices(timeout, stopOnTarget);
 }
 
 BluetoothLEPairingResult BluetoothLEPacketClient::PairDevice(
