@@ -1079,4 +1079,33 @@ TEST_CASE_METHOD(ServerImplTest, "ServerImplTest AcksOnlyPropertyRequester",
             net::PropertiesUpdateMsg{"topic", update, false}}));
 }
 
+TEST_CASE_METHOD(ServerImplTest,
+                 "ServerImplTest DuplicatePubUidKeepsOriginalTopic",
+                 "[ntcore][server]") {
+  server.SetLocal(&local, &queue);
+  queue.msgs.emplace_back(
+      net::ClientMessage{net::SubscribeMsg{1, {"original", "other"}, {}}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+
+  net::MockWireConnection wire;
+  auto [name, id] = server.AddClient("pub", "", false, wire, [](uint32_t) {});
+  ProcessPublish(server, id, 1, "original");
+  ProcessPublish(server, id, 1, "other");
+  ProcessValue(server, id, 1, Value::MakeDouble(42));
+  server.SendOutgoing(id, 100);
+
+  logger.CheckMessage(NT_LOG_WARNING, "client 1 duplicate publish of pubuid 1");
+  REQUIRE(wire.writeTextCalls.size() == 1);
+  CHECK(wire.writeTextCalls[0].contains("\"original\""));
+  CheckServerMessageCounts(local, {.announce = 1, .setValue = 1});
+  CHECK(local.announceCalls[0].name == "original");
+  CHECK(local.setValueCalls[0].value.GetDouble() == 42);
+
+  // A repeat for the same topic still gets its publish reply.
+  ProcessPublish(server, id, 1, "original");
+  server.SendOutgoing(id, 200);
+  REQUIRE(wire.writeTextCalls.size() == 2);
+  CHECK(wire.writeTextCalls[1] == wire.writeTextCalls[0]);
+}
+
 }  // namespace wpi::nt
