@@ -87,6 +87,7 @@ cc_test(
         "src/main/native/include/wpi/halsim/xrp/HALSimXRP.hpp",
         "src/main/native/include/wpi/halsim/xrp/XRP.hpp",
         "src/main/native/include/wpi/halsim/xrp/XRPConnectionStatus.hpp",
+        "src/main/native/include/wpi/halsim/xrp/XRPDeviceList.hpp",
     ],
     includes = ["src/main/native/include"],
     target_compatible_with = select({

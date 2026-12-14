@@ -15,6 +15,10 @@ After the XRP finishes calibrating, leave the Driver Station disabled. Open
 **Connect**. Use **Identify** to flash the onboard LED. The **USER** button
 is available to robot code on DIO 0.
 
+Selecting a different XRP in the **Device** dropdown disconnects the current
+XRP or cancels a connection attempt. Click **Connect** to connect to the
+newly selected XRP.
+
 **Any nearby computer can connect to an available XRP, control it, or rename
 it.** No Bluetooth pairing or encryption is required. To switch computers,
 click **Disconnect** on the first computer, then connect from the second.

@@ -35,6 +35,7 @@
 #include "wpi/hal/Extensions.h"
 #include "wpi/halsim/gui/HALSimGuiExt.hpp"
 #include "wpi/halsim/xrp/HALSimXRP.hpp"
+#include "wpi/halsim/xrp/XRPDeviceList.hpp"
 #include "wpi/net/BluetoothLEPacketClient.hpp"
 
 using namespace wpilibxrp;
@@ -258,20 +259,6 @@ static std::string GetDeviceLabel(const wpi::net::BluetoothLEDeviceInfo& device,
   return label;
 }
 
-static int FindDevice(std::string_view target,
-                      XRPBluetoothAddressType addressType) {
-  auto device =
-      std::find_if(gGui.devices.begin(), gGui.devices.end(),
-                   [=](const wpi::net::BluetoothLEDeviceInfo& candidate) {
-                     return candidate.target == target &&
-                            candidate.addressType == addressType;
-                   });
-  if (device == gGui.devices.end()) {
-    return -1;
-  }
-  return static_cast<int>(device - gGui.devices.begin());
-}
-
 static void SelectDevice(int deviceIndex) {
   gGui.selectedDevice = deviceIndex;
   if (deviceIndex < 0 || deviceIndex >= static_cast<int>(gGui.devices.size())) {
@@ -291,7 +278,7 @@ static void UpsertDevice(std::string_view target,
     return;
   }
 
-  int deviceIndex = FindDevice(target, addressType);
+  int deviceIndex = FindXRPDevice(gGui.devices, target, addressType);
   if (deviceIndex < 0) {
     wpi::net::BluetoothLEDeviceInfo device;
     device.target = target;
@@ -349,15 +336,9 @@ static void UpdateScan() {
 
   auto scan = gGui.pendingScan.get();
   gGui.devices = std::move(scan.devices);
-  int currentDevice = FindDevice(gGui.address, GetGuiAddressType());
-  int selectedDevice =
-      currentDevice >= 0
-          ? currentDevice
-          : (gGui.devices.empty()
-                 ? -1
-                 : std::clamp(gGui.selectedDevice, 0,
-                              static_cast<int>(gGui.devices.size()) - 1));
-  SelectDevice(selectedDevice);
+  SelectDevice(GetXRPScanSelection(gGui.devices, gGui.connectionStatus,
+                                   gGui.address, GetGuiAddressType(),
+                                   gGui.selectedDevice));
   gGui.scanStatus = scan.error.empty()
                         ? FormatXRPDeviceCount(gGui.devices.size())
                         : "Scan failed";
@@ -1124,7 +1105,7 @@ static std::string GetSelectedDeviceName(std::string_view target,
   return std::string{GetDeviceDisplayName(device.name)};
 }
 
-static void DrawDeviceControls(bool commandRunning) {
+static void DrawDeviceControls(HALSimXRP& simXRP, bool commandRunning) {
   ImGui::BeginDisabled(commandRunning);
   if (ImGui::Button("Scan")) {
     StartScan();
@@ -1135,17 +1116,23 @@ static void DrawDeviceControls(bool commandRunning) {
     ImGui::TextDisabled("%s", gGui.scanStatus.c_str());
   }
 
+  ImGui::BeginDisabled(commandRunning);
   std::string selectedLabel = SelectedDeviceLabel();
   if (ImGui::BeginCombo("Device", selectedLabel.c_str())) {
     for (int i = 0; i < static_cast<int>(gGui.devices.size()); ++i) {
       const auto& device = gGui.devices[i];
       std::string label = GetDeviceLabel(device, true);
       if (ImGui::Selectable(label.c_str(), gGui.selectedDevice == i)) {
+        if (ShouldDisconnectOnXRPSelection(gGui.connectionStatus, device)) {
+          simXRP.DisconnectBluetooth();
+          gGui.commandStatus.clear();
+        }
         SelectDevice(i);
       }
     }
     ImGui::EndCombo();
   }
+  ImGui::EndDisabled();
 
   if (gGui.showAddress) {
     ImGui::InputText("Target", gGui.address, sizeof(gGui.address));
@@ -1299,7 +1286,7 @@ static void DrawXRPBluetoothWindow() {
 
   bool commandRunning = IsCommandRunning();
   if (status.supported) {
-    DrawDeviceControls(commandRunning);
+    DrawDeviceControls(*simXRP, commandRunning);
     DrawConnectionControls(*simXRP, status, commandRunning);
   } else {
     ImGui::TextWrapped("%s", status.status.c_str());
@@ -1482,9 +1469,9 @@ static void DrawGuiImpl() {
     return;
   }
 
-  UpdateScan();
   gGui.connectionStatus = simXRP->GetConnectionStatus();
   InitializeFromConnection(gGui.connectionStatus);
+  UpdateScan();
   UpdateIdentify();
   UpdateRenameReconnect(*simXRP);
   gGui.data = simXRP->GetDataSnapshot();
