@@ -24,6 +24,7 @@ nativeUtils.withCrossSystemcore()
 nativeUtils {
     wpi {
         configureDependencies {
+            libSdlGpuVersion = libs.versions.libsdlgpu
             opencvVersion = libs.versions.opencv
         }
     }
