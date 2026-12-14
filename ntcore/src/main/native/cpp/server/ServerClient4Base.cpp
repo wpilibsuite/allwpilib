@@ -205,8 +205,11 @@ void ServerClient4Base::ClientUnsubscribe(int subuid) {
 
   // loop over all subscribers to update period
   if (!m_local) {
-    m_periodMs = net::CalculatePeriod(
-        m_subscribers, [](auto& x) { return x.getSecond()->GetPeriodMs(); });
+    m_periodMs = net::NetworkPing::PING_INTERVAL_MS;
+    for (auto&& entry : m_subscribers) {
+      m_periodMs =
+          net::UpdatePeriodCalc(m_periodMs, entry.getSecond()->GetPeriodMs());
+    }
     m_setPeriodic(m_periodMs);
   }
 }

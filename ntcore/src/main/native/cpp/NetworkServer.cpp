@@ -100,10 +100,8 @@ void NetworkServer::ServerConnection::SetupOutgoingTimer() {
 
 void NetworkServer::ServerConnection::UpdateOutgoingTimer(uint32_t repeatMs) {
   DEBUG4("Setting periodic timer to {}", repeatMs);
-  if (repeatMs == UINT32_MAX) {
-    m_outgoingTimer->Stop();
-  } else if (!m_outgoingTimer->IsActive() ||
-             uv::Timer::Time{repeatMs} != m_outgoingTimer->GetRepeat()) {
+  if (!m_outgoingTimer->IsActive() ||
+      uv::Timer::Time{repeatMs} != m_outgoingTimer->GetRepeat()) {
     m_outgoingTimer->Start(uv::Timer::Time{repeatMs},
                            uv::Timer::Time{repeatMs});
   }
@@ -218,6 +216,7 @@ void NetworkServer::ServerConnection4::ProcessWsUpgrade() {
 
     bool local = wpi::util::starts_with(m_info.remote_ip, "127.");
     std::string dedupName;
+    SetupOutgoingTimer();
     std::tie(dedupName, m_clientId) = m_server.m_serverImpl.AddClient(
         name, m_connInfo, local, *m_wire,
         [this](uint32_t repeatMs) { UpdateOutgoingTimer(repeatMs); });
@@ -241,7 +240,6 @@ void NetworkServer::ServerConnection4::ProcessWsUpgrade() {
       }
     });
 
-    SetupOutgoingTimer();
     m_server.m_serverImpl.ConnectionsChanged(
         m_server.m_connList.GetConnections());
   });

@@ -25,6 +25,11 @@ ServerClient4::ServerClient4(std::string_view name, std::string_view connInfo,
       m_ping{wire},
       m_incoming{logger},
       m_outgoing{wire, local} {
+  // Publish replies and NT 4.1 pings don't require a subscription.
+  if (!m_local || m_wire.GetVersion() >= 0x0401) {
+    m_setPeriodic(m_periodMs);
+  }
+
   // create client meta topics
   m_metaPub = storage.CreateMetaTopic(std::format("$clientpub${}", name));
   m_metaSub = storage.CreateMetaTopic(std::format("$clientsub${}", name));
