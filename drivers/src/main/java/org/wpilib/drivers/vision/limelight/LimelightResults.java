@@ -34,7 +34,7 @@ public class LimelightResults {
   public final double captureLatencyMillis;
 
   /** Active pipeline index. */
-  public final double pipelineIndex;
+  public final int pipelineIndex;
 
   /** Active pipeline type (e.g. "pipe_fiducial"). */
   public final String pipelineType;
@@ -247,7 +247,7 @@ public class LimelightResults {
     long frameIndex = -1;
     double targetingLatencyMillis;
     double captureLatencyMillis;
-    double pipelineIndex = -1;
+    int pipelineIndex = -1;
     String pipelineType = "";
     double focusMetric;
     double[] stdDevsMT1 = new double[Limelight.POSE_ARRAY_LENGTH];

@@ -137,7 +137,7 @@ class LimelightDecodeTest {
         () -> assertTrue(results.error.isEmpty(), results.error),
         () -> assertTrue(results.valid),
         () -> assertEquals(42, results.frameIndex),
-        () -> assertEquals(3, results.pipelineIndex, EPSILON),
+        () -> assertEquals(3, results.pipelineIndex),
         () -> assertEquals("pipe_fiducial", results.pipelineType),
         () -> assertEquals(-4.25, results.txDegrees, EPSILON),
         () -> assertEquals(2.5, results.tyDegrees, EPSILON),

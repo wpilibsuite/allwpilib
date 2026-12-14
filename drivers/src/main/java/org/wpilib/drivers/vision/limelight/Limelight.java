@@ -604,8 +604,7 @@ public class Limelight implements AutoCloseable {
    * @return Active pipeline index.
    */
   public int getCurrentPipelineIndex() {
-    double index = getLatestResults().pipelineIndex;
-    return Double.isFinite(index) ? (int) index : 0;
+    return getLatestResults().pipelineIndex;
   }
 
   /**

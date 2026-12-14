@@ -516,7 +516,7 @@ struct Decoder {
       } else if (key == "cl") {
         out.captureLatency = wpi::units::millisecond_t{r.ReadDouble()};
       } else if (key == "pID") {
-        out.pipelineIndex = r.ReadDouble();
+        out.pipelineIndex = static_cast<int>(r.ReadLong());
       } else if (key == "pTYPE") {
         out.pipelineType = r.ReadString();
       } else if (key == "focus_metric") {

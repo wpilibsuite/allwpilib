@@ -202,7 +202,7 @@ TEST_CASE("Decodes a complete results envelope") {
   CHECK(results.error.empty());
   CHECK(results.valid);
   CHECK(results.frameIndex == 42);
-  CHECK(results.pipelineIndex == Catch::Approx(3).margin(kEpsilon));
+  CHECK(results.pipelineIndex == 3);
   CHECK(results.pipelineType == "pipe_fiducial");
   CHECK(results.tx.value() == Catch::Approx(-4.25).margin(kEpsilon));
   CHECK(results.ty.value() == Catch::Approx(2.5).margin(kEpsilon));

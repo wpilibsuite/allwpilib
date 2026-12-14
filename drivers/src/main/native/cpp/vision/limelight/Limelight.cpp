@@ -564,8 +564,7 @@ int Limelight::GetTargetCount() const {
 }
 
 int Limelight::GetCurrentPipelineIndex() const {
-  double index = m_impl->LatestResults().pipelineIndex;
-  return std::isfinite(index) ? static_cast<int>(index) : 0;
+  return m_impl->LatestResults().pipelineIndex;
 }
 
 std::string Limelight::GetCurrentPipelineType() const {

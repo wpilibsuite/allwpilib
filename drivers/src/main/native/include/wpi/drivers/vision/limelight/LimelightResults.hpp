@@ -68,7 +68,7 @@ class LimelightResults {
   /** Capture latency in milliseconds */
   wpi::units::millisecond_t captureLatency{0.0};
   /** Active pipeline index */
-  double pipelineIndex = -1;
+  int pipelineIndex = -1;
   /** Active pipeline type (e.g. "pipe_fiducial") */
   std::string pipelineType;
   /** Focus metric for focus-assist */

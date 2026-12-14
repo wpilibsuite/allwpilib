@@ -22,7 +22,7 @@ final class ResultsDecoder {
         case "fidx" -> out.frameIndex = r.readLong();
         case "tl" -> out.targetingLatencyMillis = r.readDouble();
         case "cl" -> out.captureLatencyMillis = r.readDouble();
-        case "pID" -> out.pipelineIndex = r.readDouble();
+        case "pID" -> out.pipelineIndex = (int) r.readLong();
         case "pTYPE" -> out.pipelineType = r.readString();
         case "focus_metric" -> out.focusMetric = r.readDouble();
         case "stdev_mt1" -> out.stdDevsMT1 = r.readPoseArray();
