@@ -9,6 +9,7 @@
 
 #include <concepts>
 #include <functional>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -460,6 +461,45 @@ TEST_CASE_METHOD(ServerImplTest, "ServerImplTest ClientDisconnectUnpublish",
   CHECK(wire.writeTextCalls[0] ==
         EncodeText1(net::ServerMessage{net::AnnounceMsg{
             "test", 8, "double", 1, wpi::util::json::object()}}));
+}
+
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest DisconnectDuringUnannounce",
+                 "[ntcore][server]") {
+  server.SetLocal(&local, &queue);
+  net::MockWireConnection wire;
+  SetPeriodicRecorder setPeriodic;
+  auto [name, id] = server.AddClient("reader", "connInfo", true, wire,
+                                     setPeriodic.AsStdFunction());
+
+  std::vector<net::ClientMessage> subscribe;
+  subscribe.emplace_back(
+      net::ClientMessage{net::SubscribeMsg{1, {{"test"}}, PubSubOptions{}}});
+  server.ProcessIncomingText(id, EncodeText(subscribe));
+
+  queue.msgs.emplace_back(net::ClientMessage{
+      net::PublishMsg{1, "test", "double", wpi::util::json::object(), {}}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+
+  // Keep the client alive until SendUnannounce() returns.
+  std::shared_ptr<void> removedClient;
+  int unannounces = 0;
+  wire.onWriteText = [&](std::string_view contents) {
+    if (contents.find("\"unannounce\"") != std::string_view::npos) {
+      ++unannounces;
+      removedClient = server.RemoveClient(id);
+    }
+    return 0;
+  };
+
+  queue.msgs.emplace_back(net::ClientMessage{net::UnpublishMsg{1}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+  CHECK(unannounces == 1);
+  CHECK(removedClient != nullptr);
+
+  queue.msgs.emplace_back(net::ClientMessage{
+      net::PublishMsg{2, "test", "double", wpi::util::json::object(), {}}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+  CheckServerMessageCounts(local, {.announce = 2});
 }
 
 TEST_CASE_METHOD(ServerImplTest, "ServerImplTest ZeroTimestampNegativeTime",

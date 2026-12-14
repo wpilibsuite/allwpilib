@@ -68,6 +68,12 @@ void ServerStorage::DeleteTopic(ServerTopic* topic) {
     return;
   }
 
+  // An unannounce may synchronously disconnect a client and reenter
+  // DeleteTopic(). Remove this topic from storage first, but keep it alive
+  // until all unannounces are sent.
+  m_nameTopics.erase(topic->name);
+  auto ownedTopic = m_topics.erase(topic->id);
+
   // delete meta topics
   if (topic->metaPub) {
     DeleteTopic(topic->metaPub);
@@ -83,10 +89,6 @@ void ServerStorage::DeleteTopic(ServerTopic* topic) {
       tcd.first->SendUnannounce(topic);
     }
   }
-
-  // erase the topic
-  m_nameTopics.erase(topic->name);
-  m_topics.erase(topic->id);
 }
 
 void ServerStorage::SetProperties(ServerClient* client, ServerTopic* topic,
