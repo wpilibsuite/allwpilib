@@ -411,7 +411,7 @@ Limelight::Limelight(std::string_view name)
 Limelight::Limelight(std::string_view name,
                      const wpi::math::Pose3d& cameraPoseRobotSpace)
     : Limelight(name) {
-  SetCameraPoseRobotSpaceOverride(cameraPoseRobotSpace, true);
+  SetCameraPoseRobotSpaceOverride(cameraPoseRobotSpace);
 }
 
 Limelight::Limelight(std::string_view name, wpi::units::meter_t forward,
@@ -419,7 +419,7 @@ Limelight::Limelight(std::string_view name, wpi::units::meter_t forward,
                      wpi::units::degree_t roll, wpi::units::degree_t pitch,
                      wpi::units::degree_t yaw)
     : Limelight(name) {
-  SetCameraPoseRobotSpaceOverride(forward, left, up, roll, pitch, yaw, true);
+  SetCameraPoseRobotSpaceOverride(forward, left, up, roll, pitch, yaw);
 }
 
 Limelight::Limelight(Limelight&&) noexcept = default;
@@ -818,11 +818,11 @@ void Limelight::ClearFiducial3DOffsetOverride() {
   m_impl->fiducialOffsetPublisher.Set(zeros);
 }
 
-void Limelight::SetRobotOrientation(wpi::units::degree_t yaw, bool flush) {
+void Limelight::SetRobotOrientation(wpi::units::degree_t yaw) {
   SetRobotOrientation(
       yaw, wpi::units::degrees_per_second_t{0}, wpi::units::degree_t{0},
       wpi::units::degrees_per_second_t{0}, wpi::units::degree_t{0},
-      wpi::units::degrees_per_second_t{0}, flush);
+      wpi::units::degrees_per_second_t{0});
 }
 
 void Limelight::SetRobotOrientation(wpi::units::degree_t yaw,
@@ -830,16 +830,13 @@ void Limelight::SetRobotOrientation(wpi::units::degree_t yaw,
                                     wpi::units::degree_t pitch,
                                     wpi::units::degrees_per_second_t pitchRate,
                                     wpi::units::degree_t roll,
-                                    wpi::units::degrees_per_second_t rollRate,
-                                    bool flush) {
+                                    wpi::units::degrees_per_second_t rollRate) {
   std::array<double, 6> orientation{yaw.value(),   yawRate.value(),
                                     pitch.value(), pitchRate.value(),
                                     roll.value(),  rollRate.value()};
   m_impl->ignoreSharedOrientationPublisher.Set(1);
   m_impl->robotOrientationPublisher.Set(orientation);
-  if (flush) {
-    FlushNT();
-  }
+  FlushNT();
 }
 
 void Limelight::SetUseSharedOrientation(bool useShared) {
@@ -906,25 +903,24 @@ void Limelight::ClearFiducialDownscalingOverride() {
   SetFiducialDownscalingOverride(DownscaleOverride::PIPELINE_CONTROL);
 }
 
-void Limelight::SetCameraPoseRobotSpaceOverride(
-    wpi::units::meter_t forward, wpi::units::meter_t left,
-    wpi::units::meter_t up, wpi::units::degree_t roll,
-    wpi::units::degree_t pitch, wpi::units::degree_t yaw, bool flush) {
+void Limelight::SetCameraPoseRobotSpaceOverride(wpi::units::meter_t forward,
+                                                wpi::units::meter_t left,
+                                                wpi::units::meter_t up,
+                                                wpi::units::degree_t roll,
+                                                wpi::units::degree_t pitch,
+                                                wpi::units::degree_t yaw) {
   std::array<double, 6> pose{forward.value(), left.value(),  up.value(),
                              roll.value(),    pitch.value(), yaw.value()};
   m_impl->cameraPosePublisher.Set(pose);
-  if (flush) {
-    FlushNT();
-  }
+  FlushNT();
 }
 
 void Limelight::SetCameraPoseRobotSpaceOverride(
-    const wpi::math::Pose3d& cameraPoseRobotSpace, bool flush) {
+    const wpi::math::Pose3d& cameraPoseRobotSpace) {
   SetCameraPoseRobotSpaceOverride(
       cameraPoseRobotSpace.X(), cameraPoseRobotSpace.Y(),
       cameraPoseRobotSpace.Z(), cameraPoseRobotSpace.Rotation().X(),
-      cameraPoseRobotSpace.Rotation().Y(), cameraPoseRobotSpace.Rotation().Z(),
-      flush);
+      cameraPoseRobotSpace.Rotation().Y(), cameraPoseRobotSpace.Rotation().Z());
 }
 
 void Limelight::ClearCameraPoseRobotSpaceOverride() {

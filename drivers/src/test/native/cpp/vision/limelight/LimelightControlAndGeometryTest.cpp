@@ -70,15 +70,14 @@ TEST_CASE(
   camera.SetKeystoneOverride(2, -2);
   camera.SetFiducial3DOffsetOverride(0.1_m, -0.2_m, 0.3_m);
   camera.SetRobotOrientation(10_deg, 20_deg_per_s, 30_deg, 40_deg_per_s, 50_deg,
-                             60_deg_per_s, false);
+                             60_deg_per_s);
   camera.SetIMUMode(IMUMode::INTERNAL_EXTERNAL_ASSIST);
   camera.SetIMUAssistAlpha(2);
   camera.SetThrottle(-1);
   std::array<int, 3> filters{-1, 4, 9};
   camera.SetFiducialIdFiltersOverride(filters);
   camera.SetFiducialDownscalingOverride(DownscaleOverride::X3);
-  camera.SetCameraPoseRobotSpaceOverride(1_m, 2_m, 3_m, 4_deg, 5_deg, 6_deg,
-                                         false);
+  camera.SetCameraPoseRobotSpaceOverride(1_m, 2_m, 3_m, 4_deg, 5_deg, 6_deg);
   std::array<double, 3> pythonData{7, 8, 9};
   camera.SetPythonScriptData(pythonData);
   camera.TriggerSnapshot();

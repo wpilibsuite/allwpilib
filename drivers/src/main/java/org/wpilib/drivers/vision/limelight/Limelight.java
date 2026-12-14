@@ -1290,19 +1290,18 @@ public class Limelight implements AutoCloseable {
   }
 
   /**
-   * Sets this camera individual robot yaw (degrees) for MegaTag2 and opts out of shared
-   * orientation.
+   * Sets this camera's individual robot yaw (degrees) for MegaTag2, opts out of shared orientation,
+   * and flushes NetworkTables.
    *
    * @param yawDegrees Robot yaw in degrees.
-   * @param flush True to flush NetworkTables immediately.
    */
-  public void setRobotOrientation(double yawDegrees, boolean flush) {
-    setRobotOrientation(yawDegrees, 0, 0, 0, 0, 0, flush);
+  public void setRobotOrientation(double yawDegrees) {
+    setRobotOrientation(yawDegrees, 0, 0, 0, 0, 0);
   }
 
   /**
-   * Sets this camera individual full robot orientation (deg, deg/s) for MegaTag2 and opts out of
-   * shared orientation.
+   * Sets this camera's individual full robot orientation (deg, deg/s) for MegaTag2, opts out of
+   * shared orientation, and flushes NetworkTables.
    *
    * @param yaw Yaw in degrees.
    * @param yawRate Yaw rate in degrees per second.
@@ -1310,21 +1309,12 @@ public class Limelight implements AutoCloseable {
    * @param pitchRate Pitch rate in degrees per second.
    * @param roll Roll in degrees.
    * @param rollRate Roll rate in degrees per second.
-   * @param flush True to flush NetworkTables immediately.
    */
   public void setRobotOrientation(
-      double yaw,
-      double yawRate,
-      double pitch,
-      double pitchRate,
-      double roll,
-      double rollRate,
-      boolean flush) {
+      double yaw, double yawRate, double pitch, double pitchRate, double roll, double rollRate) {
     setUseSharedOrientation(false);
     robotOrientationPublisher.set(new double[] {yaw, yawRate, pitch, pitchRate, roll, rollRate});
-    if (flush) {
-      flushNT();
-    }
+    flushNT();
   }
 
   /**
@@ -1454,7 +1444,8 @@ public class Limelight implements AutoCloseable {
   }
 
   /**
-   * Overrides the camera pose in robot space (meters, degrees). All zeros clears the override.
+   * Overrides the camera pose in robot space (meters, degrees) and flushes NetworkTables. All zeros
+   * clears the override.
    *
    * @param forward Forward offset in meters.
    * @param left Left offset in meters.
@@ -1462,29 +1453,20 @@ public class Limelight implements AutoCloseable {
    * @param roll Roll in degrees.
    * @param pitch Pitch in degrees.
    * @param yaw Yaw in degrees.
-   * @param flush True to flush NetworkTables immediately.
    */
   public void setCameraPoseRobotSpaceOverride(
-      double forward,
-      double left,
-      double up,
-      double roll,
-      double pitch,
-      double yaw,
-      boolean flush) {
+      double forward, double left, double up, double roll, double pitch, double yaw) {
     cameraPosePublisher.set(new double[] {forward, left, up, roll, pitch, yaw});
-    if (flush) {
-      flushNT();
-    }
+    flushNT();
   }
 
   /**
-   * Overrides the camera pose in robot space. All zeros clears the override.
+   * Overrides the camera pose in robot space and flushes NetworkTables. All zeros clears the
+   * override.
    *
    * @param cameraPoseRobotSpace Camera pose in robot space.
-   * @param flush True to flush NetworkTables immediately.
    */
-  public void setCameraPoseRobotSpaceOverride(Pose3d cameraPoseRobotSpace, boolean flush) {
+  public void setCameraPoseRobotSpaceOverride(Pose3d cameraPoseRobotSpace) {
     if (cameraPoseRobotSpace == null) {
       return;
     }
@@ -1494,8 +1476,7 @@ public class Limelight implements AutoCloseable {
         cameraPoseRobotSpace.getZ(),
         Math.toDegrees(cameraPoseRobotSpace.getRotation().getX()),
         Math.toDegrees(cameraPoseRobotSpace.getRotation().getY()),
-        Math.toDegrees(cameraPoseRobotSpace.getRotation().getZ()),
-        flush);
+        Math.toDegrees(cameraPoseRobotSpace.getRotation().getZ()));
   }
 
   /** Clears the camera pose override and flushes NetworkTables. */

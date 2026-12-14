@@ -83,8 +83,8 @@ classes:
       ClearFiducial3DOffsetOverride:
       SetRobotOrientation:
         overloads:
-          wpi::units::degree_t, bool:
-          ? wpi::units::degree_t, wpi::units::degrees_per_second_t, wpi::units::degree_t, wpi::units::degrees_per_second_t, wpi::units::degree_t, wpi::units::degrees_per_second_t, bool
+          wpi::units::degree_t:
+          ? wpi::units::degree_t, wpi::units::degrees_per_second_t, wpi::units::degree_t, wpi::units::degrees_per_second_t, wpi::units::degree_t, wpi::units::degrees_per_second_t
           :
       SetUseSharedOrientation:
       SetSharedRobotOrientation:
@@ -102,9 +102,9 @@ classes:
       ClearFiducialDownscalingOverride:
       SetCameraPoseRobotSpaceOverride:
         overloads:
-          ? wpi::units::meter_t, wpi::units::meter_t, wpi::units::meter_t, wpi::units::degree_t, wpi::units::degree_t, wpi::units::degree_t, bool
+          ? wpi::units::meter_t, wpi::units::meter_t, wpi::units::meter_t, wpi::units::degree_t, wpi::units::degree_t, wpi::units::degree_t
           :
-          const wpi::math::Pose3d&, bool:
+          const wpi::math::Pose3d&:
       ClearCameraPoseRobotSpaceOverride:
       SetPythonScriptData:
       TriggerSnapshot:

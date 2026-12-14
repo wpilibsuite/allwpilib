@@ -344,23 +344,22 @@ class WPILIB_DLLEXPORT Limelight {
   void ClearFiducial3DOffsetOverride();
 
   /**
-   * Sets this camera's individual robot yaw for MegaTag2 and opts it out of
-   * SetSharedRobotOrientation(). Prefer SetSharedRobotOrientation() on most
-   * robots.
+   * Sets this camera's individual robot yaw for MegaTag2, opts it out of
+   * SetSharedRobotOrientation(), and flushes NetworkTables. Prefer
+   * SetSharedRobotOrientation() on most robots.
    */
-  void SetRobotOrientation(wpi::units::degree_t yaw, bool flush);
+  void SetRobotOrientation(wpi::units::degree_t yaw);
 
   /**
-   * Sets this camera's individual full robot orientation for MegaTag2 and opts
-   * it out of SetSharedRobotOrientation().
+   * Sets this camera's individual full robot orientation for MegaTag2, opts it
+   * out of SetSharedRobotOrientation(), and flushes NetworkTables.
    */
   void SetRobotOrientation(wpi::units::degree_t yaw,
                            wpi::units::degrees_per_second_t yawRate,
                            wpi::units::degree_t pitch,
                            wpi::units::degrees_per_second_t pitchRate,
                            wpi::units::degree_t roll,
-                           wpi::units::degrees_per_second_t rollRate,
-                           bool flush);
+                           wpi::units::degrees_per_second_t rollRate);
 
   /** Sets whether this camera follows SetSharedRobotOrientation(). */
   void SetUseSharedOrientation(bool useShared);
@@ -407,19 +406,21 @@ class WPILIB_DLLEXPORT Limelight {
   /** Clears the AprilTag downscaling override. */
   void ClearFiducialDownscalingOverride();
 
-  /** Overrides the camera pose in robot space. All zeros clears the override.
+  /** Overrides the camera pose in robot space and flushes NetworkTables. All
+   * zeros clears the override.
    */
   void SetCameraPoseRobotSpaceOverride(wpi::units::meter_t forward,
                                        wpi::units::meter_t left,
                                        wpi::units::meter_t up,
                                        wpi::units::degree_t roll,
                                        wpi::units::degree_t pitch,
-                                       wpi::units::degree_t yaw, bool flush);
+                                       wpi::units::degree_t yaw);
 
-  /** Overrides the camera pose in robot space. All zeros clears the override.
+  /** Overrides the camera pose in robot space and flushes NetworkTables. All
+   * zeros clears the override.
    */
   void SetCameraPoseRobotSpaceOverride(
-      const wpi::math::Pose3d& cameraPoseRobotSpace, bool flush);
+      const wpi::math::Pose3d& cameraPoseRobotSpace);
 
   /** Clears the camera pose override and flushes NetworkTables. */
   void ClearCameraPoseRobotSpaceOverride();

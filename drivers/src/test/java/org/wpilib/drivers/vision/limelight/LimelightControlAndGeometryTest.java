@@ -48,13 +48,13 @@ class LimelightControlAndGeometryTest {
       limelight.setCropWindowOverride(2, -2, 0.5, -0.5);
       limelight.setKeystoneOverride(2, -2);
       limelight.setFiducial3DOffsetOverride(0.1, -0.2, 0.3);
-      limelight.setRobotOrientation(10, 20, 30, 40, 50, 60, false);
+      limelight.setRobotOrientation(10, 20, 30, 40, 50, 60);
       limelight.setIMUMode(IMUMode.INTERNAL_EXTERNAL_ASSIST);
       limelight.setIMUAssistAlpha(2);
       limelight.setThrottle(-1);
       limelight.setFiducialIdFiltersOverride(new int[] {-1, 4, 9});
       limelight.setFiducialDownscalingOverride(DownscaleOverride.X3);
-      limelight.setCameraPoseRobotSpaceOverride(1, 2, 3, 4, 5, 6, false);
+      limelight.setCameraPoseRobotSpaceOverride(1, 2, 3, 4, 5, 6);
       limelight.setPythonScriptData(new double[] {7, 8, 9});
       limelight.triggerSnapshot();
       limelight.triggerSnapshot();
@@ -201,7 +201,7 @@ class LimelightControlAndGeometryTest {
         () -> assertEquals(3, cam.getZ(), EPSILON),
         () -> assertEquals(Math.toRadians(90), cam.getRotation().getZ(), EPSILON),
         () -> assertEquals(4, tag.robotPoseFieldSpaceMT2.getX(), EPSILON),
-        () -> assertEquals(Pose3d.ZERO, tag.targetPoseRobotSpace));
+        () -> assertEquals(new Pose3d(), tag.targetPoseRobotSpace));
 
     RetroTarget retro = decoded.retroTargets[0];
     assertEquals(7, retro.robotPoseFieldSpace.getX(), EPSILON);
