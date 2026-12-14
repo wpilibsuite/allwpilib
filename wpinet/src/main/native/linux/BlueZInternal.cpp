@@ -17,6 +17,7 @@
 #include "../cpp/BluetoothAddress.hpp"
 #include "DBusRuntime.hpp"
 #include "wpi/util/StringExtras.hpp"
+#include "wpi/util/scope"
 
 namespace wpi::net::linuxbluetooth {
 namespace {
@@ -905,9 +906,11 @@ BluetoothLEDeviceScanResult ScanBlueZDevices(
       return result;
     }
 
+    // BlueZ can remove non-connectable advertisers as soon as discovery
+    // stops. Snapshot them first. GetManagedObjects replaces the adapters.
+    wpi::util::scope_exit stopDiscovery{
+        [&bluez, path = adapter->path] { bluez.StopDiscovery(path); }};
     bluez.CollectServiceData(timeout);
-    bluez.StopDiscovery(adapter->path);
-
     if (!bluez.GetManagedObjects(&objects, &result.error)) {
       return result;
     }
