@@ -1,5 +1,21 @@
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("//shared/bazel/rules:objectivec_rules.bzl", "wpilib_objc_library")
+
+wpilib_objc_library(
+    name = "mac_bluetooth_tests",
+    srcs = ["macOS/BluetoothLEPacketClientTest.mm"],
+    sdk_frameworks = [
+        "CoreBluetooth",
+        "Foundation",
+    ],
+    deps = [
+        "//thirdparty/catch2",
+        "//wpinet",
+        "//wpiutil",
+    ],
+    alwayslink = True,
+)
 
 cc_library(
     name = "main",
@@ -28,7 +44,10 @@ cc_test(
         "//thirdparty/catch2",
         "//wpinet",
         "//wpiutil/src/test/native:wpiutil-testlib",
-    ],
+    ] + select({
+        "@platforms//os:osx": [":mac_bluetooth_tests"],
+        "//conditions:default": [],
+    }),
 )
 
 cc_test(

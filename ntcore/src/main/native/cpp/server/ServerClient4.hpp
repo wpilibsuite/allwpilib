@@ -23,11 +23,11 @@ class ServerClient4 final : public ServerClient4Base {
   bool ProcessIncomingBinary(std::span<const uint8_t> data) final;
 
   bool ProcessIncomingMessages(size_t max) final {
-    if (!DoProcessIncomingMessages(m_incoming, max)) {
+    bool more = DoProcessIncomingMessages(m_incoming, max);
+    if (!more && !m_disconnected) {
       m_wire.StartRead();
-      return false;
     }
-    return true;
+    return more && !m_disconnected;
   }
 
   void SendValue(ServerTopic* topic, const Value& value,

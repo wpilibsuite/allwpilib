@@ -7,6 +7,8 @@
 #include <memory>
 #include <string>
 
+#include "wpi/hardware/bus/CANBusMode.hpp"
+#include "wpi/hardware/bus/CANPort.hpp"
 #include "wpi/simulation/CallbackStore.hpp"
 #include "wpi/system/RobotController.hpp"
 #include "wpi/units/current.hpp"
@@ -201,6 +203,34 @@ class SystemcoreSim {
    */
   static void SetBrownoutRecoveryVoltage(
       wpi::units::volt_t brownoutRecoveryVoltage);
+
+  /**
+   * Register a callback to be run whenever the mode of a CAN bus changes.
+   *
+   * @param busId the bus ID (CAN_S0 to CAN_S4)
+   * @param callback the callback
+   * @param initialNotify whether to call the callback with the initial state
+   * @return the CallbackStore object associated with this callback
+   */
+  [[nodiscard]]
+  static std::unique_ptr<CallbackStore> RegisterCANBusModeCallback(
+      CANPort busId, NotifyCallback callback, bool initialNotify);
+
+  /**
+   * Get the mode of a CAN bus.
+   *
+   * @param busId the bus ID (CAN_S0 to CAN_S4)
+   * @return the mode of the CAN bus
+   */
+  static CANBusMode GetCANBusMode(CANPort busId);
+
+  /**
+   * Define the mode of a CAN bus.
+   *
+   * @param busId the bus ID (CAN_S0 to CAN_S4)
+   * @param mode the new mode
+   */
+  static void SetCANBusMode(CANPort busId, CANBusMode mode);
 
   /**
    * Register a callback to be run whenever the cpu temp changes.
