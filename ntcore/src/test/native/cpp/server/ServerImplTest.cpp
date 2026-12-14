@@ -1052,4 +1052,31 @@ TEST_CASE_METHOD(ServerImplTest,
   CHECK(wire.writeTextCalls.empty());
 }
 
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest AcksOnlyPropertyRequester",
+                 "[ntcore][server]") {
+  net::MockWireConnection publisher;
+  net::MockWireConnection subscriber;
+  auto pubId =
+      server.AddClient("pub", "", false, publisher, [](uint32_t) {}).second;
+  auto subId =
+      server.AddClient("sub", "", false, subscriber, [](uint32_t) {}).second;
+  ProcessPublish(server, pubId, 1, "topic");
+  ProcessSubscribe(server, subId, 1, {"topic"}, {});
+
+  auto update = wpi::util::json::object("unit", "m");
+  server.ProcessIncomingText(
+      subId, EncodeText(std::vector{
+                 net::ClientMessage{net::SetPropertiesMsg{"topic", update}}}));
+  server.SendAllOutgoing(100, false);
+
+  REQUIRE(subscriber.writeTextCalls.size() == 2);
+  CHECK(subscriber.writeTextCalls.back() ==
+        EncodeText1(net::ServerMessage{
+            net::PropertiesUpdateMsg{"topic", update, true}}));
+  REQUIRE(publisher.writeTextCalls.size() == 2);
+  CHECK(publisher.writeTextCalls.back() ==
+        EncodeText1(net::ServerMessage{
+            net::PropertiesUpdateMsg{"topic", update, false}}));
+}
+
 }  // namespace wpi::nt
