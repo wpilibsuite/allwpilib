@@ -27,6 +27,12 @@ Your own connection shows **Connected here**. Scan again after the other
 computer disconnects. Older firmware or a missed advertisement can leave the
 list without usage information.
 
+At startup the simulator listens for the saved XRP for up to four seconds.
+If the XRP advertises that it is in use, the simulator shows the label when
+available and skips the connection. Otherwise it tries to connect as soon as
+the XRP advertises or the check ends. Click **Disconnect** to cancel the
+check. An address set through `HALSIMXRP_BT_ADDRESS` bypasses this check.
+
 Selecting a different XRP in the **Device** dropdown disconnects the current
 XRP or cancels a connection attempt. Click **Connect** to connect to the
 newly selected XRP.

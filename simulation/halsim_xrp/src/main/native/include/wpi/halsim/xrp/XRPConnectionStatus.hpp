@@ -34,6 +34,9 @@ struct XRPConnectionStatus
 
   // Local preference. Transport status updates only replace the base fields.
   std::string clientLabel;
+  bool checkingAvailability = false;
+  // The saved target's live in-use report, superseded by the next GUI scan.
+  std::vector<uint8_t> startupBusyData;
 
   XRPConnectionStatus() = default;
 

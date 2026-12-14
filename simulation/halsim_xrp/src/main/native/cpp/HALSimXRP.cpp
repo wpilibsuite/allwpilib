@@ -4,6 +4,7 @@
 
 #include "wpi/halsim/xrp/HALSimXRP.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -13,14 +14,17 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include "wpi/gui/wpigui.hpp"
 #include "wpi/hal/simulation/MockHooks.h"
+#include "wpi/halsim/xrp/XRPDeviceList.hpp"
 #include "wpi/net/raw_uv_ostream.hpp"
 #include "wpi/net/uv/Timer.hpp"
 #include "wpi/util/MemoryBuffer.hpp"
+#include "wpi/util/StringExtras.hpp"
 #include "wpi/util/fs.hpp"
 #include "wpi/util/json.hpp"
 #include "wpi/util/print.hpp"
@@ -39,6 +43,8 @@ constexpr size_t MAX_BLUETOOTH_PACKET_SIZE = 512;
 constexpr size_t MAX_XRP_STATUS_PACKET_SIZE = 92;
 constexpr size_t MAX_LATENCY_SEND_TIMES = 512;
 constexpr auto COMMAND_ACK_TIMEOUT = std::chrono::seconds{5};
+// Busy XRPs advertise about once per second. Stop on the first live report.
+constexpr auto STARTUP_SCAN_TIMEOUT = std::chrono::seconds{4};
 constexpr uint32_t INVALID_CONTROL_RX_AGE_US = UINT32_MAX;
 constexpr const char* XRP_GATT_CONTROL_CHARACTERISTIC_UUID =
     "7d2ea28b-f7bd-485d-9d6a-2c3f0b214a3f";
@@ -338,9 +344,15 @@ bool HALSimXRP::Initialize() {
     m_status.targetConfigured = !m_targetAddress.empty();
     m_status.addressType = m_targetAddressType;
     if (m_status.supported) {
-      m_status.status = m_status.targetConfigured
-                            ? "Ready to connect"
-                            : "Waiting for Bluetooth address";
+      if (m_status.targetConfigured && !addressFromEnv) {
+        m_status.checkingAvailability = true;
+        m_status.connecting = true;
+        m_status.status = "Checking XRP availability";
+      } else {
+        m_status.status = m_status.targetConfigured
+                              ? "Ready to connect"
+                              : "Waiting for Bluetooth address";
+      }
     } else if (m_status.status.empty()) {
       m_status.status = "Bluetooth transport is unsupported on this platform";
     }
@@ -369,68 +381,129 @@ bool HALSimXRP::Initialize() {
 }
 
 void HALSimXRP::Start() {
-  if (m_simPeriodicAfterCallback == 0) {
-    m_simPeriodicAfterCallback = HALSIM_RegisterSimPeriodicAfterCallback(
-        [](void* param) {
-          if (auto self =
-                  static_cast<HALSimXRP*>(param)->weak_from_this().lock()) {
-            // Sample this robot cycle now. Assign sequence numbers on the
-            // loop so controls and device commands stay ordered.
-            self->m_exec->Send([self, control = XRP::ReadHALOutputs()] {
-              self->SendStateToXRP(control);
-            });
-          }
-        },
-        this);
+  if (m_simPeriodicAfterCallback != 0) {
+    return;
   }
+  m_simPeriodicAfterCallback = HALSIM_RegisterSimPeriodicAfterCallback(
+      [](void* param) {
+        if (auto self =
+                static_cast<HALSimXRP*>(param)->weak_from_this().lock()) {
+          // Sample this robot cycle now. Assign sequence numbers on the
+          // loop so controls and device commands stay ordered.
+          self->m_exec->Send([self, control = XRP::ReadHALOutputs()] {
+            self->SendStateToXRP(control);
+          });
+        }
+      },
+      this);
 
-  if (!m_targetAddress.empty() && m_bluetoothClient &&
-      m_bluetoothClient->GetStatus().supported) {
-    ConnectBluetooth(m_targetAddress, m_targetAddressType, m_targetName);
+  auto status = GetConnectionStatus();
+  if (status.checkingAvailability) {
+    CheckSavedTarget(std::move(status.targetAddress));
+  } else if (status.targetConfigured && status.supported) {
+    ConnectBluetooth(status.targetAddress, status.addressType,
+                     status.targetName);
   }
 
   std::puts("HALSimXRP Initialized");
 }
 
+void HALSimXRP::CheckSavedTarget(std::string address) {
+  // Like a manual scan, discovery must not block simulation or shutdown.
+  auto weak = weak_from_this();
+  std::thread{[weak, exec = std::weak_ptr{m_exec},
+               address = std::move(address)] {
+    auto scan = wpi::net::BluetoothLEPacketClient::ScanDevices(
+        STARTUP_SCAN_TIMEOUT, address);
+    if (auto handle = exec.lock()) {
+      handle->Send([weak, scan = std::move(scan)] {
+        if (auto self = weak.lock()) {
+          self->FinishStartupCheck(scan);
+        }
+      });
+    }
+  }}.detach();
+
+  // Platform setup and teardown can outlast the requested radio scan.
+  uv::Timer::SingleShot(
+      m_loop, STARTUP_SCAN_TIMEOUT + std::chrono::milliseconds{250}, [weak] {
+        if (auto self = weak.lock()) {
+          self->FinishStartupCheck({});
+        }
+      });
+}
+
+void HALSimXRP::FinishStartupCheck(
+    const wpi::net::BluetoothLEDeviceScanResult& scan) {
+  std::string address;
+  XRPBluetoothAddressType type;
+  {
+    std::scoped_lock lock(m_statusMutex);
+    // A manual connection, cancellation or the deadline may have won.
+    if (!m_status.checkingAvailability) {
+      return;
+    }
+    m_status.checkingAvailability = false;
+    // Another adapter may also have a cached entry for this address.
+    auto busy = std::ranges::find_if(scan.devices, [&](const auto& device) {
+      return device.addressType == m_targetAddressType &&
+             wpi::util::equals_lower(device.target, m_targetAddress) &&
+             GetXRPBusyLabel(device);
+    });
+    if (scan.error.empty() && busy != scan.devices.end()) {
+      m_status.startupBusyData = busy->serviceData.at(XRP_GATT_SERVICE_UUID);
+      m_status.connecting = false;
+      m_status.status = XRPUsageText(*busy, m_status);
+      m_status.error =
+          "Disconnect the XRP from the other computer, then click Scan and "
+          "Connect.";
+      wpi::util::println("HALSimXRP {}: {}. {}", m_targetAddress,
+                         m_status.status, m_status.error);
+      return;
+    }
+    // A missing report or a discovery error doesn't rule out a connection.
+    address = m_targetAddress;
+    type = m_targetAddressType;
+    m_status.status = "Connecting";
+  }
+  ConnectOnLoop(std::move(address), type);
+}
+
+void HALSimXRP::ClearStartupBusyWarning() {
+  std::scoped_lock lock(m_statusMutex);
+  if (!m_status.startupBusyData.empty()) {
+    m_status.startupBusyData.clear();
+    m_status.status = "Disconnected";
+    m_status.error.clear();
+  }
+}
+
 void HALSimXRP::ConnectBluetooth(std::string address,
                                  XRPBluetoothAddressType type,
                                  std::string name) {
-  wpi::net::BluetoothLEPacketClientConfig config;
-  std::string targetName;
-  std::string clientLabel;
-  {
-    std::scoped_lock lock(m_statusMutex);
-    m_targetAddress = std::move(address);
-    m_targetName = std::move(name);
-    m_targetAddressType = type;
-    m_status.targetAddress = m_targetAddress;
-    m_status.targetName = m_targetName;
-    m_status.addressType = m_targetAddressType;
-    m_status.targetConfigured = !m_targetAddress.empty();
-    m_status.error.clear();
-    targetName = m_targetName;
-    clientLabel = m_status.clientLabel;
-
-    config.address = m_targetAddress;
-    config.addressType = m_targetAddressType;
-    config.psm = XRP_BLUETOOTH_PSM;
-    config.gattServiceUuid = XRP_GATT_SERVICE_UUID;
-    config.gattControlCharacteristicUuid = XRP_GATT_CONTROL_CHARACTERISTIC_UUID;
-    config.gattStatusCharacteristicUuid = XRP_GATT_STATUS_CHARACTERISTIC_UUID;
-    config.maxPacketSize = MAX_BLUETOOTH_PACKET_SIZE;
-    config.minReceivePacketSize = MAX_XRP_STATUS_PACKET_SIZE;
-  }
-
-  SaveBluetoothTarget(config.address, config.addressType, targetName,
-                      clientLabel);
+  RememberBluetoothTarget(address, type, std::move(name));
   m_exec->Send(
-      [self = shared_from_this(), config = std::move(config)]() mutable {
-        self->CompletePendingCommand(false);
-        self->m_xrp.ResetStatusPacketSequence();
-        if (self->m_bluetoothClient) {
-          self->m_bluetoothClient->Connect(std::move(config));
-        }
-      });
+      [self = shared_from_this(), address = std::move(address),
+       type]() mutable { self->ConnectOnLoop(std::move(address), type); });
+}
+
+void HALSimXRP::ConnectOnLoop(std::string address,
+                              XRPBluetoothAddressType type) {
+  CompletePendingCommand(false);
+  m_xrp.ResetStatusPacketSequence();
+  if (!m_bluetoothClient) {
+    return;
+  }
+  wpi::net::BluetoothLEPacketClientConfig config;
+  config.address = std::move(address);
+  config.addressType = type;
+  config.psm = XRP_BLUETOOTH_PSM;
+  config.gattServiceUuid = XRP_GATT_SERVICE_UUID;
+  config.gattControlCharacteristicUuid = XRP_GATT_CONTROL_CHARACTERISTIC_UUID;
+  config.gattStatusCharacteristicUuid = XRP_GATT_STATUS_CHARACTERISTIC_UUID;
+  config.maxPacketSize = MAX_BLUETOOTH_PACKET_SIZE;
+  config.minReceivePacketSize = MAX_XRP_STATUS_PACKET_SIZE;
+  m_bluetoothClient->Connect(std::move(config));
 }
 
 void HALSimXRP::RememberBluetoothTarget(std::string address,
@@ -441,6 +514,13 @@ void HALSimXRP::RememberBluetoothTarget(std::string address,
   std::string clientLabel;
   {
     std::scoped_lock lock(m_statusMutex);
+    if (m_status.checkingAvailability || !m_status.startupBusyData.empty()) {
+      m_status.checkingAvailability = false;
+      m_status.startupBusyData.clear();
+      m_status.connecting = false;
+      m_status.status = "Ready to connect";
+    }
+    m_status.error.clear();
     m_targetAddress = std::move(address);
     m_targetName = std::move(name);
     m_targetAddressType = type;
@@ -500,6 +580,15 @@ void HALSimXRP::SendClientLabelOnLoop() {
 }
 
 void HALSimXRP::DisconnectBluetooth() {
+  {
+    std::scoped_lock lock(m_statusMutex);
+    if (m_status.checkingAvailability) {
+      m_status.checkingAvailability = false;
+      m_status.connecting = false;
+      m_status.status = "Disconnected by user";
+      return;
+    }
+  }
   m_exec->Send([self = shared_from_this()] {
     self->m_xrp.ResetStatusPacketSequence();
     if (self->m_bluetoothClient) {

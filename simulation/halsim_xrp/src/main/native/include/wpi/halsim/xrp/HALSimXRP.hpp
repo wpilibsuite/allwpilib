@@ -47,12 +47,16 @@ class HALSimXRP : public std::enable_shared_from_this<HALSimXRP> {
   bool Initialize();
   /**
    * Starts sending HAL outputs after each simulation periodic cycle and
-   * connects to the configured Bluetooth target, if available.
+   * connects to the configured Bluetooth target. A saved target is first
+   * checked for an advertisement indicating it is already in use.
    */
   void Start();
   void ConnectBluetooth(std::string address, XRPBluetoothAddressType type,
                         std::string name = {});
   void DisconnectBluetooth();
+
+  /** Clears a startup availability warning after a new device scan. */
+  void ClearStartupBusyWarning();
 
   /**
    * Saves the optional label advertised by the current and future XRPs.
@@ -129,6 +133,9 @@ class HALSimXRP : public std::enable_shared_from_this<HALSimXRP> {
 
   int32_t m_simPeriodicAfterCallback = 0;
 
+  void CheckSavedTarget(std::string address);
+  void FinishStartupCheck(const wpi::net::BluetoothLEDeviceScanResult& scan);
+  void ConnectOnLoop(std::string address, XRPBluetoothAddressType type);
   void RecordControlPacketSent(std::span<const uint8_t> packet);
   void UpdateLatencyFromXRP(std::span<const uint8_t> packet);
   void UpdateCommandAckFromXRP(std::span<const uint8_t> packet);

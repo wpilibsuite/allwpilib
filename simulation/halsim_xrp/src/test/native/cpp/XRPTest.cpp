@@ -39,6 +39,22 @@ using namespace wpilibxrp;
 namespace wpilibxrp {
 
 struct HALSimXRPTest {
+  static void BeginStartupCheck(HALSimXRP& client) {
+    auto& status = client.m_status;
+    status.targetAddress = client.m_targetAddress = "11:22:33:44:55:AB";
+    status.addressType = client.m_targetAddressType =
+        XRPBluetoothAddressType::PUBLIC;
+    status.targetName = client.m_targetName = "Blue";
+    status.targetConfigured = true;
+    status.connecting = true;
+    status.checkingAvailability = true;
+  }
+
+  static void FinishStartupCheck(
+      HALSimXRP& client, const wpi::net::BluetoothLEDeviceScanResult& scan) {
+    client.FinishStartupCheck(scan);
+  }
+
   // Exercise the real timer and packet parser without a Bluetooth adapter.
   static std::future<bool> AwaitIdentify(
       HALSimXRP& client, std::chrono::steady_clock::time_point deadline) {
@@ -683,6 +699,99 @@ TEST_CASE_METHOD(HALSimulationTest,
   CHECK(HALSIM_GetEncoderCount(encoder1.index) == 20);
   CHECK(HALSIM_GetEncoderCount(encoder2.index) == 30);
   CHECK(HALSIM_GetEncoderCount(encoder3.index) == 40);
+}
+
+TEST_CASE_METHOD(HALSimulationTest,
+                 "XRP checks the saved target before connecting",
+                 "[xrp][scan]") {
+  wpi::net::EventLoopRunner runner;
+  std::shared_ptr<HALSimXRP> client;
+  runner.ExecSync([&](auto& loop) {
+    client = std::make_shared<HALSimXRP>(loop);
+    HALSimXRPTest::BeginStartupCheck(*client);
+  });
+  auto saved = client->GetConnectionStatus();
+  wpi::net::BluetoothLEDeviceScanResult scan;
+  scan.supported = true;
+  auto& device = scan.devices.emplace_back(saved.targetAddress, "WPIXRP-Blue",
+                                           saved.addressType);
+  auto& data = device.serviceData[XRP_GATT_SERVICE_UUID];
+  data = {1, 1, 2, 3, 4};
+  auto finish = [&] {
+    runner.ExecSync(
+        [&](auto&) { HALSimXRPTest::FinishStartupCheck(*client, scan); });
+    return client->GetConnectionStatus();
+  };
+
+  SECTION("A live report stops auto-connect, even without a name") {
+    device.name.clear();
+    data.insert(data.end(), {'T', 'a', 'b', 'l', 'e', ' ', '0', '7'});
+    auto status = finish();
+    CHECK_FALSE(status.checkingAvailability);
+    CHECK_FALSE(status.connecting);
+    CHECK(status.status == "In use by Table 07");
+    CHECK(status.error.find("Scan") != std::string::npos);
+    CHECK(status.startupBusyData == data);
+    CHECK(status.targetName == saved.targetName);
+    scan.devices.clear();
+    CHECK(finish().status == status.status);  // Late deadline.
+    client->ClearStartupBusyWarning();
+    status = client->GetConnectionStatus();
+    CHECK(status.error.empty());
+    CHECK(status.startupBusyData.empty());
+    CHECK_FALSE(status.connecting);
+  }
+
+  SECTION("An anonymous connection is still busy") {
+    auto status = finish();
+    CHECK(status.status == "In use");
+    CHECK_FALSE(status.connecting);
+  }
+
+  SECTION("A cached entry cannot hide a live report on a second adapter") {
+    device.target = "11:22:33:44:55:ab";
+    scan.devices.insert(
+        scan.devices.begin(),
+        {saved.targetAddress, "WPIXRP-Blue", saved.addressType});
+    CHECK(finish().status == "In use");
+  }
+
+  SECTION("Disconnect cancels the check and keeps the saved target") {
+    client->DisconnectBluetooth();
+    scan.devices.clear();
+    auto status = finish();
+    CHECK_FALSE(status.checkingAvailability);
+    CHECK_FALSE(status.connecting);
+    CHECK(status.status == "Disconnected by user");
+    CHECK(status.targetAddress == saved.targetAddress);
+  }
+
+  SECTION("Without a valid busy report the normal connection proceeds") {
+    SECTION("Another device with the same name") {
+      device.target = "AA:BB:CC:DD:EE:FF";
+    }
+    SECTION("Different address type") {
+      device.addressType = XRPBluetoothAddressType::RANDOM;
+    }
+    SECTION("Invalid data") {
+      data[0] = 2;
+    }
+    SECTION("Available or cached device") {
+      device.serviceData.clear();
+    }
+    SECTION("Failed scan") {
+      scan.error = "Discovery failed";
+    }
+    SECTION("No report before deadline") {
+      scan.devices.clear();
+    }
+    auto status = finish();
+    CHECK_FALSE(status.checkingAvailability);
+    CHECK(status.connecting);
+    CHECK(status.status == "Connecting");
+    CHECK(status.error.empty());
+    CHECK(status.startupBusyData.empty());
+  }
 }
 
 TEST_CASE_METHOD(

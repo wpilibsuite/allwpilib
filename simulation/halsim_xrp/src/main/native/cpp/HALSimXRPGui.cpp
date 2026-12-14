@@ -341,13 +341,31 @@ static void StartScan() {
   std::thread{std::move(task)}.detach();
 }
 
-static void UpdateScan() {
+static void UpdateScan(HALSimXRP& simXRP) {
+  auto& status = gGui.connectionStatus;
+  if (!status.startupBusyData.empty()) {
+    int index =
+        FindXRPDevice(gGui.devices, status.targetAddress, status.addressType);
+    if (index >= 0) {
+      gGui.devices[index].serviceData.try_emplace(XRP_GATT_SERVICE_UUID,
+                                                  status.startupBusyData);
+    }
+  }
   if (!gGui.pendingScan.valid() ||
       gGui.pendingScan.wait_for(0s) != std::future_status::ready) {
     return;
   }
 
   auto scan = gGui.pendingScan.get();
+  if (!status.startupBusyData.empty()) {
+    if (!scan.error.empty()) {
+      gGui.scanStatus = "Scan failed";
+      gGui.commandStatus = std::move(scan.error);
+      return;
+    }
+    simXRP.ClearStartupBusyWarning();
+    status = simXRP.GetConnectionStatus();
+  }
   gGui.devices = std::move(scan.devices);
   SelectDevice(GetXRPScanSelection(gGui.devices, gGui.connectionStatus,
                                    gGui.address, GetGuiAddressType(),
@@ -1121,7 +1139,8 @@ static std::string GetSelectedDeviceName(std::string_view target,
 }
 
 static void DrawDeviceControls(HALSimXRP& simXRP, bool commandRunning) {
-  ImGui::BeginDisabled(commandRunning);
+  ImGui::BeginDisabled(commandRunning ||
+                       gGui.connectionStatus.checkingAvailability);
   if (ImGui::Button("Scan")) {
     StartScan();
   }
@@ -1508,7 +1527,7 @@ static void DrawGuiImpl() {
 
   gGui.connectionStatus = simXRP->GetConnectionStatus();
   InitializeFromConnection(gGui.connectionStatus);
-  UpdateScan();
+  UpdateScan(*simXRP);
   UpdateIdentify();
   UpdateRenameReconnect(*simXRP);
   gGui.data = simXRP->GetDataSnapshot();
