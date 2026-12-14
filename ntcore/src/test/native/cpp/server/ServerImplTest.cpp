@@ -296,8 +296,7 @@ TEST_CASE_METHOD(ServerImplTest, "ServerImplTest PublishLocal",
   CHECK(local.announceCalls[2].name == "test3");
   CHECK(local.announceCalls[2].pubuid == std::optional<int>{pubuid3});
 
-  REQUIRE(setPeriodic.calls.size() == 1u);
-  CHECK(setPeriodic.calls[0] == 100u);
+  CHECK(setPeriodic.calls == std::vector<uint32_t>{200, 100});
   CheckWireConnectionCounts(wire, {.sendPing = 1,
                                    .ready = 2,
                                    .writeText = 3,
@@ -372,7 +371,7 @@ TEST_CASE_METHOD(ServerImplTest, "ServerImplTest ClientSubTopicOnlyThenValue",
   CheckCallOrder<net::MockServerMessageHandler::AnnounceCall>(local.calls);
   CHECK(local.announceCalls[0].name == "test");
   CHECK(local.announceCalls[0].pubuid == std::optional<int>{pubuid});
-  CHECK(setPeriodic.calls == std::vector<uint32_t>{100, 100});
+  CHECK(setPeriodic.calls == std::vector<uint32_t>{200, 100, 100});
   CheckWireConnectionCounts(wire, {.sendPing = 1,
                                    .ready = 2,
                                    .writeText = 1,
@@ -1129,6 +1128,45 @@ TEST_CASE_METHOD(ServerImplTest, "ServerImplTest ReservesLocalMetaTopicNames",
   REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
   REQUIRE(local.announceCalls.size() == 1);
   CHECK(local.announceCalls[0].name == "/a");
+}
+
+TEST_CASE_METHOD(ServerImplTest,
+                 "ServerImplTest PublisherTimerWithoutSubscriptions",
+                 "[ntcore][server]") {
+  net::MockWireConnection wire;
+  SetPeriodicRecorder setPeriodic;
+  auto [name, id] =
+      server.AddClient("pub", "", false, wire, setPeriodic.AsStdFunction());
+  ProcessPublish(server, id, 1, "topic");
+
+  REQUIRE(setPeriodic.calls == std::vector<uint32_t>{200});
+  server.SendOutgoing(id, setPeriodic.calls.back());
+  REQUIRE(wire.writeTextCalls.size() == 1);
+  CHECK(wire.writeTextCalls[0].contains("\"pubuid\":1"));
+  CHECK(wire.sendPingCalls == std::vector<uint64_t>{200});
+
+  // Slow subscriptions and removing the last one must still allow pings.
+  ProcessSubscribe(server, id, 1, {"topic"}, {.periodic = 2.0});
+  CHECK(setPeriodic.calls.back() == 200);
+  ProcessSubscribe(server, id, 2, {"topic"}, {.periodic = 0.02});
+  CHECK(setPeriodic.calls.back() == 20);
+  ProcessUnsubscribe(server, id, 2);
+  CHECK(setPeriodic.calls.back() == 200);
+  ProcessUnsubscribe(server, id, 1);
+  CHECK(setPeriodic.calls.back() == 200);
+  server.SendOutgoing(id, 400);
+  CHECK(wire.sendPingCalls == std::vector<uint64_t>{200, 400});
+}
+
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest LoopbackClientPingTimer",
+                 "[ntcore][server]") {
+  net::MockWireConnection wire;
+  SetPeriodicRecorder setPeriodic;
+  auto [name, id] =
+      server.AddClient("loopback", "", true, wire, setPeriodic.AsStdFunction());
+  REQUIRE(setPeriodic.calls == std::vector<uint32_t>{200});
+  server.SendOutgoing(id, setPeriodic.calls.back());
+  CHECK(wire.sendPingCalls == std::vector<uint64_t>{200});
 }
 
 }  // namespace wpi::nt

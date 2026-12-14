@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "net/NetworkOutgoingQueue.hpp"
+#include "net/NetworkPing.hpp"
 #include "server/Functions.hpp"
 #include "server/ServerPublisher.hpp"
 #include "server/ServerSubscriber.hpp"
@@ -84,8 +85,7 @@ class ServerClient {
   bool m_local;  // local to machine
   bool m_disconnected = false;
   SetPeriodicFunc m_setPeriodic;
-  // TODO: make this per-topic?
-  uint32_t m_periodMs{UINT32_MAX};
+  uint32_t m_periodMs{net::NetworkPing::PING_INTERVAL_MS};
   ServerStorage& m_storage;
   int m_id;
 
