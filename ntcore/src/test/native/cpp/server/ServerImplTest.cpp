@@ -1108,4 +1108,27 @@ TEST_CASE_METHOD(ServerImplTest,
   CHECK(wire.writeTextCalls[1] == wire.writeTextCalls[0]);
 }
 
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest ReservesLocalMetaTopicNames",
+                 "[ntcore][server]") {
+  server.SetLocal(&local, &queue);
+  queue.msgs.emplace_back(net::ClientMessage{
+      net::PublishMsg{1, "$pub$/a", "msgpack", wpi::util::json::object(), {}}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+  logger.CheckMessage(NT_LOG_WARNING,
+                      "client 0 publish of reserved topic '$pub$/a' ignored");
+  REQUIRE(local.announceCalls.empty());
+
+  // Only the server owns the meta-topic, even when it already exists.
+  queue.msgs.emplace_back(net::ClientMessage{
+      net::PublishMsg{2, "/a", "double", wpi::util::json::object(), {}}});
+  queue.msgs.emplace_back(net::ClientMessage{
+      net::PublishMsg{3, "$sub$/a", "msgpack", wpi::util::json::object(), {}}});
+  queue.msgs.emplace_back(net::ClientMessage{net::UnpublishMsg{2}});
+  queue.msgs.emplace_back(net::ClientMessage{net::UnpublishMsg{1}});
+  queue.msgs.emplace_back(net::ClientMessage{net::UnpublishMsg{3}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+  REQUIRE(local.announceCalls.size() == 1);
+  CHECK(local.announceCalls[0].name == "/a");
+}
+
 }  // namespace wpi::nt

@@ -415,6 +415,10 @@ std::string ServerStorage::LoadPersistent(std::string_view in) {
       if (!name) {
         goto err;
       }
+      if (name->starts_with('$')) {
+        error = std::format("reserved topic '{}'", *name);
+        goto err;
+      }
 
       // type
       auto typeStr = ObjGetString(jitem, "type", &error);
