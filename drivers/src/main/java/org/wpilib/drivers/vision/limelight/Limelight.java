@@ -542,60 +542,6 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
     captureRewindEntry.close();
   }
 
-  /**
-   * Returns true if connected with a fresh frame and at least one valid target.
-   *
-   * @return True if a valid target is present.
-   */
-  public boolean hasTarget() {
-    return getLatestResults().hasTarget();
-  }
-
-  /**
-   * Returns horizontal offset from crosshair to primary target in degrees.
-   *
-   * @return Horizontal offset in degrees.
-   */
-  public double getTXDegrees() {
-    return getLatestResults().txDegrees;
-  }
-
-  /**
-   * Returns vertical offset from crosshair to primary target in degrees.
-   *
-   * @return Vertical offset in degrees.
-   */
-  public double getTYDegrees() {
-    return getLatestResults().tyDegrees;
-  }
-
-  /**
-   * Returns primary target area as a percentage of the image (0-100).
-   *
-   * @return Target area percentage.
-   */
-  public double getTargetAreaPercent() {
-    return getLatestResults().targetAreaPercent;
-  }
-
-  /**
-   * Returns 3D distance from camera to primary fiducial target in meters, or 0.
-   *
-   * @return Distance in meters.
-   */
-  public double getTargetDistanceMeters() {
-    return getLatestResults().targetDistanceMeters;
-  }
-
-  /**
-   * Returns the primary AprilTag ID, or -1 if none.
-   *
-   * @return Primary AprilTag ID.
-   */
-  public int getPrimaryTagId() {
-    return getLatestResults().getPrimaryTagId();
-  }
-
   // ---- Pose Estimates ----
 
   private static double[] reportedStdDevs(LimelightResults results, PoseEstimateType type) {

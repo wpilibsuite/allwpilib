@@ -63,7 +63,6 @@ class LimelightNetworkTablesTest {
           () -> assertEquals(Status.OK, fresh.status),
           () -> assertTrue(fresh.hasTarget()),
           () -> assertTrue(limelight.isConnected()),
-          () -> assertTrue(limelight.hasTarget()),
           () -> assertEquals(1, fresh.frameIndex));
 
       publisher.set(new byte[] {(byte) 0x81}, NetworkTablesJNI.now());
@@ -73,8 +72,7 @@ class LimelightNetworkTablesTest {
           () -> assertEquals(Status.DECODE_ERROR, limelight.getStatus()),
           () -> assertEquals(Status.DECODE_ERROR, bad.status),
           () -> assertFalse(bad.hasTarget()),
-          () -> assertTrue(limelight.isConnected()),
-          () -> assertFalse(limelight.hasTarget()));
+          () -> assertTrue(limelight.isConnected()));
     }
   }
 
@@ -103,7 +101,6 @@ class LimelightNetworkTablesTest {
           () -> assertEquals(Status.OK, offlineResults.status),
           () -> assertTrue(offlineResults.hasTarget()),
           () -> assertFalse(limelight.isConnected()),
-          () -> assertFalse(limelight.hasTarget()),
           () -> assertFalse(staleEstimate.isValid()),
           () ->
               assertTrue(

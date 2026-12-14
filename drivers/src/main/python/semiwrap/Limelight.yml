@@ -25,12 +25,6 @@ classes:
           std::span<const uint8_t>, int64_t:
       GetStatus:
       IsConnected:
-      HasTarget:
-      GetTX:
-      GetTY:
-      GetTargetAreaPercent:
-      GetTargetDistance:
-      GetPrimaryTagId:
       GetPoseEstimate:
         overloads:
           PoseEstimateType [const]:

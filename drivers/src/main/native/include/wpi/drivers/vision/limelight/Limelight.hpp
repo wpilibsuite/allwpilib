@@ -161,24 +161,6 @@ class WPILIB_DLLEXPORT Limelight : public wpi::telemetry::TelemetryLoggable {
    */
   bool IsConnected() const;
 
-  /** Returns true if connected with a fresh frame and at least one target. */
-  bool HasTarget() const;
-
-  /** Returns horizontal offset from crosshair to primary target. */
-  wpi::units::degree_t GetTX() const;
-
-  /** Returns vertical offset from crosshair to primary target. */
-  wpi::units::degree_t GetTY() const;
-
-  /** Returns primary target area as a percentage of the image (0-100). */
-  double GetTargetAreaPercent() const;
-
-  /** Returns 3D distance from camera to primary fiducial target, or 0. */
-  wpi::units::meter_t GetTargetDistance() const;
-
-  /** Returns the primary AprilTag ID, or -1 if none. */
-  int GetPrimaryTagId() const;
-
   // ---- Pose Estimates ----
 
   /**

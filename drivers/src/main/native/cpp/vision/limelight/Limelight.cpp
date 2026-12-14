@@ -524,30 +524,6 @@ bool Limelight::IsConnected() const {
   return status == Status::OK || status == Status::DECODE_ERROR;
 }
 
-bool Limelight::HasTarget() const {
-  return m_impl->LatestResults().HasTarget();
-}
-
-wpi::units::degree_t Limelight::GetTX() const {
-  return m_impl->LatestResults().tx;
-}
-
-wpi::units::degree_t Limelight::GetTY() const {
-  return m_impl->LatestResults().ty;
-}
-
-double Limelight::GetTargetAreaPercent() const {
-  return m_impl->LatestResults().targetAreaPercent;
-}
-
-wpi::units::meter_t Limelight::GetTargetDistance() const {
-  return m_impl->LatestResults().targetDistance;
-}
-
-int Limelight::GetPrimaryTagId() const {
-  return m_impl->LatestResults().GetPrimaryTagId();
-}
-
 PoseEstimate Limelight::GetPoseEstimate(PoseEstimateType type) const {
   return GetPoseEstimate(type, m_impl->LatestResults());
 }

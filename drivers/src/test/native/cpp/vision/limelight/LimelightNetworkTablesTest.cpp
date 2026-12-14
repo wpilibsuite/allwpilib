@@ -103,7 +103,6 @@ TEST_CASE("LimelightNetworkTablesTest.StatusTracksFreshFramesAndDecodeErrors",
   CHECK(Status::OK == fresh.status);
   CHECK(fresh.HasTarget());
   CHECK(camera.IsConnected());
-  CHECK(camera.HasTarget());
   CHECK(1 == fresh.frameIndex);
 
   std::vector<uint8_t> malformed = {0x81};
@@ -114,7 +113,6 @@ TEST_CASE("LimelightNetworkTablesTest.StatusTracksFreshFramesAndDecodeErrors",
   CHECK(Status::DECODE_ERROR == bad.status);
   CHECK_FALSE(bad.HasTarget());
   CHECK(camera.IsConnected());
-  CHECK_FALSE(camera.HasTarget());
 }
 
 TEST_CASE("LimelightNetworkTablesTest.StaleFrameMarksTheCameraUnhealthy",
@@ -146,7 +144,6 @@ TEST_CASE("LimelightNetworkTablesTest.StaleFrameMarksTheCameraUnhealthy",
   CHECK(Status::OK == offlineResults.status);
   CHECK(offlineResults.HasTarget());
   CHECK_FALSE(camera.IsConnected());
-  CHECK_FALSE(camera.HasTarget());
   CHECK_FALSE(staleEstimate.IsValid());
   CHECK((staleEstimate.rejectionFlags & PoseEstimateConfig::REJECT_STALE) != 0);
   CHECK(PoseEstimateConfig::DescribeRejection(staleEstimate.rejectionFlags)
