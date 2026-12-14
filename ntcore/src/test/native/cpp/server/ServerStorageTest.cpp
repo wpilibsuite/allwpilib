@@ -53,6 +53,22 @@ TEST_CASE("Announcements belong to a topic's lifetime", "[ntcore][server]") {
   CHECK(local.announceCalls.back().name == "second");
 }
 
+TEST_CASE("Persistent topics cannot claim meta-topic names",
+          "[ntcore][server][persistence]") {
+  wpi::MockLogger logger;
+  ServerStorage storage{logger, [](auto, auto) {}};
+  auto errors = storage.LoadPersistent(R"([
+    {"name":"$pub$/a","type":"int","value":1,"properties":{"persistent":true}},
+    {"name":"/a","type":"int","value":2,"properties":{"persistent":true}}
+  ])");
+  CHECK(errors == "0: reserved topic '$pub$/a'\n");
+  auto topic = storage.GetTopic("/a");
+  REQUIRE(topic);
+  REQUIRE(topic->metaPub);
+  CHECK(topic->metaPub->special);
+  CHECK(topic->metaPub->typeStr == "msgpack");
+}
+
 TEST_CASE("ServerStorage property updates mark persistent data changed",
           "[ntcore][server][persistence]") {
   wpi::MockLogger logger;
