@@ -135,7 +135,8 @@ TEST_CASE("LimelightNetworkTablesTest.StaleFrameMarksTheCameraUnhealthy",
   std::vector<PoseEstimate> accepted =
       camera.ReadAcceptedPoseEstimates(PoseEstimateType::MT2_WPIBLUE);
   LimelightResults staleResults = camera.GetLatestResults();
-  LimelightResults offlineResults = Limelight::Decode(staleFrame, staleTimestamp);
+  LimelightResults offlineResults =
+      Limelight::Decode(staleFrame, staleTimestamp);
   PoseEstimate offlineEstimate =
       camera.GetPoseEstimate(PoseEstimateType::MT2_WPIBLUE, offlineResults);
   CHECK(Status::STALE == camera.GetStatus());

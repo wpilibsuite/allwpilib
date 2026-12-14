@@ -13,9 +13,11 @@ def test_limelight_api():
     camera = Limelight("limelight-test")
     assert camera.get_name() == "limelight-test"
     assert camera.get_status() == limelight.Status.NO_DATA
-    assert not camera.has_target()
+    results = camera.get_latest_results()
+    assert results.status == limelight.Status.NO_DATA
+    assert not results.has_target()
     assert not camera.is_connected()
-    assert camera.get_tx() == 0.0
+    assert results.tx == 0.0
     assert (
         camera.read_accepted_pose_estimates(limelight.PoseEstimateType.MT2_WPIBLUE)
         == []
