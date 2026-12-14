@@ -310,6 +310,29 @@ TEST_CASE("ValueTest StringComparison", "[ntcore][value]") {
   REQUIRE(v1 != v2);
 }
 
+TEST_CASE("ValueTest RawComparison", "[ntcore][value]") {
+  std::vector<uint8_t> vec{1, 2, 3};
+  auto v1 = Value::MakeRaw(vec);
+  auto v2 = Value::MakeRaw(vec);
+  REQUIRE(v1 == v2);
+
+  // different contents
+  vec = {1, 4, 3};
+  v2 = Value::MakeRaw(vec);
+  REQUIRE(v1 != v2);
+
+  // different size
+  vec = {1, 2};
+  v2 = Value::MakeRaw(vec);
+  REQUIRE(v1 != v2);
+
+  // empty
+  vec = {};
+  v1 = Value::MakeRaw(vec);
+  v2 = Value::MakeRaw(vec);
+  REQUIRE(v1 == v2);
+}
+
 TEST_CASE("ValueTest BooleanArrayComparison", "[ntcore][value]") {
   std::vector<int> vec{1, 0, 1};
   auto v1 = Value::MakeBooleanArray(vec);
