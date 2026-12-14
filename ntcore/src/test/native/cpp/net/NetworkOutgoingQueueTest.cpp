@@ -630,4 +630,52 @@ TEST_CASE("NetworkOutgoingQueueTest PeriodChangePreservesOtherValuePositions",
   }
 }
 
+TEST_CASE("NetworkOutgoingQueueTest ReuseAfterPartialWriteUsesDefaultPeriod",
+          "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  NetworkOutgoingQueue<ServerMessage> queue{wire, false};
+  queue.SetPeriod(1, 1000);
+  queue.SendValue(1, Value::MakeDouble(1.0, 10'000), ValueSendMode::NORMAL);
+  queue.SendMessage(1, UnannounceMsg{"old", 1});
+  queue.EraseId(1);
+
+  // Accept the value but leave the unannounce queued.
+  wire.textWriteReturns = {1};
+  queue.SendOutgoing(5, false);
+  REQUIRE(wire.textWrites.size() == 1);
+  CHECK(wire.textWrites[0].contains("\"unannounce\""));
+
+  // A publish reply has no subscription to explicitly set its period.
+  queue.SendMessage(
+      1, AnnounceMsg{"new", 1, "double", 2, wpi::util::json::object()});
+  queue.SendOutgoing(10, false);
+  REQUIRE(wire.textWrites.size() == 3);
+  CHECK(wire.textWrites[1] == wire.textWrites[0]);
+  CHECK(wire.textWrites[2].contains("\"new\""));
+
+  queue.SendMessage(1, UnannounceMsg{"new", 1});
+  queue.EraseId(1);
+  queue.SendOutgoing(110, false);
+  REQUIRE(wire.textWrites.size() == 4);
+  CHECK(wire.textWrites.back().contains("\"unannounce\""));
+}
+
+TEST_CASE("NetworkOutgoingQueueTest ReusedPublisherIdKeepsUnpublishFirst",
+          "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  NetworkOutgoingQueue<ClientMessage> queue{wire, false};
+  queue.SetPeriod(1, 1000);
+  queue.SendMessage(1, Publish(1, "old"));
+  queue.SendOutgoing(5, false);
+
+  queue.SendMessage(1, UnpublishMsg{1});
+  queue.EraseId(1);
+  queue.SetPeriod(1, 20);
+  queue.SendMessage(1, Publish(1, "new"));
+  queue.SendOutgoing(25, false);
+  REQUIRE(wire.textWrites.size() == 3);
+  CHECK(wire.textWrites[1].contains("\"unpublish\""));
+  CHECK(wire.textWrites[2].contains("\"new\""));
+}
+
 }  // namespace wpi::nt::net

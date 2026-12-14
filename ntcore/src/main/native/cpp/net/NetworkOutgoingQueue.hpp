@@ -10,6 +10,7 @@
 #include <cassert>
 #include <concepts>
 #include <numeric>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -91,16 +92,24 @@ class NetworkOutgoingQueue {
       m_lastSetPeriod = periodMs;
     }
 
-    // map the handle to the queue
-    auto [infoIt, created] = m_idMap.try_emplace(id);
-    auto& info = infoIt->getSecond();
-    if (!created && info.queueIndex != queueIndex) {
-      MoveMessages(id, info, queueIndex);
-    }
-    info.queueIndex = queueIndex;
+    GetInfo(id, queueIndex);
   }
 
-  void EraseId(int id) { m_idMap.erase(id); }
+  void EraseId(int id) {
+    auto it = m_idMap.find(id);
+    if (it == m_idMap.end()) {
+      return;
+    }
+    auto& info = it->getSecond();
+    if (m_queues[info.queueIndex].msgs.empty()) {
+      m_idMap.erase(it);
+      return;
+    }
+    // Stop coalescing immediately, but keep the queue location until the
+    // unannounce/unpublish is sent. The ID may be reused before then.
+    info.valuePos = -1;
+    info.pendingErase = true;
+  }
 
   template <typename T>
   void SendMessage(int id, T&& msg) {
@@ -111,7 +120,7 @@ class NetworkOutgoingQueue {
         }
       });
     } else {
-      m_queues[m_idMap[id].queueIndex].Append(id, std::forward<T>(msg));
+      m_queues[GetInfo(id).queueIndex].Append(id, std::forward<T>(msg));
       m_totalSize += sizeof(Message);
     }
 
@@ -136,7 +145,7 @@ class NetworkOutgoingQueue {
         m_wire.SendBinary([&](auto& os) { EncodeValue(os, id, value); });
         break;
       case ValueSendMode::ALL: {  // append to outgoing
-        auto& info = m_idMap[id];
+        auto& info = GetInfo(id);
         auto& queue = m_queues[info.queueIndex];
         info.valuePos = queue.msgs.size();
         queue.Append(id, ValueMsg{id, value});
@@ -145,7 +154,7 @@ class NetworkOutgoingQueue {
       }
       case ValueSendMode::NORMAL: {
         // replace, or append if not present
-        auto& info = m_idMap[id];
+        auto& info = GetInfo(id);
         auto& queue = m_queues[info.queueIndex];
         if (info.valuePos != -1 &&
             static_cast<unsigned int>(info.valuePos) < queue.msgs.size()) {
@@ -251,16 +260,17 @@ class NetworkOutgoingQueue {
         }
       }
       msgs.erase(msgs.begin(), it - unsent);
-      for (auto&& kv : m_idMap) {
+      m_idMap.remove_if([&](auto& kv) {
         auto& info = kv.getSecond();
-        if (info.queueIndex == queueIndex) {
-          if (info.valuePos < delta) {
-            info.valuePos = -1;
-          } else {
-            info.valuePos -= delta;
-          }
+        if (info.queueIndex != queueIndex) {
+          return false;
         }
-      }
+        if (info.pendingErase) {
+          return msgs.empty();
+        }
+        info.valuePos = info.valuePos < delta ? -1 : info.valuePos - delta;
+        return false;
+      });
 
       // try to stay on periodic timing, unless it's falling behind current time
       if (unsent == 0) {
@@ -338,7 +348,26 @@ class NetworkOutgoingQueue {
   struct HandleInfo {
     unsigned int queueIndex = 0;
     int valuePos = -1;  // -1 if not in queue
+    bool pendingErase = false;
   };
+
+  HandleInfo& GetInfo(int id, std::optional<unsigned int> queueIndex = {}) {
+    auto [it, created] = m_idMap.try_emplace(id);
+    auto& info = it->getSecond();
+    if (!queueIndex && !info.pendingErase) {
+      return info;
+    }
+
+    // Reused IDs without an explicit period start on the default queue.
+    // Move any unsent messages first so the new announce cannot pass them.
+    auto dest = queueIndex.value_or(0);
+    if (!created && info.queueIndex != dest) {
+      MoveMessages(id, info, dest);
+    }
+    info.queueIndex = dest;
+    info.pendingErase = false;
+    return info;
+  }
 
   void MoveMessages(int id, HandleInfo& info, unsigned int queueIndex) {
     auto& src = m_queues[info.queueIndex].msgs;

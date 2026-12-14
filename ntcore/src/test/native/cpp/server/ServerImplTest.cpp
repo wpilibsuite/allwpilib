@@ -17,6 +17,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "../MockAssertions.hpp"
 #include "../MockLogger.hpp"
@@ -1227,6 +1228,67 @@ TEST_CASE_METHOD(ServerImplTest,
   CHECK(publisher.writeTextCalls[1].contains("\"unannounce\""));
   CHECK(subscriber.writeTextCalls[1] == publisher.writeTextCalls[1]);
   CHECK(unrelated.writeTextCalls.empty());
+}
+
+TEST_CASE_METHOD(ServerImplTest,
+                 "ServerImplTest ReusedTopicIdPreservesWireOrder",
+                 "[ntcore][server]") {
+  net::MockWireConnection publisher;
+  net::MockWireConnection subscriber;
+  subscriber.version = 0x0400;  // Keep ping traffic out of the call order.
+  auto pubId =
+      server.AddClient("pub", "", false, publisher, [](uint32_t) {}).second;
+  auto subId =
+      server.AddClient("sub", "", false, subscriber, [](uint32_t) {}).second;
+  ProcessSubscribe(server, subId, 1, {"old"}, {.periodic = 1.0});
+  ProcessSubscribe(server, subId, 2, {"new"}, {.periodic = 0.02});
+  ProcessPublish(server, pubId, 1, "old");
+  server.SendOutgoing(subId, 100);
+  REQUIRE(subscriber.writeTextCalls.size() == 1);
+  subscriber.calls.clear();
+
+  ProcessValue(server, pubId, 1, Value::MakeDouble(1.0, 10'000));
+  bool unsubscribe = GENERATE(false, true);
+  CAPTURE(unsubscribe);
+  if (unsubscribe) {
+    ProcessUnsubscribe(server, subId, 1);
+  }
+  ProcessUnpublish(server, pubId, 1);
+
+  // Each deletion frees a topic and two meta-topics. Fill the 16-slot
+  // freelist so the next publish reuses the old topic's ID.
+  for (int i = 0; i < 5; ++i) {
+    ProcessPublish(server, pubId, 1, "filler");
+    ProcessUnpublish(server, pubId, 1);
+  }
+  ProcessPublish(server, pubId, 1, "new");
+  ProcessValue(server, pubId, 1, Value::MakeDouble(2.0, 20'000));
+  server.SendOutgoing(subId, 200);
+
+  using Wire = net::MockWireConnection;
+  CheckCallOrder<Wire::ReadyCall, Wire::WriteBinaryCall, Wire::WriteTextCall,
+                 Wire::WriteTextCall, Wire::WriteBinaryCall, Wire::FlushCall>(
+      subscriber.calls);
+  REQUIRE(subscriber.writeBinaryCalls.size() == 2);
+  auto [id, oldValue] = DecodeServerBinary1(subscriber.writeBinaryCalls[0]);
+  auto [newId, newValue] = DecodeServerBinary1(subscriber.writeBinaryCalls[1]);
+  CHECK(newId == id);
+  CHECK(oldValue.GetDouble() == 1.0);
+  CHECK(newValue.GetDouble() == 2.0);
+  REQUIRE(subscriber.writeTextCalls.size() == 3);
+  CHECK(subscriber.writeTextCalls[1] ==
+        EncodeText1(net::ServerMessage{net::UnannounceMsg{"old", id}}));
+  CHECK(subscriber.writeTextCalls[2] ==
+        EncodeText1(net::ServerMessage{net::AnnounceMsg{
+            "new", id, "double", std::nullopt, wpi::util::json::object()}}));
+
+  ProcessValue(server, pubId, 1, Value::MakeDouble(3.0, 30'000));
+  server.SendOutgoing(subId, 220);
+  REQUIRE(subscriber.writeBinaryCalls.size() == 3);
+  auto [laterId, laterValue] =
+      DecodeServerBinary1(subscriber.writeBinaryCalls[2]);
+  CHECK(laterId == id);
+  CHECK(laterValue.GetDouble() == 3.0);
 }
 
 }  // namespace wpi::nt
