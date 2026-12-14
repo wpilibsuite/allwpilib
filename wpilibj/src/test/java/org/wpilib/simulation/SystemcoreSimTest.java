@@ -10,9 +10,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.wpilib.hardware.bus.CANBusMode;
+import org.wpilib.hardware.bus.CANPort;
 import org.wpilib.hardware.hal.util.UncleanStatusException;
 import org.wpilib.simulation.testutils.BooleanCallback;
 import org.wpilib.simulation.testutils.DoubleCallback;
+import org.wpilib.simulation.testutils.EnumCallback;
 import org.wpilib.simulation.testutils.IntCallback;
 import org.wpilib.system.RobotController;
 
@@ -89,6 +92,42 @@ class SystemcoreSimTest {
       assertEquals(DEFAULT_BROWNOUT_VOLTAGE, SystemcoreSim.getBrownoutVoltage());
       assertEquals(DEFAULT_RECOVERY_VOLTAGE, SystemcoreSim.getBrownoutRecoveryVoltage());
     }
+  }
+
+  @Test
+  void testCANBusMode() {
+    SystemcoreSim.resetData();
+
+    EnumCallback modeCallback = new EnumCallback();
+    try (CallbackStore modeCb =
+        SystemcoreSim.registerCANBusModeCallback(CANPort.CAN_S1, modeCallback, false)) {
+      assertEquals(CANBusMode.CLASSIC, RobotController.getCANBusMode(CANPort.CAN_S1));
+
+      RobotController.setCANBusMode(CANPort.CAN_S1, CANBusMode.FD_5M);
+      assertTrue(modeCallback.wasTriggered());
+      assertEquals(CANBusMode.FD_5M.value, modeCallback.getSetValue().intValue());
+      assertEquals(CANBusMode.FD_5M, SystemcoreSim.getCANBusMode(CANPort.CAN_S1));
+      assertEquals(CANBusMode.FD_5M, RobotController.getCANBusMode(CANPort.CAN_S1));
+      assertEquals(CANBusMode.CLASSIC, RobotController.getCANBusMode(CANPort.CAN_S0));
+
+      SystemcoreSim.setCANBusMode(CANPort.CAN_S1, CANBusMode.OTHER);
+      assertEquals(CANBusMode.OTHER, RobotController.getCANBusMode(CANPort.CAN_S1));
+    }
+  }
+
+  @Test
+  void testRejectsInvalidCANBusMode() {
+    SystemcoreSim.resetData();
+
+    assertThrows(
+        UncleanStatusException.class,
+        () -> RobotController.setCANBusMode(CANPort.CAN_S1, CANBusMode.OTHER));
+    assertThrows(
+        UncleanStatusException.class,
+        () -> RobotController.setCANBusMode(CANPort.CAN_D0, CANBusMode.FD_5M));
+    assertThrows(UncleanStatusException.class, () -> RobotController.getCANBusMode(CANPort.CAN_D0));
+    assertEquals(CANBusMode.UNKNOWN, SystemcoreSim.getCANBusMode(CANPort.CAN_D0));
+    assertEquals(CANBusMode.CLASSIC, RobotController.getCANBusMode(CANPort.CAN_S1));
   }
 
   @Test

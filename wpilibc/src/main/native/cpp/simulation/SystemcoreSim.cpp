@@ -134,6 +134,26 @@ void SystemcoreSim::SetBrownoutRecoveryVoltage(
   HALSIM_SetSystemcoreBrownoutRecoveryVoltage(brownoutRecoveryVoltage.value());
 }
 
+std::unique_ptr<CallbackStore> SystemcoreSim::RegisterCANBusModeCallback(
+    CANPort busId, NotifyCallback callback, bool initialNotify) {
+  int index = static_cast<int>(busId);
+  auto store = std::make_unique<CallbackStore>(
+      index, -1, callback, &HALSIM_CancelSystemcoreCANBusModeCallback);
+  store->SetUid(HALSIM_RegisterSystemcoreCANBusModeCallback(
+      index, &CallbackStoreThunk, store.get(), initialNotify));
+  return store;
+}
+
+CANBusMode SystemcoreSim::GetCANBusMode(CANPort busId) {
+  return static_cast<CANBusMode>(
+      HALSIM_GetSystemcoreCANBusMode(static_cast<int>(busId)));
+}
+
+void SystemcoreSim::SetCANBusMode(CANPort busId, CANBusMode mode) {
+  HALSIM_SetSystemcoreCANBusMode(static_cast<int>(busId),
+                                 static_cast<HAL_CANBusMode>(mode));
+}
+
 std::unique_ptr<CallbackStore> SystemcoreSim::RegisterCPUTempCallback(
     NotifyCallback callback, bool initialNotify) {
   auto store = std::make_unique<CallbackStore>(

@@ -32,10 +32,12 @@ class SystemcoreModel : public Model {
   virtual DoubleSource* GetVInVoltageData() = 0;
   virtual DoubleSource* GetBrownoutVoltage() = 0;
   virtual DoubleSource* GetBrownoutRecoveryVoltage() = 0;
+  virtual IntegerSource* GetCANBusModeData(int busId) = 0;
 
   virtual void SetVInVoltage(double val) = 0;
   virtual void SetBrownoutVoltage(double val) = 0;
   virtual void SetBrownoutRecoveryVoltage(double val) = 0;
+  virtual void SetCANBusMode(int busId, int val) = 0;
 };
 
 void DisplaySystemcore(SystemcoreModel* model);
