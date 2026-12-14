@@ -25,6 +25,7 @@
 #include "wpi/drivers/vision/limelight/RewindData.hpp"
 #include "wpi/drivers/vision/limelight/RobotOrientationData.hpp"
 #include "wpi/drivers/vision/limelight/SharedMapState.hpp"
+#include "wpi/drivers/vision/limelight/Status.hpp"
 #include "wpi/math/geometry/Pose3d.hpp"
 #include "wpi/nt/ntcore_cpp.hpp"
 #include "wpi/units/angle.hpp"
@@ -162,6 +163,8 @@ class LimelightResults {
   wpi::units::second_t receiveTimestamp{0.0};
   /** Non-empty if the envelope failed to decode. */
   std::string error;
+  /** Frame health status as observed when read or decoded. */
+  Status status = Status::NO_DATA;
 
   /**
    * @return Seconds since this frame arrived, or positive infinity if no frame
@@ -174,6 +177,10 @@ class LimelightResults {
     return wpi::units::second_t{wpi::nt::Now() / NT_TICKS_PER_SECOND} -
            receiveTimestamp;
   }
+
+  /** @return True if this frame is fresh, decoded cleanly, and has a valid
+   *          target. */
+  bool HasTarget() const { return status == Status::OK && valid; }
 
   /** @return Primary AprilTag ID, or -1 if none. */
   int GetPrimaryTagId() const {

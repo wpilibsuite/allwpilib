@@ -93,18 +93,26 @@ TEST_CASE("LimelightNetworkTablesTest.StatusTracksFreshFramesAndDecodeErrors",
   wpi::nt::RawPublisher publisher = Publisher(nt, name);
 
   CHECK(Status::NO_DATA == camera.GetStatus());
+  CHECK(Status::NO_DATA == camera.GetLatestResults().status);
+  CHECK_FALSE(camera.GetLatestResults().HasTarget());
 
   publisher.Set(Frame(1, true, 0.1), wpi::nt::Now());
   nt.FlushLocal();
+  LimelightResults fresh = camera.GetLatestResults();
   CHECK(Status::OK == camera.GetStatus());
+  CHECK(Status::OK == fresh.status);
+  CHECK(fresh.HasTarget());
   CHECK(camera.IsConnected());
   CHECK(camera.HasTarget());
-  CHECK(1 == camera.GetLatestResults().frameIndex);
+  CHECK(1 == fresh.frameIndex);
 
   std::vector<uint8_t> malformed = {0x81};
   publisher.Set(malformed, wpi::nt::Now());
   nt.FlushLocal();
+  LimelightResults bad = camera.GetLatestResults();
   CHECK(Status::DECODE_ERROR == camera.GetStatus());
+  CHECK(Status::DECODE_ERROR == bad.status);
+  CHECK_FALSE(bad.HasTarget());
   CHECK(camera.IsConnected());
   CHECK_FALSE(camera.HasTarget());
 }
@@ -128,10 +136,15 @@ TEST_CASE("LimelightNetworkTablesTest.StaleFrameMarksTheCameraUnhealthy",
       camera.GetPoseEstimate(PoseEstimateType::MT2_WPIBLUE);
   std::vector<PoseEstimate> accepted =
       camera.ReadAcceptedPoseEstimates(PoseEstimateType::MT2_WPIBLUE);
+  LimelightResults staleResults = camera.GetLatestResults();
+  LimelightResults offlineResults = Limelight::Decode(staleFrame, staleTimestamp);
   PoseEstimate offlineEstimate =
-      camera.GetPoseEstimate(PoseEstimateType::MT2_WPIBLUE,
-                             Limelight::Decode(staleFrame, staleTimestamp));
+      camera.GetPoseEstimate(PoseEstimateType::MT2_WPIBLUE, offlineResults);
   CHECK(Status::STALE == camera.GetStatus());
+  CHECK(Status::STALE == staleResults.status);
+  CHECK_FALSE(staleResults.HasTarget());
+  CHECK(Status::OK == offlineResults.status);
+  CHECK(offlineResults.HasTarget());
   CHECK_FALSE(camera.IsConnected());
   CHECK_FALSE(camera.HasTarget());
   CHECK_FALSE(staleEstimate.IsValid());

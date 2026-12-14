@@ -60,8 +60,10 @@ classes:
       parseLatency:
       receiveTimestamp:
       error:
+      status:
     methods:
       GetAge:
+      HasTarget:
       GetPrimaryTagId:
       GetTargetCount:
       GetRobotPose:

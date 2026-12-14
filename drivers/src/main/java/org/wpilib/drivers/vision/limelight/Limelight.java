@@ -416,6 +416,7 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
       latestResults = decodeFrame(raw.value, raw.timestamp);
       lastDecodedTimestamp = raw.timestamp;
     }
+    latestResults.status = computeStatus(latestResults);
     publishHealthTelemetry();
     return latestResults;
   }
@@ -453,6 +454,7 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
       results = new LimelightResults();
       results.error = "llmsgpack decode error: " + e.getMessage();
     }
+    results.status = results.error.isEmpty() ? Status.OK : Status.DECODE_ERROR;
     results.parseLatencyMillis = (System.nanoTime() - start) / 1.0e6;
     return results;
   }
@@ -482,18 +484,21 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
    * @return Camera health status.
    */
   public Status getStatus() {
-    getLatestResults();
-    return computeStatus();
+    return getLatestResults().status;
   }
 
   private Status computeStatus() {
-    if (latestResults.receiveTimestampSeconds == 0) {
+    return computeStatus(latestResults);
+  }
+
+  private Status computeStatus(LimelightResults results) {
+    if (results.receiveTimestampSeconds == 0) {
       return Status.NO_DATA;
     }
-    if (latestResults.getAgeSeconds() > staleFrameSeconds) {
+    if (results.getAgeSeconds() > staleFrameSeconds) {
       return Status.STALE;
     }
-    if (!latestResults.error.isEmpty()) {
+    if (!results.error.isEmpty()) {
       return Status.DECODE_ERROR;
     }
     return Status.OK;
@@ -543,8 +548,7 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
    * @return True if a valid target is present.
    */
   public boolean hasTarget() {
-    LimelightResults results = getLatestResults();
-    return computeStatus() == Status.OK && results.valid;
+    return getLatestResults().hasTarget();
   }
 
   /**
@@ -708,6 +712,7 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
         continue;
       }
       LimelightResults results = decodeFrame(frame.value, frame.timestamp);
+      results.status = computeStatus(results);
       out[count++] = results;
       latestResults = results;
       lastDecodedTimestamp = frame.timestamp;

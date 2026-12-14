@@ -238,18 +238,21 @@ struct Limelight::Impl {
       latestResults = DecodeFrame(raw.value, raw.time);
       lastDecodedTimestamp = raw.time;
     }
+    latestResults.status = ComputeStatus(latestResults);
     PublishHealthTelemetry();
     return latestResults;
   }
 
-  Status ComputeStatus() const {
-    if (latestResults.receiveTimestamp.value() == 0) {
+  Status ComputeStatus() const { return ComputeStatus(latestResults); }
+
+  Status ComputeStatus(const LimelightResults& results) const {
+    if (results.receiveTimestamp.value() == 0) {
       return Status::NO_DATA;
     }
-    if (latestResults.GetAge().value() > staleFrameSeconds) {
+    if (results.GetAge().value() > staleFrameSeconds) {
       return Status::STALE;
     }
-    if (!latestResults.error.empty()) {
+    if (!results.error.empty()) {
       return Status::DECODE_ERROR;
     }
     return Status::OK;
@@ -496,6 +499,7 @@ LimelightResults Limelight::Decode(std::span<const uint8_t> envelope) {
   LimelightResults results;
   auto start = std::chrono::steady_clock::now();
   detail::Decoder::DecodeResults(envelope, results);
+  results.status = results.error.empty() ? Status::OK : Status::DECODE_ERROR;
   results.parseLatency =
       wpi::units::millisecond_t{std::chrono::duration<double, std::milli>(
                                     std::chrono::steady_clock::now() - start)
@@ -512,8 +516,7 @@ LimelightResults Limelight::Decode(std::span<const uint8_t> envelope,
 }
 
 Status Limelight::GetStatus() const {
-  m_impl->LatestResults();
-  return m_impl->ComputeStatus();
+  return m_impl->LatestResults().status;
 }
 
 bool Limelight::IsConnected() const {
@@ -522,8 +525,7 @@ bool Limelight::IsConnected() const {
 }
 
 bool Limelight::HasTarget() const {
-  const LimelightResults& results = m_impl->LatestResults();
-  return m_impl->ComputeStatus() == Status::OK && results.valid;
+  return m_impl->LatestResults().HasTarget();
 }
 
 wpi::units::degree_t Limelight::GetTX() const {
@@ -560,7 +562,9 @@ std::vector<LimelightResults> Limelight::ReadResultsQueue() {
     if (frame.value.empty()) {
       continue;
     }
-    out.push_back(Impl::DecodeFrame(frame.value, frame.time));
+    LimelightResults decoded = Impl::DecodeFrame(frame.value, frame.time);
+    decoded.status = m_impl->ComputeStatus(decoded);
+    out.push_back(std::move(decoded));
     m_impl->lastDecodedTimestamp = frame.time;
   }
   if (!out.empty()) {

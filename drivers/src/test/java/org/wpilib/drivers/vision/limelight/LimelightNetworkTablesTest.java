@@ -52,19 +52,27 @@ class LimelightNetworkTablesTest {
     try (Limelight limelight = new Limelight(name);
         RawPublisher publisher = publisher(nt, name)) {
       assertEquals(Status.NO_DATA, limelight.getStatus());
+      assertEquals(Status.NO_DATA, limelight.getLatestResults().status);
+      assertFalse(limelight.getLatestResults().hasTarget());
 
       publisher.set(frame(1, true, 0.1), NetworkTablesJNI.now());
       nt.flushLocal();
+      LimelightResults fresh = limelight.getLatestResults();
       assertAll(
           () -> assertEquals(Status.OK, limelight.getStatus()),
+          () -> assertEquals(Status.OK, fresh.status),
+          () -> assertTrue(fresh.hasTarget()),
           () -> assertTrue(limelight.isConnected()),
           () -> assertTrue(limelight.hasTarget()),
-          () -> assertEquals(1, limelight.getLatestResults().frameIndex));
+          () -> assertEquals(1, fresh.frameIndex));
 
       publisher.set(new byte[] {(byte) 0x81}, NetworkTablesJNI.now());
       nt.flushLocal();
+      LimelightResults bad = limelight.getLatestResults();
       assertAll(
           () -> assertEquals(Status.DECODE_ERROR, limelight.getStatus()),
+          () -> assertEquals(Status.DECODE_ERROR, bad.status),
+          () -> assertFalse(bad.hasTarget()),
           () -> assertTrue(limelight.isConnected()),
           () -> assertFalse(limelight.hasTarget()));
     }
@@ -84,11 +92,16 @@ class LimelightNetworkTablesTest {
       Thread.sleep(25);
       PoseEstimate staleEstimate = limelight.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE);
       PoseEstimate[] accepted = limelight.readAcceptedPoseEstimates(PoseEstimateType.MT2_WPIBLUE);
+      LimelightResults staleResults = limelight.getLatestResults();
+      LimelightResults offlineResults = Limelight.decode(staleFrame, staleTimestamp);
       PoseEstimate offlineEstimate =
-          limelight.getPoseEstimate(
-              PoseEstimateType.MT2_WPIBLUE, Limelight.decode(staleFrame, staleTimestamp));
+          limelight.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE, offlineResults);
       assertAll(
           () -> assertEquals(Status.STALE, limelight.getStatus()),
+          () -> assertEquals(Status.STALE, staleResults.status),
+          () -> assertFalse(staleResults.hasTarget()),
+          () -> assertEquals(Status.OK, offlineResults.status),
+          () -> assertTrue(offlineResults.hasTarget()),
           () -> assertFalse(limelight.isConnected()),
           () -> assertFalse(limelight.hasTarget()),
           () -> assertFalse(staleEstimate.isValid()),

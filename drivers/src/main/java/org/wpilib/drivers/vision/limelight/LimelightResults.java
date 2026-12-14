@@ -184,6 +184,9 @@ public class LimelightResults {
   /** Non-empty if the envelope failed to decode. */
   public String error = "";
 
+  /** Frame health status as observed when read or decoded. */
+  public Status status = Status.NO_DATA;
+
   boolean fromLiveSubscriber;
 
   /** Creates an empty default results envelope. */
@@ -199,6 +202,15 @@ public class LimelightResults {
       return Double.POSITIVE_INFINITY;
     }
     return NetworkTablesJNI.now() / Limelight.NT_TICKS_PER_SECOND - receiveTimestampSeconds;
+  }
+
+  /**
+   * Returns true if this frame is fresh, decoded cleanly, and has a valid target.
+   *
+   * @return True if a valid target is present
+   */
+  public boolean hasTarget() {
+    return status == Status.OK && valid;
   }
 
   /**
