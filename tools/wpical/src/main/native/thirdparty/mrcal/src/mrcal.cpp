@@ -285,7 +285,7 @@ mrcal_lensmodel_metadata_t mrcal_lensmodel_metadata( const mrcal_lensmodel_t* le
     default: ;
     }
     MSG("Unknown lens model %d. Barfing out", lensmodel->type);
-    assert(0);
+    abort();
 }
 
 static
@@ -2225,7 +2225,7 @@ void _project_point_splined( // outputs
     {
         MSG("I only support spline order==2 or 3. Somehow got %d. This is a bug. Barfing",
             spline_order);
-        assert(0);
+        abort();
     }
 
     // u = stereographic(p)
