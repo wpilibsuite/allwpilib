@@ -182,8 +182,12 @@ void ServerClient4::SendOutgoing(uint64_t curTimeMs, bool flush) {
 }
 
 void ServerClient4::UpdatePeriod(TopicClientData& tcd, ServerTopic* topic) {
-  uint32_t period = net::CalculatePeriod(
-      tcd.subscribers, [](auto& x) { return x->GetPeriodMs(); });
+  // Pending messages still need to drain after the last unsubscribe.
+  uint32_t period = PubSubOptionsImpl::DEFAULT_PERIODIC_MS;
+  if (!tcd.subscribers.empty()) {
+    period = net::CalculatePeriod(tcd.subscribers,
+                                  [](auto& x) { return x->GetPeriodMs(); });
+  }
   DEBUG4("updating {} period to {} ms", topic->name, period);
   m_outgoing.SetPeriod(topic->id, period);
 }
