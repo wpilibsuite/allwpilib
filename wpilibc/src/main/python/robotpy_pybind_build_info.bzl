@@ -526,17 +526,6 @@ def wpilib_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], includ
             ],
         ),
         struct(
-            class_name = "ADXL345_I2C",
-            yml_file = "semiwrap/ADXL345_I2C.yml",
-            header_root = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)",
-            header_file = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)/wpi/hardware/accelerometer/ADXL345_I2C.hpp",
-            tmpl_class_names = [],
-            trampolines = [
-                ("wpi::ADXL345_I2C", "wpi__ADXL345_I2C.hpp"),
-                ("wpi::ADXL345_I2C::AllAxes", "wpi__ADXL345_I2C__AllAxes.hpp"),
-            ],
-        ),
-        struct(
             class_name = "AnalogAccelerometer",
             yml_file = "semiwrap/AnalogAccelerometer.yml",
             header_root = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)",
@@ -1299,16 +1288,6 @@ def wpilib_simulation_extension(srcs = [], header_to_dat_deps = [], extra_hdrs =
     ]
 
     WPILIB_SIMULATION_HEADER_GEN = [
-        struct(
-            class_name = "ADXL345Sim",
-            yml_file = "semiwrap/simulation/ADXL345Sim.yml",
-            header_root = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)",
-            header_file = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)/wpi/simulation/ADXL345Sim.hpp",
-            tmpl_class_names = [],
-            trampolines = [
-                ("wpi::sim::ADXL345Sim", "wpi__sim__ADXL345Sim.hpp"),
-            ],
-        ),
         struct(
             class_name = "AddressableLEDSim",
             yml_file = "semiwrap/simulation/AddressableLEDSim.yml",

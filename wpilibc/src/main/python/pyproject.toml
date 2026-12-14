@@ -155,7 +155,6 @@ TimedRobot = "wpi/framework/TimedRobot.hpp"
 TimesliceRobot = "wpi/framework/TimesliceRobot.hpp"
 
 # wpi/hardware/accelerometer
-ADXL345_I2C = "wpi/hardware/accelerometer/ADXL345_I2C.hpp"
 AnalogAccelerometer = "wpi/hardware/accelerometer/AnalogAccelerometer.hpp"
 
 # wpi/hardware/bus
@@ -259,7 +258,6 @@ yaml_path = "semiwrap/simulation"
 
 [tool.semiwrap.extension_modules."wpilib.simulation._simulation".headers]
 # wpi/simulation
-ADXL345Sim = "wpi/simulation/ADXL345Sim.hpp"
 AddressableLEDSim = "wpi/simulation/AddressableLEDSim.hpp"
 AlertSim = "wpi/simulation/AlertSim.hpp"
 AnalogEncoderSim = "wpi/simulation/AnalogEncoderSim.hpp"
