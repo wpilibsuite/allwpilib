@@ -25,8 +25,8 @@ public class CameraIntrinsics {
   public double resolutionHeightPixels;
 
   /** Row-major 3x3 camera matrix [fx, 0, cx, 0, fy, cy, 0, 0, 1]. */
-  public double[] cameraMatrix = Limelight.EMPTY;
+  public double[] cameraMatrix = new double[0];
 
   /** OpenCV distortion coefficients. */
-  public double[] distortionCoefficients = Limelight.EMPTY;
+  public double[] distortionCoefficients = new double[0];
 }

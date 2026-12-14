@@ -73,10 +73,9 @@ final class PoseTelemetry {
             && Double.isFinite(estimate.pose.getX())
             && Double.isFinite(estimate.pose.getY())
             && Double.isFinite(estimate.pose.getRotation().getRadians());
-    Pose2d[] acceptedPoses =
-        estimate.isValid() ? new Pose2d[] {estimate.pose} : Limelight.EMPTY_POSES;
-    Pose2d[] rejectedPoses = drawRejected ? new Pose2d[] {estimate.pose} : Limelight.EMPTY_POSES;
-    Pose3d[] cameraPoses = Limelight.EMPTY_POSES_3D;
+    Pose2d[] acceptedPoses = estimate.isValid() ? new Pose2d[] {estimate.pose} : new Pose2d[0];
+    Pose2d[] rejectedPoses = drawRejected ? new Pose2d[] {estimate.pose} : new Pose2d[0];
+    Pose3d[] cameraPoses = new Pose3d[0];
     if (estimate.isValid() && isFinitePoseArray(cameraPoseRobotSpace)) {
       Pose3d cameraRobot = Limelight.toPose3d(cameraPoseRobotSpace);
       cameraPoses =
@@ -92,8 +91,8 @@ final class PoseTelemetry {
       cameraPoseField.set(cameraPoses);
       rejected.set(rejectedPoses);
       rejectionReasons.set(reasons);
-      fieldAccepted.set(estimate.isValid() ? Limelight.fieldPose(estimate.pose) : Limelight.EMPTY);
-      fieldRejected.set(drawRejected ? Limelight.fieldPose(estimate.pose) : Limelight.EMPTY);
+      fieldAccepted.set(estimate.isValid() ? Limelight.fieldPose(estimate.pose) : new double[0]);
+      fieldRejected.set(drawRejected ? Limelight.fieldPose(estimate.pose) : new double[0]);
     } else {
       acceptedLog.update(acceptedPoses);
       cameraPoseFieldLog.update(cameraPoses);
@@ -116,16 +115,16 @@ final class PoseTelemetry {
 
   void clear() {
     if (accepted != null) {
-      accepted.set(Limelight.EMPTY_POSES);
-      cameraPoseField.set(Limelight.EMPTY_POSES_3D);
-      rejected.set(Limelight.EMPTY_POSES);
+      accepted.set(new Pose2d[0]);
+      cameraPoseField.set(new Pose3d[0]);
+      rejected.set(new Pose2d[0]);
       rejectionReasons.set("");
-      fieldAccepted.set(Limelight.EMPTY);
-      fieldRejected.set(Limelight.EMPTY);
+      fieldAccepted.set(new double[0]);
+      fieldRejected.set(new double[0]);
     } else {
-      acceptedLog.update(Limelight.EMPTY_POSES);
-      cameraPoseFieldLog.update(Limelight.EMPTY_POSES_3D);
-      rejectedLog.update(Limelight.EMPTY_POSES);
+      acceptedLog.update(new Pose2d[0]);
+      cameraPoseFieldLog.update(new Pose3d[0]);
+      rejectedLog.update(new Pose2d[0]);
       rejectionReasonsLog.update("");
     }
   }

@@ -18,7 +18,7 @@ public class FiducialTarget extends LimelightTarget {
   public String family = "";
 
   /** Target skew values. */
-  public double[] skew = Limelight.EMPTY;
+  public double[] skew = new double[0];
 
   /** Pose ambiguity. Lower is better. Values above 0.7 are usually not reliable */
   public double ambiguity;

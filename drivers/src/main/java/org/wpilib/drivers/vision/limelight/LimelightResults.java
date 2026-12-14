@@ -263,7 +263,7 @@ public class LimelightResults {
     double avgTagDistanceMeters;
     double avgTagAreaPercent;
     double[] cameraPoseRobotSpace = new double[Limelight.POSE_ARRAY_LENGTH];
-    double[] pythonOutput = Limelight.EMPTY;
+    double[] pythonOutput = new double[0];
     double txDegrees;
     double tyDegrees;
     double txDegreesNoCrosshair;

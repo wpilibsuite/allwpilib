@@ -46,7 +46,7 @@ public class OCRTarget {
   public String alarmString = "";
 
   /** Bounding box [x, y, width, height] in pixels. */
-  public double[] boundingBox = Limelight.EMPTY;
+  public double[] boundingBox = new double[0];
 
   /** OCR processing time in milliseconds. */
   public double processingTimeMillis;

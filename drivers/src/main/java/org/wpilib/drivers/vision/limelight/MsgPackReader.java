@@ -233,12 +233,10 @@ final class MsgPackReader {
     }
   }
 
-  // Limelight.EMPTY is a shared zero-length array; nothing can be stored in it.
-  @SuppressWarnings("PMD.MethodReturnsInternalArray")
   double[] readDoubleArray() {
     int n = readArrayHeader();
     if (n == 0) {
-      return Limelight.EMPTY;
+      return new double[0];
     }
     double[] out = new double[n];
     for (int i = 0; i < n; i++) {
@@ -272,12 +270,10 @@ final class MsgPackReader {
     return malformed ? new double[Limelight.POSE_ARRAY_LENGTH] : out;
   }
 
-  // Limelight.EMPTY_CORNERS is a shared zero-length array; nothing can be stored in it.
-  @SuppressWarnings("PMD.MethodReturnsInternalArray")
   double[][] readPointArray() {
     int n = readArrayHeader();
     if (n == 0) {
-      return Limelight.EMPTY_CORNERS;
+      return new double[0][];
     }
     double[][] out = new double[n][];
     for (int i = 0; i < n; i++) {

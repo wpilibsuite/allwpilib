@@ -40,14 +40,9 @@ import org.wpilib.util.UsageReporting;
  * uses right-handed NWU (x forward, y left, z up). Use from a single thread (the robot loop).
  */
 public class Limelight implements AutoCloseable {
-  static final double[] EMPTY = new double[0];
-
   /** Length of a pose array: [x, y, z, roll, pitch, yaw]. */
   static final int POSE_ARRAY_LENGTH = 6;
 
-  static final double[][] EMPTY_CORNERS = new double[0][];
-  static final Pose2d[] EMPTY_POSES = new Pose2d[0];
-  static final Pose3d[] EMPTY_POSES_3D = new Pose3d[0];
   static final int[] REJECTION_FLAGS = {
     PoseEstimateConfig.REJECT_TAG_COUNT,
     PoseEstimateConfig.REJECT_AMBIGUITY,
@@ -212,7 +207,7 @@ public class Limelight implements AutoCloseable {
     this.rewindEnablePublisher = table.getDoubleTopic("rewind_enable_set").publish();
     this.snapshotEntry = table.getDoubleTopic("snapshot").getEntry(0);
     this.resetCounterEntry = table.getDoubleTopic("reset_counter_set").getEntry(0);
-    this.captureRewindEntry = table.getDoubleArrayTopic("capture_rewind").getEntry(EMPTY);
+    this.captureRewindEntry = table.getDoubleArrayTopic("capture_rewind").getEntry(new double[0]);
   }
 
   /**

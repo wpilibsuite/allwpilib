@@ -31,5 +31,5 @@ public abstract class LimelightTarget {
   public double targetAreaPercent;
 
   /** Target corners as [x, y] pixel pairs. Empty unless "send corners" is enabled */
-  public double[][] corners = Limelight.EMPTY_CORNERS;
+  public double[][] corners = new double[0][];
 }
