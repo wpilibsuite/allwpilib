@@ -16,13 +16,18 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <format>
 #include <memory>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "CANInternal.hpp"
 #include "PortsInternal.hpp"
+#include "mrclib/CanBus.h"
+#include "mrclib/MrcString.h"
+#include "wpi/hal/ErrorHandling.hpp"
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/Threads.h"
 #include "wpi/hal/handles/UnlimitedHandleResource.hpp"
@@ -241,23 +246,16 @@ bool SocketCanState::InitializeBuses() {
         return;
       }
 
-      if (ioctl(socketHandle[i], SIOCGIFMTU, &ifr) == -1) {
-        wpi::util::print("ioctl(SIOCGIFMTU) for CAN {} failed with {}\n",
-                         ifr.ifr_name, std::strerror(errno));
+      // Enable both frame formats on the socket regardless of the interface's
+      // startup mode.
+      const int enableFd = 1;
+      if (setsockopt(socketHandle[i], SOL_CAN_RAW, CAN_RAW_FD_FRAMES, &enableFd,
+                     sizeof(enableFd)) != 0) {
+        wpi::util::print(
+            "setsockopt(CAN_RAW_FD_FRAMES) for CAN {} failed with {}\n",
+            ifr.ifr_name, std::strerror(errno));
         success = false;
         return;
-      }
-
-      if (ifr.ifr_mtu == CANFD_MTU) {
-        int fdSet = 1;
-        if (setsockopt(socketHandle[i], SOL_CAN_RAW, CAN_RAW_FD_FRAMES, &fdSet,
-                       sizeof(fdSet)) != 0) {
-          wpi::util::print(
-              "setsockopt(CAN_RAW_FD_FRAMES) for CAN {} failed with {}\n",
-              ifr.ifr_name, std::strerror(errno));
-          success = false;
-          return;
-        }
       }
 
       auto poll = wpi::net::uv::Poll::Create(loop, socketHandle[i]);
@@ -311,6 +309,25 @@ bool SocketCanState::InitializeBuses() {
         }
       });
 
+      poll->error.connect(
+          [poll = poll.get(), fd = socketHandle[i]](wpi::net::uv::Error error) {
+            if (error.code() != UV_EBADF) {
+              return;
+            }
+
+            // libuv stops polling on POLLERR. A link-down event leaves the
+            // socket bound, so clear the pending error before restarting the
+            // poll. A send on the same socket may have already consumed the
+            // error.
+            int socketError;
+            socklen_t errorLen = sizeof(socketError);
+            int result =
+                getsockopt(fd, SOL_SOCKET, SO_ERROR, &socketError, &errorLen);
+            if (result == 0 && (socketError == ENETDOWN || socketError == 0)) {
+              poll->Start(UV_READABLE);
+            }
+          });
+
       poll->Start(UV_READABLE);
     }
   });
@@ -321,6 +338,10 @@ int32_t SocketCanState::SendFrame(uint8_t busId, const canfd_frame& frame) {
   std::scoped_lock lock{writeMutex[busId]};
   int mtu = (frame.flags & CANFD_FDF) ? CANFD_MTU : CAN_MTU;
   int result = send(socketHandle[busId], &frame, mtu, 0);
+  // The first send may consume a pending ENETDOWN after the link is back up.
+  if (result == -1 && errno == ENETDOWN) {
+    result = send(socketHandle[busId], &frame, mtu, 0);
+  }
   if (result == mtu) {
     return 0;
   }
@@ -650,5 +671,72 @@ void HAL_CAN_GetCANStatus(int32_t busId, float* percentBusUtilization,
                           uint32_t* transmitErrorCount, int32_t* status) {
   *status = HAL_HANDLE_ERROR;
   return;
+}
+
+void HAL_CAN_SetBusMode(int32_t busId, HAL_CANBusMode mode, int32_t* status) {
+  if (busId < 0 || busId >= NUM_SYSTEMCORE_CAN_BUSES) {
+    *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE,
+                                       "Invalid Index for CAN bus mode", 0,
+                                       NUM_SYSTEMCORE_CAN_BUSES - 1, busId);
+    return;
+  }
+  if (mode != HAL_CAN_BUS_MODE_CLASSIC && mode != HAL_CAN_BUS_MODE_FD_5M) {
+    *status = MakeError(HAL_PARAMETER_OUT_OF_RANGE,
+                        "CAN bus mode must be CLASSIC or FD_5M");
+    return;
+  }
+
+  auto mrcMode = mode == HAL_CAN_BUS_MODE_FD_5M ? MRC_CAN_BUS_MODE_FD_5M
+                                                : MRC_CAN_BUS_MODE_CLASSIC;
+  MRC_Status mrcStatus =
+      MRC_CanBus_SetMode(busId, mrcMode, MRC_CAN_BUS_DEFAULT_TIMEOUT_MS);
+  if (mrcStatus == MRC_STATUS_REQUEST_REFUSED) {
+    MRC_String reason{};
+    MRC_CanBus_GetLastError(busId, &reason);
+    if (reason.str != nullptr && reason.len > 0) {
+      *status =
+          MakeError(HAL_ERR_CANSessionMux_NotAllowed,
+                    std::format("CAN bus {} mode change refused: {}", busId,
+                                std::string_view{reason.str, reason.len}));
+    } else {
+      *status = MakeError(HAL_ERR_CANSessionMux_NotAllowed,
+                          std::format("CAN bus {} mode change refused", busId));
+    }
+    MRC_FreeString(&reason);
+  } else if (mrcStatus == MRC_STATUS_TIMEOUT) {
+    *status = MakeError(HAL_CAN_TIMEOUT,
+                        std::format("CAN bus {} mode change timed out", busId));
+  } else if (mrcStatus != MRC_STATUS_SUCCESS) {
+    *status = HAL_ERR_CANSessionMux_NotInitialized;
+  } else {
+    *status = HAL_SUCCESS;
+  }
+}
+
+HAL_CANBusMode HAL_CAN_GetBusMode(int32_t busId, int32_t* status) {
+  if (busId < 0 || busId >= NUM_SYSTEMCORE_CAN_BUSES) {
+    *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE,
+                                       "Invalid Index for CAN bus mode", 0,
+                                       NUM_SYSTEMCORE_CAN_BUSES - 1, busId);
+    return HAL_CAN_BUS_MODE_UNKNOWN;
+  }
+
+  MRC_CanBusMode mode = MRC_CAN_BUS_MODE_UNKNOWN;
+  MRC_Status mrcStatus = MRC_CanBus_GetMode(busId, &mode);
+  if (mrcStatus != MRC_STATUS_SUCCESS && mrcStatus != MRC_STATUS_NO_VALUE) {
+    *status = HAL_ERR_CANSessionMux_NotInitialized;
+    return HAL_CAN_BUS_MODE_UNKNOWN;
+  }
+  *status = HAL_SUCCESS;
+  switch (mode) {
+    case MRC_CAN_BUS_MODE_CLASSIC:
+      return HAL_CAN_BUS_MODE_CLASSIC;
+    case MRC_CAN_BUS_MODE_FD_5M:
+      return HAL_CAN_BUS_MODE_FD_5M;
+    case MRC_CAN_BUS_MODE_OTHER:
+      return HAL_CAN_BUS_MODE_OTHER;
+    default:
+      return HAL_CAN_BUS_MODE_UNKNOWN;
+  }
 }
 }  // extern "C"

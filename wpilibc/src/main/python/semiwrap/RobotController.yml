@@ -18,7 +18,6 @@ classes:
       IsBrownedOut:
       GetRSLState:
       IsSystemTimeValid:
-      GetInputVoltage:
       GetVoltage3V3:
       GetCurrent3V3:
       SetEnabled3V3:
@@ -28,5 +27,7 @@ classes:
       SetBrownoutVoltages:
       GetCPUTemp:
       GetCANStatus:
+      SetCANBusMode:
+      GetCANBusMode:
       GetCommsDisableCount:
       ResetRailFaultCounts:

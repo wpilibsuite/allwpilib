@@ -9,7 +9,7 @@ cc_library(
     name = "headers",
     hdrs = glob(["src/main/native/include/**/*.hpp"]),
     strip_include_prefix = "src/main/native/include",
-    visibility = ["//simulation/halsim_gui/src/test/native/imgui:__pkg__"],
+    visibility = ["//visibility:public"],
 )
 
 filegroup(

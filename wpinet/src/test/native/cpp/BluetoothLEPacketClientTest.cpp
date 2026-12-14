@@ -4,6 +4,7 @@
 
 #include "wpi/net/BluetoothLEPacketClient.hpp"
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <thread>
@@ -12,10 +13,110 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "BluetoothAddress.hpp"
+#include "BluetoothGattWriteQueue.hpp"
 #include "wpi/net/uv/Loop.hpp"
 #include "wpi/net/uv/Timer.hpp"
 
 using namespace wpi::net;
+
+TEST_CASE("Bluetooth connections require six colon-separated octets",
+          "[bluetooth]") {
+  CHECK(detail::ParseBluetoothAddress("01:23:45:67:89:aB") ==
+        0x0123456789abULL);
+  CHECK(detail::ParseBluetoothAddress("00:00:00:00:00:00") == 0);
+  CHECK_FALSE(detail::ParseBluetoothAddress("0123456789ab"));
+  CHECK_FALSE(detail::ParseBluetoothAddress("012:3:45:67:89:ab"));
+  CHECK_FALSE(detail::ParseBluetoothAddress("01:23:45:67:89:ag"));
+}
+
+TEST_CASE("Bluetooth discovery extracts addresses from Windows device IDs",
+          "[bluetooth]") {
+  CHECK(detail::ExtractBluetoothAddress("id#0123456789ab") ==
+        "01:23:45:67:89:AB");
+  CHECK(detail::ExtractBluetoothAddress("0123456789ab#fe:dc:ba:98:76:54") ==
+        "FE:DC:BA:98:76:54");
+  CHECK(detail::ExtractBluetoothAddress("0123456789abc#000000000001#") ==
+        "00:00:00:00:00:01");
+  CHECK(detail::ExtractBluetoothAddress("id#0123456789abc").empty());
+}
+
+TEST_CASE("Bluetooth GATT writes stay bounded until completion",
+          "[bluetooth]") {
+  detail::BluetoothGattWriteQueue queue;
+  using Result = detail::BluetoothGattWriteQueue::Result;
+  const uint8_t control[] = {1};
+  uint8_t command[] = {2};
+  REQUIRE(queue.Submit(control, BluetoothPacketSendMode::BEST_EFFORT) ==
+          Result::START);
+  for (int i = 0; i < 100; ++i) {
+    CHECK(queue.Submit(control, BluetoothPacketSendMode::BEST_EFFORT) ==
+          Result::FULL);
+  }
+  REQUIRE(queue.Submit(command, BluetoothPacketSendMode::QUEUED) ==
+          Result::QUEUED);
+  command[0] = 3;
+  CHECK(queue.Submit(command, BluetoothPacketSendMode::QUEUED) == Result::FULL);
+  CHECK(queue.Submit(control, BluetoothPacketSendMode::BEST_EFFORT) ==
+        Result::FULL);
+  CHECK(queue.Complete() == std::vector<uint8_t>{2});
+  CHECK(queue.Submit(control, BluetoothPacketSendMode::BEST_EFFORT) ==
+        Result::FULL);
+  CHECK(queue.Submit(command, BluetoothPacketSendMode::QUEUED) == Result::FULL);
+  CHECK(queue.Complete().empty());
+  CHECK(queue.Submit(control, BluetoothPacketSendMode::BEST_EFFORT) ==
+        Result::START);
+}
+
+TEST_CASE("Bluetooth GATT discards an expired pending write", "[bluetooth]") {
+  detail::BluetoothGattWriteQueue queue;
+  using Result = detail::BluetoothGattWriteQueue::Result;
+  const uint8_t control[] = {1};
+  const uint8_t command[] = {2};
+  REQUIRE(queue.Submit(control, BluetoothPacketSendMode::BEST_EFFORT) ==
+          Result::START);
+  REQUIRE(queue.Submit(command, BluetoothPacketSendMode::QUEUED,
+                       std::chrono::steady_clock::now()) == Result::QUEUED);
+  CHECK(queue.Complete().empty());
+  CHECK(queue.Submit(control, BluetoothPacketSendMode::BEST_EFFORT) ==
+        Result::START);
+}
+
+TEST_CASE("Bluetooth destruction discards queued status callbacks",
+          "[bluetooth]") {
+  auto loop = uv::Loop::Create();
+  int callbacks = 0;
+  auto client = BluetoothLEPacketClient::Create(
+      *loop, [](auto) {}, [&](const auto&) { ++callbacks; });
+  REQUIRE(client);
+  BluetoothLEPacketClientConfig config;
+  SECTION("Queued validation error") {}
+  SECTION("Queued connection status") {
+    config.address = "AA:BB:CC:DD:EE:01";
+    config.psm = 0x81;
+    config.gattServiceUuid = "00000000-0000-0000-0000-000000000001";
+    config.gattControlCharacteristicUuid =
+        "00000000-0000-0000-0000-000000000002";
+    config.gattStatusCharacteristicUuid =
+        "00000000-0000-0000-0000-000000000003";
+  }
+  std::thread worker{[&] {
+    // Queue a status while the loop is stopped, then destroy the public client.
+    client->Connect(config);
+    client.reset();
+  }};
+  worker.join();
+  loop->Run(uv::Loop::Mode::NO_WAIT);
+  // A canceled Windows discovery worker can still be returning from WinRT.
+  loop->SetClosing();
+  loop->Walk([](auto& handle) {
+    if (!handle.IsClosing()) {
+      handle.Close();
+    }
+  });
+  loop->Run();
+  CHECK(callbacks == 0);
+}
 
 TEST_CASE("Bluetooth teardown after loop destruction", "[bluetooth]") {
   auto loop = uv::Loop::Create();
@@ -142,3 +243,94 @@ TEST_CASE("Bluetooth status callbacks discard stale snapshots", "[bluetooth]") {
   CHECK_FALSE(expectedError.empty());
   CHECK(errors[0] == expectedError);
 }
+
+#if defined(_WIN32) || defined(__APPLE__) || defined(__linux__)
+TEST_CASE("Bluetooth initial status callback can supersede pairing on connect",
+          "[bluetooth]") {
+  bool replace = false;
+  bool rejectConfig = false;
+  std::string reason = "Cancelled";
+  SECTION("Cancel") {}
+  SECTION("Cancel with empty status") {
+    reason.clear();
+  }
+  SECTION("Replace and cancel") {
+    replace = true;
+  }
+  SECTION("Reject invalid configuration and cancel") {
+    rejectConfig = true;
+  }
+
+  auto loop = uv::Loop::Create();
+  REQUIRE(loop);
+  BluetoothLEPacketClientConfig config;
+  config.address = "AA:BB:CC:DD:EE:01";
+  config.preferL2CAP = false;
+  config.pairOnConnect = true;
+  config.gattServiceUuid = "00000000-0000-0000-0000-000000000001";
+  config.gattControlCharacteristicUuid = "00000000-0000-0000-0000-000000000002";
+  config.gattStatusCharacteristicUuid = "00000000-0000-0000-0000-000000000003";
+  bool firstAccepted = false;
+  bool replacementAccepted = false;
+  bool canceled = false;
+  bool rejectedConfigPreservedState = false;
+  int connectingCallbacks = 0;
+  std::shared_ptr<BluetoothLEPacketClient> client;
+  client = BluetoothLEPacketClient::Create(
+      *loop, [](auto) {},
+      [&](const auto& status) {
+        if (status.connecting && status.error.empty()) {
+          ++connectingCallbacks;
+          if (rejectConfig) {
+            auto before = client->GetStatus();
+            bool accepted = client->Connect({});
+            auto after = client->GetStatus();
+            rejectedConfigPreservedState =
+                !accepted && after.connecting && !after.connected &&
+                after.status == before.status &&
+                after.targetAddress == before.targetAddress &&
+                after.transport == before.transport && !after.error.empty();
+          }
+          if (replace && connectingCallbacks == 1) {
+            auto next = config;
+            next.address = "AA:BB:CC:DD:EE:02";
+            replacementAccepted = client->Connect(next);
+          } else {
+            client->Disconnect(reason);
+          }
+        } else if (status.status == reason) {
+          canceled = true;
+          loop->Stop();
+        }
+      });
+  REQUIRE(client);
+
+  auto starter = uv::Timer::Create(loop);
+  REQUIRE(starter);
+  starter->timeout.connect([&] {
+    firstAccepted = client->Connect(config);
+    starter->Close();
+  });
+  starter->Start(uv::Timer::Time{0});
+  auto deadline = uv::Timer::Create(loop);
+  REQUIRE(deadline);
+  deadline->timeout.connect([&] { loop->Stop(); });
+  deadline->Start(uv::Timer::Time{1000});
+  loop->Run();
+  auto status = client->GetStatus();
+
+  deadline->Close();
+  client.reset();
+  // The client schedules its shutdown on the loop and closes its own handles.
+  loop->Run();
+
+  CHECK(firstAccepted);
+  CHECK(replacementAccepted == replace);
+  CHECK(connectingCallbacks == (replace ? 2 : 1));
+  CHECK(canceled);
+  CHECK(rejectedConfigPreservedState == rejectConfig);
+  CHECK_FALSE(status.connected);
+  CHECK_FALSE(status.connecting);
+  CHECK(status.status == reason);
+}
+#endif

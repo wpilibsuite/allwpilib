@@ -8,7 +8,6 @@
 #include <unistd.h>
 
 #include <cerrno>
-#include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <string>
@@ -18,6 +17,7 @@
 #include "wpi/net/uv/Loop.hpp"
 #include "wpi/net/uv/Poll.hpp"
 #include "wpi/net/uv/Timer.hpp"
+#include "wpi/util/print.hpp"
 
 // Redirect only Bluetooth operations to refused loopback TCP connections. This
 // exercises the real libuv POLLERR -> UV_EBADF path without touching the radio.
@@ -137,9 +137,9 @@ int main(int argc, char** argv) {
   timer->Start(wpi::net::uv::Timer::Time{2000});
   loop->Run();
   auto status = client->GetStatus();
-  std::printf("attempts=%d deadline=%d connecting=%d connected=%d error=%s\n",
-              attempts, deadline, status.connecting, status.connected,
-              status.error.c_str());
+  wpi::util::println(
+      "attempts={} deadline={:d} connecting={:d} connected={:d} error={}",
+      attempts, deadline, status.connecting, status.connected, status.error);
   std::string expected = established  ? "Connection reset by peer"
                          : clearError ? "bad file descriptor"
                                       : "Connection refused";
@@ -147,8 +147,8 @@ int main(int argc, char** argv) {
                 !deadline && !status.connecting && !status.connected &&
                 status.error.find(expected) != std::string::npos &&
                 connectedSeen == established && staleSafe;
-  std::printf("mode=%s stale_safe=%d connected_seen=%d passed=%d\n",
-              mode.c_str(), staleSafe, connectedSeen, passed);
+  wpi::util::println("mode={} stale_safe={:d} connected_seen={:d} passed={:d}",
+                     mode, staleSafe, connectedSeen, passed);
   oldPoll.reset();
   client.reset();
   loop->Run(wpi::net::uv::Loop::Mode::NO_WAIT);

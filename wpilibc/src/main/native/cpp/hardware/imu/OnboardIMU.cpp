@@ -42,6 +42,12 @@ void OnboardIMU::ResetYaw() {
   m_yawOffset = GetYawNoOffset();
 }
 
+void OnboardIMU::SetYawTrim(wpi::units::radian_t yawTrim) {
+  int32_t status = 0;
+  HAL_SetIMUYawTrim(yawTrim.value(), &status);
+  WPILIB_CheckErrorStatus(status, "Onboard IMU");
+}
+
 wpi::math::Rotation2d OnboardIMU::GetRotation2d() {
   return wpi::math::Rotation2d{GetYaw()};
 }

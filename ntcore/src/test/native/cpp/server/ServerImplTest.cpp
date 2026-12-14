@@ -462,6 +462,152 @@ TEST_CASE_METHOD(ServerImplTest, "ServerImplTest ClientDisconnectUnpublish",
             "test", 8, "double", 1, wpi::util::json::object()}}));
 }
 
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest DisconnectDuringUnannounce",
+                 "[ntcore][server]") {
+  server.SetLocal(&local, &queue);
+  net::MockWireConnection wire;
+  SetPeriodicRecorder setPeriodic;
+  auto [name, id] = server.AddClient("reader", "connInfo", true, wire,
+                                     setPeriodic.AsStdFunction());
+
+  ProcessSubscribe(server, id, 1, {"test"}, {});
+
+  queue.msgs.emplace_back(net::ClientMessage{
+      net::PublishMsg{1, "test", "double", wpi::util::json::object(), {}}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+
+  wire.writeTextCalls.clear();
+  wire.onFlush = [&] {
+    server.RemoveClient(id);
+    return -1;
+  };
+
+  queue.msgs.emplace_back(net::ClientMessage{net::UnpublishMsg{1}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+  REQUIRE(wire.writeTextCalls.size() == 1);
+  CHECK(wire.writeTextCalls[0].contains("\"unannounce\""));
+  CHECK(wire.sendTextCalls.empty());
+
+  queue.msgs.emplace_back(net::ClientMessage{
+      net::PublishMsg{2, "test", "double", wpi::util::json::object(), {}}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+  CheckServerMessageCounts(local, {.announce = 2});
+}
+
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest DisconnectDuringAnnounce",
+                 "[ntcore][server]") {
+  server.SetLocal(&local, &queue);
+  queue.msgs.emplace_back(
+      net::ClientMessage{net::SubscribeMsg{1, {"test"}, {}}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+
+  net::MockWireConnection reader;
+  net::MockWireConnection publisher;
+  auto [readerName, readerId] =
+      server.AddClient("reader", "reader", true, reader, [](uint32_t) {});
+  auto [pubName, pubId] =
+      server.AddClient("pub", "pub", false, publisher, [](uint32_t) {});
+  ProcessSubscribe(server, readerId, 1, {"test"}, {});
+
+  // CreateTopic() announces the topic before attaching its first publisher.
+  reader.onWriteText = [&](std::string_view) {
+    server.RemoveClient(readerId);
+    return -1;
+  };
+  ProcessPublish(server, pubId, 1, "test");
+  REQUIRE(reader.writeTextCalls.size() == 1);
+  ProcessValue(server, pubId, 1, Value::MakeDouble(42));
+  CheckServerMessageCounts(local, {.announce = 1, .setValue = 1});
+  CHECK(local.setValueCalls[0].value.GetDouble() == 42);
+}
+
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest DisconnectDuringRemoveClient",
+                 "[ntcore][server]") {
+  server.SetLocal(&local, &queue);
+  queue.msgs.emplace_back(
+      net::ClientMessage{net::SubscribeMsg{1, {"a", "b"}, {}}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+
+  net::MockWireConnection reader;
+  net::MockWireConnection publisher;
+  auto [readerName, readerId] =
+      server.AddClient("reader", "reader", true, reader, [](uint32_t) {});
+  auto [pubName, pubId] =
+      server.AddClient("pub", "pub", false, publisher, [](uint32_t) {});
+  ProcessPublish(server, pubId, 1, "a");
+  ProcessPublish(server, pubId, 2, "b");
+  ProcessSubscribe(server, readerId, 1, {"a", "b"}, {});
+
+  // A failed unannounce must not delete the remaining topics in the batch.
+  reader.writeTextCalls.clear();
+  reader.onWriteText = [&](std::string_view) {
+    server.RemoveClient(readerId);
+    return -1;
+  };
+  server.RemoveClient(pubId);
+  REQUIRE(reader.writeTextCalls.size() == 1);
+  CheckServerMessageCounts(local, {.announce = 2, .unannounce = 2});
+  CHECK(local.unannounceCalls[0].name != local.unannounceCalls[1].name);
+}
+
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest DisconnectDuringPublishReply",
+                 "[ntcore][server]") {
+  server.SetLocal(&local, &queue);
+  queue.msgs.emplace_back(
+      net::ClientMessage{net::SubscribeMsg{1, {"a", "b"}, {}}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+
+  net::MockWireConnection publisher;
+  auto [name, id] =
+      server.AddClient("pub", "pub", true, publisher, [](uint32_t) {});
+  publisher.onFlush = [&] {
+    server.RemoveClient(id);
+    return -1;
+  };
+
+  // The first reply fails. Don't process the rest of this client's batch.
+  std::vector<net::ClientMessage> msgs;
+  msgs.emplace_back(net::ClientMessage{
+      net::PublishMsg{1, "a", "double", wpi::util::json::object(), {}}});
+  msgs.emplace_back(net::ClientMessage{
+      net::PublishMsg{2, "b", "double", wpi::util::json::object(), {}}});
+  CHECK_FALSE(server.ProcessIncomingText(id, EncodeText(msgs)));
+  CHECK(publisher.sendTextCalls.empty());
+  CheckServerMessageCounts(local, {.announce = 1, .unannounce = 1});
+  CHECK(local.unannounceCalls[0].name == "a");
+}
+
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest DisconnectDuringClientsUpdate",
+                 "[ntcore][server]") {
+  server.SetLocal(&local, &queue);
+  queue.msgs.emplace_back(
+      net::ClientMessage{net::SubscribeMsg{1, {"$clients"}, {}}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+
+  net::MockWireConnection reader;
+  auto [name, id] =
+      server.AddClient("reader", "reader", true, reader, [](uint32_t) {});
+  ProcessSubscribe(server, id, 1, {"$clients"}, {});
+  net::MockWireConnection replacement;
+  int replacementId = -1;
+  reader.onSendBinary = [&] {
+    server.RemoveClient(id);
+    replacementId = server
+                        .AddClient("replacement", "replacement", false,
+                                   replacement, [](uint32_t) {})
+                        .second;
+    server.ConnectionsChanged({});
+  };
+  server.ConnectionsChanged({ConnectionInfo{}});
+
+  // Both snapshots must arrive in order, regardless of subscriber order.
+  REQUIRE(reader.sendBinaryCalls.size() == 1);
+  CHECK(replacementId != id);
+  REQUIRE(local.setValueCalls.size() == 2);
+  CHECK(local.setValueCalls[0].value.GetRaw().size() > 1);
+  CHECK(local.setValueCalls[1].value.GetRaw().size() == 1);
+}
+
 TEST_CASE_METHOD(ServerImplTest, "ServerImplTest ZeroTimestampNegativeTime",
                  "[ntcore][server]") {
   // publish before client connect

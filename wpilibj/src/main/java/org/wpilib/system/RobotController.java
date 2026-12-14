@@ -10,6 +10,7 @@ import static org.wpilib.units.Units.Nanoseconds;
 import static org.wpilib.units.Units.Volts;
 
 import java.util.function.LongSupplier;
+import org.wpilib.hardware.bus.CANBusMode;
 import org.wpilib.hardware.bus.CANPort;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.hardware.hal.HALUtil;
@@ -163,24 +164,6 @@ public final class RobotController {
   }
 
   /**
-   * Get the input voltage to the robot controller.
-   *
-   * @return The controller input voltage value in Volts
-   */
-  public static double getInputVoltage() {
-    return PowerJNI.getVinVoltage();
-  }
-
-  /**
-   * Get the input voltage to the robot controller in a measure.
-   *
-   * @return The controller input voltage value in a measure.
-   */
-  public static Voltage getMeasureInputVoltage() {
-    return Volts.of(PowerJNI.getVinVoltage());
-  }
-
-  /**
    * Get the voltage of the 3.3V rail.
    *
    * @return The controller 3.3V rail voltage value in Volts
@@ -304,5 +287,28 @@ public final class RobotController {
     CANStatus status = new CANStatus();
     CANJNI.getCANStatus(busId.value, status);
     return status;
+  }
+
+  /**
+   * Set the mode of a Systemcore CAN bus and wait for the bus to come back up.
+   *
+   * <p>Call this at startup, before using devices on the bus. Buses start on classic CAN every
+   * boot. Throws if the bus is owned by a device or a vendor library.
+   *
+   * @param busId The bus ID (CAN_S0 to CAN_S4)
+   * @param mode {@link CANBusMode#CLASSIC} or {@link CANBusMode#FD_5M}
+   */
+  public static void setCANBusMode(CANPort busId, CANBusMode mode) {
+    CANJNI.setCANBusMode(busId.value, mode.value);
+  }
+
+  /**
+   * Get the mode of a Systemcore CAN bus.
+   *
+   * @param busId The bus ID (CAN_S0 to CAN_S4)
+   * @return The mode of the CAN bus
+   */
+  public static CANBusMode getCANBusMode(CANPort busId) {
+    return CANBusMode.fromValue(CANJNI.getCANBusMode(busId.value));
   }
 }
