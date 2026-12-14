@@ -115,7 +115,10 @@ wpi::util::array<double, 3> PoseEstimateConfig::Compute(
   if (m_tagCountExponent != 0 && estimate.fieldedTagCount > 1) {
     scale /= std::pow(estimate.fieldedTagCount, m_tagCountExponent);
   }
-  double xy = std::clamp(m_xyStdDev * scale, m_minXYStdDev, m_maxXYStdDev);
+  double xy =
+      m_xyStdDev >= UNTRUSTED_XY.value()
+          ? UNTRUSTED_XY.value()
+          : std::clamp(m_xyStdDev * scale, m_minXYStdDev, m_maxXYStdDev);
   double theta = m_thetaStdDev >= UNTRUSTED_THETA.value()
                      ? UNTRUSTED_THETA.value()
                      : std::clamp(m_thetaStdDev * scale, m_minThetaStdDev,

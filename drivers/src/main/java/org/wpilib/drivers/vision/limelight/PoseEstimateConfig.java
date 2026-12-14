@@ -429,7 +429,8 @@ public final class PoseEstimateConfig implements Cloneable {
     if (tagCountExponent != 0 && estimate.fieldedTagCount > 1) {
       scale /= Math.pow(estimate.fieldedTagCount, tagCountExponent);
     }
-    double xy = Math.clamp(xyStdDev * scale, minXYStdDev, maxXYStdDev);
+    double xy =
+        xyStdDev >= UNTRUSTED ? UNTRUSTED : Math.clamp(xyStdDev * scale, minXYStdDev, maxXYStdDev);
     double theta =
         thetaStdDev >= UNTRUSTED
             ? UNTRUSTED

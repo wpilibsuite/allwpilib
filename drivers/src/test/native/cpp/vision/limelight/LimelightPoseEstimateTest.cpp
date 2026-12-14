@@ -385,6 +385,21 @@ TEST_CASE(
   CHECK(estimate.stdDevs[2] ==
         Catch::Approx(PoseEstimateConfig::UNTRUSTED_THETA.value())
             .margin(kEpsilon));
+
+  camera.WithPoseEstimateConfigMT2(
+      PoseEstimateConfig::DefaultMT2()
+          .WithStdDevXY(PoseEstimateConfig::UNTRUSTED_XY)
+          .WithStdDevDistanceScaling(10)
+          .WithStdDevTagCountDivision(10));
+  PoseEstimate untrustedXY =
+      camera.GetPoseEstimate(PoseEstimateType::MT2_WPIBLUE, results);
+  CHECK(untrustedXY.IsValid());
+  CHECK(
+      untrustedXY.stdDevs[0] ==
+      Catch::Approx(PoseEstimateConfig::UNTRUSTED_XY.value()).margin(kEpsilon));
+  CHECK(
+      untrustedXY.stdDevs[1] ==
+      Catch::Approx(PoseEstimateConfig::UNTRUSTED_XY.value()).margin(kEpsilon));
 }
 
 TEST_CASE(

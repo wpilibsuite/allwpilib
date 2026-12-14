@@ -347,9 +347,19 @@ class LimelightPoseEstimateTest {
     try (Limelight limelight = camera()) {
       PoseEstimate estimate = limelight.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE, results);
 
+      limelight.withPoseEstimateConfigMT2(
+          PoseEstimateConfig.defaultMT2()
+              .withStdDevXY(PoseEstimateConfig.UNTRUSTED)
+              .withStdDevDistanceScaling(10)
+              .withStdDevTagCountDivision(10));
+      PoseEstimate untrustedXY = limelight.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE, results);
+
       assertAll(
           () -> assertTrue(estimate.isValid()),
-          () -> assertEquals(PoseEstimateConfig.UNTRUSTED, estimate.stdDevs.get(2), EPSILON));
+          () -> assertEquals(PoseEstimateConfig.UNTRUSTED, estimate.stdDevs.get(2), EPSILON),
+          () -> assertTrue(untrustedXY.isValid()),
+          () -> assertEquals(PoseEstimateConfig.UNTRUSTED, untrustedXY.stdDevs.get(0), EPSILON),
+          () -> assertEquals(PoseEstimateConfig.UNTRUSTED, untrustedXY.stdDevs.get(1), EPSILON));
     }
   }
 
