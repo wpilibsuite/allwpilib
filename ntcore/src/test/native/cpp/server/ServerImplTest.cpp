@@ -1169,4 +1169,31 @@ TEST_CASE_METHOD(ServerImplTest, "ServerImplTest LoopbackClientPingTimer",
   CHECK(wire.sendPingCalls == std::vector<uint64_t>{200});
 }
 
+TEST_CASE_METHOD(ServerImplTest,
+                 "ServerImplTest UnsubscribedQueuesDrainWithoutFlush",
+                 "[ntcore][server]") {
+  net::MockWireConnection publisher;
+  net::MockWireConnection subscriber;
+  auto pubId =
+      server.AddClient("pub", "", false, publisher, [](uint32_t) {}).second;
+  auto subId =
+      server.AddClient("sub", "", false, subscriber, [](uint32_t) {}).second;
+
+  // The first batch sets the next deadline for the queue shared by topics
+  // with no remaining subscriptions. The second batch must still drain.
+  for (int i = 1; i <= 2; ++i) {
+    auto name = std::to_string(i);
+    ProcessSubscribe(server, subId, i, {name}, {.periodic = 10.0});
+    ProcessPublish(server, pubId, i, name);
+    ProcessValue(server, pubId, i, Value::MakeDouble(i));
+    ProcessUnsubscribe(server, subId, i);
+    server.SendOutgoing(subId, i * 200);
+
+    REQUIRE(subscriber.writeTextCalls.size() == static_cast<size_t>(i));
+    REQUIRE(subscriber.writeBinaryCalls.size() == static_cast<size_t>(i));
+    auto [id, value] = DecodeServerBinary1(subscriber.writeBinaryCalls.back());
+    CHECK(value.GetDouble() == i);
+  }
+}
+
 }  // namespace wpi::nt
