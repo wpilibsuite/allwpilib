@@ -40,8 +40,6 @@ constexpr size_t MAX_XRP_STATUS_PACKET_SIZE = 92;
 constexpr size_t MAX_LATENCY_SEND_TIMES = 512;
 constexpr auto COMMAND_ACK_TIMEOUT = std::chrono::seconds{5};
 constexpr uint32_t INVALID_CONTROL_RX_AGE_US = UINT32_MAX;
-constexpr const char* XRP_GATT_SERVICE_UUID =
-    "7d2ea28a-f7bd-485d-9d6a-2c3f0b214a3f";
 constexpr const char* XRP_GATT_CONTROL_CHARACTERISTIC_UUID =
     "7d2ea28b-f7bd-485d-9d6a-2c3f0b214a3f";
 constexpr const char* XRP_GATT_STATUS_CHARACTERISTIC_UUID =
@@ -50,10 +48,12 @@ constexpr const char* XRP_BLUETOOTH_SETTINGS_FILE = "WPILibXRPBluetooth.json";
 constexpr const char* XRP_BLUETOOTH_SETTINGS_ADDRESS_KEY = "address";
 constexpr const char* XRP_BLUETOOTH_SETTINGS_ADDRESS_TYPE_KEY = "addressType";
 constexpr const char* XRP_BLUETOOTH_SETTINGS_NAME_KEY = "name";
+constexpr const char* XRP_BLUETOOTH_SETTINGS_LABEL_KEY = "clientLabel";
 
 struct SavedBluetoothTarget {
   std::string address;
   std::string name;
+  std::string clientLabel;
   XRPBluetoothAddressType addressType = XRPBluetoothAddressType::RANDOM;
 };
 
@@ -105,13 +105,16 @@ std::optional<SavedBluetoothTarget> LoadBluetoothTarget() {
   }
 
   const auto* address = parsed->lookup(XRP_BLUETOOTH_SETTINGS_ADDRESS_KEY);
-  if (address == nullptr || !address->is_string() ||
-      address->get_string().empty()) {
+  if (address == nullptr || !address->is_string()) {
     return std::nullopt;
   }
 
   SavedBluetoothTarget target;
   target.address = address->get_string();
+  const auto* label = parsed->lookup(XRP_BLUETOOTH_SETTINGS_LABEL_KEY);
+  if (label && label->is_string() && IsValidClientLabel(label->get_string())) {
+    target.clientLabel = label->get_string();
+  }
 
   const auto* name = parsed->lookup(XRP_BLUETOOTH_SETTINGS_NAME_KEY);
   if (name != nullptr && name->is_string()) {
@@ -129,7 +132,7 @@ std::optional<SavedBluetoothTarget> LoadBluetoothTarget() {
 
 void SaveBluetoothTarget(std::string_view address,
                          XRPBluetoothAddressType addressType,
-                         std::string_view name) {
+                         std::string_view name, std::string_view clientLabel) {
   std::string path = GetBluetoothSettingsPath();
   if (path.empty()) {
     return;
@@ -155,6 +158,7 @@ void SaveBluetoothTarget(std::string_view address,
   wpi::util::json settings;
   settings[XRP_BLUETOOTH_SETTINGS_ADDRESS_KEY] = std::string{address};
   settings[XRP_BLUETOOTH_SETTINGS_NAME_KEY] = std::string{name};
+  settings[XRP_BLUETOOTH_SETTINGS_LABEL_KEY] = std::string{clientLabel};
   settings[XRP_BLUETOOTH_SETTINGS_ADDRESS_TYPE_KEY] =
       AddressTypeToString(addressType);
   settings.marshal(os, true, 2);
@@ -273,7 +277,9 @@ bool HALSimXRP::Initialize() {
       },
       [weakSelf](const wpi::net::BluetoothLEPacketConnectionStatus& status) {
         if (auto self = weakSelf.lock()) {
+          bool opened = status.connected && !self->m_connectedAt;
           if (!status.connected) {
+            self->m_labelPending = false;
             self->m_connectedAt.reset();
             self->m_xrp.ResetStatusPacketSequence();
             self->m_controlPacketSendTimes.clear();
@@ -284,8 +290,14 @@ bool HALSimXRP::Initialize() {
             self->m_connectedAt = std::chrono::steady_clock::now();
             self->m_needDisabledControl = true;
           }
-          std::scoped_lock lock(self->m_statusMutex);
-          self->m_status = status;
+          {
+            std::scoped_lock lock(self->m_statusMutex);
+            self->m_status = status;
+          }
+          if (opened) {
+            self->m_labelPending = true;
+            self->m_exec->Send([self] { self->SendClientLabelOnLoop(); });
+          }
         }
       });
   if (!m_bluetoothClient) {
@@ -307,8 +319,9 @@ bool HALSimXRP::Initialize() {
     m_targetAddressType = ParseAddressType(addressType);
   }
 
-  if (!addressFromEnv) {
-    if (auto savedTarget = LoadBluetoothTarget()) {
+  if (auto savedTarget = LoadBluetoothTarget()) {
+    m_status.clientLabel = std::move(savedTarget->clientLabel);
+    if (!addressFromEnv && !savedTarget->address.empty()) {
       m_targetAddress = std::move(savedTarget->address);
       m_targetName = std::move(savedTarget->name);
       if (!addressTypeFromEnv) {
@@ -384,6 +397,7 @@ void HALSimXRP::ConnectBluetooth(std::string address,
                                  std::string name) {
   wpi::net::BluetoothLEPacketClientConfig config;
   std::string targetName;
+  std::string clientLabel;
   {
     std::scoped_lock lock(m_statusMutex);
     m_targetAddress = std::move(address);
@@ -395,6 +409,7 @@ void HALSimXRP::ConnectBluetooth(std::string address,
     m_status.targetConfigured = !m_targetAddress.empty();
     m_status.error.clear();
     targetName = m_targetName;
+    clientLabel = m_status.clientLabel;
 
     config.address = m_targetAddress;
     config.addressType = m_targetAddressType;
@@ -406,7 +421,8 @@ void HALSimXRP::ConnectBluetooth(std::string address,
     config.minReceivePacketSize = MAX_XRP_STATUS_PACKET_SIZE;
   }
 
-  SaveBluetoothTarget(config.address, config.addressType, targetName);
+  SaveBluetoothTarget(config.address, config.addressType, targetName,
+                      clientLabel);
   m_exec->Send(
       [self = shared_from_this(), config = std::move(config)]() mutable {
         self->CompletePendingCommand(false);
@@ -422,6 +438,7 @@ void HALSimXRP::RememberBluetoothTarget(std::string address,
                                         std::string name) {
   std::string targetAddress;
   std::string targetName;
+  std::string clientLabel;
   {
     std::scoped_lock lock(m_statusMutex);
     m_targetAddress = std::move(address);
@@ -433,9 +450,53 @@ void HALSimXRP::RememberBluetoothTarget(std::string address,
     m_status.targetConfigured = !m_targetAddress.empty();
     targetAddress = m_targetAddress;
     targetName = m_targetName;
+    clientLabel = m_status.clientLabel;
   }
 
-  SaveBluetoothTarget(targetAddress, type, targetName);
+  SaveBluetoothTarget(targetAddress, type, targetName, clientLabel);
+}
+
+bool HALSimXRP::SetClientLabel(std::string_view label) {
+  if (!IsValidClientLabel(label)) {
+    return false;
+  }
+  SavedBluetoothTarget target;
+  {
+    std::scoped_lock lock(m_statusMutex);
+    if (m_status.clientLabel == label) {
+      return true;
+    }
+    m_status.clientLabel = label;
+    target = {m_targetAddress, m_targetName, m_status.clientLabel,
+              m_targetAddressType};
+  }
+  SaveBluetoothTarget(target.address, target.addressType, target.name,
+                      target.clientLabel);
+  if (m_exec && !m_loop.IsClosing()) {
+    m_exec->Send([self = shared_from_this()] {
+      self->m_labelPending = true;
+      self->SendClientLabelOnLoop();
+    });
+  }
+  return true;
+}
+
+void HALSimXRP::SendClientLabelOnLoop() {
+  if (!m_labelPending || !m_connectedAt || m_pendingCommandResult) {
+    return;
+  }
+  std::string label;
+  {
+    std::scoped_lock lock(m_statusMutex);
+    label = m_status.clientLabel;
+  }
+  // Keep label changes separate from controls so older XRPs can ignore them.
+  auto packet = m_xrp.MakeClientLabelPacket(label);
+  auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds{100};
+  if (m_bluetoothClient->SendQueuedUntil(packet, deadline)) {
+    m_labelPending = false;
+  }
 }
 
 void HALSimXRP::DisconnectBluetooth() {
@@ -558,6 +619,8 @@ void HALSimXRP::SendStateToXRP(XRPControlData control) {
   if (m_connectedAt && control.packet.lastUpdate < *m_connectedAt) {
     return;
   }
+
+  SendClientLabelOnLoop();
 
   // The OS can keep both the link and the GATT subscription alive between
   // clients. Only an actual disabled cycle can release this interlock.

@@ -53,6 +53,15 @@ class HALSimXRP : public std::enable_shared_from_this<HALSimXRP> {
   void ConnectBluetooth(std::string address, XRPBluetoothAddressType type,
                         std::string name = {});
   void DisconnectBluetooth();
+
+  /**
+   * Saves the optional label advertised by the current and future XRPs.
+   *
+   * @param label Up to eight printable ASCII characters. Empty clears it.
+   * @return False if the label is invalid.
+   */
+  bool SetClientLabel(std::string_view label);
+
   /**
    * Queues a device name packet in sequence with periodic control packets.
    *
@@ -123,6 +132,7 @@ class HALSimXRP : public std::enable_shared_from_this<HALSimXRP> {
   void RecordControlPacketSent(std::span<const uint8_t> packet);
   void UpdateLatencyFromXRP(std::span<const uint8_t> packet);
   void UpdateCommandAckFromXRP(std::span<const uint8_t> packet);
+  void SendClientLabelOnLoop();
   void SendStateToXRP(XRPControlData control);
   std::future<bool> QueueDeviceCommand(uint16_t fieldMask,
                                        std::string_view deviceName = {});
@@ -140,6 +150,7 @@ class HALSimXRP : public std::enable_shared_from_this<HALSimXRP> {
       m_controlPacketSendTimes;
   std::deque<uint16_t> m_controlPacketSendOrder;
   std::optional<std::chrono::steady_clock::time_point> m_connectedAt;
+  bool m_labelPending = false;
   bool m_needDisabledControl = false;
   std::shared_ptr<std::promise<bool>> m_pendingCommandResult;
   std::chrono::steady_clock::time_point m_pendingCommandDeadline;

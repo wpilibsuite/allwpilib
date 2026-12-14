@@ -15,6 +15,18 @@ After the XRP finishes calibrating, leave the Driver Station disabled. Open
 **Connect**. Use **Identify** to flash the onboard LED. The **USER** button
 is available to robot code on DIO 0.
 
+Optionally enter up to eight printable ASCII characters in **Computer label**
+and press Enter or click elsewhere. The simulator saves the label locally and
+sends it on connection and when you edit it. Anyone nearby can read it while
+connected, so choose a public label such as `Table 07`. Leave it blank to
+share no label. The simulator never fills in your computer name automatically.
+
+Click **Scan** to refresh the **Device** list. With compatible firmware, a
+busy XRP shows **In use by Table 07** or **In use** and cannot be selected.
+Your own connection shows **Connected here**. Scan again after the other
+computer disconnects. Older firmware or a missed advertisement can leave the
+list without usage information.
+
 Selecting a different XRP in the **Device** dropdown disconnects the current
 XRP or cancels a connection attempt. Click **Connect** to connect to the
 newly selected XRP.
@@ -176,8 +188,20 @@ For XRP -> WPILib status packets, the control byte is a copy of the most recent 
 | 6     | XRPServo 6  | _uint8_t_ degrees |
 | 7     | XRPServo 7  | _uint8_t_ degrees |
 | 8     | DIO 0-7     | _uint8_t_ present mask, _uint8_t_ value mask |
+| 9     | Computer label | _uint8_t_ length, followed by 0–8 printable ASCII bytes |
 | 14    | Identify    | No payload; must be the only field |
 | 15    | Device name | _uint8_t_ length, followed by `length` printable ASCII bytes |
+
+The computer label uses only bit 9 (`0x0200`) and the shared sequence number.
+Length zero clears the label. There is no ACK. The firmware ignores the
+control byte and leaves the outputs, watchdog, and control timing echo alone.
+Older firmware ignores the separate label packet.
+
+While connected, supported XRPs advertise about once per second. The primary
+advertisement contains 128-bit Service Data (AD type `0x21`) with the XRP
+service UUID in Bluetooth byte order, version byte `1`, four board ID bytes
+in display order, and the label bytes. The board ID supplies a default name
+if the scanner misses the name in the scan response.
 
 The XRP Bluetooth window's **Identify** button requests a five-second flash of
 the connected XRP's onboard LED. It works while disabled and restores the latest

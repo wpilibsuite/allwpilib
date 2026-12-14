@@ -345,6 +345,24 @@ TEST_CASE_METHOD(HALSimulationTest,
 }
 
 TEST_CASE_METHOD(HALSimulationTest,
+                 "XRP computer labels are isolated sequenced commands",
+                 "[xrp]") {
+  XRP xrp;
+  CHECK(xrp.MakeClientLabelPacket("123456789").empty());
+  CHECK(xrp.MakeClientLabelPacket("A\nB").empty());
+  CHECK(xrp.MakeClientLabelPacket("\xc3\xa9").empty());
+  CHECK(xrp.MakeClientLabelPacket("Table 07") ==
+        std::vector<uint8_t>{0, 0, 0, 2, 0, 8, 'T', 'a', 'b', 'l', 'e', ' ',
+                             '0', '7'});
+  CHECK(xrp.MakeClientLabelPacket("") ==
+        std::vector<uint8_t>{0, 1, 0, 2, 0, 0});
+  auto control = MakeControl(xrp);
+  REQUIRE(control.size() >= 5);
+  CHECK(control[1] == 2);
+  CHECK((control[3] & 2) == 0);
+}
+
+TEST_CASE_METHOD(HALSimulationTest,
                  "XRP identify uses an isolated sequenced command", "[xrp]") {
   XRP xrp;
   CHECK(MakeControl(xrp, {}, true) == std::vector<uint8_t>{0, 0, 0, 0x40, 0});

@@ -10,6 +10,7 @@
 #include <cmath>
 #include <limits>
 #include <mutex>
+#include <vector>
 
 #include "wpi/hal/Ports.h"
 #include "wpi/hal/SimDevice.h"
@@ -271,6 +272,21 @@ uint16_t XRP::SetupRenameDeviceBuffer(wpi::net::raw_uv_ostream& buf,
   }
   m_xrp_bound_seq++;
   return seq;
+}
+
+std::vector<uint8_t> XRP::MakeClientLabelPacket(std::string_view label) {
+  if (!IsValidClientLabel(label)) {
+    return {};
+  }
+  uint16_t seq = m_xrp_bound_seq++;
+  std::vector<uint8_t> packet{static_cast<uint8_t>(seq >> 8),
+                              static_cast<uint8_t>(seq),
+                              0,
+                              static_cast<uint8_t>(CONTROL_CLIENT_LABEL >> 8),
+                              static_cast<uint8_t>(CONTROL_CLIENT_LABEL),
+                              static_cast<uint8_t>(label.size())};
+  packet.insert(packet.end(), label.begin(), label.end());
+  return packet;
 }
 
 uint16_t XRP::SetupIdentifyBuffer(wpi::net::raw_uv_ostream& buf) {

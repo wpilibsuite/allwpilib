@@ -15,6 +15,9 @@
 
 namespace wpilibxrp {
 
+constexpr const char* XRP_GATT_SERVICE_UUID =
+    "7d2ea28a-f7bd-485d-9d6a-2c3f0b214a3f";
+
 constexpr double LATENCY_HISTORY_SECONDS = 10.0;
 constexpr size_t LATENCY_MAX_SAMPLES = 1500;
 
@@ -28,6 +31,9 @@ struct XRPLatencySample {
 struct XRPConnectionStatus
     : public wpi::net::BluetoothLEPacketConnectionStatus {
   using Base = wpi::net::BluetoothLEPacketConnectionStatus;
+
+  // Local preference. Transport status updates only replace the base fields.
+  std::string clientLabel;
 
   XRPConnectionStatus() = default;
 

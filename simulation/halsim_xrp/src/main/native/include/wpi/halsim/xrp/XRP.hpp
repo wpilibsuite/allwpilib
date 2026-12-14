@@ -12,6 +12,7 @@
 #include <mutex>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "wpi/net/raw_uv_ostream.hpp"
 
@@ -36,13 +37,33 @@ constexpr uint16_t CONTROL_SERVO_5 = 1u << 5;
 constexpr uint16_t CONTROL_SERVO_6 = 1u << 6;
 constexpr uint16_t CONTROL_SERVO_7 = 1u << 7;
 constexpr uint16_t CONTROL_DIO = 1u << 8;
+constexpr uint16_t CONTROL_CLIENT_LABEL = 1u << 9;
+constexpr size_t CLIENT_LABEL_MAX_LENGTH = 8;
 constexpr uint16_t CONTROL_IDENTIFY = 1u << 14;
 constexpr uint16_t CONTROL_DEVICE_NAME = 1u << 15;
 constexpr uint8_t CONTROL_DEVICE_NAME_MAX_LENGTH = 26;
 constexpr uint16_t CONTROL_ALL_FIELDS =
     CONTROL_MOTOR_0 | CONTROL_MOTOR_1 | CONTROL_MOTOR_2 | CONTROL_MOTOR_3 |
     CONTROL_SERVO_4 | CONTROL_SERVO_5 | CONTROL_SERVO_6 | CONTROL_SERVO_7 |
-    CONTROL_DIO | CONTROL_IDENTIFY | CONTROL_DEVICE_NAME;
+    CONTROL_DIO | CONTROL_CLIENT_LABEL | CONTROL_IDENTIFY | CONTROL_DEVICE_NAME;
+
+/**
+ * Checks whether a label fits the Bluetooth advertisement.
+ *
+ * @param label Optional computer label.
+ * @return True for zero to eight printable ASCII characters.
+ */
+constexpr bool IsValidClientLabel(std::string_view label) {
+  if (label.size() > CLIENT_LABEL_MAX_LENGTH) {
+    return false;
+  }
+  for (char c : label) {
+    if (c < ' ' || c > '~') {
+      return false;
+    }
+  }
+  return true;
+}
 
 constexpr uint16_t STATUS_ENCODER_0 = 1u << 0;
 constexpr uint16_t STATUS_ENCODER_1 = 1u << 1;
@@ -172,6 +193,14 @@ class XRP {
    * Allows status packets from a new XRP connection to restart their sequence.
    */
   void ResetStatusPacketSequence();
+
+  /**
+   * Builds a standalone client label packet in control sequence order.
+   *
+   * @param label Printable ASCII label, or empty to clear it.
+   * @return The encoded packet, or an empty vector if the label is invalid.
+   */
+  std::vector<uint8_t> MakeClientLabelPacket(std::string_view label);
 
   /**
    * Encodes a request to flash the XRP's onboard LED.

@@ -101,6 +101,7 @@ struct GuiDataSources {
 struct GuiState {
   bool initializedFromConnection = false;
   char address[128] = "";
+  char clientLabel[CLIENT_LABEL_MAX_LENGTH + 1] = "";
   int addressType = 1;
   int selectedDevice = -1;
   std::vector<wpi::net::BluetoothLEDeviceInfo> devices;
@@ -180,10 +181,6 @@ static XRPBluetoothAddressType GetGuiAddressType() {
                                : XRPBluetoothAddressType::RANDOM;
 }
 
-static bool IsXRPDevice(const wpi::net::BluetoothLEDeviceInfo& device) {
-  return device.name.rfind(XRP_DEVICE_NAME_PREFIX, 0) == 0;
-}
-
 static std::string_view GetDeviceDisplayName(std::string_view name) {
   if (name.rfind(XRP_DEVICE_NAME_PREFIX, 0) == 0) {
     return name.substr(XRP_DEVICE_NAME_PREFIX.size());
@@ -250,6 +247,17 @@ static std::string GetDeviceLabel(const wpi::net::BluetoothLEDeviceInfo& device,
     label = std::string{displayName};
   }
 
+  if (auto usage = XRPUsageText(device, gGui.connectionStatus);
+      !usage.empty()) {
+    label += "  (" + usage + ")";
+  }
+  // User-provided names and labels may contain ImGui's hidden-ID delimiter.
+  for (size_t i = 1; i < label.size(); ++i) {
+    if (label[i - 1] == '#' && label[i] == '#') {
+      label.insert(i, "\xe2\x80\x8b");
+      i += 3;
+    }
+  }
   if (unique) {
     label += "###";
     label += device.target;
@@ -298,8 +306,13 @@ static void UpsertDevice(std::string_view target,
 
 static void FilterAndSortXRPDevices(
     std::vector<wpi::net::BluetoothLEDeviceInfo>* devices) {
-  std::erase_if(*devices,
-                [](const auto& device) { return !IsXRPDevice(device); });
+  std::vector<wpi::net::BluetoothLEDeviceInfo> xrps;
+  for (auto& device : *devices) {
+    if (PrepareXRPDevice(device)) {
+      xrps.emplace_back(std::move(device));
+    }
+  }
+  *devices = std::move(xrps);
   std::stable_sort(devices->begin(), devices->end(),
                    [](const auto& a, const auto& b) {
                      auto aKey = GetDeviceSortKey(a);
@@ -350,6 +363,8 @@ static void InitializeFromConnection(const XRPConnectionStatus& status) {
     return;
   }
 
+  std::snprintf(gGui.clientLabel, sizeof(gGui.clientLabel), "%s",
+                status.clientLabel.c_str());
   SetAddress(status.targetAddress);
   gGui.addressType =
       status.addressType == XRPBluetoothAddressType::PUBLIC ? 0 : 1;
@@ -1034,7 +1049,7 @@ static void InitializeWindows() {
   if (auto window = gGui.windowManager->AddWindow(
           XRP_BLUETOOTH_WINDOW_NAME, std::make_unique<XRPBluetoothView>())) {
     window->DisableRenamePopup();
-    window->SetDefaultSize(430, 320);
+    window->SetDefaultSize(460, 350);
   }
   if (auto window = gGui.windowManager->AddWindow(XRP_CONTROL_WINDOW_NAME,
                                                   DrawXRPControlWindow)) {
@@ -1122,7 +1137,9 @@ static void DrawDeviceControls(HALSimXRP& simXRP, bool commandRunning) {
     for (int i = 0; i < static_cast<int>(gGui.devices.size()); ++i) {
       const auto& device = gGui.devices[i];
       std::string label = GetDeviceLabel(device, true);
-      if (ImGui::Selectable(label.c_str(), gGui.selectedDevice == i)) {
+      auto flags = GetXRPBusyLabel(device) ? ImGuiSelectableFlags_Disabled
+                                           : ImGuiSelectableFlags_None;
+      if (ImGui::Selectable(label.c_str(), gGui.selectedDevice == i, flags)) {
         if (ShouldDisconnectOnXRPSelection(gGui.connectionStatus, device)) {
           simXRP.DisconnectBluetooth();
           gGui.commandStatus.clear();
@@ -1133,6 +1150,24 @@ static void DrawDeviceControls(HALSimXRP& simXRP, bool commandRunning) {
     ImGui::EndCombo();
   }
   ImGui::EndDisabled();
+
+  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
+  ImGui::InputTextWithHint(
+      "Computer label", "Optional", gGui.clientLabel, sizeof(gGui.clientLabel),
+      ImGuiInputTextFlags_CallbackCharFilter,
+      [](ImGuiInputTextCallbackData* data) {
+        return data->EventChar >= ' ' && data->EventChar <= '~' ? 0 : 1;
+      });
+  if (ImGui::IsItemDeactivatedAfterEdit()) {
+    simXRP.SetClientLabel(gGui.clientLabel);
+  }
+  ImGui::SameLine();
+  ImGui::TextDisabled("(?)");
+  if (ImGui::IsItemHovered()) {
+    ImGui::SetTooltip(
+        "Up to 8 printable ASCII characters. Nearby computers can see "
+        "this label while connected. Leave blank to show only In use.");
+  }
 
   if (gGui.showAddress) {
     ImGui::InputText("Target", gGui.address, sizeof(gGui.address));
@@ -1151,8 +1186,10 @@ static bool IsConnectionActive(const XRPConnectionStatus& status) {
 
 static bool CanConnectXRP(const XRPConnectionStatus& status,
                           bool commandRunning) {
+  int index = FindXRPDevice(gGui.devices, gGui.address, GetGuiAddressType());
   return status.supported && !commandRunning && HasBluetoothTarget() &&
-         !IsConnectionActive(status);
+         !IsConnectionActive(status) &&
+         (index < 0 || !GetXRPBusyLabel(gGui.devices[index]));
 }
 
 static bool CanDisconnectXRP(const XRPConnectionStatus& status,
