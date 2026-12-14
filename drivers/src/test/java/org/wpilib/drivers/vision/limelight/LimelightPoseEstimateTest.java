@@ -252,12 +252,15 @@ class LimelightPoseEstimateTest {
   }
 
   @Test
-  void copyingANullConfigurationGivesDefaults() {
-    PoseEstimateConfig copy = new PoseEstimateConfig(null);
+  void clonePreservesConfigurationValues() {
+    PoseEstimateConfig copy = PoseEstimateConfig.noFiltering(0.25, 0.4).clone();
     LimelightResults results = results(new double[] {1, 2, 0, 0, 0, 0}, fiducial(1, true, 0.1));
 
     try (Limelight limelight = camera().withPoseEstimateConfigMT2(copy)) {
-      assertTrue(limelight.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE, results).isValid());
+      PoseEstimate estimate = limelight.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE, results);
+      assertTrue(estimate.isValid());
+      assertEquals(0.25, estimate.stdDevs.get(0), EPSILON);
+      assertEquals(0.4, estimate.stdDevs.get(2), EPSILON);
     }
   }
 

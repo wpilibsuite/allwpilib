@@ -16,7 +16,7 @@ import org.wpilib.math.numbers.N3;
  * Limelight#withPoseEstimateConfigMT1} or {@link Limelight#withPoseEstimateConfigMT2}.
  */
 @NoDiscard("PoseEstimateConfig is immutable; use the returned copy.")
-public final class PoseEstimateConfig {
+public final class PoseEstimateConfig implements Cloneable {
   /** Rejection flag: too few contributing tags. */
   public static final int REJECT_TAG_COUNT = 1 << 0;
 
@@ -65,33 +65,13 @@ public final class PoseEstimateConfig {
   /** Creates a configuration with the default values. */
   public PoseEstimateConfig() {}
 
-  /**
-   * Creates an independent copy of another configuration (null gives defaults).
-   *
-   * @param other Configuration to copy.
-   */
-  public PoseEstimateConfig(PoseEstimateConfig other) {
-    if (other == null) {
-      return;
+  @Override
+  public PoseEstimateConfig clone() {
+    try {
+      return (PoseEstimateConfig) super.clone();
+    } catch (CloneNotSupportedException e) {
+      throw new AssertionError(e);
     }
-    this.minTagCount = other.minTagCount;
-    this.maxSingleTagAmbiguity = other.maxSingleTagAmbiguity;
-    this.maxSingleTagDistance = other.maxSingleTagDistance;
-    this.maxAvgTagDistance = other.maxAvgTagDistance;
-    this.minAvgTagArea = other.minAvgTagArea;
-    this.fieldLengthMeters = other.fieldLengthMeters;
-    this.fieldWidthMeters = other.fieldWidthMeters;
-    this.fieldBoundsMarginMeters = other.fieldBoundsMarginMeters;
-    this.xyStdDev = other.xyStdDev;
-    this.thetaStdDev = other.thetaStdDev;
-    this.distanceExponent = other.distanceExponent;
-    this.minScalingDistance = other.minScalingDistance;
-    this.maxScalingDistance = other.maxScalingDistance;
-    this.tagCountExponent = other.tagCountExponent;
-    this.minXYStdDev = other.minXYStdDev;
-    this.maxXYStdDev = other.maxXYStdDev;
-    this.minThetaStdDev = other.minThetaStdDev;
-    this.maxThetaStdDev = other.maxThetaStdDev;
   }
 
   /**
@@ -101,7 +81,7 @@ public final class PoseEstimateConfig {
    * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withMinTagCount(int minTagCount) {
-    PoseEstimateConfig copy = new PoseEstimateConfig(this);
+    PoseEstimateConfig copy = clone();
     copy.minTagCount = Math.max(1, minTagCount);
     return copy;
   }
@@ -113,7 +93,7 @@ public final class PoseEstimateConfig {
    * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withMaxSingleTagAmbiguity(double maxSingleTagAmbiguity) {
-    PoseEstimateConfig copy = new PoseEstimateConfig(this);
+    PoseEstimateConfig copy = clone();
     copy.maxSingleTagAmbiguity = Math.clamp(maxSingleTagAmbiguity, 0.0, 1.0);
     return copy;
   }
@@ -125,7 +105,7 @@ public final class PoseEstimateConfig {
    * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withMaxSingleTagDistance(double maxSingleTagDistanceMeters) {
-    PoseEstimateConfig copy = new PoseEstimateConfig(this);
+    PoseEstimateConfig copy = clone();
     copy.maxSingleTagDistance = Math.clamp(maxSingleTagDistanceMeters, 0.0, Double.MAX_VALUE);
     return copy;
   }
@@ -137,7 +117,7 @@ public final class PoseEstimateConfig {
    * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withMaxAvgTagDistance(double maxAvgTagDistanceMeters) {
-    PoseEstimateConfig copy = new PoseEstimateConfig(this);
+    PoseEstimateConfig copy = clone();
     copy.maxAvgTagDistance = Math.clamp(maxAvgTagDistanceMeters, 0.0, Double.MAX_VALUE);
     return copy;
   }
@@ -149,7 +129,7 @@ public final class PoseEstimateConfig {
    * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withMinAvgTagArea(double minAvgTagArea) {
-    PoseEstimateConfig copy = new PoseEstimateConfig(this);
+    PoseEstimateConfig copy = clone();
     copy.minAvgTagArea = Math.clamp(minAvgTagArea, 0.0, 100.0);
     return copy;
   }
@@ -165,7 +145,7 @@ public final class PoseEstimateConfig {
    * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withFieldBounds(double fieldLengthMeters, double fieldWidthMeters) {
-    PoseEstimateConfig copy = new PoseEstimateConfig(this);
+    PoseEstimateConfig copy = clone();
     copy.fieldLengthMeters = Math.clamp(fieldLengthMeters, 0.0, Double.MAX_VALUE);
     copy.fieldWidthMeters = Math.clamp(fieldWidthMeters, 0.0, Double.MAX_VALUE);
     return copy;
@@ -178,7 +158,7 @@ public final class PoseEstimateConfig {
    * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withFieldBoundsMargin(double marginMeters) {
-    PoseEstimateConfig copy = new PoseEstimateConfig(this);
+    PoseEstimateConfig copy = clone();
     copy.fieldBoundsMarginMeters = Math.clamp(marginMeters, -Double.MAX_VALUE, Double.MAX_VALUE);
     return copy;
   }
@@ -342,7 +322,7 @@ public final class PoseEstimateConfig {
    * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withStdDevXY(double baseMeters) {
-    PoseEstimateConfig copy = new PoseEstimateConfig(this);
+    PoseEstimateConfig copy = clone();
     copy.xyStdDev = Math.clamp(baseMeters, MIN_XY_STD_DEV, UNTRUSTED);
     return copy;
   }
@@ -371,7 +351,7 @@ public final class PoseEstimateConfig {
    * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withStdDevTheta(double baseRadians) {
-    PoseEstimateConfig copy = new PoseEstimateConfig(this);
+    PoseEstimateConfig copy = clone();
     copy.thetaStdDev = Math.clamp(baseRadians, MIN_THETA_STD_DEV, UNTRUSTED);
     return copy;
   }
@@ -401,7 +381,7 @@ public final class PoseEstimateConfig {
    * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withStdDevDistanceScaling(double exponent) {
-    PoseEstimateConfig copy = new PoseEstimateConfig(this);
+    PoseEstimateConfig copy = clone();
     copy.distanceExponent = Math.clamp(exponent, 0.0, 10.0);
     return copy;
   }
@@ -431,7 +411,7 @@ public final class PoseEstimateConfig {
    * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withStdDevTagCountDivision(double exponent) {
-    PoseEstimateConfig copy = new PoseEstimateConfig(this);
+    PoseEstimateConfig copy = clone();
     copy.tagCountExponent = Math.clamp(exponent, 0.0, 10.0);
     return copy;
   }
