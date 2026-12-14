@@ -66,3 +66,32 @@ cc_import(
         "@libsdlgpu_headers//:headers",
     ],
 )
+
+alias(
+    name = "runtime",
+    actual = select({
+        "@wpilib_toolchains//conditions:linux_x86_64": "@libsdlgpu_linuxx86-64shared//:runtime",
+        "@wpilib_toolchains//conditions:linux_x86_64_debug": "@libsdlgpu_linuxx86-64shareddebug//:runtime",
+        "@wpilib_toolchains//conditions:osx": "@libsdlgpu_osxuniversalshared//:runtime",
+        "@wpilib_toolchains//conditions:osx_debug": "@libsdlgpu_osxuniversalshareddebug//:runtime",
+        "@wpilib_toolchains//conditions:windows_arm64": "@libsdlgpu_windowsarm64shared//:runtime",
+        "@wpilib_toolchains//conditions:windows_arm64_debug": "@libsdlgpu_windowsarm64shareddebug//:runtime",
+        "@wpilib_toolchains//conditions:windows_x86_64": "@libsdlgpu_windowsx86-64shared//:runtime",
+        "@wpilib_toolchains//conditions:windows_x86_64_debug": "@libsdlgpu_windowsx86-64shareddebug//:runtime",
+        "@wpilib_toolchains//constraints/is_trixie64:trixie64": "@libsdlgpu_linuxarm64shared//:runtime",
+        "@wpilib_toolchains//constraints/is_trixie64:trixie64_debug": "@libsdlgpu_linuxarm64shareddebug//:runtime",
+    }),
+)
+
+cc_import(
+    name = "shared",
+    interface_library = select({
+        "@wpilib_toolchains//conditions:windows_arm64": "@libsdlgpu_windowsarm64shared//:import_lib",
+        "@wpilib_toolchains//conditions:windows_arm64_debug": "@libsdlgpu_windowsarm64shareddebug//:import_lib",
+        "@wpilib_toolchains//conditions:windows_x86_64": "@libsdlgpu_windowsx86-64shared//:import_lib",
+        "@wpilib_toolchains//conditions:windows_x86_64_debug": "@libsdlgpu_windowsx86-64shareddebug//:import_lib",
+        "//conditions:default": None,
+    }),
+    shared_library = ":runtime",
+    deps = ["@libsdlgpu_headers//:headers"],
+)
