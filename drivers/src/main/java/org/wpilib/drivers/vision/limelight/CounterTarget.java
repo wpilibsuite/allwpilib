@@ -6,8 +6,7 @@ package org.wpilib.drivers.vision.limelight;
 
 /** A per-class object counter result from the neural counter pipeline. */
 public class CounterTarget {
-  /** Creates an empty CounterTarget. */
-  public CounterTarget() {}
+  CounterTarget() {}
 
   /** Class index from the class list. */
   public int classId = -1;

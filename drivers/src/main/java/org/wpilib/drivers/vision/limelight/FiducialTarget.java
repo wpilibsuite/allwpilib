@@ -8,8 +8,7 @@ import org.wpilib.math.geometry.Pose3d;
 
 /** An AprilTag/fiducial target. */
 public class FiducialTarget extends LimelightTarget {
-  /** Creates an empty FiducialTarget. */
-  public FiducialTarget() {}
+  FiducialTarget() {}
 
   /** Fiducial/AprilTag ID. */
   public int fiducialId;

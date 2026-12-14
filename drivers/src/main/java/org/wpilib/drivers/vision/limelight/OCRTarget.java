@@ -6,8 +6,7 @@ package org.wpilib.drivers.vision.limelight;
 
 /** An OCR (text recognition) result. */
 public class OCRTarget {
-  /** Creates an empty OCRTarget. */
-  public OCRTarget() {}
+  OCRTarget() {}
 
   /** True if the OCR reading is valid. */
   public boolean valid;

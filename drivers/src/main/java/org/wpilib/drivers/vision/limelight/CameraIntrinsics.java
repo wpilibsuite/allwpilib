@@ -6,8 +6,7 @@ package org.wpilib.drivers.vision.limelight;
 
 /** The active camera intrinsics, scaled to the current processing resolution. */
 public class CameraIntrinsics {
-  /** Creates an empty CameraIntrinsics. */
-  public CameraIntrinsics() {}
+  CameraIntrinsics() {}
 
   /** True if the camera is using a custom calibration. */
   public boolean customCalibration;

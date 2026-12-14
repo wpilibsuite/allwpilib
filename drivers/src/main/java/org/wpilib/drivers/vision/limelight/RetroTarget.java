@@ -8,8 +8,7 @@ import org.wpilib.math.geometry.Pose3d;
 
 /** A color/retroreflective target. */
 public class RetroTarget extends LimelightTarget {
-  /** Creates an empty RetroTarget. */
-  public RetroTarget() {}
+  RetroTarget() {}
 
   double[] cameraPoseTargetSpace = new double[Limelight.POSE_ARRAY_LENGTH];
   double[] targetPoseCameraSpace = new double[Limelight.POSE_ARRAY_LENGTH];

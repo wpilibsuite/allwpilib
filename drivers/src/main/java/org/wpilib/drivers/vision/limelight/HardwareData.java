@@ -6,8 +6,7 @@ package org.wpilib.drivers.vision.limelight;
 
 /** Camera hardware and system stats. */
 public class HardwareData {
-  /** Creates an empty HardwareData. */
-  public HardwareData() {}
+  HardwareData() {}
 
   /** CPU temperature in degrees Celsius. */
   public double cpuTempCelsius;

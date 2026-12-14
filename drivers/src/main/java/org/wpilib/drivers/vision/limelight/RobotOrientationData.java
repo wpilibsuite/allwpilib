@@ -6,8 +6,7 @@ package org.wpilib.drivers.vision.limelight;
 
 /** The robot-orientation state the camera is using for MegaTag2. */
 public class RobotOrientationData {
-  /** Creates an empty RobotOrientationData. */
-  public RobotOrientationData() {}
+  RobotOrientationData() {}
 
   /** Active IMU mode ({@link IMUMode#UNKNOWN} before the first frame). */
   public IMUMode imuMode = IMUMode.UNKNOWN;

@@ -6,8 +6,7 @@ package org.wpilib.drivers.vision.limelight;
 
 /** A neural detector target. */
 public class DetectorTarget extends LimelightTarget {
-  /** Creates an empty DetectorTarget. */
-  public DetectorTarget() {}
+  DetectorTarget() {}
 
   /** Class index from the class list. */
   public int classId = -1;
