@@ -17,6 +17,7 @@ wpilib_java_library(
         "//telemetry/src/main/java",
         "//tunables/src/main/java",
         "//wpilibj/src/main/java",
+        "//wpiannotations/src/main/java",
         "//wpimath/src/main/java",
         "//wpiunits/src/main/java",
         "//wpiutil/src/main/java",

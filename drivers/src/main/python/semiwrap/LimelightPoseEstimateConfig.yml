@@ -35,15 +35,15 @@ classes:
           wpi::units::meter_t, wpi::units::radian_t:
       WithStdDevXY:
         overloads:
-          wpi::units::meter_t:
-          wpi::units::meter_t, wpi::units::meter_t, wpi::units::meter_t:
+          wpi::units::meter_t [const]:
+          wpi::units::meter_t, wpi::units::meter_t, wpi::units::meter_t [const]:
       WithStdDevTheta:
         overloads:
-          wpi::units::radian_t:
-          wpi::units::radian_t, wpi::units::radian_t, wpi::units::radian_t:
+          wpi::units::radian_t [const]:
+          wpi::units::radian_t, wpi::units::radian_t, wpi::units::radian_t [const]:
       WithStdDevDistanceScaling:
         overloads:
-          double:
-          double, wpi::units::meter_t, wpi::units::meter_t:
+          double [const]:
+          double, wpi::units::meter_t, wpi::units::meter_t [const]:
       WithStdDevTagCountDivision:
       DescribeRejection:

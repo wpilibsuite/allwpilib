@@ -4,17 +4,19 @@
 
 package org.wpilib.drivers.vision.limelight;
 
+import org.wpilib.annotation.NoDiscard;
 import org.wpilib.math.linalg.VecBuilder;
 import org.wpilib.math.linalg.Vector;
 import org.wpilib.math.numbers.N3;
 
 /**
- * Reusable rejection filter and standard-deviation scaling configuration for pose estimates. Start
+ * Immutable rejection filter and standard-deviation scaling configuration for pose estimates. Start
  * from {@link #defaultMT1()}, {@link #defaultMT2()}, or {@link #noFiltering()}, chain {@code with*}
- * methods, and attach via {@link Limelight#withPoseEstimateConfigMT1} or {@link
- * Limelight#withPoseEstimateConfigMT2}.
+ * methods (each returns a modified copy), and attach via {@link
+ * Limelight#withPoseEstimateConfigMT1} or {@link Limelight#withPoseEstimateConfigMT2}.
  */
-public class PoseEstimateConfig {
+@NoDiscard("PoseEstimateConfig is immutable; use the returned copy.")
+public final class PoseEstimateConfig {
   /** Rejection flag: too few contributing tags. */
   public static final int REJECT_TAG_COUNT = 1 << 0;
 
@@ -96,55 +98,60 @@ public class PoseEstimateConfig {
    * Requires at least this many fielded contributing tags (minimum 1).
    *
    * @param minTagCount Minimum contributing tag count.
-   * @return This config for chaining.
+   * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withMinTagCount(int minTagCount) {
-    this.minTagCount = Math.max(1, minTagCount);
-    return this;
+    PoseEstimateConfig copy = new PoseEstimateConfig(this);
+    copy.minTagCount = Math.max(1, minTagCount);
+    return copy;
   }
 
   /**
    * Rejects single-tag estimates above this ambiguity (0-1; 1 disables).
    *
    * @param maxSingleTagAmbiguity Maximum single-tag ambiguity.
-   * @return This config for chaining.
+   * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withMaxSingleTagAmbiguity(double maxSingleTagAmbiguity) {
-    this.maxSingleTagAmbiguity = Math.clamp(maxSingleTagAmbiguity, 0.0, 1.0);
-    return this;
+    PoseEstimateConfig copy = new PoseEstimateConfig(this);
+    copy.maxSingleTagAmbiguity = Math.clamp(maxSingleTagAmbiguity, 0.0, 1.0);
+    return copy;
   }
 
   /**
    * Rejects single-tag estimates beyond this distance in meters (0 disables).
    *
    * @param maxSingleTagDistanceMeters Maximum single-tag distance in meters.
-   * @return This config for chaining.
+   * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withMaxSingleTagDistance(double maxSingleTagDistanceMeters) {
-    this.maxSingleTagDistance = Math.clamp(maxSingleTagDistanceMeters, 0.0, Double.MAX_VALUE);
-    return this;
+    PoseEstimateConfig copy = new PoseEstimateConfig(this);
+    copy.maxSingleTagDistance = Math.clamp(maxSingleTagDistanceMeters, 0.0, Double.MAX_VALUE);
+    return copy;
   }
 
   /**
    * Rejects estimates with average tag distance above this limit in meters (0 disables).
    *
    * @param maxAvgTagDistanceMeters Maximum average tag distance in meters.
-   * @return This config for chaining.
+   * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withMaxAvgTagDistance(double maxAvgTagDistanceMeters) {
-    this.maxAvgTagDistance = Math.clamp(maxAvgTagDistanceMeters, 0.0, Double.MAX_VALUE);
-    return this;
+    PoseEstimateConfig copy = new PoseEstimateConfig(this);
+    copy.maxAvgTagDistance = Math.clamp(maxAvgTagDistanceMeters, 0.0, Double.MAX_VALUE);
+    return copy;
   }
 
   /**
    * Rejects estimates with average tag area (%) below this limit (0 disables).
    *
    * @param minAvgTagArea Minimum average tag area percentage.
-   * @return This config for chaining.
+   * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withMinAvgTagArea(double minAvgTagArea) {
-    this.minAvgTagArea = Math.clamp(minAvgTagArea, 0.0, 100.0);
-    return this;
+    PoseEstimateConfig copy = new PoseEstimateConfig(this);
+    copy.minAvgTagArea = Math.clamp(minAvgTagArea, 0.0, 100.0);
+    return copy;
   }
 
   /**
@@ -155,23 +162,25 @@ public class PoseEstimateConfig {
    *
    * @param fieldLengthMeters Field length in meters.
    * @param fieldWidthMeters Field width in meters.
-   * @return This config for chaining.
+   * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withFieldBounds(double fieldLengthMeters, double fieldWidthMeters) {
-    this.fieldLengthMeters = Math.clamp(fieldLengthMeters, 0.0, Double.MAX_VALUE);
-    this.fieldWidthMeters = Math.clamp(fieldWidthMeters, 0.0, Double.MAX_VALUE);
-    return this;
+    PoseEstimateConfig copy = new PoseEstimateConfig(this);
+    copy.fieldLengthMeters = Math.clamp(fieldLengthMeters, 0.0, Double.MAX_VALUE);
+    copy.fieldWidthMeters = Math.clamp(fieldWidthMeters, 0.0, Double.MAX_VALUE);
+    return copy;
   }
 
   /**
    * Sets margin outside field bounds in meters (default 0.5; negative insets).
    *
    * @param marginMeters Margin in meters.
-   * @return This config for chaining.
+   * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withFieldBoundsMargin(double marginMeters) {
-    this.fieldBoundsMarginMeters = Math.clamp(marginMeters, -Double.MAX_VALUE, Double.MAX_VALUE);
-    return this;
+    PoseEstimateConfig copy = new PoseEstimateConfig(this);
+    copy.fieldBoundsMarginMeters = Math.clamp(marginMeters, -Double.MAX_VALUE, Double.MAX_VALUE);
+    return copy;
   }
 
   void applyTo(PoseEstimate.Builder estimate) {
@@ -330,11 +339,12 @@ public class PoseEstimateConfig {
    * Sets base XY standard deviation in meters.
    *
    * @param baseMeters Base XY standard deviation in meters.
-   * @return This config for chaining.
+   * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withStdDevXY(double baseMeters) {
-    this.xyStdDev = Math.clamp(baseMeters, MIN_XY_STD_DEV, UNTRUSTED);
-    return this;
+    PoseEstimateConfig copy = new PoseEstimateConfig(this);
+    copy.xyStdDev = Math.clamp(baseMeters, MIN_XY_STD_DEV, UNTRUSTED);
+    return copy;
   }
 
   /**
@@ -343,26 +353,27 @@ public class PoseEstimateConfig {
    * @param baseMeters Base XY standard deviation in meters.
    * @param minMeters Minimum clamped XY standard deviation in meters.
    * @param maxMeters Maximum clamped XY standard deviation in meters.
-   * @return This config for chaining.
+   * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withStdDevXY(double baseMeters, double minMeters, double maxMeters) {
-    withStdDevXY(baseMeters);
+    PoseEstimateConfig copy = withStdDevXY(baseMeters);
     double lo = Math.clamp(minMeters, MIN_XY_STD_DEV, UNTRUSTED);
     double hi = Math.clamp(maxMeters, MIN_XY_STD_DEV, UNTRUSTED);
-    this.minXYStdDev = Math.min(lo, hi);
-    this.maxXYStdDev = Math.max(lo, hi);
-    return this;
+    copy.minXYStdDev = Math.min(lo, hi);
+    copy.maxXYStdDev = Math.max(lo, hi);
+    return copy;
   }
 
   /**
    * Sets base heading standard deviation in radians (minimum {@link #MIN_THETA_STD_DEV}).
    *
    * @param baseRadians Base heading standard deviation in radians.
-   * @return This config for chaining.
+   * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withStdDevTheta(double baseRadians) {
-    this.thetaStdDev = Math.clamp(baseRadians, MIN_THETA_STD_DEV, UNTRUSTED);
-    return this;
+    PoseEstimateConfig copy = new PoseEstimateConfig(this);
+    copy.thetaStdDev = Math.clamp(baseRadians, MIN_THETA_STD_DEV, UNTRUSTED);
+    return copy;
   }
 
   /**
@@ -371,27 +382,28 @@ public class PoseEstimateConfig {
    * @param baseRadians Base heading standard deviation in radians.
    * @param minRadians Minimum clamped heading standard deviation in radians.
    * @param maxRadians Maximum clamped heading standard deviation in radians.
-   * @return This config for chaining.
+   * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withStdDevTheta(
       double baseRadians, double minRadians, double maxRadians) {
-    withStdDevTheta(baseRadians);
+    PoseEstimateConfig copy = withStdDevTheta(baseRadians);
     double lo = Math.clamp(minRadians, MIN_THETA_STD_DEV, UNTRUSTED);
     double hi = Math.clamp(maxRadians, MIN_THETA_STD_DEV, UNTRUSTED);
-    this.minThetaStdDev = Math.min(lo, hi);
-    this.maxThetaStdDev = Math.max(lo, hi);
-    return this;
+    copy.minThetaStdDev = Math.min(lo, hi);
+    copy.maxThetaStdDev = Math.max(lo, hi);
+    return copy;
   }
 
   /**
    * Scales standard deviations by avgTagDistance^exponent (0 disables).
    *
    * @param exponent Distance scaling exponent.
-   * @return This config for chaining.
+   * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withStdDevDistanceScaling(double exponent) {
-    this.distanceExponent = Math.clamp(exponent, 0.0, 10.0);
-    return this;
+    PoseEstimateConfig copy = new PoseEstimateConfig(this);
+    copy.distanceExponent = Math.clamp(exponent, 0.0, 10.0);
+    return copy;
   }
 
   /**
@@ -400,27 +412,28 @@ public class PoseEstimateConfig {
    * @param exponent Distance scaling exponent.
    * @param minMeters Minimum clamped distance in meters.
    * @param maxMeters Maximum clamped distance in meters.
-   * @return This config for chaining.
+   * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withStdDevDistanceScaling(
       double exponent, double minMeters, double maxMeters) {
-    withStdDevDistanceScaling(exponent);
+    PoseEstimateConfig copy = withStdDevDistanceScaling(exponent);
     double lo = Math.clamp(minMeters, 0.0, Double.MAX_VALUE);
     double hi = Math.clamp(maxMeters, 0.0, Double.MAX_VALUE);
-    this.minScalingDistance = Math.min(lo, hi);
-    this.maxScalingDistance = Math.max(lo, hi);
-    return this;
+    copy.minScalingDistance = Math.min(lo, hi);
+    copy.maxScalingDistance = Math.max(lo, hi);
+    return copy;
   }
 
   /**
    * Divides standard deviations by fieldedTagCount^exponent (default 0.5).
    *
    * @param exponent Tag-count divisor exponent.
-   * @return This config for chaining.
+   * @return Modified copy for chaining.
    */
   public PoseEstimateConfig withStdDevTagCountDivision(double exponent) {
-    this.tagCountExponent = Math.clamp(exponent, 0.0, 10.0);
-    return this;
+    PoseEstimateConfig copy = new PoseEstimateConfig(this);
+    copy.tagCountExponent = Math.clamp(exponent, 0.0, 10.0);
+    return copy;
   }
 
   private Vector<N3> compute(PoseEstimate.Builder estimate) {

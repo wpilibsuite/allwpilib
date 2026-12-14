@@ -161,13 +161,13 @@ TEST_CASE(
 
 TEST_CASE("LimelightPoseEstimateTest.ConfiguredRejectionReasonsAccumulate",
           "[LimelightPoseEstimateTest]") {
-  PoseEstimateConfig config;
-  config.WithMinTagCount(2)
-      .WithMaxSingleTagAmbiguity(0.5)
-      .WithMaxAvgTagDistance(3_m)
-      .WithMinAvgTagArea(1.0)
-      .WithFieldBounds(17_m, 8_m)
-      .WithFieldBoundsMargin(0_m);
+  PoseEstimateConfig config = PoseEstimateConfig{}
+                                  .WithMinTagCount(2)
+                                  .WithMaxSingleTagAmbiguity(0.5)
+                                  .WithMaxAvgTagDistance(3_m)
+                                  .WithMinAvgTagArea(1.0)
+                                  .WithFieldBounds(17_m, 8_m)
+                                  .WithFieldBoundsMargin(0_m);
   LimelightResults results =
       Results({18, 9, 0, 0, 0, 0}, {Fiducial(1, true, 0.8)});
   results.avgTagAreaPercent = 0.5;
@@ -289,13 +289,14 @@ TEST_CASE(
 
 TEST_CASE("LimelightPoseEstimateTest.InfiniteBoundsClamp",
           "[LimelightPoseEstimateTest]") {
-  PoseEstimateConfig config;
-  config.WithMaxSingleTagAmbiguity(std::numeric_limits<double>::infinity())
-      .WithMinAvgTagArea(std::numeric_limits<double>::infinity())
-      .WithStdDevXY(
-          wpi::units::meter_t{std::numeric_limits<double>::infinity()})
-      .WithStdDevTheta(
-          wpi::units::radian_t{std::numeric_limits<double>::infinity()});
+  PoseEstimateConfig config =
+      PoseEstimateConfig{}
+          .WithMaxSingleTagAmbiguity(std::numeric_limits<double>::infinity())
+          .WithMinAvgTagArea(std::numeric_limits<double>::infinity())
+          .WithStdDevXY(
+              wpi::units::meter_t{std::numeric_limits<double>::infinity()})
+          .WithStdDevTheta(
+              wpi::units::radian_t{std::numeric_limits<double>::infinity()});
   LimelightResults results =
       Results({1, 2, 0, 0, 0, 0}, {Fiducial(1, true, 0.8)});
 
@@ -421,10 +422,36 @@ TEST_CASE(
   CHECK(Has(latEst, PoseEstimateConfig::REJECT_NO_TIMESTAMP));
 }
 
+TEST_CASE(
+    "LimelightPoseEstimateTest.WithMethodsReturnCopiesWithoutMutatingBase",
+    "[LimelightPoseEstimateTest]") {
+  PoseEstimateConfig base = PoseEstimateConfig::NoFiltering(0.25_m, 0.4_rad);
+  PoseEstimateConfig branched =
+      base.WithStdDevXY(0.9_m).WithStdDevTheta(0.8_rad);
+  LimelightResults results =
+      Results({1, 2, 0, 0, 0, 0}, {Fiducial(1, true, 0.1)});
+
+  Limelight baseCam = Camera();
+  baseCam.WithPoseEstimateConfigMT2(base);
+  Limelight branchedCam = Camera();
+  branchedCam.WithPoseEstimateConfigMT2(branched);
+
+  PoseEstimate baseEst =
+      baseCam.GetPoseEstimate(PoseEstimateType::MT2_WPIBLUE, results);
+  PoseEstimate branchedEst =
+      branchedCam.GetPoseEstimate(PoseEstimateType::MT2_WPIBLUE, results);
+
+  CHECK(baseEst.stdDevs[0] == Catch::Approx(0.25).margin(kEpsilon));
+  CHECK(baseEst.stdDevs[2] == Catch::Approx(0.4).margin(kEpsilon));
+  CHECK(branchedEst.stdDevs[0] == Catch::Approx(0.9).margin(kEpsilon));
+  CHECK(branchedEst.stdDevs[2] == Catch::Approx(0.8).margin(kEpsilon));
+}
+
 TEST_CASE("LimelightPoseEstimateTest.CenteredFieldBoundsCenterAroundOrigin",
           "[LimelightPoseEstimateTest]") {
-  PoseEstimateConfig config;
-  config.WithFieldBounds(16_m, 8_m).WithFieldBoundsMargin(0_m);
+  PoseEstimateConfig config =
+      PoseEstimateConfig{}.WithFieldBounds(16_m, 8_m).WithFieldBoundsMargin(
+          0_m);
   Limelight camera = Camera();
   camera.WithPoseEstimateConfigMT2(config);
 

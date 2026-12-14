@@ -262,17 +262,21 @@ class LimelightPoseEstimateTest {
   }
 
   @Test
-  void attachedConfigurationIsCopied() {
-    PoseEstimateConfig config = PoseEstimateConfig.noFiltering(0.25, 0.4);
+  void withMethodsReturnModifiedCopiesWithoutMutatingBase() {
+    PoseEstimateConfig base = PoseEstimateConfig.noFiltering(0.25, 0.4);
+    PoseEstimateConfig branched = base.withStdDevXY(0.9).withStdDevTheta(0.8);
     LimelightResults results = results(new double[] {1, 2, 0, 0, 0, 0}, fiducial(1, true, 0.1));
 
-    try (Limelight limelight = camera().withPoseEstimateConfigMT2(config)) {
-      config.withStdDevXY(0.9).withStdDevTheta(0.8);
-      PoseEstimate estimate = limelight.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE, results);
+    try (Limelight baseCam = camera().withPoseEstimateConfigMT2(base);
+        Limelight branchedCam = camera().withPoseEstimateConfigMT2(branched)) {
+      PoseEstimate baseEst = baseCam.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE, results);
+      PoseEstimate branchedEst = branchedCam.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE, results);
 
       assertAll(
-          () -> assertEquals(0.25, estimate.stdDevs.get(0), EPSILON),
-          () -> assertEquals(0.4, estimate.stdDevs.get(2), EPSILON));
+          () -> assertEquals(0.25, baseEst.stdDevs.get(0), EPSILON),
+          () -> assertEquals(0.4, baseEst.stdDevs.get(2), EPSILON),
+          () -> assertEquals(0.9, branchedEst.stdDevs.get(0), EPSILON),
+          () -> assertEquals(0.8, branchedEst.stdDevs.get(2), EPSILON));
     }
   }
 

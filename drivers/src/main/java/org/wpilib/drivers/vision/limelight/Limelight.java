@@ -279,8 +279,7 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
    * @return This instance for chaining.
    */
   public Limelight withPoseEstimateConfigMT1(PoseEstimateConfig config) {
-    this.megaTag1Config =
-        (config != null) ? new PoseEstimateConfig(config) : PoseEstimateConfig.defaultMT1();
+    this.megaTag1Config = config != null ? config : PoseEstimateConfig.defaultMT1();
     return this;
   }
 
@@ -291,8 +290,7 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
    * @return This instance for chaining.
    */
   public Limelight withPoseEstimateConfigMT2(PoseEstimateConfig config) {
-    this.megaTag2Config =
-        (config != null) ? new PoseEstimateConfig(config) : PoseEstimateConfig.defaultMT2();
+    this.megaTag2Config = config != null ? config : PoseEstimateConfig.defaultMT2();
     return this;
   }
 
