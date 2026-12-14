@@ -109,6 +109,15 @@ def main():
             "fatal",
             "cancel",
             "replace",
+            "link-recover",
+            "link-persistent",
+            "link-immediate",
+            "link-direct",
+            "link-first-only",
+            "link-second-only",
+            "link-discovery",
+            "link-cancel",
+            "link-replace",
         ],
     }
     with tempfile.TemporaryDirectory(
