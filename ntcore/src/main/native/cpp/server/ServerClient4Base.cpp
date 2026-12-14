@@ -87,7 +87,7 @@ void ServerClient4Base::ClientSetProperties(std::string_view name,
          update.to_string(), m_id, name);
     return;  // nothing to do
   }
-  m_storage.SetProperties(nullptr, topic, update);
+  m_storage.SetProperties(this, topic, update);
 }
 
 // FIXME: Remove when GCC 15 is available and pass span directly with no
