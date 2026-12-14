@@ -24,7 +24,7 @@ class PoseEstimate;
  * chain With* methods (each returns a modified copy), and attach via
  * Limelight::WithPoseEstimateConfigMT1() or WithPoseEstimateConfigMT2().
  */
-class WPILIB_DLLEXPORT PoseEstimateConfig {
+class [[nodiscard]] WPILIB_DLLEXPORT PoseEstimateConfig {
  public:
   /** Rejection flag: too few contributing tags. */
   static constexpr int REJECT_TAG_COUNT = 1 << 0;
@@ -59,93 +59,75 @@ class WPILIB_DLLEXPORT PoseEstimateConfig {
   static constexpr wpi::units::radian_t MIN_THETA_STD_DEV{0.01};
 
   /** Requires at least this many fielded contributing tags (minimum 1). */
-  [[nodiscard]]
   PoseEstimateConfig WithMinTagCount(int minTagCount) const;
 
   /** Rejects single-tag estimates above this ambiguity (0-1; 1 disables). */
-  [[nodiscard]]
   PoseEstimateConfig WithMaxSingleTagAmbiguity(
       double maxSingleTagAmbiguity) const;
 
   /** Rejects single-tag estimates beyond this distance (0 disables). */
-  [[nodiscard]]
   PoseEstimateConfig WithMaxSingleTagDistance(
       wpi::units::meter_t maxSingleTagDistance) const;
 
   /** Rejects estimates with average tag distance above this limit (0 disables).
    */
-  [[nodiscard]]
   PoseEstimateConfig WithMaxAvgTagDistance(
       wpi::units::meter_t maxAvgTagDistance) const;
 
   /** Rejects estimates with average tag area (%) below this limit (0 disables).
    */
-  [[nodiscard]]
   PoseEstimateConfig WithMinAvgTagArea(double minAvgTagArea) const;
 
   /** Rejects estimates outside [0, fieldLength] x [0, fieldWidth] (0 disables).
    */
-  [[nodiscard]]
   PoseEstimateConfig WithFieldBounds(wpi::units::meter_t fieldLength,
                                      wpi::units::meter_t fieldWidth) const;
 
   /** Sets margin outside field bounds (default 0.5 m; negative insets). */
-  [[nodiscard]]
   PoseEstimateConfig WithFieldBoundsMargin(wpi::units::meter_t margin) const;
 
   /** Default MegaTag1 configuration (0.7 ambiguity, 3 m single-tag, untrusted
    * heading). */
-  [[nodiscard]]
   static PoseEstimateConfig DefaultMT1();
 
   /** Default MegaTag2 configuration (no acceptance gates, untrusted heading).
    */
-  [[nodiscard]]
   static PoseEstimateConfig DefaultMT2();
 
   /** Accepts all structurally valid estimates with fixed 0.5 m XY and untrusted
    * heading. */
-  [[nodiscard]]
   static PoseEstimateConfig NoFiltering();
 
   /** Accepts all structurally valid estimates with fixed standard deviations.
    */
-  [[nodiscard]]
   static PoseEstimateConfig NoFiltering(wpi::units::meter_t xyStdDev,
                                         wpi::units::radian_t thetaStdDev);
 
   /** Sets base XY standard deviation. */
-  [[nodiscard]]
   PoseEstimateConfig WithStdDevXY(wpi::units::meter_t base) const;
 
   /** Sets base XY standard deviation clamped to [min, max]. */
-  [[nodiscard]]
   PoseEstimateConfig WithStdDevXY(wpi::units::meter_t base,
                                   wpi::units::meter_t min,
                                   wpi::units::meter_t max) const;
 
   /** Sets base heading standard deviation (minimum MIN_THETA_STD_DEV). */
-  [[nodiscard]]
   PoseEstimateConfig WithStdDevTheta(wpi::units::radian_t base) const;
 
   /** Sets base heading standard deviation clamped to [min, max]. */
-  [[nodiscard]]
   PoseEstimateConfig WithStdDevTheta(wpi::units::radian_t base,
                                      wpi::units::radian_t min,
                                      wpi::units::radian_t max) const;
 
   /** Scales standard deviations by avgTagDistance^exponent (0 disables). */
-  [[nodiscard]]
   PoseEstimateConfig WithStdDevDistanceScaling(double exponent) const;
 
   /** Scales standard deviations by clamped avgTagDistance^exponent. */
-  [[nodiscard]]
   PoseEstimateConfig WithStdDevDistanceScaling(double exponent,
                                                wpi::units::meter_t min,
                                                wpi::units::meter_t max) const;
 
   /** Divides standard deviations by fieldedTagCount^exponent (default 0.5). */
-  [[nodiscard]]
   PoseEstimateConfig WithStdDevTagCountDivision(double exponent) const;
 
   /** Formats rejection flags as pipe-separated names, or empty if accepted. */
