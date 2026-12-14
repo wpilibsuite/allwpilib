@@ -285,7 +285,7 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
     _startedScan = YES;
     [_central scanForPeripheralsWithServices:nil
                                      options:@{
-                                       CBCentralManagerScanOptionAllowDuplicatesKey : @NO
+                                       CBCentralManagerScanOptionAllowDuplicatesKey : @YES
                                      }];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
                                  static_cast<int64_t>(_duration * NSEC_PER_SEC)),
@@ -321,14 +321,34 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
   device.name = ToString(name);
   device.addressType = BluetoothAddressType::RANDOM;
   device.pairable = false;
+  NSDictionary<CBUUID*, NSData*>* services =
+      advertisementData[CBAdvertisementDataServiceDataKey];
+  for (CBUUID* uuid in services) {
+    NSData* value = services[uuid];
+    if (uuid.data.length != 16) {
+      continue;
+    }
+    auto& payload = device.serviceData[ToString(uuid.UUIDString.lowercaseString)];
+    payload.resize(value.length);
+    if (value.length) {
+      [value getBytes:payload.data() length:value.length];
+    }
+  }
 
   auto it = std::find_if(_devices.begin(), _devices.end(), [&](const auto& d) {
     return d.target == device.target;
   });
   if (it == _devices.end()) {
     _devices.emplace_back(std::move(device));
-  } else if (it->name.empty() && !device.name.empty()) {
-    it->name = std::move(device.name);
+  } else {
+    if (advertisedName.length || it->name.empty()) {
+      it->name = std::move(device.name);
+    }
+    // A separate scan response may only contain the device name.
+    if (!device.serviceData.empty() ||
+        [advertisementData[CBAdvertisementDataIsConnectable] boolValue]) {
+      it->serviceData = std::move(device.serviceData);
+    }
   }
 }
 

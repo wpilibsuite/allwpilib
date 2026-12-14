@@ -9,8 +9,8 @@
 #include <cstring>
 #include <format>
 #include <functional>
+#include <map>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -150,7 +150,7 @@ class BlueZClient {
   bool SetLEDiscoveryFilter(const std::string& adapterPath, std::string* error,
                             std::string* errorName) {
     // SetDiscoveryFilter takes a dictionary of string keys and variant values.
-    // Its single entry here is "Transport" with the string value "le".
+    // Ask for service data even when successive advertisements are identical.
     return CallMethod(
                adapterPath.c_str(), BLUEZ_ADAPTER_INTERFACE,
                "SetDiscoveryFilter", DBUS_TIMEOUT_USE_DEFAULT,
@@ -164,35 +164,61 @@ class BlueZClient {
                    return false;
                  }
 
-                 DBusMessageIter transportEntry;
-                 const char* transportKey = "Transport";
-                 const char* transportValue = "le";
-                 if (!dbus_message_iter_open_container(
-                         &filter, DBUS_TYPE_DICT_ENTRY, nullptr,
-                         &transportEntry) ||
-                     !dbus_message_iter_append_basic(
-                         &transportEntry, DBUS_TYPE_STRING, &transportKey)) {
-                   return false;
-                 }
-
-                 DBusMessageIter transportVariant;
-                 if (!dbus_message_iter_open_container(&transportEntry,
-                                                       DBUS_TYPE_VARIANT, "s",
-                                                       &transportVariant) ||
-                     !dbus_message_iter_append_basic(&transportVariant,
-                                                     DBUS_TYPE_STRING,
-                                                     &transportValue) ||
-                     !dbus_message_iter_close_container(&transportEntry,
-                                                        &transportVariant) ||
-                     !dbus_message_iter_close_container(&filter,
-                                                        &transportEntry)) {
-                   return false;
-                 }
-
-                 return dbus_message_iter_close_container(&iter, &filter) != 0;
+                 auto add = [&](const char* key, int type,
+                                const char* signature, const void* value) {
+                   DBusMessageIter entry, variant;
+                   return dbus_message_iter_open_container(
+                              &filter, DBUS_TYPE_DICT_ENTRY, nullptr, &entry) &&
+                          dbus_message_iter_append_basic(
+                              &entry, DBUS_TYPE_STRING, &key) &&
+                          dbus_message_iter_open_container(
+                              &entry, DBUS_TYPE_VARIANT, signature, &variant) &&
+                          dbus_message_iter_append_basic(&variant, type,
+                                                         value) &&
+                          dbus_message_iter_close_container(&entry, &variant) &&
+                          dbus_message_iter_close_container(&filter, &entry);
+                 };
+                 const char* transport = "le";
+                 dbus_bool_t enabled = true;
+                 return add("Transport", DBUS_TYPE_STRING, "s", &transport) &&
+                        add("DuplicateData", DBUS_TYPE_BOOLEAN, "b",
+                            &enabled) &&
+                        dbus_message_iter_close_container(&iter, &filter);
                },
                error, errorName)
                .Get() != nullptr;
+  }
+
+  // BlueZ keeps the last ServiceData on Device1 even after the advertiser
+  // changes modes. Only expose reports received by this private scan.
+  void WatchServiceData() {
+    for (auto rule : {"type='signal',sender='org.bluez',"
+                      "interface='org.freedesktop.DBus.Properties',"
+                      "member='PropertiesChanged',arg0='org.bluez.Device1'",
+                      "type='signal',sender='org.bluez',"
+                      "interface='org.freedesktop.DBus.ObjectManager',"
+                      "member='InterfacesAdded'"}) {
+      DBusErrorHolder error;
+      DBus().dbus_bus_add_match(m_connection, rule, &error.error);
+    }
+  }
+
+  void CollectServiceData(std::chrono::milliseconds timeout) {
+    auto end = std::chrono::steady_clock::now() + timeout;
+    while (true) {
+      auto wait = std::chrono::ceil<std::chrono::milliseconds>(
+          end - std::chrono::steady_clock::now());
+      if (wait.count() <= 0) {
+        break;
+      }
+      DBusMessagePtr message{DBus().dbus_connection_pop_message(m_connection)};
+      if (message) {
+        ReadAdvertisement(message.Get());
+      } else if (!DBus().dbus_connection_read_write(
+                     m_connection, static_cast<int>(wait.count()))) {
+        break;
+      }
+    }
   }
 
   void StopDiscovery(const std::string& adapterPath) {
@@ -511,10 +537,97 @@ class BlueZClient {
     objects->adapters.emplace_back(std::move(adapter));
   }
 
+  // Find a value in a string-keyed D-Bus dictionary, unwrapping variants.
+  bool Lookup(DBusMessageIter* array, std::string_view key,
+              DBusMessageIter* value) {
+    if (dbus_message_iter_get_arg_type(array) != DBUS_TYPE_ARRAY) {
+      return false;
+    }
+    DBusMessageIter entries;
+    dbus_message_iter_recurse(array, &entries);
+    while (dbus_message_iter_get_arg_type(&entries) == DBUS_TYPE_DICT_ENTRY) {
+      DBusMessageIter pair;
+      dbus_message_iter_recurse(&entries, &pair);
+      if (dbus_message_iter_get_arg_type(&pair) == DBUS_TYPE_STRING &&
+          GetString(&pair) == key && dbus_message_iter_next(&pair)) {
+        if (dbus_message_iter_get_arg_type(&pair) == DBUS_TYPE_VARIANT) {
+          dbus_message_iter_recurse(&pair, value);
+        } else {
+          *value = pair;
+        }
+        return true;
+      }
+      dbus_message_iter_next(&entries);
+    }
+    return false;
+  }
+
+  void ReadAdvertisement(DBusMessage* message) {
+    DBusMessageIter iter, props, data;
+    auto member = dbus_message_get_member(message);
+    if (!member || !dbus_message_iter_init(message, &iter)) {
+      return;
+    }
+    std::string path;
+    if (std::strcmp(member, "InterfacesAdded") == 0 &&
+        dbus_message_iter_get_arg_type(&iter) == DBUS_TYPE_OBJECT_PATH) {
+      path = GetString(&iter);
+      if (!dbus_message_iter_next(&iter) ||
+          !Lookup(&iter, BLUEZ_DEVICE_INTERFACE, &props)) {
+        return;
+      }
+    } else if (std::strcmp(member, "PropertiesChanged") == 0) {
+      auto object = DBus().dbus_message_get_path(message);
+      if (!object || !dbus_message_iter_next(&iter)) {
+        return;
+      }
+      path = object;
+      props = iter;
+    } else {
+      return;
+    }
+    if (!Lookup(&props, "ServiceData", &data) ||
+        dbus_message_iter_get_arg_type(&data) != DBUS_TYPE_ARRAY) {
+      return;
+    }
+    auto& services = m_scanData[path];
+    services.clear();
+    DBusMessageIter entries;
+    dbus_message_iter_recurse(&data, &entries);
+    while (dbus_message_iter_get_arg_type(&entries) == DBUS_TYPE_DICT_ENTRY) {
+      DBusMessageIter pair, array, bytes;
+      dbus_message_iter_recurse(&entries, &pair);
+      if (dbus_message_iter_get_arg_type(&pair) != DBUS_TYPE_STRING) {
+        break;
+      }
+      auto uuid = GetString(&pair);
+      if (!dbus_message_iter_next(&pair) ||
+          dbus_message_iter_get_arg_type(&pair) != DBUS_TYPE_VARIANT) {
+        break;
+      }
+      dbus_message_iter_recurse(&pair, &array);
+      if (dbus_message_iter_get_arg_type(&array) != DBUS_TYPE_ARRAY) {
+        break;
+      }
+      dbus_message_iter_recurse(&array, &bytes);
+      auto& payload = services[uuid];
+      while (dbus_message_iter_get_arg_type(&bytes) == DBUS_TYPE_BYTE) {
+        uint8_t byte = 0;
+        dbus_message_iter_get_basic(&bytes, &byte);
+        payload.push_back(byte);
+        dbus_message_iter_next(&bytes);
+      }
+      dbus_message_iter_next(&entries);
+    }
+  }
+
   void ParseDeviceProperties(const std::string& path, DBusMessageIter* props,
                              BlueZObjects* objects) {
     BlueZDeviceInfo deviceInfo;
     deviceInfo.path = path;
+    if (auto it = m_scanData.find(path); it != m_scanData.end()) {
+      deviceInfo.device.serviceData = std::move(it->second);
+    }
     deviceInfo.device.addressType = BluetoothAddressType::RANDOM;
 
     std::string alias;
@@ -652,6 +765,8 @@ class BlueZClient {
   DBusConnection* m_connection = nullptr;
   bool m_agentObjectRegistered = false;
   bool m_agentRegistered = false;
+  std::map<std::string, decltype(BluetoothLEDeviceInfo::serviceData)>
+      m_scanData;
   std::string m_pairingDevicePath;
 };
 
@@ -781,6 +896,7 @@ BluetoothLEDeviceScanResult ScanBlueZDevices(
       return result;
     }
 
+    bluez.WatchServiceData();
     bool discoveryStarted = bluez.StartDiscovery(adapter->path, &discoveryError,
                                                  &discoveryErrorName);
     if (!discoveryStarted &&
@@ -789,7 +905,7 @@ BluetoothLEDeviceScanResult ScanBlueZDevices(
       return result;
     }
 
-    std::this_thread::sleep_for(timeout);
+    bluez.CollectServiceData(timeout);
     bluez.StopDiscovery(adapter->path);
 
     if (!bluez.GetManagedObjects(&objects, &result.error)) {

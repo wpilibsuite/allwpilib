@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <span>
 #include <string>
@@ -50,6 +51,11 @@ struct BluetoothLEDeviceInfo {
   BluetoothAddressType addressType = BluetoothAddressType::RANDOM;
   bool paired = false;
   bool pairable = false;
+  /**
+   * Service data seen during this scan, keyed by lowercase 128-bit UUID.
+   * Values exclude the UUID. Empty for cached devices without a new report.
+   */
+  std::map<std::string, std::vector<uint8_t>, std::less<>> serviceData{};
 };
 
 /**

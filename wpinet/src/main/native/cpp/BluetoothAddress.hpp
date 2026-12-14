@@ -10,6 +10,7 @@
 #include <format>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -44,6 +45,20 @@ inline std::string FormatBluetoothAddress(uint64_t address) {
                      (address >> 40) & 0xff, (address >> 32) & 0xff,
                      (address >> 24) & 0xff, (address >> 16) & 0xff,
                      (address >> 8) & 0xff, address & 0xff);
+}
+
+// Bluetooth transmits the least significant UUID octet first.
+inline std::string FormatBluetoothServiceUuid(
+    std::span<const uint8_t, 16> bytes) {
+  std::string result;
+  result.reserve(36);
+  for (int i = 15; i >= 0; --i) {
+    if (i == 11 || i == 9 || i == 7 || i == 5) {
+      result += '-';
+    }
+    result += std::format("{:02x}", bytes[i]);
+  }
+  return result;
 }
 
 // Windows device IDs can embed an address in either form. Prefer the first

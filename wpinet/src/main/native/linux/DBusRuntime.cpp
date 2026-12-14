@@ -79,6 +79,10 @@ bool DBusApi::Load(std::string* error) {
   LOAD_DBUS_SYMBOL(dbus_error_init);
   LOAD_DBUS_SYMBOL(dbus_error_free);
   LOAD_DBUS_SYMBOL(dbus_error_is_set);
+  LOAD_DBUS_SYMBOL(dbus_bus_add_match);
+  LOAD_DBUS_SYMBOL(dbus_connection_read_write);
+  LOAD_DBUS_SYMBOL(dbus_connection_pop_message);
+  LOAD_DBUS_SYMBOL(dbus_message_get_path);
   LOAD_DBUS_SYMBOL(dbus_bus_get_private);
   LOAD_DBUS_SYMBOL(dbus_connection_close);
   LOAD_DBUS_SYMBOL(dbus_connection_flush);
