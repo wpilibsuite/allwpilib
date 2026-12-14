@@ -89,7 +89,6 @@ classes:
       SetRewindEnabled:
       TriggerRewindCapture:
       FlushNT:
-      WithAutomaticTelemetry:
       LogTelemetry:
     attributes:
       STALE_FRAME_SECONDS:

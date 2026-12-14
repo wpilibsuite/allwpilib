@@ -355,9 +355,6 @@ struct Limelight::Impl {
     }
     slot.rejectionReasons =
         PoseEstimateConfig::DescribeRejection(estimate.rejectionFlags);
-    if (automaticTelemetry) {
-      LogTelemetry();
-    }
   }
 
   void CountPoseEstimate(const PoseEstimate& estimate) {
@@ -372,9 +369,6 @@ struct Limelight::Impl {
         }
       }
     }
-    if (automaticTelemetry) {
-      LogTelemetry();
-    }
   }
 
   void PublishHealthTelemetry() {
@@ -384,9 +378,6 @@ struct Limelight::Impl {
           slot->Clear();
         }
       }
-    }
-    if (automaticTelemetry) {
-      LogTelemetry();
     }
   }
 
@@ -424,7 +415,6 @@ struct Limelight::Impl {
 
   PoseEstimateConfig megaTag1Config = PoseEstimateConfig::DefaultMT1();
   PoseEstimateConfig megaTag2Config = PoseEstimateConfig::DefaultMT2();
-  bool automaticTelemetry = true;
   std::string telemetryPath;
   std::array<std::optional<PoseTelemetrySlot>, kPoseEstimateTypeCount>
       poseSlots;
@@ -471,11 +461,6 @@ Limelight& Limelight::WithPoseEstimateConfigMT1(
 Limelight& Limelight::WithPoseEstimateConfigMT2(
     const PoseEstimateConfig& config) {
   m_impl->megaTag2Config = config;
-  return *this;
-}
-
-Limelight& Limelight::WithAutomaticTelemetry(bool enabled) {
-  m_impl->automaticTelemetry = enabled;
   return *this;
 }
 

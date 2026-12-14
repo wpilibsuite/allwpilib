@@ -131,7 +131,6 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
 
   private PoseEstimateConfig megaTag1Config = PoseEstimateConfig.defaultMT1();
   private PoseEstimateConfig megaTag2Config = PoseEstimateConfig.defaultMT2();
-  private boolean automaticTelemetry = true;
   private String telemetryPath;
   private final PoseTelemetrySlot[] poseSlots =
       new PoseTelemetrySlot[PoseEstimateType.values().length];
@@ -295,19 +294,7 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
   }
 
   /**
-   * Enables or disables automatic telemetry logging on reads (default true).
-   *
-   * @param enabled True to log automatically to {@link Telemetry}.
-   * @return This instance for chaining.
-   */
-  public Limelight withAutomaticTelemetry(boolean enabled) {
-    this.automaticTelemetry = enabled;
-    return this;
-  }
-
-  /**
-   * Sets the telemetry path used by automatic logging and {@link #logTelemetry()} (default {@code
-   * limelight/<name>}).
+   * Sets the telemetry path used by {@link #logTelemetry()} (default {@code limelight/<name>}).
    *
    * @param path Telemetry path.
    * @return This instance for chaining.
@@ -507,7 +494,6 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
   /** Closes NetworkTables subscriptions, publishers, and telemetry topics. */
   @Override
   public void close() {
-    automaticTelemetry = false;
     resultsSubscriber.close();
     protocolVersionSubscriber.close();
     pipelinePublisher.close();
@@ -845,9 +831,6 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
       slot.cameraPoses = new Pose3d[0];
     }
     slot.rejectionReasons = PoseEstimateConfig.describeRejection(estimate.rejectionFlags);
-    if (automaticTelemetry) {
-      logTelemetry();
-    }
   }
 
   private void countPoseEstimate(PoseEstimate estimate) {
@@ -862,9 +845,6 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
         }
       }
     }
-    if (automaticTelemetry) {
-      logTelemetry();
-    }
   }
 
   private void publishHealthTelemetry() {
@@ -874,9 +854,6 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
           slot.clear();
         }
       }
-    }
-    if (automaticTelemetry) {
-      logTelemetry();
     }
   }
 

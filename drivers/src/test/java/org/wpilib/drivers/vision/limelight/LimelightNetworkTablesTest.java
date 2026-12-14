@@ -49,7 +49,7 @@ class LimelightNetworkTablesTest {
   void statusTracksFreshFramesAndDecodeErrors() {
     String name = cameraName();
     NetworkTableInstance nt = NetworkTableInstance.getDefault();
-    try (Limelight limelight = new Limelight(name).withAutomaticTelemetry(false);
+    try (Limelight limelight = new Limelight(name);
         RawPublisher publisher = publisher(nt, name)) {
       assertEquals(Status.NO_DATA, limelight.getStatus());
 
@@ -74,8 +74,7 @@ class LimelightNetworkTablesTest {
   void staleFrameMarksTheCameraUnhealthy() throws InterruptedException {
     String name = cameraName();
     NetworkTableInstance nt = NetworkTableInstance.getDefault();
-    try (Limelight limelight =
-            new Limelight(name).withStaleFrameThreshold(0.01).withAutomaticTelemetry(false);
+    try (Limelight limelight = new Limelight(name).withStaleFrameThreshold(0.01);
         RawPublisher publisher = publisher(nt, name)) {
       Thread.sleep(25);
       long staleTimestamp = NetworkTablesJNI.now();
@@ -111,9 +110,7 @@ class LimelightNetworkTablesTest {
     NetworkTableInstance nt = NetworkTableInstance.getDefault();
     String infiniteName = cameraName();
     try (Limelight limelight =
-            new Limelight(infiniteName)
-                .withStaleFrameThreshold(Double.POSITIVE_INFINITY)
-                .withAutomaticTelemetry(false);
+            new Limelight(infiniteName).withStaleFrameThreshold(Double.POSITIVE_INFINITY);
         RawPublisher publisher = publisher(nt, infiniteName)) {
       publisher.set(
           frame(3, true, 0.1), NetworkTablesJNI.now() - (long) Limelight.NT_TICKS_PER_SECOND);
@@ -126,7 +123,7 @@ class LimelightNetworkTablesTest {
   void queueReturnsEveryFrameAndCachesTheNewest() {
     String name = cameraName();
     NetworkTableInstance nt = NetworkTableInstance.getDefault();
-    try (Limelight limelight = new Limelight(name).withAutomaticTelemetry(false);
+    try (Limelight limelight = new Limelight(name);
         RawPublisher publisher = publisher(nt, name)) {
       long now = NetworkTablesJNI.now();
       publisher.set(frame(10, true, 0.1), now - 3_000);
@@ -150,7 +147,7 @@ class LimelightNetworkTablesTest {
   void acceptedQueueDropsRejectedFrames() {
     String name = cameraName();
     NetworkTableInstance nt = NetworkTableInstance.getDefault();
-    try (Limelight limelight = new Limelight(name).withAutomaticTelemetry(false);
+    try (Limelight limelight = new Limelight(name);
         RawPublisher publisher = publisher(nt, name)) {
       long now = NetworkTablesJNI.now();
       publisher.set(frame(20, true, 0.1), now - 2_000);
@@ -179,6 +176,8 @@ class LimelightNetworkTablesTest {
       nt.flushLocal();
 
       PoseEstimate[] mt1 = limelight.readPoseEstimateQueue(PoseEstimateType.MT1_WPIBLUE);
+      limelight.logTelemetry();
+      nt.flushLocal();
       NetworkTable counts = nt.getTable("/Telemetry/limelight/" + name + "/counts");
 
       assertAll(
@@ -193,6 +192,8 @@ class LimelightNetworkTablesTest {
       publisher.set(frame(33, true, 0.1), NetworkTablesJNI.now());
       nt.flushLocal();
       limelight.readPoseEstimateQueue(PoseEstimateType.MT2_WPIBLUE);
+      limelight.logTelemetry();
+      nt.flushLocal();
 
       assertAll(
           () -> assertEquals(4, counts.getEntry("processed").getInteger(-1)),
@@ -211,6 +212,7 @@ class LimelightNetworkTablesTest {
     try (Limelight limelight = new Limelight(name)) {
       for (int i = 0; i < 3; i++) {
         PoseEstimate estimate = limelight.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE);
+        limelight.logTelemetry();
         nt.flushLocal();
 
         assertAll(
@@ -234,6 +236,7 @@ class LimelightNetworkTablesTest {
       LimelightResults results = Limelight.decode(frame(40, true, 0.1), 100_000_000L);
 
       PoseEstimate estimate = limelight.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE, results);
+      limelight.logTelemetry();
       nt.flushLocal();
 
       Pose2d[] fieldPoses = fieldSub.get();
@@ -283,6 +286,7 @@ class LimelightNetworkTablesTest {
                   list(map("fID", 7L, "fielded", true, "ambig", 0.1))));
       LimelightResults results = Limelight.decode(encoded, 100_000_000L);
       PoseEstimate estimate = limelight.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE, results);
+      limelight.logTelemetry();
       nt.flushLocal();
 
       Pose3d[] published = cameraPoseSub.get();
@@ -297,16 +301,14 @@ class LimelightNetworkTablesTest {
   }
 
   @Test
-  void telemetryPathDisableAndLogTelemetryWork() {
+  void readsDoNotAutoLogAndLogTelemetryUsesConfiguredPath() {
     String name = cameraName();
     NetworkTableInstance nt = NetworkTableInstance.getDefault();
     NetworkTable defaultTable = nt.getTable("/Telemetry/limelight/" + name);
     NetworkTable customTable = nt.getTable("/Telemetry/vision/" + name);
-    NetworkTable autoCustomTable = nt.getTable("/Telemetry/vision2/" + name);
     NetworkTable manualTable = nt.getTable("/Telemetry/manual/" + name);
 
-    try (Limelight limelight =
-            new Limelight(name).withTelemetryPath("vision/" + name).withAutomaticTelemetry(false);
+    try (Limelight limelight = new Limelight(name).withTelemetryPath("vision/" + name);
         RawPublisher publisher = publisher(nt, name)) {
       assertThrows(NullPointerException.class, () -> limelight.withTelemetryPath(null));
       assertThrows(IllegalArgumentException.class, () -> limelight.withTelemetryPath(""));
@@ -331,11 +333,6 @@ class LimelightNetworkTablesTest {
       nt.flushLocal();
       assertEquals("OK", customTable.getEntry("status").getString(""));
       assertFalse(defaultTable.getTopic("status").exists());
-
-      limelight.withTelemetryPath("vision2/" + name).withAutomaticTelemetry(true);
-      limelight.getStatus();
-      nt.flushLocal();
-      assertEquals("OK", autoCustomTable.getEntry("status").getString(""));
     }
   }
 

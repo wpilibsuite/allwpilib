@@ -31,7 +31,6 @@ std::atomic<int> gCameraNumber{0};
 
 Limelight Camera() {
   Limelight camera{"pose-test-" + std::to_string(++gCameraNumber)};
-  camera.WithAutomaticTelemetry(false);
   return camera;
 }
 
