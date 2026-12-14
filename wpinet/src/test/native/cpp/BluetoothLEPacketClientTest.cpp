@@ -5,6 +5,7 @@
 #include "wpi/net/BluetoothLEPacketClient.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <thread>
@@ -28,6 +29,14 @@ TEST_CASE("Bluetooth connections require six colon-separated octets",
   CHECK_FALSE(detail::ParseBluetoothAddress("0123456789ab"));
   CHECK_FALSE(detail::ParseBluetoothAddress("012:3:45:67:89:ab"));
   CHECK_FALSE(detail::ParseBluetoothAddress("01:23:45:67:89:ag"));
+}
+
+TEST_CASE("Bluetooth service data UUIDs are in little-endian wire order",
+          "[bluetooth]") {
+  constexpr uint8_t bytes[] = {0x3f, 0x4a, 0x21, 0x0b, 0x3f, 0x2c, 0x6a, 0x9d,
+                               0x5d, 0x48, 0xbd, 0xf7, 0x8a, 0xa2, 0x2e, 0x7d};
+  CHECK(detail::FormatBluetoothServiceUuid(bytes) ==
+        "7d2ea28a-f7bd-485d-9d6a-2c3f0b214a3f");
 }
 
 TEST_CASE("Bluetooth discovery extracts addresses from Windows device IDs",

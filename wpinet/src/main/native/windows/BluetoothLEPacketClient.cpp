@@ -23,8 +23,10 @@
 #include <chrono>
 #include <condition_variable>
 #include <format>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -32,6 +34,7 @@
 #include <vector>
 
 #include <combaseapi.h>
+#include <winrt/Windows.Devices.Bluetooth.Advertisement.h>
 #include <winrt/Windows.Devices.Bluetooth.GenericAttributeProfile.h>
 #include <winrt/Windows.Devices.Bluetooth.h>
 #include <winrt/Windows.Devices.Enumeration.h>
@@ -50,6 +53,7 @@
 
 namespace uv = wpi::net::uv;
 namespace bt = winrt::Windows::Devices::Bluetooth;
+namespace adv = bt::Advertisement;
 namespace dev = winrt::Windows::Devices::Enumeration;
 namespace foundation = winrt::Windows::Foundation;
 namespace gatt = winrt::Windows::Devices::Bluetooth::GenericAttributeProfile;
@@ -246,6 +250,52 @@ void AppendUniqueDevice(std::vector<dev::DeviceInformation>* devices,
     *duplicate = info;
   }
 }
+
+// DeviceInformation alone misses non-connectable advertisers. Collect live
+// data and scan responses by radio address during the same scan window.
+struct AdvertisementScan {
+  std::mutex mutex;
+  std::condition_variable cv;
+  std::string stopOnTarget;
+  std::map<std::string, BluetoothLEDeviceInfo> devices;
+
+  void Received(const adv::BluetoothLEAdvertisementReceivedEventArgs& args) {
+    auto advertisement = args.Advertisement();
+    auto address = detail::FormatBluetoothAddress(args.BluetoothAddress());
+    auto name = winrt::to_string(advertisement.LocalName());
+    std::scoped_lock lock{mutex};
+    auto& device = devices[address];
+    device.target = address;
+    device.addressType =
+        args.BluetoothAddressType() == bt::BluetoothAddressType::Public
+            ? BluetoothAddressType::PUBLIC
+            : BluetoothAddressType::RANDOM;
+    if (!name.empty()) {
+      device.name = std::move(name);
+    }
+    bool primary = args.AdvertisementType() !=
+                   adv::BluetoothLEAdvertisementType::ScanResponse;
+    if (primary) {
+      device.serviceData.clear();
+    }
+    // AD type 0x21 contains the 128-bit UUID followed by the service data.
+    for (auto const& section : advertisement.GetSectionsByType(0x21)) {
+      auto data = FromBuffer(section.Data());
+      if (data.size() < 16) {
+        continue;
+      }
+      auto uuid =
+          detail::FormatBluetoothServiceUuid(std::span{data}.first<16>());
+      device.serviceData[uuid].assign(data.begin() + 16, data.end());
+    }
+    // A scan response may contain only the name. Wait for the primary report.
+    if (primary && !stopOnTarget.empty() &&
+        wpi::util::equals_lower(address, stopOnTarget)) {
+      stopOnTarget.clear();
+      cv.notify_one();
+    }
+  }
+};
 
 struct BluetoothDeviceScanState {
   std::vector<dev::DeviceInformation> devices;
@@ -1020,16 +1070,56 @@ bool BluetoothLEPacketClient::IsPairingSupported() {
 
 BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
     std::chrono::milliseconds timeout) {
+  return ScanDevices(timeout, {});
+}
+
+BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
+    std::chrono::milliseconds timeout, std::string_view stopOnTarget) {
   BluetoothLEDeviceScanResult result;
   result.supported = true;
   try {
     EnsureWinrtApartment();
-    auto devices = FindKnownBluetoothDevices();
+    bool targeted = !stopOnTarget.empty() && timeout.count() > 0;
+    auto devices = targeted ? std::vector<dev::DeviceInformation>{}
+                            : FindKnownBluetoothDevices();
+    auto reports = std::make_shared<AdvertisementScan>();
+    reports->stopOnTarget = stopOnTarget;
     if (timeout > std::chrono::milliseconds{0}) {
-      for (auto const& info : ScanBluetoothDevices(timeout)) {
-        AppendUniqueDevice(&devices, info);
+      adv::BluetoothLEAdvertisementWatcher watcher{nullptr};
+      adv::BluetoothLEAdvertisementWatcher::Received_revoker received;
+      try {
+        watcher = adv::BluetoothLEAdvertisementWatcher{};
+        watcher.ScanningMode(adv::BluetoothLEScanningMode::Active);
+        received = watcher.Received(winrt::auto_revoke,
+                                    [reports](auto const&, auto const& args) {
+                                      try {
+                                        reports->Received(args);
+                                      } catch (const winrt::hresult_error&) {
+                                        // The radio may disappear during
+                                        // discovery.
+                                      }
+                                    });
+        watcher.Start();
+      } catch (const winrt::hresult_error&) {
+        // Keep ordinary device discovery available without raw reports.
+        watcher = nullptr;
+      }
+      if (targeted) {
+        if (watcher) {
+          std::unique_lock lock{reports->mutex};
+          reports->cv.wait_for(lock, timeout,
+                               [&] { return reports->stopOnTarget.empty(); });
+        }
+      } else {
+        for (auto const& info : ScanBluetoothDevices(timeout)) {
+          AppendUniqueDevice(&devices, info);
+        }
+      }
+      if (watcher) {
+        watcher.Stop();
       }
     }
+    std::scoped_lock lock{reports->mutex};
     for (auto const& info : devices) {
       std::string target = GetDeviceTarget(info);
       if (target.empty()) {
@@ -1037,9 +1127,23 @@ BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
       }
 
       auto pairing = info.Pairing();
-      result.devices.emplace_back(
+      auto& device = result.devices.emplace_back(
           std::move(target), winrt::to_string(info.Name()),
           GetDeviceAddressType(info), pairing.IsPaired(), pairing.CanPair());
+      if (auto it = reports->devices.find(device.target);
+          it != reports->devices.end()) {
+        if (!it->second.name.empty()) {
+          device.name = std::move(it->second.name);
+        }
+        device.addressType = it->second.addressType;
+        device.serviceData = std::move(it->second.serviceData);
+        reports->devices.erase(it);
+      }
+    }
+    for (auto& [address, device] : reports->devices) {
+      if (targeted || !device.serviceData.empty()) {
+        result.devices.emplace_back(std::move(device));
+      }
     }
 
     std::ranges::stable_sort(result.devices, {}, [](const auto& device) {

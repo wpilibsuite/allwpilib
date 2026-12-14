@@ -32,6 +32,15 @@ the discovery step. After setup, `would_block` counts writes that encountered
 backpressure on the current socket and `pending_bytes` shows the size of the
 packet waiting for a writable event.
 
+== Retrying a failed LE connection
+
+If both the L2CAP socket and its GATT fallback fail to connect with
+`ENOSYS` (38), the client waits 500 ms and tries the L2CAP-first sequence
+once more. The client stays in the connecting state during the delay.
+Disconnecting or selecting another target cancels the timer. The retry
+applies only to socket setup, before ATT discovery or application traffic.
+GATT-only requests and established connections do not use this retry.
+
 == Direct ATT ownership
 
 Direct ATT lets `SendPdu()` observe Bluetooth socket backpressure without an

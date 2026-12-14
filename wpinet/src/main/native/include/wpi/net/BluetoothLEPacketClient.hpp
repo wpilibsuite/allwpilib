@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <span>
 #include <string>
@@ -50,6 +51,11 @@ struct BluetoothLEDeviceInfo {
   BluetoothAddressType addressType = BluetoothAddressType::RANDOM;
   bool paired = false;
   bool pairable = false;
+  /**
+   * Service data seen during this scan, keyed by lowercase 128-bit UUID.
+   * Values exclude the UUID. Empty for cached devices without a new report.
+   */
+  std::map<std::string, std::vector<uint8_t>, std::less<>> serviceData{};
 };
 
 /**
@@ -210,6 +216,19 @@ class BluetoothLEPacketClient {
    */
   static BluetoothLEDeviceScanResult ScanDevices(
       std::chrono::milliseconds timeout);
+
+  /**
+   * Scans until a live advertisement from a target is received or the scan
+   * times out. Results can include other devices and cached entries. Only
+   * serviceData received during this scan is included.
+   *
+   * @param timeout Maximum scan duration.
+   * @param stopOnTarget Platform-specific address or peripheral identifier
+   *                     from discovery. Empty requests the full scan.
+   * @return Scan result, including any discovery error.
+   */
+  static BluetoothLEDeviceScanResult ScanDevices(
+      std::chrono::milliseconds timeout, std::string_view stopOnTarget);
 
   /**
    * Attempts to pair with a Bluetooth LE device and waits for the result.

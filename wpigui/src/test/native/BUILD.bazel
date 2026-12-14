@@ -11,6 +11,6 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//thirdparty/imgui_suite/imgui_test_engine",
-        "//wpigui",
+        "//wpigui:with_static_sdl",
     ],
 )
