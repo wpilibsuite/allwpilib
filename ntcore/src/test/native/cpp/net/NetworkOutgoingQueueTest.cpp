@@ -590,4 +590,44 @@ TEST_CASE("NetworkOutgoingQueueTest LocalQueueSendsImmediately",
   CHECK(wire.binaryWrites.empty());
 }
 
+TEST_CASE("NetworkOutgoingQueueTest PeriodChangeDoesNotMergeReusedIdValues",
+          "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  NetworkOutgoingQueue<ServerMessage> queue{wire, false};
+
+  // The old topic has reverted to the default queue after unsubscribe.
+  queue.SendValue(1, Value::MakeDouble(1.0, 10'000), ValueSendMode::NORMAL);
+  queue.SendMessage(1, UnannounceMsg{"old", 1});
+  queue.EraseId(1);
+
+  // Publish the new topic, then subscribe before either topic has drained.
+  queue.SendMessage(
+      1, AnnounceMsg{"new", 1, "double", 2, wpi::util::json::object()});
+  queue.SetPeriod(1, 20);
+  queue.SendValue(1, Value::MakeDouble(2.0, 20'000), ValueSendMode::NORMAL);
+  queue.SendValue(1, Value::MakeDouble(3.0, 30'000), ValueSendMode::NORMAL);
+  queue.SendOutgoing(100, false);
+
+  REQUIRE(wire.binaryWrites.size() == 2);
+  CHECK(DecodeBinary(wire.binaryWrites[0]).second.GetDouble() == 1.0);
+  CHECK(DecodeBinary(wire.binaryWrites[1]).second.GetDouble() == 3.0);
+}
+
+TEST_CASE("NetworkOutgoingQueueTest PeriodChangePreservesOtherValuePositions",
+          "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  NetworkOutgoingQueue<ServerMessage> queue{wire, false};
+  queue.SendValue(1, Value::MakeDouble(1.0, 10'000), ValueSendMode::NORMAL);
+  queue.SendValue(2, Value::MakeDouble(2.0, 20'000), ValueSendMode::NORMAL);
+  queue.SetPeriod(1, 20);
+  queue.SendValue(2, Value::MakeDouble(3.0, 30'000), ValueSendMode::NORMAL);
+  queue.SendOutgoing(100, false);
+
+  REQUIRE(wire.binaryWrites.size() == 2);
+  for (auto&& data : wire.binaryWrites) {
+    auto [id, value] = DecodeBinary(data);
+    CHECK(value.GetDouble() == (id == 1 ? 1.0 : 3.0));
+  }
+}
+
 }  // namespace wpi::nt::net
