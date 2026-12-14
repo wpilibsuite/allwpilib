@@ -102,6 +102,12 @@ identifiers and reconnects can time out despite replies from the device. These
 are kernel signaling identifiers, separate from XRP packet sequence numbers.
 Use a kernel containing the fix when evaluating L2CAP reconnect reliability.
 
+If Linux reports `ENOSYS` (38, "Function not implemented") while opening both
+the L2CAP and GATT sockets, the simulator shows **Retrying Bluetooth connection**.
+It waits 500 ms and tries L2CAP with GATT fallback once more. This happens
+before GATT discovery or XRP packet exchange. Disconnecting or choosing another
+XRP cancels the retry.
+
 An immediate Linux GATT `connect()` failure with `ENOMEM` can also occur when
 Linux refuses a channel on an underlying connection marked for teardown. The
 client waits 250 ms and retries this specific failure once; disconnecting or
