@@ -4,8 +4,9 @@
 
 package org.wpilib.drivers.vision.limelight;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
+import java.util.Objects;
 
 /**
  * {@code .vpr} pipeline override for {@link
@@ -14,35 +15,35 @@ import java.nio.file.Path;
 public final class PipelineConfiguration {
   final String contents;
   private final int byteLength;
-  private final LoadStatus status;
 
-  private PipelineConfiguration(String contents, int byteLength, LoadStatus status) {
+  private PipelineConfiguration(String contents, int byteLength) {
     this.contents = contents;
     this.byteLength = byteLength;
-    this.status = status;
   }
 
   /**
-   * Wraps .vpr contents. Checks the {@link Limelight#MAX_PIPELINE_CONFIGURATION_OVERRIDE_BYTES}
-   * size cap one time.
+   * Wraps {@code .vpr} contents, validating against {@link
+   * Limelight#MAX_PIPELINE_CONFIGURATION_OVERRIDE_BYTES}.
    *
-   * @param contents The .vpr pipeline file contents
-   * @return The wrapped configuration. Not valid when null, empty, or too large
+   * @param contents The {@code .vpr} pipeline file contents.
+   * @return The wrapped configuration.
+   * @throws NullPointerException if {@code contents} is null.
+   * @throws IllegalArgumentException if {@code contents} is empty or larger than {@link
+   *     Limelight#MAX_PIPELINE_CONFIGURATION_OVERRIDE_BYTES} bytes.
    */
   public static PipelineConfiguration fromString(String contents) {
-    if (contents == null || contents.isEmpty()) {
-      Limelight.reportWarning("Limelight - pipeline configuration rejected: no contents");
-      return new PipelineConfiguration(null, 0, LoadStatus.NO_CONTENTS);
+    Objects.requireNonNull(contents, "contents");
+    if (contents.isEmpty()) {
+      throw new IllegalArgumentException("Pipeline configuration contents must not be empty");
     }
     int length = contents.getBytes(StandardCharsets.UTF_8).length;
     if (length > Limelight.MAX_PIPELINE_CONFIGURATION_OVERRIDE_BYTES) {
-      Limelight.reportWarning(
-          "Limelight - pipeline configuration rejected: larger than "
+      throw new IllegalArgumentException(
+          "Pipeline configuration exceeds "
               + Limelight.MAX_PIPELINE_CONFIGURATION_OVERRIDE_BYTES
               + " bytes");
-      return new PipelineConfiguration(null, 0, LoadStatus.TOO_LARGE);
     }
-    return new PipelineConfiguration(contents, length, LoadStatus.OK);
+    return new PipelineConfiguration(contents, length);
   }
 
   /**
@@ -51,59 +52,34 @@ public final class PipelineConfiguration {
    *
    * @param deployRelativePath Relative path in the deploy directory.
    * @return Loaded pipeline configuration.
+   * @throws NullPointerException if {@code deployRelativePath} is null.
+   * @throws IllegalArgumentException if the path is empty or absolute, or the file is empty or
+   *     larger than {@link Limelight#MAX_PIPELINE_CONFIGURATION_OVERRIDE_BYTES} bytes.
+   * @throws IOException if the file cannot be read.
    */
-  public static PipelineConfiguration fromDeployDirectory(String deployRelativePath) {
-    if (deployRelativePath == null || deployRelativePath.isEmpty()) {
-      Limelight.reportWarning("Limelight - no pipeline configuration file name given");
-      return new PipelineConfiguration(null, 0, LoadStatus.NO_CONTENTS);
-    }
-    Path path = Limelight.deployPath(deployRelativePath, ".vpr", "pipeline configuration");
-    if (Limelight.isFileTooLarge(path, Limelight.MAX_PIPELINE_CONFIGURATION_OVERRIDE_BYTES)) {
-      Limelight.reportWarning(
-          "Limelight - pipeline configuration rejected: larger than "
-              + Limelight.MAX_PIPELINE_CONFIGURATION_OVERRIDE_BYTES
-              + " bytes");
-      return new PipelineConfiguration(null, 0, LoadStatus.TOO_LARGE);
-    }
-    String contents = Limelight.readFileForNT(path, "pipeline configuration");
-    if (contents == null) {
-      return new PipelineConfiguration(null, 0, LoadStatus.READ_FAILED);
-    }
-    return fromString(contents);
+  public static PipelineConfiguration fromDeployDirectory(String deployRelativePath)
+      throws IOException {
+    return fromString(
+        Limelight.readDeployFile(
+            deployRelativePath,
+            ".vpr",
+            Limelight.MAX_PIPELINE_CONFIGURATION_OVERRIDE_BYTES,
+            "pipeline configuration"));
   }
 
   /**
-   * Returns true if this holds a usable configuration.
+   * Returns the pipeline configuration file contents.
    *
-   * @return True if this holds a usable configuration
-   */
-  public boolean isValid() {
-    return status == LoadStatus.OK;
-  }
-
-  /**
-   * Returns why this configuration is or is not usable.
-   *
-   * @return Why this configuration is or is not usable
-   */
-  public LoadStatus getLoadStatus() {
-    return status;
-  }
-
-  /**
-   * Returns the pipeline configuration file contents, or an empty string when this instance is not
-   * valid.
-   *
-   * @return The file contents that will be published
+   * @return The file contents that will be published.
    */
   public String getContents() {
-    return contents == null ? "" : contents;
+    return contents;
   }
 
   /**
-   * Returns the configuration's size in bytes, or 0 when invalid.
+   * Returns the configuration's size in UTF-8 bytes.
    *
-   * @return The configuration's size in bytes, or 0 when invalid
+   * @return The configuration's size in bytes.
    */
   public int getSizeBytes() {
     return byteLength;

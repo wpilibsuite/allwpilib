@@ -1,5 +1,0 @@
-defaults:
-  subpackage: limelight
-
-enums:
-  LoadStatus:

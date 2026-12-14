@@ -4,6 +4,7 @@
 
 #include "wpi/drivers/vision/limelight/FieldMap.hpp"
 
+#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -13,35 +14,22 @@ namespace wpi::limelight {
 
 FieldMap FieldMap::FromString(std::string_view contents) {
   if (contents.empty()) {
-    detail::WarnLoader("field map rejected: no contents");
-    return FieldMap{};
+    throw std::invalid_argument("Field map contents must not be empty");
   }
   if (contents.size() > detail::kMaxSharedMapBytes) {
-    detail::WarnLoader("field map rejected: larger than " +
-                       std::to_string(detail::kMaxSharedMapBytes) + " bytes");
-    FieldMap bad;
-    bad.m_status = LoadStatus::TOO_LARGE;
-    return bad;
+    throw std::invalid_argument("Field map exceeds " +
+                                std::to_string(detail::kMaxSharedMapBytes) +
+                                " bytes");
   }
-  FieldMap map;
-  map.m_contents = std::string{contents};
-  map.m_status = LoadStatus::OK;
-  return map;
+  return FieldMap{std::string{contents}};
 }
 
 FieldMap FieldMap::FromDeployDirectory(std::string_view deployRelativePath) {
   if (deployRelativePath.empty()) {
-    detail::WarnLoader("no field map file name given");
-    return FieldMap{};
+    throw std::invalid_argument("Field map path must not be empty");
   }
-  detail::LoadedFile loaded = detail::ReadDeployFileForNT(
-      deployRelativePath, ".fmap", detail::kMaxSharedMapBytes, "field map");
-  if (loaded.status != LoadStatus::OK) {
-    FieldMap bad;
-    bad.m_status = loaded.status;
-    return bad;
-  }
-  return FromString(loaded.contents);
+  return FromString(detail::ReadDeployFileForNT(
+      deployRelativePath, ".fmap", detail::kMaxSharedMapBytes, "field map"));
 }
 
 }  // namespace wpi::limelight

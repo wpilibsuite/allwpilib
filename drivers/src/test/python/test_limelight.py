@@ -24,3 +24,12 @@ def test_limelight_api():
     config = limelight.PoseEstimateConfig.default_mt2().with_min_tag_count(2)
     camera.with_pose_estimate_config_mt2(config)
     camera.with_telemetry(limelight.TelemetryMode.OFF)
+
+    with pytest.raises(ValueError):
+        limelight.FieldMap.from_string("")
+    with pytest.raises(RuntimeError):
+        limelight.FieldMap.from_deploy_directory("missing")
+    with pytest.raises(ValueError):
+        limelight.PipelineConfiguration.from_string("")
+    with pytest.raises(RuntimeError):
+        limelight.PipelineConfiguration.from_deploy_directory("missing")

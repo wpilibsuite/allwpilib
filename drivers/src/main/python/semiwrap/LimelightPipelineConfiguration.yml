@@ -6,7 +6,5 @@ classes:
     methods:
       FromString:
       FromDeployDirectory:
-      IsValid:
-      GetLoadStatus:
       GetContents:
       GetSizeBytes:

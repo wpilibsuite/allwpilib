@@ -4,10 +4,13 @@
 
 package org.wpilib.drivers.vision.limelight;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Locale;
+import java.util.Objects;
 import org.wpilib.datalog.BooleanLogEntry;
 import org.wpilib.datalog.DataLog;
 import org.wpilib.datalog.StringLogEntry;
@@ -1076,10 +1079,7 @@ public class Limelight implements AutoCloseable {
    * @param enable Whether to enable the override immediately.
    */
   public void setPipelineConfigurationOverride(PipelineConfiguration config, boolean enable) {
-    if (config == null || !config.isValid()) {
-      reportWarning("Limelight - ignoring invalid pipeline configuration override");
-      return;
-    }
+    Objects.requireNonNull(config, "config");
     codePipelinePublisher.set(config.contents);
     setUsePipelineConfigurationOverride(enable);
   }
@@ -1142,10 +1142,7 @@ public class Limelight implements AutoCloseable {
    * @param fieldMap Field map to publish.
    */
   public static void setSharedMap(FieldMap fieldMap) {
-    if (fieldMap == null || !fieldMap.isValid()) {
-      reportWarning("Limelight - ignoring invalid shared field map");
-      return;
-    }
+    Objects.requireNonNull(fieldMap, "fieldMap");
     getSharedMapPublisher().set(fieldMap.contents);
   }
 
@@ -1154,45 +1151,29 @@ public class Limelight implements AutoCloseable {
     getSharedMapPublisher().set("");
   }
 
-  @SuppressWarnings("PMD.AvoidCatchingGenericException")
-  static Path deployPath(String deployRelativePath, String extension, String what) {
+  static String readDeployFile(
+      String deployRelativePath, String extension, int maxBytes, String what) throws IOException {
+    Objects.requireNonNull(deployRelativePath, "deployRelativePath");
+    if (deployRelativePath.isEmpty()) {
+      throw new IllegalArgumentException(what + " path must not be empty");
+    }
     String name =
-        deployRelativePath.toLowerCase(java.util.Locale.ROOT).endsWith(extension)
+        deployRelativePath.toLowerCase(Locale.ROOT).endsWith(extension)
             ? deployRelativePath
             : deployRelativePath + extension;
-    try {
-      Path relative = Path.of(name);
-      if (relative.isAbsolute()) {
-        reportWarning(
-            "Limelight - " + what + " path must be relative to the deploy directory: " + name);
-        return null;
-      }
-      return Filesystem.getDeployDirectory().toPath().resolve(relative);
-    } catch (Exception e) {
-      reportWarning("Limelight - could not resolve the deploy directory: " + e);
-      return null;
+    Path relative = Path.of(name);
+    if (relative.isAbsolute()) {
+      throw new IllegalArgumentException(
+          what + " path must be relative to the deploy directory: " + name);
     }
-  }
-
-  static boolean isFileTooLarge(Path path, long maxBytes) {
-    try {
-      return path != null && Files.isRegularFile(path) && Files.size(path) > maxBytes;
-    } catch (java.io.IOException e) {
-      return false;
+    Path path = Filesystem.getDeployDirectory().toPath().resolve(relative);
+    if (!Files.isRegularFile(path)) {
+      throw new IOException("Could not read " + what + " file " + path);
     }
-  }
-
-  @SuppressWarnings("PMD.AvoidCatchingGenericException")
-  static String readFileForNT(Path path, String what) {
-    if (path == null) {
-      return null;
+    if (Files.size(path) > maxBytes) {
+      throw new IllegalArgumentException(what + " exceeds " + maxBytes + " bytes");
     }
-    try {
-      return Files.readString(path, StandardCharsets.UTF_8);
-    } catch (Exception e) {
-      reportWarning("Limelight - could not read " + what + " file " + path + ": " + e);
-      return null;
-    }
+    return Files.readString(path, StandardCharsets.UTF_8);
   }
 
   /**

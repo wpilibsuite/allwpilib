@@ -27,7 +27,6 @@
 #include "wpi/drivers/vision/limelight/LEDMode.hpp"
 #include "wpi/drivers/vision/limelight/LimelightResults.hpp"
 #include "wpi/drivers/vision/limelight/LimelightTarget.hpp"
-#include "wpi/drivers/vision/limelight/LoadStatus.hpp"
 #include "wpi/drivers/vision/limelight/OCRTarget.hpp"
 #include "wpi/drivers/vision/limelight/PipelineConfiguration.hpp"
 #include "wpi/drivers/vision/limelight/PipelineConfigurationOverrideState.hpp"

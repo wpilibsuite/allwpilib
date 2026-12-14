@@ -10,6 +10,7 @@
 #include <limits>
 #include <memory>
 #include <numbers>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -282,7 +283,6 @@ TEST_CASE(
   camera.WithTelemetry(wpi::limelight::TelemetryMode::OFF);
 
   auto fromString = PipelineConfiguration::FromString("vpr-wrapped");
-  CHECK(fromString.IsValid());
   CHECK(std::string("vpr-wrapped").size() == fromString.GetSizeBytes());
   camera.SetPipelineConfigurationOverride(fromString);
   CHECK("vpr-wrapped" == table->GetEntry("codepipeline_set").GetString(""));
@@ -292,28 +292,19 @@ TEST_CASE(
   auto fromDeploy =
       PipelineConfiguration::FromDeployDirectory(name + "-wrapped");
   std::filesystem::remove(file);
-  CHECK(fromDeploy.IsValid());
   camera.SetPipelineConfigurationOverride(fromDeploy);
   CHECK("vpr-wrapped-deploy" ==
         table->GetEntry("codepipeline_set").GetString(""));
 
-  auto missing = PipelineConfiguration::FromDeployDirectory(name + "-missing");
-  auto oversize = PipelineConfiguration::FromString(std::string(
-      Limelight::MAX_PIPELINE_CONFIGURATION_OVERRIDE_BYTES + 1, 'x'));
-  CHECK_FALSE(missing.IsValid());
-  CHECK_FALSE(oversize.IsValid());
-  CHECK(0u == oversize.GetSizeBytes());
-  CHECK(wpi::limelight::LoadStatus::READ_FAILED == missing.GetLoadStatus());
-  CHECK(wpi::limelight::LoadStatus::TOO_LARGE == oversize.GetLoadStatus());
-  CHECK(wpi::limelight::LoadStatus::OK == fromString.GetLoadStatus());
-  auto fromEmpty = PipelineConfiguration::FromString("");
-  CHECK_FALSE(fromEmpty.IsValid());
-  CHECK(wpi::limelight::LoadStatus::NO_CONTENTS == fromEmpty.GetLoadStatus());
-  CHECK(wpi::limelight::LoadStatus::NO_CONTENTS ==
-        PipelineConfiguration::FromDeployDirectory("").GetLoadStatus());
-  camera.SetPipelineConfigurationOverride(missing);
-  CHECK("vpr-wrapped-deploy" ==
-        table->GetEntry("codepipeline_set").GetString(""));
+  CHECK_THROWS_AS(PipelineConfiguration::FromDeployDirectory(name + "-missing"),
+                  std::runtime_error);
+  CHECK_THROWS_AS(
+      PipelineConfiguration::FromString(std::string(
+          Limelight::MAX_PIPELINE_CONFIGURATION_OVERRIDE_BYTES + 1, 'x')),
+      std::invalid_argument);
+  CHECK_THROWS_AS(PipelineConfiguration::FromString(""), std::invalid_argument);
+  CHECK_THROWS_AS(PipelineConfiguration::FromDeployDirectory(""),
+                  std::invalid_argument);
 }
 
 TEST_CASE("LimelightControlAndGeometryTest.SharedMapPublishesOnceForAllCameras",
@@ -335,7 +326,6 @@ TEST_CASE(
       wpi::nt::NetworkTableInstance::GetDefault().GetTable("limelightshared");
 
   auto fromString = FieldMap::FromString("fmap-wrapped");
-  CHECK(fromString.IsValid());
   CHECK(std::string("fmap-wrapped").size() == fromString.GetSizeBytes());
   Limelight::SetSharedMap(fromString);
   CHECK("fmap-wrapped" == shared->GetEntry("map_set").GetString(""));
@@ -344,23 +334,16 @@ TEST_CASE(
       DeployFile("fieldmap-wrapped.fmap", "fmap-wrapped-deploy");
   auto fromDeploy = FieldMap::FromDeployDirectory("fieldmap-wrapped");
   std::filesystem::remove(file);
-  CHECK(fromDeploy.IsValid());
   Limelight::SetSharedMap(fromDeploy);
   CHECK("fmap-wrapped-deploy" == shared->GetEntry("map_set").GetString(""));
 
-  auto missing = FieldMap::FromDeployDirectory("fieldmap-missing");
-  auto oversize = FieldMap::FromString(
-      std::string(Limelight::MAX_SHARED_MAP_BYTES + 1, 'x'));
-  auto fromEmpty = FieldMap::FromString("");
-  CHECK_FALSE(missing.IsValid());
-  CHECK_FALSE(oversize.IsValid());
-  CHECK_FALSE(fromEmpty.IsValid());
-  CHECK(wpi::limelight::LoadStatus::NO_CONTENTS == fromEmpty.GetLoadStatus());
-  CHECK(wpi::limelight::LoadStatus::NO_CONTENTS ==
-        FieldMap::FromDeployDirectory("").GetLoadStatus());
-  CHECK(0u == oversize.GetSizeBytes());
-  Limelight::SetSharedMap(missing);
-  CHECK("fmap-wrapped-deploy" == shared->GetEntry("map_set").GetString(""));
+  CHECK_THROWS_AS(FieldMap::FromDeployDirectory("fieldmap-missing"),
+                  std::runtime_error);
+  CHECK_THROWS_AS(FieldMap::FromString(
+                      std::string(Limelight::MAX_SHARED_MAP_BYTES + 1, 'x')),
+                  std::invalid_argument);
+  CHECK_THROWS_AS(FieldMap::FromString(""), std::invalid_argument);
+  CHECK_THROWS_AS(FieldMap::FromDeployDirectory(""), std::invalid_argument);
   Limelight::ClearSharedMap();
 }
 

@@ -239,14 +239,6 @@ def drivers_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
             ],
         ),
         struct(
-            class_name = "LimelightLoadStatus",
-            yml_file = "semiwrap/LimelightLoadStatus.yml",
-            header_root = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)",
-            header_file = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)/wpi/drivers/vision/limelight/LoadStatus.hpp",
-            tmpl_class_names = [],
-            trampolines = [],
-        ),
-        struct(
             class_name = "LimelightOCRTarget",
             yml_file = "semiwrap/LimelightOCRTarget.yml",
             header_root = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)",

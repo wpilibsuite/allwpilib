@@ -4,41 +4,40 @@
 
 package org.wpilib.drivers.vision.limelight;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
+import java.util.Objects;
 
 /** Shared {@code .fmap} field map for {@link Limelight#setSharedMap(FieldMap)}. */
 public final class FieldMap {
   final String contents;
   private final int byteLength;
-  private final LoadStatus status;
 
-  private FieldMap(String contents, int byteLength, LoadStatus status) {
+  private FieldMap(String contents, int byteLength) {
     this.contents = contents;
     this.byteLength = byteLength;
-    this.status = status;
   }
 
   /**
-   * Wraps .fmap contents. Checks the {@link Limelight#MAX_SHARED_MAP_BYTES} size cap one time.
+   * Wraps {@code .fmap} contents, validating against {@link Limelight#MAX_SHARED_MAP_BYTES}.
    *
-   * @param contents The .fmap field map file contents
-   * @return The wrapped field map. Not valid when null, empty, or too large
+   * @param contents The {@code .fmap} field map file contents.
+   * @return The wrapped field map.
+   * @throws NullPointerException if {@code contents} is null.
+   * @throws IllegalArgumentException if {@code contents} is empty or larger than {@link
+   *     Limelight#MAX_SHARED_MAP_BYTES} bytes.
    */
   public static FieldMap fromString(String contents) {
-    if (contents == null || contents.isEmpty()) {
-      Limelight.reportWarning("Limelight - field map rejected: no contents");
-      return new FieldMap(null, 0, LoadStatus.NO_CONTENTS);
+    Objects.requireNonNull(contents, "contents");
+    if (contents.isEmpty()) {
+      throw new IllegalArgumentException("Field map contents must not be empty");
     }
     int length = contents.getBytes(StandardCharsets.UTF_8).length;
     if (length > Limelight.MAX_SHARED_MAP_BYTES) {
-      Limelight.reportWarning(
-          "Limelight - field map rejected: larger than "
-              + Limelight.MAX_SHARED_MAP_BYTES
-              + " bytes");
-      return new FieldMap(null, 0, LoadStatus.TOO_LARGE);
+      throw new IllegalArgumentException(
+          "Field map exceeds " + Limelight.MAX_SHARED_MAP_BYTES + " bytes");
     }
-    return new FieldMap(contents, length, LoadStatus.OK);
+    return new FieldMap(contents, length);
   }
 
   /**
@@ -47,58 +46,30 @@ public final class FieldMap {
    *
    * @param deployRelativePath Relative path in the deploy directory.
    * @return Loaded field map.
+   * @throws NullPointerException if {@code deployRelativePath} is null.
+   * @throws IllegalArgumentException if the path is empty or absolute, or the file is empty or
+   *     larger than {@link Limelight#MAX_SHARED_MAP_BYTES} bytes.
+   * @throws IOException if the file cannot be read.
    */
-  public static FieldMap fromDeployDirectory(String deployRelativePath) {
-    if (deployRelativePath == null || deployRelativePath.isEmpty()) {
-      Limelight.reportWarning("Limelight - no field map file name given");
-      return new FieldMap(null, 0, LoadStatus.NO_CONTENTS);
-    }
-    Path path = Limelight.deployPath(deployRelativePath, ".fmap", "field map");
-    if (Limelight.isFileTooLarge(path, Limelight.MAX_SHARED_MAP_BYTES)) {
-      Limelight.reportWarning(
-          "Limelight - field map rejected: larger than "
-              + Limelight.MAX_SHARED_MAP_BYTES
-              + " bytes");
-      return new FieldMap(null, 0, LoadStatus.TOO_LARGE);
-    }
-    String contents = Limelight.readFileForNT(path, "field map");
-    if (contents == null) {
-      return new FieldMap(null, 0, LoadStatus.READ_FAILED);
-    }
-    return fromString(contents);
+  public static FieldMap fromDeployDirectory(String deployRelativePath) throws IOException {
+    return fromString(
+        Limelight.readDeployFile(
+            deployRelativePath, ".fmap", Limelight.MAX_SHARED_MAP_BYTES, "field map"));
   }
 
   /**
-   * Returns true if this holds a usable field map.
+   * Returns the field map file contents.
    *
-   * @return True if this holds a usable field map
-   */
-  public boolean isValid() {
-    return status == LoadStatus.OK;
-  }
-
-  /**
-   * Returns why this field map is or is not usable.
-   *
-   * @return Why this field map is or is not usable
-   */
-  public LoadStatus getLoadStatus() {
-    return status;
-  }
-
-  /**
-   * Returns the field map file contents, or an empty string when this instance is not valid.
-   *
-   * @return The file contents that will be published
+   * @return The file contents that will be published.
    */
   public String getContents() {
-    return contents == null ? "" : contents;
+    return contents;
   }
 
   /**
-   * Returns the field map's size in bytes, or 0 when invalid.
+   * Returns the field map's size in UTF-8 bytes.
    *
-   * @return The field map's size in bytes, or 0 when invalid
+   * @return The field map's size in bytes.
    */
   public int getSizeBytes() {
     return byteLength;

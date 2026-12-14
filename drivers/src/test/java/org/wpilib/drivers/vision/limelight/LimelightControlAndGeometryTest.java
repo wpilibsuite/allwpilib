@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -269,9 +269,7 @@ class LimelightControlAndGeometryTest {
     NetworkTable table = NetworkTableInstance.getDefault().getTable(name);
     try (Limelight limelight = new Limelight(name).withTelemetry(TelemetryMode.OFF)) {
       PipelineConfiguration fromString = PipelineConfiguration.fromString("vpr-wrapped");
-      assertAll(
-          () -> assertTrue(fromString.isValid()),
-          () -> assertEquals("vpr-wrapped".length(), fromString.getSizeBytes()));
+      assertEquals("vpr-wrapped".length(), fromString.getSizeBytes());
       limelight.setPipelineConfigurationOverride(fromString);
       assertEquals("vpr-wrapped", table.getEntry("codepipeline_set").getString(""));
 
@@ -279,35 +277,37 @@ class LimelightControlAndGeometryTest {
       try {
         PipelineConfiguration fromDeploy =
             PipelineConfiguration.fromDeployDirectory(name + "-wrapped");
-        assertTrue(fromDeploy.isValid());
         limelight.setPipelineConfigurationOverride(fromDeploy);
         assertEquals("vpr-wrapped-deploy", table.getEntry("codepipeline_set").getString(""));
       } finally {
         Files.deleteIfExists(file);
       }
 
-      PipelineConfiguration missing = PipelineConfiguration.fromDeployDirectory(name + "-missing");
-      PipelineConfiguration oversize =
-          PipelineConfiguration.fromString(
-              "x".repeat(Limelight.MAX_PIPELINE_CONFIGURATION_OVERRIDE_BYTES + 1));
-      PipelineConfiguration fromNull = PipelineConfiguration.fromString(null);
-      PipelineConfiguration fromEmpty = PipelineConfiguration.fromString("");
-      PipelineConfiguration fromEmptyName = PipelineConfiguration.fromDeployDirectory("");
       assertAll(
-          () -> assertFalse(missing.isValid()),
-          () -> assertFalse(oversize.isValid()),
-          () -> assertFalse(fromNull.isValid()),
-          () -> assertFalse(fromEmpty.isValid()),
-          () -> assertEquals(LoadStatus.NO_CONTENTS, fromEmpty.getLoadStatus()),
-          () -> assertEquals(LoadStatus.NO_CONTENTS, fromEmptyName.getLoadStatus()),
-          () -> assertEquals(0, oversize.getSizeBytes()),
-          () -> assertEquals(LoadStatus.READ_FAILED, missing.getLoadStatus()),
-          () -> assertEquals(LoadStatus.TOO_LARGE, oversize.getLoadStatus()),
-          () -> assertEquals(LoadStatus.NO_CONTENTS, fromNull.getLoadStatus()),
-          () -> assertEquals(LoadStatus.OK, fromString.getLoadStatus()));
-
-      limelight.setPipelineConfigurationOverride(missing);
-      limelight.setPipelineConfigurationOverride(null);
+          () ->
+              assertThrows(
+                  IOException.class,
+                  () -> PipelineConfiguration.fromDeployDirectory(name + "-missing")),
+          () ->
+              assertThrows(
+                  IllegalArgumentException.class,
+                  () ->
+                      PipelineConfiguration.fromString(
+                          "x".repeat(Limelight.MAX_PIPELINE_CONFIGURATION_OVERRIDE_BYTES + 1))),
+          () ->
+              assertThrows(
+                  NullPointerException.class, () -> PipelineConfiguration.fromString(null)),
+          () ->
+              assertThrows(
+                  IllegalArgumentException.class, () -> PipelineConfiguration.fromString("")),
+          () ->
+              assertThrows(
+                  IllegalArgumentException.class,
+                  () -> PipelineConfiguration.fromDeployDirectory("")),
+          () ->
+              assertThrows(
+                  NullPointerException.class,
+                  () -> limelight.setPipelineConfigurationOverride(null)));
       assertEquals("vpr-wrapped-deploy", table.getEntry("codepipeline_set").getString(""));
     }
   }
@@ -319,7 +319,7 @@ class LimelightControlAndGeometryTest {
     Limelight.setSharedMap(FieldMap.fromString("fmap-contents"));
     assertEquals("fmap-contents", shared.getEntry("map_set").getString(""));
 
-    Limelight.setSharedMap(null);
+    assertThrows(NullPointerException.class, () -> Limelight.setSharedMap(null));
     assertEquals("fmap-contents", shared.getEntry("map_set").getString(""));
 
     Limelight.clearSharedMap();
@@ -331,43 +331,32 @@ class LimelightControlAndGeometryTest {
     NetworkTable shared = NetworkTableInstance.getDefault().getTable("limelightshared");
 
     FieldMap fromString = FieldMap.fromString("fmap-wrapped");
-    assertAll(
-        () -> assertTrue(fromString.isValid()),
-        () -> assertEquals("fmap-wrapped".length(), fromString.getSizeBytes()));
+    assertEquals("fmap-wrapped".length(), fromString.getSizeBytes());
     Limelight.setSharedMap(fromString);
-    assertEquals("fmap-wrapped", shared.getEntry("map_set").getString(""));
-
-    FieldMap fromEmpty = FieldMap.fromString("");
-    FieldMap fromEmptyName = FieldMap.fromDeployDirectory("");
-    assertAll(
-        () -> assertFalse(fromEmpty.isValid()),
-        () -> assertEquals(LoadStatus.NO_CONTENTS, fromEmpty.getLoadStatus()),
-        () -> assertEquals(LoadStatus.NO_CONTENTS, fromEmptyName.getLoadStatus()));
-    Limelight.setSharedMap(fromEmpty);
     assertEquals("fmap-wrapped", shared.getEntry("map_set").getString(""));
 
     Path file = deployFile("fieldmap-wrapped.fmap", "fmap-wrapped-deploy");
     try {
       FieldMap fromDeploy = FieldMap.fromDeployDirectory("fieldmap-wrapped");
-      assertTrue(fromDeploy.isValid());
       Limelight.setSharedMap(fromDeploy);
       assertEquals("fmap-wrapped-deploy", shared.getEntry("map_set").getString(""));
     } finally {
       Files.deleteIfExists(file);
     }
 
-    FieldMap missing = FieldMap.fromDeployDirectory("fieldmap-missing");
-    FieldMap oversize = FieldMap.fromString("x".repeat(Limelight.MAX_SHARED_MAP_BYTES + 1));
-    FieldMap fromNull = FieldMap.fromString(null);
-    assertAll(
-        () -> assertFalse(missing.isValid()),
-        () -> assertFalse(oversize.isValid()),
-        () -> assertFalse(fromNull.isValid()),
-        () -> assertEquals(0, oversize.getSizeBytes()));
-
     try {
-      Limelight.setSharedMap(missing);
-      Limelight.setSharedMap(null);
+      assertAll(
+          () ->
+              assertThrows(
+                  IOException.class, () -> FieldMap.fromDeployDirectory("fieldmap-missing")),
+          () ->
+              assertThrows(
+                  IllegalArgumentException.class,
+                  () -> FieldMap.fromString("x".repeat(Limelight.MAX_SHARED_MAP_BYTES + 1))),
+          () -> assertThrows(NullPointerException.class, () -> FieldMap.fromString(null)),
+          () -> assertThrows(IllegalArgumentException.class, () -> FieldMap.fromString("")),
+          () ->
+              assertThrows(IllegalArgumentException.class, () -> FieldMap.fromDeployDirectory("")));
       assertEquals("fmap-wrapped-deploy", shared.getEntry("map_set").getString(""));
     } finally {
       Limelight.clearSharedMap();

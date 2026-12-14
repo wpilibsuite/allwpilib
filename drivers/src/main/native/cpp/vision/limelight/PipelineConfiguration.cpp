@@ -4,6 +4,7 @@
 
 #include "wpi/drivers/vision/limelight/PipelineConfiguration.hpp"
 
+#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -14,39 +15,28 @@ namespace wpi::limelight {
 PipelineConfiguration PipelineConfiguration::FromString(
     std::string_view contents) {
   if (contents.empty()) {
-    detail::WarnLoader("pipeline configuration rejected: no contents");
-    return PipelineConfiguration{};
+    throw std::invalid_argument(
+        "Pipeline configuration contents must not be empty");
   }
   if (contents.size() > detail::kMaxPipelineConfigurationOverrideBytes) {
-    detail::WarnLoader(
-        "pipeline configuration rejected: larger than " +
+    throw std::invalid_argument(
+        "Pipeline configuration exceeds " +
         std::to_string(detail::kMaxPipelineConfigurationOverrideBytes) +
         " bytes");
-    PipelineConfiguration bad;
-    bad.m_status = LoadStatus::TOO_LARGE;
-    return bad;
   }
-  PipelineConfiguration config;
-  config.m_contents = std::string{contents};
-  config.m_status = LoadStatus::OK;
-  return config;
+  return PipelineConfiguration{std::string{contents}};
 }
 
 PipelineConfiguration PipelineConfiguration::FromDeployDirectory(
     std::string_view deployRelativePath) {
   if (deployRelativePath.empty()) {
-    detail::WarnLoader("no pipeline configuration file name given");
-    return PipelineConfiguration{};
+    throw std::invalid_argument(
+        "Pipeline configuration path must not be empty");
   }
-  detail::LoadedFile loaded = detail::ReadDeployFileForNT(
+  return FromString(detail::ReadDeployFileForNT(
       deployRelativePath, ".vpr",
-      detail::kMaxPipelineConfigurationOverrideBytes, "pipeline configuration");
-  if (loaded.status != LoadStatus::OK) {
-    PipelineConfiguration bad;
-    bad.m_status = loaded.status;
-    return bad;
-  }
-  return FromString(loaded.contents);
+      detail::kMaxPipelineConfigurationOverrideBytes,
+      "pipeline configuration"));
 }
 
 }  // namespace wpi::limelight

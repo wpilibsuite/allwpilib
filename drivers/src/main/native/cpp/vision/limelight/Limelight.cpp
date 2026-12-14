@@ -707,10 +707,6 @@ void Limelight::SetPipelineIndex(int pipelineIndex) {
 
 void Limelight::SetPipelineConfigurationOverride(
     const PipelineConfiguration& config, bool enable) {
-  if (!config.IsValid()) {
-    detail::WarnLoader("ignoring invalid pipeline configuration override");
-    return;
-  }
   m_impl->codePipelinePublisher.Set(config.m_contents);
   SetUsePipelineConfigurationOverride(enable);
 }
@@ -743,10 +739,6 @@ SharedMapState Limelight::GetSharedMapState() const {
 }
 
 void Limelight::SetSharedMap(const FieldMap& fieldMap) {
-  if (!fieldMap.IsValid()) {
-    detail::WarnLoader("ignoring invalid shared field map");
-    return;
-  }
   wpi::nt::SetString(detail::SharedMapPublisher(), fieldMap.m_contents);
 }
 
