@@ -543,14 +543,6 @@ wpi::units::degree_t Limelight::GetTY() const {
   return m_impl->LatestResults().ty;
 }
 
-wpi::units::degree_t Limelight::GetTXNoCrosshair() const {
-  return m_impl->LatestResults().txNoCrosshair;
-}
-
-wpi::units::degree_t Limelight::GetTYNoCrosshair() const {
-  return m_impl->LatestResults().tyNoCrosshair;
-}
-
 double Limelight::GetTargetAreaPercent() const {
   return m_impl->LatestResults().targetAreaPercent;
 }
@@ -561,50 +553,6 @@ wpi::units::meter_t Limelight::GetTargetDistance() const {
 
 int Limelight::GetPrimaryTagId() const {
   return m_impl->LatestResults().GetPrimaryTagId();
-}
-
-int Limelight::GetTargetCount() const {
-  return m_impl->LatestResults().GetTargetCount();
-}
-
-int Limelight::GetCurrentPipelineIndex() const {
-  return m_impl->LatestResults().pipelineIndex;
-}
-
-std::string Limelight::GetCurrentPipelineType() const {
-  return m_impl->LatestResults().pipelineType;
-}
-
-wpi::units::millisecond_t Limelight::GetTargetingLatency() const {
-  return m_impl->LatestResults().targetingLatency;
-}
-
-wpi::units::millisecond_t Limelight::GetCaptureLatency() const {
-  return m_impl->LatestResults().captureLatency;
-}
-
-IMUData Limelight::GetIMUData() const {
-  return m_impl->LatestResults().imu;
-}
-
-double Limelight::GetFPS() const {
-  return m_impl->LatestResults().hardware.fps;
-}
-
-HardwareData Limelight::GetHardwareData() const {
-  return m_impl->LatestResults().hardware;
-}
-
-CameraIntrinsics Limelight::GetCameraIntrinsics() const {
-  return m_impl->LatestResults().intrinsics;
-}
-
-bool Limelight::IsUsingCustomCalibration() const {
-  return m_impl->LatestResults().intrinsics.customCalibration;
-}
-
-std::vector<double> Limelight::GetPythonScriptData() const {
-  return m_impl->LatestResults().pythonOutput;
 }
 
 PoseEstimate Limelight::GetPoseEstimate(PoseEstimateType type) const {
@@ -659,14 +607,6 @@ wpi::nt::TimestampedRaw Limelight::GetLatestRawFrame() const {
 std::vector<wpi::nt::TimestampedRaw> Limelight::ReadRawFrameQueue() {
   m_impl->WarnIfProtocolNewer();
   return m_impl->resultsSubscriber.ReadQueue();
-}
-
-wpi::math::Pose3d Limelight::GetRobotPose(PoseEstimateType type) const {
-  return m_impl->LatestResults().GetRobotPose(type);
-}
-
-wpi::math::Pose3d Limelight::GetCameraPoseRobotSpace() const {
-  return m_impl->LatestResults().cameraPoseRobotSpace;
 }
 
 PoseEstimate Limelight::GetPoseEstimate(PoseEstimateType type,
@@ -749,23 +689,6 @@ void Limelight::ClearPipelineConfigurationOverride() {
 void Limelight::SetUsePipelineConfigurationOverride(bool use) {
   m_impl->codePipelineEnablePublisher.Set(use ? 1 : 0);
   FlushNT();
-}
-
-bool Limelight::IsPipelineConfigurationOverrideEnabled() const {
-  return m_impl->LatestResults().pipelineConfigurationOverrideActive;
-}
-
-PipelineConfigurationOverrideState
-Limelight::GetPipelineConfigurationOverrideState() const {
-  return m_impl->LatestResults().pipelineConfigurationOverrideState;
-}
-
-bool Limelight::IsSharedMapActive() const {
-  return m_impl->LatestResults().sharedMapActive;
-}
-
-SharedMapState Limelight::GetSharedMapState() const {
-  return m_impl->LatestResults().sharedMapState;
 }
 
 void Limelight::SetSharedMap(const FieldMap& fieldMap) {

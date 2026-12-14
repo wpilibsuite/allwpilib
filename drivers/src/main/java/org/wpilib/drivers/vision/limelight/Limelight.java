@@ -558,24 +558,6 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
   }
 
   /**
-   * Returns horizontal offset from principal pixel to primary target in degrees.
-   *
-   * @return Horizontal offset in degrees.
-   */
-  public double getTXDegreesNoCrosshair() {
-    return getLatestResults().txDegreesNoCrosshair;
-  }
-
-  /**
-   * Returns vertical offset from principal pixel to primary target in degrees.
-   *
-   * @return Vertical offset in degrees.
-   */
-  public double getTYDegreesNoCrosshair() {
-    return getLatestResults().tyDegreesNoCrosshair;
-  }
-
-  /**
    * Returns primary target area as a percentage of the image (0-100).
    *
    * @return Target area percentage.
@@ -600,105 +582,6 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
    */
   public int getPrimaryTagId() {
     return getLatestResults().getPrimaryTagId();
-  }
-
-  /**
-   * Returns the total number of detected targets in the latest frame.
-   *
-   * @return Detected target count.
-   */
-  public int getTargetCount() {
-    return getLatestResults().getTargetCount();
-  }
-
-  /**
-   * Returns the active pipeline index (0-9), or -1 before the first frame.
-   *
-   * @return Active pipeline index.
-   */
-  public int getCurrentPipelineIndex() {
-    return getLatestResults().pipelineIndex;
-  }
-
-  /**
-   * Returns the active pipeline type string (e.g. "pipe_fiducial").
-   *
-   * @return Active pipeline type string.
-   */
-  public String getCurrentPipelineType() {
-    return getLatestResults().pipelineType;
-  }
-
-  /**
-   * Returns targeting/pipeline latency in milliseconds.
-   *
-   * @return Targeting latency in milliseconds.
-   */
-  public double getTargetingLatencyMillis() {
-    return getLatestResults().targetingLatencyMillis;
-  }
-
-  /**
-   * Returns capture latency in milliseconds.
-   *
-   * @return Capture latency in milliseconds.
-   */
-  public double getCaptureLatencyMillis() {
-    return getLatestResults().captureLatencyMillis;
-  }
-
-  /**
-   * Returns IMU state from the latest frame.
-   *
-   * @return Latest IMU state.
-   */
-  public IMUData getIMUData() {
-    return getLatestResults().imu;
-  }
-
-  /**
-   * Returns camera frame rate in frames per second.
-   *
-   * @return Frames per second.
-   */
-  public double getFPS() {
-    return getLatestResults().hardware.fps;
-  }
-
-  /**
-   * Returns hardware/system telemetry from the latest frame.
-   *
-   * @return Latest hardware telemetry.
-   */
-  public HardwareData getHardwareData() {
-    return getLatestResults().hardware;
-  }
-
-  /**
-   * Returns active camera intrinsics scaled to the processing resolution.
-   *
-   * @return Active camera intrinsics.
-   */
-  public CameraIntrinsics getCameraIntrinsics() {
-    return getLatestResults().intrinsics;
-  }
-
-  /**
-   * Returns true if the camera is using a custom uploaded calibration.
-   *
-   * @return True if using custom calibration.
-   */
-  public boolean isUsingCustomCalibration() {
-    return getLatestResults().intrinsics.customCalibration;
-  }
-
-  /**
-   * Returns data published by a Python SnapScript via llpython.
-   *
-   * @return Python script output array.
-   */
-  public double[] getPythonScriptData() {
-    return getLatestResults().pythonOutput.clone();
   }
 
   // ---- Pose Estimates ----
@@ -885,25 +768,6 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
   public TimestampedRaw[] readRawFrameQueue() {
     warnIfProtocolNewer();
     return resultsSubscriber.readQueue();
-  }
-
-  /**
-   * Returns the 3D robot pose for the given estimate type.
-   *
-   * @param type Pose estimate type.
-   * @return 3D robot pose.
-   */
-  public Pose3d getRobotPose(PoseEstimateType type) {
-    return getLatestResults().getRobotPose(type);
-  }
-
-  /**
-   * Returns the camera pose in robot space.
-   *
-   * @return Camera pose in robot space.
-   */
-  public Pose3d getCameraPoseRobotSpace() {
-    return getLatestResults().cameraPoseRobotSpace;
   }
 
   private static int countFieldedFiducials(FiducialTarget[] fiducials) {
@@ -1095,42 +959,6 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
   public void setUsePipelineConfigurationOverride(boolean use) {
     codePipelineEnablePublisher.set(use ? 1 : 0);
     flushNT();
-  }
-
-  /**
-   * Returns true if the camera reports the pipeline override is active.
-   *
-   * @return True if pipeline override is active.
-   */
-  public boolean isPipelineConfigurationOverrideEnabled() {
-    return getLatestResults().pipelineConfigurationOverrideActive;
-  }
-
-  /**
-   * Returns the pipeline configuration override state from the latest frame.
-   *
-   * @return Pipeline override state.
-   */
-  public PipelineConfigurationOverrideState getPipelineConfigurationOverrideState() {
-    return getLatestResults().pipelineConfigurationOverrideState;
-  }
-
-  /**
-   * Returns true if the camera is localizing with the shared field map.
-   *
-   * @return True if shared field map is active.
-   */
-  public boolean isSharedMapActive() {
-    return getLatestResults().sharedMapActive;
-  }
-
-  /**
-   * Returns the shared field map state from the latest frame.
-   *
-   * @return Shared field map state.
-   */
-  public SharedMapState getSharedMapState() {
-    return getLatestResults().sharedMapState;
   }
 
   /**

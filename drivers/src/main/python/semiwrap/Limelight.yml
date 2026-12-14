@@ -29,22 +29,9 @@ classes:
       HasTarget:
       GetTX:
       GetTY:
-      GetTXNoCrosshair:
-      GetTYNoCrosshair:
       GetTargetAreaPercent:
       GetTargetDistance:
       GetPrimaryTagId:
-      GetTargetCount:
-      GetCurrentPipelineIndex:
-      GetCurrentPipelineType:
-      GetTargetingLatency:
-      GetCaptureLatency:
-      GetIMUData:
-      GetFPS:
-      GetHardwareData:
-      GetCameraIntrinsics:
-      IsUsingCustomCalibration:
-      GetPythonScriptData:
       GetPoseEstimate:
         overloads:
           PoseEstimateType [const]:
@@ -54,16 +41,10 @@ classes:
       ReadAcceptedPoseEstimates:
       GetLatestRawFrame:
       ReadRawFrameQueue:
-      GetRobotPose:
-      GetCameraPoseRobotSpace:
       SetPipelineIndex:
       SetPipelineConfigurationOverride:
       ClearPipelineConfigurationOverride:
       SetUsePipelineConfigurationOverride:
-      IsPipelineConfigurationOverrideEnabled:
-      GetPipelineConfigurationOverrideState:
-      IsSharedMapActive:
-      GetSharedMapState:
       SetSharedMap:
       ClearSharedMap:
       SetPriorityTagIdOverride:

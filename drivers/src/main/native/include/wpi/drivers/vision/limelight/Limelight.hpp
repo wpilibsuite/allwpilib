@@ -169,12 +169,6 @@ class WPILIB_DLLEXPORT Limelight : public wpi::telemetry::TelemetryLoggable {
   /** Returns vertical offset from crosshair to primary target. */
   wpi::units::degree_t GetTY() const;
 
-  /** Returns horizontal offset from principal pixel to primary target. */
-  wpi::units::degree_t GetTXNoCrosshair() const;
-
-  /** Returns vertical offset from principal pixel to primary target. */
-  wpi::units::degree_t GetTYNoCrosshair() const;
-
   /** Returns primary target area as a percentage of the image (0-100). */
   double GetTargetAreaPercent() const;
 
@@ -183,39 +177,6 @@ class WPILIB_DLLEXPORT Limelight : public wpi::telemetry::TelemetryLoggable {
 
   /** Returns the primary AprilTag ID, or -1 if none. */
   int GetPrimaryTagId() const;
-
-  /** Returns the total number of detected targets in the latest frame. */
-  int GetTargetCount() const;
-
-  /** Returns the active pipeline index (0-9), or -1 before the first frame. */
-  int GetCurrentPipelineIndex() const;
-
-  /** Returns the active pipeline type string (e.g. "pipe_fiducial"). */
-  std::string GetCurrentPipelineType() const;
-
-  /** Returns targeting/pipeline latency. */
-  wpi::units::millisecond_t GetTargetingLatency() const;
-
-  /** Returns capture latency. */
-  wpi::units::millisecond_t GetCaptureLatency() const;
-
-  /** Returns IMU state from the latest frame. */
-  IMUData GetIMUData() const;
-
-  /** Returns camera frame rate in frames per second. */
-  double GetFPS() const;
-
-  /** Returns hardware/system telemetry from the latest frame. */
-  HardwareData GetHardwareData() const;
-
-  /** Returns active camera intrinsics scaled to the processing resolution. */
-  CameraIntrinsics GetCameraIntrinsics() const;
-
-  /** Returns true if the camera is using a custom uploaded calibration. */
-  bool IsUsingCustomCalibration() const;
-
-  /** Returns data published by a Python SnapScript via llpython. */
-  std::vector<double> GetPythonScriptData() const;
 
   // ---- Pose Estimates ----
 
@@ -255,12 +216,6 @@ class WPILIB_DLLEXPORT Limelight : public wpi::telemetry::TelemetryLoggable {
   /** Consumes and returns all buffered raw envelopes without decoding. */
   std::vector<wpi::nt::TimestampedRaw> ReadRawFrameQueue();
 
-  /** Returns the 3D robot pose for the given estimate type. */
-  wpi::math::Pose3d GetRobotPose(PoseEstimateType type) const;
-
-  /** Returns the camera pose in robot space. */
-  wpi::math::Pose3d GetCameraPoseRobotSpace() const;
-
   /** Builds and filters a pose estimate of the given type from one frame. */
   PoseEstimate GetPoseEstimate(PoseEstimateType type,
                                const LimelightResults& results) const;
@@ -270,10 +225,7 @@ class WPILIB_DLLEXPORT Limelight : public wpi::telemetry::TelemetryLoggable {
   /** Switches to the given pipeline index (0-9) and flushes NetworkTables. */
   void SetPipelineIndex(int pipelineIndex);
 
-  /**
-   * Publishes a pipeline configuration override and flushes NetworkTables.
-   * Invalid configurations are ignored with a warning.
-   */
+  /** Publishes a pipeline configuration override and flushes NetworkTables. */
   void SetPipelineConfigurationOverride(const PipelineConfiguration& config,
                                         bool enable = true);
 
@@ -285,20 +237,6 @@ class WPILIB_DLLEXPORT Limelight : public wpi::telemetry::TelemetryLoggable {
    * flushes NetworkTables.
    */
   void SetUsePipelineConfigurationOverride(bool use);
-
-  /** Returns true if the camera reports the pipeline override is active. */
-  bool IsPipelineConfigurationOverrideEnabled() const;
-
-  /** Returns the pipeline configuration override state from the latest frame.
-   */
-  PipelineConfigurationOverrideState GetPipelineConfigurationOverrideState()
-      const;
-
-  /** Returns true if the camera is localizing with the shared field map. */
-  bool IsSharedMapActive() const;
-
-  /** Returns the shared field map state from the latest frame. */
-  SharedMapState GetSharedMapState() const;
 
   /** Publishes a shared field map for all cameras. */
   static void SetSharedMap(const FieldMap& fieldMap);
