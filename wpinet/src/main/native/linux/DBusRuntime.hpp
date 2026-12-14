@@ -78,6 +78,7 @@ struct DBusObjectPathVTable {
 
 constexpr int DBUS_TIMEOUT_USE_DEFAULT = -1;
 constexpr int DBUS_MESSAGE_TYPE_ERROR = 3;
+constexpr int DBUS_TYPE_BYTE = 'y';
 constexpr int DBUS_TYPE_BOOLEAN = 'b';
 constexpr int DBUS_TYPE_STRING = 's';
 constexpr int DBUS_TYPE_OBJECT_PATH = 'o';
@@ -98,6 +99,11 @@ class DBusApi {
   void (*dbus_error_free)(DBusError* error) = nullptr;
   dbus_bool_t (*dbus_error_is_set)(const DBusError* error) = nullptr;
 
+  void (*dbus_bus_add_match)(DBusConnection*, const char*,
+                             DBusError*) = nullptr;
+  dbus_bool_t (*dbus_connection_read_write)(DBusConnection*, int) = nullptr;
+  DBusMessage* (*dbus_connection_pop_message)(DBusConnection*) = nullptr;
+  const char* (*dbus_message_get_path)(DBusMessage*) = nullptr;
   DBusConnection* (*dbus_bus_get_private)(DBusBusType type,
                                           DBusError* error) = nullptr;
   void (*dbus_connection_close)(DBusConnection* connection) = nullptr;
