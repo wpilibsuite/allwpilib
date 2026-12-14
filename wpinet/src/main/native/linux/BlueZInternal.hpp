@@ -26,7 +26,8 @@ DBusHandlerResult CreateBlueZPairingReply(DBusMessage* message,
                                           std::string_view devicePath,
                                           DBusMessagePtr* reply);
 
-BluetoothLEDeviceScanResult ScanBlueZDevices(std::chrono::milliseconds timeout);
+BluetoothLEDeviceScanResult ScanBlueZDevices(
+    std::chrono::milliseconds timeout, std::string_view stopOnTarget = {});
 BluetoothLEPairingResult PairBlueZDevice(
     std::string_view target, bool markTrusted,
     const std::function<bool()>& canceled = {},
