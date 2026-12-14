@@ -208,6 +208,13 @@ static void ProcessPublish(server::ServerImpl& server, int clientId, int pubuid,
   server.ProcessIncomingText(clientId, EncodeText(msgs));
 }
 
+static void ProcessUnpublish(server::ServerImpl& server, int clientId,
+                             int pubuid) {
+  server.ProcessIncomingText(
+      clientId,
+      EncodeText(std::vector{net::ClientMessage{net::UnpublishMsg{pubuid}}}));
+}
+
 static void ProcessSubscribe(server::ServerImpl& server, int clientId,
                              int subuid, std::vector<std::string> topicNames,
                              const PubSubOptions& options) {
@@ -490,7 +497,8 @@ TEST_CASE_METHOD(ServerImplTest, "ServerImplTest DisconnectDuringUnannounce",
   queue.msgs.emplace_back(net::ClientMessage{
       net::PublishMsg{2, "test", "double", wpi::util::json::object(), {}}});
   REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
-  CheckServerMessageCounts(local, {.announce = 2});
+  CheckServerMessageCounts(local, {.announce = 2, .unannounce = 1});
+  CHECK(local.unannounceCalls[0].name == "test");
 }
 
 TEST_CASE_METHOD(ServerImplTest, "ServerImplTest DisconnectDuringAnnounce",
@@ -1194,6 +1202,31 @@ TEST_CASE_METHOD(ServerImplTest,
     auto [id, value] = DecodeServerBinary1(subscriber.writeBinaryCalls.back());
     CHECK(value.GetDouble() == i);
   }
+}
+
+TEST_CASE_METHOD(ServerImplTest,
+                 "ServerImplTest UnannouncesToAllAnnouncedClients",
+                 "[ntcore][server]") {
+  net::MockWireConnection publisher;
+  net::MockWireConnection subscriber;
+  net::MockWireConnection unrelated;
+  auto pubId =
+      server.AddClient("pub", "", false, publisher, [](uint32_t) {}).second;
+  auto subId =
+      server.AddClient("sub", "", false, subscriber, [](uint32_t) {}).second;
+  server.AddClient("other", "", false, unrelated, [](uint32_t) {});
+
+  ProcessPublish(server, pubId, 1, "topic");
+  ProcessSubscribe(server, subId, 1, {"topic"}, {});
+  ProcessUnsubscribe(server, subId, 1);
+  ProcessUnpublish(server, pubId, 1);
+  server.SendAllOutgoing(200, false);
+
+  REQUIRE(publisher.writeTextCalls.size() == 2);
+  REQUIRE(subscriber.writeTextCalls.size() == 2);
+  CHECK(publisher.writeTextCalls[1].contains("\"unannounce\""));
+  CHECK(subscriber.writeTextCalls[1] == publisher.writeTextCalls[1]);
+  CHECK(unrelated.writeTextCalls.empty());
 }
 
 }  // namespace wpi::nt

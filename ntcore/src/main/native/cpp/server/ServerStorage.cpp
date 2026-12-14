@@ -82,10 +82,9 @@ void ServerStorage::DeleteTopic(ServerTopic* topic) {
     DeleteTopic(topic->metaSub);
   }
 
-  // unannounce to all subscribers
+  // Publishers and former subscribers also know this topic ID.
   for (auto&& tcd : topic->clients) {
-    if (tcd.second.announced && !tcd.second.subscribers.empty()) {
-      tcd.first->UpdatePeriod(tcd.second, topic);
+    if (tcd.second.announced) {
       tcd.first->SendUnannounce(topic);
     }
   }

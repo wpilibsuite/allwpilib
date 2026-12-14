@@ -42,8 +42,7 @@ TEST_CASE("Announcements belong to a topic's lifetime", "[ntcore][server]") {
   ServerClientLocal client{storage, 0, logger};
   client.SetLocal(&local, nullptr);
 
-  // A publisher without subscriptions gets no unannounce on deletion.
-  // Reuse its topic's address for a subsequent subscription announcement.
+  // Reuse the first topic's address for a new subscription announcement.
   std::optional<ServerTopic> topic;
   topic.emplace(logger, "first", "int");
   client.SendAnnounce(&*topic, 1);
