@@ -93,25 +93,11 @@ class NetworkOutgoingQueue {
 
     // map the handle to the queue
     auto [infoIt, created] = m_idMap.try_emplace(id);
-    if (!created && infoIt->getSecond().queueIndex != queueIndex) {
-      // need to move any items from old queue to new queue
-      auto& oldMsgs = m_queues[infoIt->getSecond().queueIndex].msgs;
-      auto it =
-          std::stable_partition(oldMsgs.begin(), oldMsgs.end(),
-                                [&](const auto& e) { return e.id != id; });
-      auto& newMsgs = m_queues[queueIndex].msgs;
-      int valuePos = -1;
-      for (auto i = it, end = oldMsgs.end(); i != end; ++i) {
-        if (std::holds_alternative<ValueMsg>(i->msg.contents)) {
-          valuePos = newMsgs.size();
-        }
-        newMsgs.emplace_back(std::move(*i));
-      }
-      oldMsgs.erase(it, oldMsgs.end());
-      infoIt->getSecond().valuePos = valuePos;
+    auto& info = infoIt->getSecond();
+    if (!created && info.queueIndex != queueIndex) {
+      MoveMessages(id, info, queueIndex);
     }
-
-    infoIt->getSecond().queueIndex = queueIndex;
+    info.queueIndex = queueIndex;
   }
 
   void EraseId(int id) { m_idMap.erase(id); }
@@ -353,6 +339,39 @@ class NetworkOutgoingQueue {
     unsigned int queueIndex = 0;
     int valuePos = -1;  // -1 if not in queue
   };
+
+  void MoveMessages(int id, HandleInfo& info, unsigned int queueIndex) {
+    auto& src = m_queues[info.queueIndex].msgs;
+    auto& dst = m_queues[queueIndex].msgs;
+    // Only the tracked value can be replaced. Earlier values may belong to
+    // a previous topic that used the same ID.
+    int valuePos = -1;
+    auto out = src.begin();
+    for (auto it = src.begin(); it != src.end(); ++it) {
+      if (it->id == id) {
+        if (info.valuePos == it - src.begin()) {
+          valuePos = dst.size();
+        }
+        dst.emplace_back(std::move(*it));
+        continue;
+      }
+
+      // Compact the source queue and update any shifted value positions.
+      if (out != it) {
+        auto other = m_idMap.find(it->id);
+        if (other != m_idMap.end() &&
+            other->getSecond().queueIndex == info.queueIndex &&
+            other->getSecond().valuePos == it - src.begin()) {
+          other->getSecond().valuePos = out - src.begin();
+        }
+        *out = std::move(*it);
+      }
+      ++out;
+    }
+    src.erase(out, src.end());
+    info.valuePos = valuePos;
+  }
+
   wpi::util::DenseMap<int, HandleInfo> m_idMap;
   size_t m_totalSize{0};
   uint64_t m_lastSendMs{0};
