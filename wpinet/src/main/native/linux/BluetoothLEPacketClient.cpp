@@ -218,8 +218,6 @@ bool Uuid128Equals(std::span<const uint8_t> value,
          std::equal(value.begin(), value.end(), uuid.begin());
 }
 
-enum class LinuxBluetoothTransport { NONE, L2CAP, GATT };
-
 enum class GattDiscoveryState {
   IDLE,
   WAIT_MTU_RESPONSE,
@@ -230,13 +228,13 @@ enum class GattDiscoveryState {
   CONNECTED
 };
 
-std::string_view TransportName(LinuxBluetoothTransport transport) {
+std::string_view TransportName(BluetoothPacketTransport transport) {
   switch (transport) {
-    case LinuxBluetoothTransport::NONE:
+    case BluetoothPacketTransport::NONE:
       return "none";
-    case LinuxBluetoothTransport::L2CAP:
+    case BluetoothPacketTransport::L2CAP:
       return "L2CAP";
-    case LinuxBluetoothTransport::GATT:
+    case BluetoothPacketTransport::GATT:
       return "GATT";
   }
   return "unknown";
@@ -620,7 +618,7 @@ class BluetoothLEPacketClient::Impl
     sockaddr_l2 localAddr{};
     localAddr.l2_family = WPI_AF_BLUETOOTH;
     localAddr.l2_bdaddr_type = WPI_BDADDR_LE_PUBLIC;
-    if (m_activeTransport == LinuxBluetoothTransport::GATT) {
+    if (m_activeTransport == BluetoothPacketTransport::GATT) {
       localAddr.l2_cid = HostToLe16(WPI_L2CAP_CID_ATT);
     }
     if (::bind(fd, reinterpret_cast<sockaddr*>(&localAddr), sizeof(localAddr)) <
@@ -679,7 +677,7 @@ class BluetoothLEPacketClient::Impl
         return;
       }
       if ((events & UV_READABLE) != 0) {
-        if (self->m_activeTransport == LinuxBluetoothTransport::GATT) {
+        if (self->m_activeTransport == BluetoothPacketTransport::GATT) {
           self->ReadGattPackets();
         } else {
           self->ReadPackets();
@@ -697,7 +695,7 @@ class BluetoothLEPacketClient::Impl
 
   void ConnectL2CAPOnLoop(const BluetoothLEPacketClientConfig& config,
                           const bdaddr_t& remoteAddress, uint64_t generation) {
-    m_activeTransport = LinuxBluetoothTransport::L2CAP;
+    m_activeTransport = BluetoothPacketTransport::L2CAP;
 
     int fd =
         ::socket(WPI_AF_BLUETOOTH, SOCK_SEQPACKET, BLUETOOTH_PROTOCOL_L2CAP);
@@ -763,7 +761,7 @@ class BluetoothLEPacketClient::Impl
       return;
     }
 
-    m_activeTransport = LinuxBluetoothTransport::GATT;
+    m_activeTransport = BluetoothPacketTransport::GATT;
     ResetGattDiscovery();
     m_gattBlueZDisconnectAttempted = false;
     m_gattSocketRetryAttempted = false;
@@ -785,7 +783,7 @@ class BluetoothLEPacketClient::Impl
     TraceSocket("GATT EBUSY: requesting BlueZ disconnect before retry");
     m_gattBlueZDisconnectAttempted = true;
     CloseSocket();
-    m_activeTransport = LinuxBluetoothTransport::GATT;
+    m_activeTransport = BluetoothPacketTransport::GATT;
     ResetGattDiscovery();
     m_gattBlueZDisconnectPending = true;
     if (!UpdateConnectionStatus([](auto& status) {
@@ -829,7 +827,7 @@ class BluetoothLEPacketClient::Impl
       const BluetoothLEPacketClientConfig& config,
       const bdaddr_t& remoteAddress, uint64_t generation) {
     if (generation != m_connectGeneration || !m_gattBlueZDisconnectPending ||
-        m_activeTransport != LinuxBluetoothTransport::GATT) {
+        m_activeTransport != BluetoothPacketTransport::GATT) {
       Trace("ignoring stale BlueZ retry gen={} current_gen={}", generation,
             m_connectGeneration);
       return;
@@ -856,7 +854,7 @@ class BluetoothLEPacketClient::Impl
     TraceSocket("GATT connect ENOMEM: retrying in 250 ms");
     m_gattSocketRetryAttempted = true;
     CloseSocket();
-    m_activeTransport = LinuxBluetoothTransport::GATT;
+    m_activeTransport = BluetoothPacketTransport::GATT;
     m_gattSocketRetryTimer = timer;
     if (!SetConnecting("Retrying Bluetooth GATT connection")) {
       return true;
@@ -1004,7 +1002,7 @@ class BluetoothLEPacketClient::Impl
       m_socket = -1;
     }
 
-    m_activeTransport = LinuxBluetoothTransport::NONE;
+    m_activeTransport = BluetoothPacketTransport::NONE;
     m_gattState = GattDiscoveryState::IDLE;
   }
 
@@ -1055,7 +1053,7 @@ class BluetoothLEPacketClient::Impl
     Trace("poll SO_ERROR gen={} fd={} error={} query_errno={}",
           m_connectGeneration, m_socket, socketError, queryError);
 
-    if (IsConnecting() && m_activeTransport == LinuxBluetoothTransport::GATT &&
+    if (IsConnecting() && m_activeTransport == BluetoothPacketTransport::GATT &&
         socketError == EBUSY &&
         StartGattBlueZDisconnectRetryOnLoop(m_config, m_remoteAddress,
                                             m_connectGeneration)) {
@@ -1066,7 +1064,8 @@ class BluetoothLEPacketClient::Impl
     std::string error = std::format(
         "Bluetooth {} socket poll failed: {}", TransportName(m_activeTransport),
         socketError != 0 ? std::strerror(socketError) : pollError.str());
-    if (m_activeTransport == LinuxBluetoothTransport::L2CAP && IsConnecting()) {
+    if (m_activeTransport == BluetoothPacketTransport::L2CAP &&
+        IsConnecting()) {
       BeginGattFallback(error, m_config, m_remoteAddress, m_connectGeneration);
       return;
     }
@@ -1078,7 +1077,8 @@ class BluetoothLEPacketClient::Impl
   }
 
   void HandleSocketDisconnect() {
-    if (m_activeTransport == LinuxBluetoothTransport::L2CAP && IsConnecting()) {
+    if (m_activeTransport == BluetoothPacketTransport::L2CAP &&
+        IsConnecting()) {
       BeginGattFallback("Bluetooth L2CAP connection closed", m_config,
                         m_remoteAddress, m_connectGeneration);
       return;
@@ -1088,12 +1088,13 @@ class BluetoothLEPacketClient::Impl
   }
 
   void HandleConnectTimeout() {
-    if (m_activeTransport == LinuxBluetoothTransport::NONE || !IsConnecting()) {
+    if (m_activeTransport == BluetoothPacketTransport::NONE ||
+        !IsConnecting()) {
       return;
     }
 
     TraceSocket("connect timeout");
-    if (m_activeTransport == LinuxBluetoothTransport::L2CAP) {
+    if (m_activeTransport == BluetoothPacketTransport::L2CAP) {
       BeginGattFallback("Bluetooth L2CAP connection timed out", m_config,
                         m_remoteAddress, m_connectGeneration);
       return;
@@ -1131,7 +1132,7 @@ class BluetoothLEPacketClient::Impl
     if (::getsockopt(m_socket, SOL_SOCKET, SO_ERROR, &socketError,
                      &socketErrorLen) < 0) {
       std::string error = ErrnoString("Failed to query Bluetooth connection");
-      if (m_activeTransport == LinuxBluetoothTransport::L2CAP) {
+      if (m_activeTransport == BluetoothPacketTransport::L2CAP) {
         BeginGattFallback(error, m_config, m_remoteAddress,
                           m_connectGeneration);
       } else {
@@ -1144,7 +1145,7 @@ class BluetoothLEPacketClient::Impl
           socketError);
     TraceSocket("connect completion");
     if (socketError != 0) {
-      if (m_activeTransport == LinuxBluetoothTransport::GATT &&
+      if (m_activeTransport == BluetoothPacketTransport::GATT &&
           socketError == EBUSY &&
           StartGattBlueZDisconnectRetryOnLoop(m_config, m_remoteAddress,
                                               m_connectGeneration)) {
@@ -1153,10 +1154,10 @@ class BluetoothLEPacketClient::Impl
 
       errno = socketError;
       std::string error =
-          m_activeTransport == LinuxBluetoothTransport::GATT
+          m_activeTransport == BluetoothPacketTransport::GATT
               ? ErrnoString("Failed to connect Bluetooth GATT socket")
               : ErrnoString("Failed to connect Bluetooth L2CAP socket");
-      if (m_activeTransport == LinuxBluetoothTransport::L2CAP) {
+      if (m_activeTransport == BluetoothPacketTransport::L2CAP) {
         BeginGattFallback(error, m_config, m_remoteAddress,
                           m_connectGeneration);
       } else {
@@ -1171,7 +1172,7 @@ class BluetoothLEPacketClient::Impl
         return;
       }
     }
-    if (m_activeTransport == LinuxBluetoothTransport::GATT) {
+    if (m_activeTransport == BluetoothPacketTransport::GATT) {
       StartGattDiscovery();
       return;
     }
@@ -1721,7 +1722,7 @@ class BluetoothLEPacketClient::Impl
     }
 
     std::vector<uint8_t> pdu;
-    if (m_activeTransport == LinuxBluetoothTransport::GATT) {
+    if (m_activeTransport == BluetoothPacketTransport::GATT) {
       if (m_gattState != GattDiscoveryState::CONNECTED ||
           m_gattControlValueHandle == 0) {
         return false;
@@ -1913,7 +1914,7 @@ class BluetoothLEPacketClient::Impl
   std::shared_ptr<uv::Timer> m_gattSocketRetryTimer;
   int m_socket = -1;
   bdaddr_t m_remoteAddress{};
-  LinuxBluetoothTransport m_activeTransport = LinuxBluetoothTransport::NONE;
+  BluetoothPacketTransport m_activeTransport = BluetoothPacketTransport::NONE;
   bool m_gattBlueZDisconnectPending = false;
   bool m_gattBlueZDisconnectAttempted = false;
   bool m_gattSocketRetryAttempted = false;

@@ -27,6 +27,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -66,20 +67,6 @@ constexpr const wchar_t* BLUETOOTH_LE_ADDRESS_TYPE_PROPERTY =
 constexpr uint8_t BLUETOOTH_LE_ADDRESS_TYPE_PUBLIC = 0;
 constexpr int GATT_SERVICE_DISCOVERY_ATTEMPTS = 3;
 constexpr auto GATT_SERVICE_DISCOVERY_RETRY_DELAY = std::chrono::seconds{1};
-
-void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
-  std::stable_sort(devices->begin(), devices->end(),
-                   [](const auto& a, const auto& b) {
-                     std::string_view aKey =
-                         a.name.empty() ? std::string_view{a.target} : a.name;
-                     std::string_view bKey =
-                         b.name.empty() ? std::string_view{b.target} : b.name;
-                     if (aKey != bKey) {
-                       return aKey < bKey;
-                     }
-                     return a.target < b.target;
-                   });
-}
 
 winrt::Windows::Foundation::Collections::IVector<winrt::hstring>
 GetBluetoothDeviceProperties() {
@@ -1049,16 +1036,16 @@ BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
         continue;
       }
 
-      BluetoothLEDeviceInfo device;
-      device.target = std::move(target);
-      device.name = winrt::to_string(info.Name());
-      device.addressType = GetDeviceAddressType(info);
-      device.paired = info.Pairing().IsPaired();
-      device.pairable = info.Pairing().CanPair();
-      result.devices.emplace_back(std::move(device));
+      auto pairing = info.Pairing();
+      result.devices.emplace_back(
+          std::move(target), winrt::to_string(info.Name()),
+          GetDeviceAddressType(info), pairing.IsPaired(), pairing.CanPair());
     }
 
-    SortBluetoothDevices(&result.devices);
+    std::ranges::stable_sort(result.devices, {}, [](const auto& device) {
+      return std::tie(device.name.empty() ? device.target : device.name,
+                      device.target);
+    });
     result.status = std::format("Discovered {} Bluetooth LE devices",
                                 result.devices.size());
   } catch (winrt::hresult_error const& error) {
