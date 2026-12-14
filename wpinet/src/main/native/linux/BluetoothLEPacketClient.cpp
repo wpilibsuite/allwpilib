@@ -85,6 +85,7 @@ constexpr uint16_t GATT_CHARACTERISTIC_UUID = 0x2803;
 constexpr uint16_t GATT_CLIENT_CHARACTERISTIC_CONFIG_UUID = 0x2902;
 constexpr uv::Timer::Time BLUETOOTH_CONNECT_TIMEOUT{8000};
 constexpr uv::Timer::Time GATT_SOCKET_RETRY_DELAY{250};
+constexpr uv::Timer::Time LINK_RETRY_DELAY{500};
 
 #ifndef MSG_NOSIGNAL
 constexpr int MSG_NOSIGNAL = 0;
@@ -217,6 +218,8 @@ bool Uuid128Equals(std::span<const uint8_t> value,
   return value.size() == uuid.size() &&
          std::equal(value.begin(), value.end(), uuid.begin());
 }
+
+enum class SocketRetry { GATT_ENOMEM, LINK_ENOSYS };
 
 enum class GattDiscoveryState {
   IDLE,
@@ -729,8 +732,7 @@ class BluetoothLEPacketClient::Impl
           result, result < 0 ? errno : 0);
     TraceSocket("connect submitted");
     if (result < 0 && errno != EINPROGRESS) {
-      BeginGattFallback(ErrnoString("Failed to connect Bluetooth L2CAP socket"),
-                        config, remoteAddress, generation);
+      HandleConnectError(errno);
       return;
     }
 
@@ -838,10 +840,11 @@ class BluetoothLEPacketClient::Impl
     ConnectGattSocketOnLoop(config, remoteAddress, generation);
   }
 
-  bool StartGattSocketRetryOnLoop(const BluetoothLEPacketClientConfig& config,
-                                  const bdaddr_t& remoteAddress,
-                                  uint64_t generation) {
-    if (m_gattSocketRetryAttempted) {
+  bool StartSocketRetryOnLoop(SocketRetry cause) {
+    bool retryLink = cause == SocketRetry::LINK_ENOSYS;
+    bool& attempted =
+        retryLink ? m_linkRetryAttempted : m_gattSocketRetryAttempted;
+    if (attempted) {
       return false;
     }
     auto timer = uv::Timer::Create(m_loop);
@@ -849,31 +852,71 @@ class BluetoothLEPacketClient::Impl
       return false;
     }
 
-    // Linux can report ENOMEM when hci_chan_create() refuses a connection
-    // marked HCI_CONN_DROP. Allow teardown to finish, but retry only once.
-    TraceSocket("GATT connect ENOMEM: retrying in 250 ms");
-    m_gattSocketRetryAttempted = true;
+    auto delay = retryLink ? LINK_RETRY_DELAY : GATT_SOCKET_RETRY_DELAY;
+    Trace("scheduling {} retry gen={} delay_ms={}",
+          retryLink ? "link ENOSYS" : "GATT ENOMEM", m_connectGeneration,
+          delay.count());
+    attempted = true;
     CloseSocket();
-    m_activeTransport = BluetoothPacketTransport::GATT;
-    m_gattSocketRetryTimer = timer;
-    if (!SetConnecting("Retrying Bluetooth GATT connection")) {
+    m_socketRetryTimer = timer;
+    if (!UpdateConnectionStatus([&](auto& status) {
+          status.error.clear();
+          status.status = retryLink ? "Retrying Bluetooth connection"
+                                    : "Retrying Bluetooth GATT connection";
+        })) {
       return true;
     }
 
     std::weak_ptr<Impl> weakSelf = weak_from_this();
-    timer->timeout.connect([weakSelf, config, remoteAddress, generation] {
+    timer->timeout.connect([weakSelf, generation = m_connectGeneration,
+                            retryLink] {
       auto self = weakSelf.lock();
       if (!self || generation != self->m_connectGeneration ||
-          !self->m_gattSocketRetryTimer) {
+          self->m_activeRequest != self->m_requestGeneration ||
+          !self->m_socketRetryTimer) {
         return;
       }
-      self->m_gattSocketRetryTimer->Close();
-      self->m_gattSocketRetryTimer.reset();
-      self->TraceConnection("retrying GATT socket after ENOMEM");
-      self->ConnectGattSocketOnLoop(config, remoteAddress, generation);
+      self->m_socketRetryTimer->Close();
+      self->m_socketRetryTimer.reset();
+      if (retryLink) {
+        self->TraceConnection("retrying L2CAP after ENOSYS on both transports");
+        self->ConnectL2CAPOnLoop(self->m_config, self->m_remoteAddress,
+                                 generation);
+      } else {
+        self->TraceConnection("retrying GATT socket after ENOMEM");
+        self->m_activeTransport = BluetoothPacketTransport::GATT;
+        self->ConnectGattSocketOnLoop(self->m_config, self->m_remoteAddress,
+                                      generation);
+      }
     });
-    timer->Start(GATT_SOCKET_RETRY_DELAY);
+    timer->Start(delay);
     return true;
+  }
+
+  // Linux can report ENOSYS when the LE link fails during establishment.
+  // Retry only if both socket opens failed this way, before ATT discovery.
+  void HandleConnectError(int socketError, std::string error = {}) {
+    if (error.empty()) {
+      error = std::format("Failed to connect Bluetooth {} socket: {}",
+                          TransportName(m_activeTransport),
+                          std::strerror(socketError));
+    }
+    if (m_activeTransport == BluetoothPacketTransport::L2CAP) {
+      m_l2capEnosys = socketError == ENOSYS;
+      BeginGattFallback(error, m_config, m_remoteAddress, m_connectGeneration);
+      return;
+    }
+    if (std::exchange(m_l2capEnosys, false) && socketError == ENOSYS &&
+        m_gattState == GattDiscoveryState::IDLE &&
+        StartSocketRetryOnLoop(SocketRetry::LINK_ENOSYS)) {
+      return;
+    }
+    if (socketError == EBUSY &&
+        StartGattBlueZDisconnectRetryOnLoop(m_config, m_remoteAddress,
+                                            m_connectGeneration)) {
+      return;
+    }
+    FailConnection(error);
   }
 
   void ConnectGattSocketOnLoop(const BluetoothLEPacketClientConfig& config,
@@ -913,17 +956,14 @@ class BluetoothLEPacketClient::Impl
     TraceSocket("connect submitted");
     if (result < 0 && errno != EINPROGRESS) {
       int connectError = errno;
-      if (connectError == ENOMEM &&
-          StartGattSocketRetryOnLoop(config, remoteAddress, generation)) {
-        return;
+      // hci_chan_create() can refuse a link marked HCI_CONN_DROP.
+      if (connectError == ENOMEM) {
+        m_l2capEnosys = false;
+        if (StartSocketRetryOnLoop(SocketRetry::GATT_ENOMEM)) {
+          return;
+        }
       }
-      if (connectError == EBUSY && StartGattBlueZDisconnectRetryOnLoop(
-                                       config, remoteAddress, generation)) {
-        return;
-      }
-
-      errno = connectError;
-      FailConnection(ErrnoString("Failed to connect Bluetooth GATT socket"));
+      HandleConnectError(connectError);
       return;
     }
 
@@ -983,10 +1023,10 @@ class BluetoothLEPacketClient::Impl
       m_sendPending = false;
     }
     StopConnectTimer();
-    if (m_gattSocketRetryTimer) {
-      m_gattSocketRetryTimer->Stop();
-      m_gattSocketRetryTimer->Close();
-      m_gattSocketRetryTimer.reset();
+    if (m_socketRetryTimer) {
+      m_socketRetryTimer->Stop();
+      m_socketRetryTimer->Close();
+      m_socketRetryTimer.reset();
     }
 
     if (m_poll) {
@@ -1053,27 +1093,15 @@ class BluetoothLEPacketClient::Impl
     Trace("poll SO_ERROR gen={} fd={} error={} query_errno={}",
           m_connectGeneration, m_socket, socketError, queryError);
 
-    if (IsConnecting() && m_activeTransport == BluetoothPacketTransport::GATT &&
-        socketError == EBUSY &&
-        StartGattBlueZDisconnectRetryOnLoop(m_config, m_remoteAddress,
-                                            m_connectGeneration)) {
-      return;
-    }
-
     // A zero SO_ERROR must not turn a failed/stopped poll into a connection.
     std::string error = std::format(
         "Bluetooth {} socket poll failed: {}", TransportName(m_activeTransport),
         socketError != 0 ? std::strerror(socketError) : pollError.str());
-    if (m_activeTransport == BluetoothPacketTransport::L2CAP &&
-        IsConnecting()) {
-      BeginGattFallback(error, m_config, m_remoteAddress, m_connectGeneration);
-      return;
+    if (IsConnecting()) {
+      HandleConnectError(socketError, std::move(error));
+    } else {
+      FailConnection(error);
     }
-
-    ++m_connectGeneration;
-    m_gattBlueZDisconnectPending = false;
-    CloseSocket();
-    SetError(error);
   }
 
   void HandleSocketDisconnect() {
@@ -1109,6 +1137,8 @@ class BluetoothLEPacketClient::Impl
     Trace("reset connection on loop gen={}", m_connectGeneration);
     ++m_connectGeneration;
     m_gattBlueZDisconnectPending = false;
+    m_l2capEnosys = false;
+    m_linkRetryAttempted = false;
     CloseSocket();
     std::scoped_lock lock{m_statusMutex};
     m_status.connecting = false;
@@ -1145,24 +1175,7 @@ class BluetoothLEPacketClient::Impl
           socketError);
     TraceSocket("connect completion");
     if (socketError != 0) {
-      if (m_activeTransport == BluetoothPacketTransport::GATT &&
-          socketError == EBUSY &&
-          StartGattBlueZDisconnectRetryOnLoop(m_config, m_remoteAddress,
-                                              m_connectGeneration)) {
-        return;
-      }
-
-      errno = socketError;
-      std::string error =
-          m_activeTransport == BluetoothPacketTransport::GATT
-              ? ErrnoString("Failed to connect Bluetooth GATT socket")
-              : ErrnoString("Failed to connect Bluetooth L2CAP socket");
-      if (m_activeTransport == BluetoothPacketTransport::L2CAP) {
-        BeginGattFallback(error, m_config, m_remoteAddress,
-                          m_connectGeneration);
-      } else {
-        FailConnection(error);
-      }
+      HandleConnectError(socketError);
       return;
     }
 
@@ -1911,13 +1924,15 @@ class BluetoothLEPacketClient::Impl
 
   std::shared_ptr<uv::Poll> m_poll;
   std::shared_ptr<uv::Timer> m_connectTimer;
-  std::shared_ptr<uv::Timer> m_gattSocketRetryTimer;
+  std::shared_ptr<uv::Timer> m_socketRetryTimer;
   int m_socket = -1;
   bdaddr_t m_remoteAddress{};
   BluetoothPacketTransport m_activeTransport = BluetoothPacketTransport::NONE;
   bool m_gattBlueZDisconnectPending = false;
   bool m_gattBlueZDisconnectAttempted = false;
   bool m_gattSocketRetryAttempted = false;
+  bool m_l2capEnosys = false;
+  bool m_linkRetryAttempted = false;
   // A retry may finish after disconnect. Its captured generation must still
   // match before the loop opens another socket.
   uint64_t m_connectGeneration = 0;
