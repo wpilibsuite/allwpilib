@@ -145,7 +145,11 @@ TEST_CASE("ColorTest ToHexString", "[wpiutil]") {
 }
 
 TEST_CASE("ColorTest Struct", "[wpiutil]") {
-  constexpr wpi::util::Color color{0.125, 0.5, 0.875};
+  // Public fields can hold values beyond the constructor's 12-bit precision.
+  wpi::util::Color color;
+  color.red = 0.3333;
+  color.green = 0.5555;
+  color.blue = 0.7777;
   using StructType = wpi::util::Struct<wpi::util::Color>;
   uint8_t buffer[StructType::GetSize()];
   StructType::Pack(buffer, color);

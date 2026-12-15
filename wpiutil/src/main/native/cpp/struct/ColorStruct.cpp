@@ -13,11 +13,11 @@ constexpr size_t BLUE_OFF = GREEN_OFF + 8;
 using StructType = wpi::util::Struct<wpi::util::Color>;
 
 wpi::util::Color StructType::Unpack(std::span<const uint8_t> data) {
-  return wpi::util::Color{
-      wpi::util::UnpackStruct<double, RED_OFF>(data),
-      wpi::util::UnpackStruct<double, GREEN_OFF>(data),
-      wpi::util::UnpackStruct<double, BLUE_OFF>(data),
-  };
+  wpi::util::Color color;
+  color.red = wpi::util::UnpackStruct<double, RED_OFF>(data);
+  color.green = wpi::util::UnpackStruct<double, GREEN_OFF>(data);
+  color.blue = wpi::util::UnpackStruct<double, BLUE_OFF>(data);
+  return color;
 }
 
 void StructType::Pack(std::span<uint8_t> data, const wpi::util::Color& value) {

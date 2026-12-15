@@ -7,7 +7,11 @@ package org.wpilib.util.struct;
 import java.nio.ByteBuffer;
 import org.wpilib.util.Color8Bit;
 
+/** Serializes a {@link Color8Bit} as three unsigned bytes in red, green, blue order. */
 public final class Color8BitStruct implements Struct<Color8Bit> {
+  /** Creates a serializer for {@link Color8Bit} values. */
+  public Color8BitStruct() {}
+
   @Override
   public Class<Color8Bit> getTypeClass() {
     return Color8Bit.class;

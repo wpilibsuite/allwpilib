@@ -7,7 +7,11 @@ package org.wpilib.util.struct;
 import java.nio.ByteBuffer;
 import org.wpilib.util.Color;
 
+/** Serializes a {@link Color} as three doubles in red, green, blue order. */
 public final class ColorStruct implements Struct<Color> {
+  /** Creates a serializer for {@link Color} values. */
+  public ColorStruct() {}
+
   @Override
   public Class<Color> getTypeClass() {
     return Color.class;
