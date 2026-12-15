@@ -8,7 +8,6 @@ Protocol Revision 4.2 (draft)
 A pub/sub WebSockets protocol based on NetworkTables concepts.
 
 [[motivation4.2]]
-
 == Motivation for Version 4.2
 
 NetworkTables 4.2 link:time-sync-protocol.adoc[improves time synchronization] via a custom UDP protocol on a dedicated time-sync event loop. Version 4.2 also uses nanoseconds for MessagePack timestamps to preserve the precision of the synchronized clocks. Versions 4.0 and 4.1 retain microsecond wire timestamps for compatibility.
@@ -80,7 +79,7 @@ Topic have UTF-8 string names.  Names starting with `$` are reserved for use by 
 [[timestamps]]
 === Timestamps
 
-All MessagePack messages are timestamped. Timestamps use integer nanoseconds on version 4.2 connections and integer microseconds on version 4.0 and 4.1 connections. The units are determined by the negotiated WebSockets subprotocol for each connection, in both directions. A server relaying values between protocol versions shall convert timestamps to the receiving connection's units; converting nanoseconds to microseconds discards sub-microsecond precision. The special timestamp value of zero retains its existing meaning in every version.
+All MessagePack messages are timestamped. Timestamps use integer nanoseconds on version 4.2 connections and integer microseconds on version 4.0 and 4.1 connections. The units are determined by the negotiated WebSockets subprotocol for each connection, in both directions. A server relaying values between protocol versions shall convert timestamps to the receiving connection's units. Conversion to microseconds truncates toward zero. A nonzero timestamp smaller than one microsecond in magnitude is encoded as +1 or -1 microsecond to preserve its sign. The special timestamp value of zero retains its existing meaning in every version.
 
 Timestamps in messages always use the server time base.  The server time base is synchronized across the network by the means described in this section (an implementation of <<cristians-algorithm, Cristian's algorithm>>).
 
@@ -88,7 +87,7 @@ Implementations should expose the actual timestamps for messages as well as prov
 
 Due to the fact there can be multiple publishers for a single topic and unpredictable network delays / clock drift, there is no global total order for timestamps either globally or on a per-topic basis.  While single publishers for real-time data will be the norm, and in that case the timestamps will usually be in order, applications that use timestamps need to be able to handle out-of-order timestamps.
 
-==== Time Synchronization, clients < 4.2
+==== Time Synchronization for versions 4.0 and 4.1
 
 The topic ID of -1 is reserved for timestamp communication.  Clients shall periodically (e.g. every few seconds) send, in a manner that minimizes transmission delays, a MessagePack message with ID of -1, a timestamp of 0, and an implementation-selected type and data value (typically int or float 64) containing its (the client's) current local time.
 
@@ -96,9 +95,11 @@ When the server receives an -1 ID message from a client, it shall respond to the
 
 When the client receives an -1 ID message from the server, it shall compute the round trip time (RTT) from the delta between the message's data value and the current local time.  If the RTT is less than that from previous measurements, the client shall use the timestamp in the message plus ½ the RTT as the server time equivalent to the current local time, and use this equivalence to compute server time base timestamps from local time for future messages.
 
-==== Time Synchronization, clients >= 4.2
+==== Time Synchronization for version 4.2
 
-link:time-sync-protocol.adoc[Time Sync Protocol] documentation describes requirements for clients and servers. Both TSP and MessagePack value timestamps use nanoseconds on version 4.2 connections.
+Clients and servers use the link:time-sync-protocol.adoc[Time Synchronization Protocol] (TSP) over UDP on the same port number as the WebSocket connection. Both TSP and MessagePack value timestamps use nanoseconds on version 4.2 connections.
+
+If the initial UDP exchange fails, a client can reconnect without offering version 4.2. For example, ntcore sends a ping immediately, repeats it every second, and retries the same endpoint with versions 4.1 and 4.0 if no valid pong arrives within three seconds. The timestamp units remain fixed for the lifetime of each WebSocket connection.
 
 [[aliveness]]
 === Connection Aliveness Checking
@@ -363,7 +364,7 @@ Client and server implementations should fragment WebSockets messages to roughly
 [[rtt-subprotocol]]
 === RTT Subprotocol
 
-Servers should provide subprotocol `rtt.networktables.first.wpi.edu` for RTT-only messages. This subprotocol provides a separate channel that can be used for RTT messages to avoid delays caused by other value transmissions. Clients that cannot send WebSocket PING messages are recommended to use this subprotocol (if available) for aliveness testing. Connections using this subprotocol do not appear in the client connections list. No text frames are used; only <<binary-frames>> with Topic ID of -1 (RTT measurement) should be sent by the client and responded to by the server.
+Servers should provide subprotocol `rtt.networktables.first.wpi.edu` for RTT-only messages. These connections use microsecond timestamps regardless of the version of the primary connection. This subprotocol provides a separate channel that can be used for RTT messages to avoid delays caused by other value transmissions. Clients that cannot send WebSocket PING messages are recommended to use this subprotocol (if available) for aliveness testing. Connections using this subprotocol do not appear in the client connections list. No text frames are used; only <<binary-frames>> with Topic ID of -1 (RTT measurement) should be sent by the client and responded to by the server.
 
 [[data-types]]
 == Supported Data Types
