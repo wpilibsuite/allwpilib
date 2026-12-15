@@ -557,15 +557,11 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
     };
   }
 
-  static boolean usesMT2(PoseEstimateType type) {
-    return switch (type) {
-      case MT1_WPIBLUE, MT1_WPIRED, MT1_CENTERED -> false;
-      case MT2_WPIBLUE, MT2_WPIRED, MT2_CENTERED -> true;
-    };
-  }
-
   private PoseEstimateConfig configFor(PoseEstimateType type) {
-    return usesMT2(type) ? megaTag2Config : megaTag1Config;
+    return switch (type) {
+      case MT1_WPIBLUE, MT1_WPIRED, MT1_CENTERED -> megaTag1Config;
+      case MT2_WPIBLUE, MT2_WPIRED, MT2_CENTERED -> megaTag2Config;
+    };
   }
 
   /**
@@ -588,14 +584,10 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
    * @return Filtered pose estimate.
    */
   public PoseEstimate getPoseEstimate(PoseEstimateType type, LimelightResults results) {
+    Objects.requireNonNull(type, "type");
+    Objects.requireNonNull(results, "results");
     PoseEstimate estimate = new PoseEstimate();
-    if (type != null) {
-      estimate.type = type;
-    }
-    if (results == null || type == null) {
-      estimate.rejectionFlags = PoseEstimateConfig.REJECT_MISSING_POSE;
-      return estimate;
-    }
+    estimate.type = type;
     estimate.frameIndex = results.frameIndex;
     estimate.latencyMillis = results.captureLatencyMillis + results.targetingLatencyMillis;
     estimate.timestampSeconds = results.receiveTimestampSeconds - (estimate.latencyMillis / 1000.0);

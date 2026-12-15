@@ -263,7 +263,17 @@ struct Limelight::Impl {
   }
 
   const PoseEstimateConfig& ConfigFor(PoseEstimateType type) const {
-    return detail::UsesMT2(type) ? megaTag2Config : megaTag1Config;
+    switch (type) {
+      case PoseEstimateType::MT1_WPIBLUE:
+      case PoseEstimateType::MT1_WPIRED:
+      case PoseEstimateType::MT1_CENTERED:
+        return megaTag1Config;
+      case PoseEstimateType::MT2_WPIBLUE:
+      case PoseEstimateType::MT2_WPIRED:
+      case PoseEstimateType::MT2_CENTERED:
+      default:
+        return megaTag2Config;
+    }
   }
 
   void LogTo(wpi::telemetry::TelemetryTable& table) {
@@ -507,7 +517,7 @@ LimelightResults Limelight::GetLatestResults() const {
 LimelightResults Limelight::Decode(std::span<const uint8_t> envelope) {
   LimelightResults results;
   auto start = std::chrono::steady_clock::now();
-  detail::Decoder::DecodeResults(envelope, results);
+  detail::DecodeResults(envelope, results);
   results.status = results.error.empty() ? Status::OK : Status::DECODE_ERROR;
   results.parseLatency =
       wpi::units::millisecond_t{std::chrono::duration<double, std::milli>(

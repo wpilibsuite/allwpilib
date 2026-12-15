@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.concurrent.atomic.AtomicInteger;
@@ -327,9 +328,12 @@ class LimelightPoseEstimateTest {
           () ->
               assertEquals(6, results.getRobotPose(PoseEstimateType.MT2_CENTERED).getX(), EPSILON),
           () ->
-              assertEquals(
-                  PoseEstimateType.MT2_WPIBLUE,
-                  limelight.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE, null).type));
+              assertThrows(
+                  NullPointerException.class,
+                  () -> limelight.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE, null)),
+          () ->
+              assertThrows(
+                  NullPointerException.class, () -> limelight.getPoseEstimate(null, results)));
     }
   }
 

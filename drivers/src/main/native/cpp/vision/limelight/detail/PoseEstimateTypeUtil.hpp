@@ -10,20 +10,6 @@
 
 namespace wpi::limelight::detail {
 
-constexpr bool UsesMT2(PoseEstimateType type) {
-  switch (type) {
-    case PoseEstimateType::MT1_WPIBLUE:
-    case PoseEstimateType::MT1_WPIRED:
-    case PoseEstimateType::MT1_CENTERED:
-      return false;
-    case PoseEstimateType::MT2_WPIBLUE:
-    case PoseEstimateType::MT2_WPIRED:
-    case PoseEstimateType::MT2_CENTERED:
-    default:
-      return true;
-  }
-}
-
 constexpr std::string_view PoseEstimateTypeName(PoseEstimateType type) {
   switch (type) {
     case PoseEstimateType::MT1_WPIBLUE:

@@ -98,7 +98,9 @@ public class PoseEstimate {
    * @return True if MegaTag2
    */
   public boolean isMT2() {
-    return Limelight.usesMT2(type);
+    return type == PoseEstimateType.MT2_WPIBLUE
+        || type == PoseEstimateType.MT2_WPIRED
+        || type == PoseEstimateType.MT2_CENTERED;
   }
 
   /**
