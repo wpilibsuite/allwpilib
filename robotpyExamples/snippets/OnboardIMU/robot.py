@@ -7,6 +7,7 @@
 
 from typing import override
 
+import telemetry
 import wpilib
 
 
@@ -42,3 +43,6 @@ class MyRobot(wpilib.TimedRobot):
 
         # Gets the current angle as a Rotation2D
         self.imu.get_rotation2d()
+
+        # Logs the yaw so a dashboard can display it as a compass
+        telemetry.log("IMU", self.imu)
