@@ -234,10 +234,12 @@ std::array<uint8_t, 64> WriteAndReadPacket(
       HAL_CANReceiveMessage message{};
       int32_t readStatus = 0;
       HAL_ReadCANPacketNew(a301.canHandle, readApi, &message, &readStatus);
-      // Some CAN backends can return the pre-request reply again. A zero
-      // timestamp means the simulation callback did not supply one.
+      // Some backends repeat the pre-request reply. A timestamp of zero is
+      // unspecified, and a paused clock can stamp both reads with the current
+      // tick even when the controller has sent a new reply.
       bool stale = oldStatus == 0 && oldMessage.timeStamp != 0 &&
-                   message.timeStamp == oldMessage.timeStamp;
+                   message.timeStamp == oldMessage.timeStamp &&
+                   message.timeStamp != wpi::util::Now();
       if (readStatus == 0 && !stale) {
         if (message.message.dataSize != expectedReadSize) {
           *status = HAL_ERR_CANSessionMux_InvalidBuffer;

@@ -15,6 +15,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "wpi/hal/CAN.h"
 #include "wpi/hal/CANAPITypes.h"
@@ -22,6 +23,8 @@
 #include "wpi/hal/HAL.h"
 #include "wpi/hal/handles/HandlesInternal.hpp"
 #include "wpi/hal/simulation/CanData.h"
+#include "wpi/hal/simulation/MockHooks.h"
+#include "wpi/util/scope"
 #include "wpi/util/timestamp.hpp"
 
 namespace {
@@ -56,6 +59,18 @@ struct A301Handle {
 
   ~A301Handle() { HAL_FreeA301(handle); }
 };
+
+auto PauseTimingIf(bool pause) {
+  bool shouldPause = pause && !HALSIM_IsTimingPaused();
+  if (shouldPause) {
+    HALSIM_PauseTiming();
+  }
+  return wpi::util::scope_exit{[shouldPause] {
+    if (shouldPause) {
+      HALSIM_ResumeTiming();
+    }
+  }};
+}
 
 void StoreU32LE(uint8_t* data, uint32_t value) {
   data[0] = value;
@@ -349,6 +364,12 @@ TEST_CASE("A301 periodic status decoding", "[hal][a301]") {
 
 TEST_CASE("A301 configuration request and response frames", "[hal][a301]") {
   HAL_Initialize();
+  // With timing paused, both the pre-request read and the reply use the
+  // same nonzero timestamp, even when the response payload is identical.
+  bool pauseTiming = GENERATE(false, true);
+  CAPTURE(pauseTiming);
+  auto timing = PauseTimingIf(pauseTiming);
+
   std::vector<SentFrame> sentFrames;
   uint8_t inverted = 0xfe;
   auto sendCallback = RecordSentFrames(sentFrames);
@@ -461,6 +482,9 @@ TEST_CASE("A301 configuration request and response frames", "[hal][a301]") {
 
 TEST_CASE("A301 waits for a fresh configuration reply", "[hal][a301]") {
   HAL_Initialize();
+  bool pauseTiming = GENERATE(false, true);
+  CAPTURE(pauseTiming);
+  auto timing = PauseTimingIf(pauseTiming);
   int reads = 0;
   CallbackHandle receiveCallback{
       HALSIM_RegisterCanReceiveMessageCallback(
@@ -489,6 +513,9 @@ TEST_CASE("A301 waits for a fresh configuration reply", "[hal][a301]") {
 
 TEST_CASE("A301 status frame periods", "[hal][a301]") {
   HAL_Initialize();
+  bool pauseTiming = GENERATE(false, true);
+  CAPTURE(pauseTiming);
+  auto timing = PauseTimingIf(pauseTiming);
   std::vector<SentFrame> sentFrames;
   struct Response {
     uint32_t messageId = 0;
