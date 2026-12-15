@@ -1,4 +1,7 @@
 = Time Synchronization Protocol Specification, Version 2.0
+:toc:
+:toc-placement: preamble
+:sectanchors:
 
 Protocol Revision 2.0 (draft)
 
@@ -9,7 +12,7 @@ With link:networktables4.adoc#timestamps[NetworkTables WebSocket time synchroniz
 These messages can wait behind ordinary topic updates. Unequal delays in the two directions introduce errors in the clock estimate.
 
 NetworkTables 4.2 can negotiate TSP v2 for time synchronization over UDP. Each exchange is independent, so a client can send a fresh ping after a lost reply.
-The ntcore implementation uses a separate libuv event loop for UDP traffic to keep NetworkTables message processing from delaying pings and pongs.
+The ntcore implementation uses a separate libuv event loop for UDP traffic to keep NetworkTables message processing from delaying pings and pongs. See <<ntcore-design>> for client and server options, acquisition, tracking, timestamp conversion and quality events.
 
 == Exchange
 
@@ -41,15 +44,8 @@ offset = ((T2 - T1) + (T3 - T4)) / 2
 
 Adding the offset to a local timestamp converts it to the server time base. The estimate assumes equal network delays in both directions. Queueing before a receive callback can still contribute to the measured delay.
 
-== Clock estimation in ntcore
-
-The following describes the reference implementation. Interoperability requires the wire format above, independently of the choice of estimator.
-
-* Acquisition starts immediately. On each reply, the client requests another sample after 10 ms. An unanswered ping times out after 100 ms. The first estimate requires eight samples within one second. The client selects the median offset of the five fastest samples and requires at least three of those offsets to agree with it within the larger of 100 microseconds and half the fastest RTT.
-* Tracking sends a ping every 250 ms. The client rejects samples with an RTT over 100 ms or above the recent minimum by more than the larger of 250 microseconds and that minimum. It fits a line to up to 32 accepted samples covering at most eight seconds. Drift estimation begins after at least six samples spanning at least two seconds and is limited to 200 ppm in either direction.
-* Each update preserves the predicted offset at that instant. The client applies the remaining correction gradually at up to 250 microseconds per second. Values use the estimated offset at their capture time. Timestamps inside application payloads remain the responsibility of the application.
-* After one second without an accepted sample, the client enters holdover and extrapolates the last model. After three seconds it marks the estimate stale and requires a fresh acquisition burst. A local clock reversal or three successive low-delay offsets that disagree with the prediction by more than the larger of one millisecond and the RTT also trigger reacquisition.
-* Reported uncertainty combines half the network RTT, the absolute residual of the fitted offset, and an age allowance of 200 ppm. This is a diagnostic estimate. It cannot guarantee the accuracy of a measurement on an asymmetric path.
+For example, let T1 = 1,000,000, T2 = 6,040,000, T3 = 6,060,000 and T4 = 1,100,000 ns.
+The exchange takes 100 µs on the client's clock, including 20 µs on the server. The network RTT is 80 µs and the estimated offset is +5 ms.
 
 == Transport
 
@@ -117,7 +113,7 @@ Each UDP datagram contains one packed message with little-endian integers and no
 
 == Optional Protocol Extensions
 
-Clients may publish statistics to NetworkTables. If they do, they shall publish a NetworkTables topic to a key that is globally unique per participant in the Time Synchronization network. If a client implements this, it shall provide at minimum the following fields:
+Clients may publish statistics to NetworkTables. A client implementing this extension shall use a globally unique topic key for each participant and provide at least the following fields.
 
 [cols="1,1,3", options="header"]
 |===
@@ -149,3 +145,175 @@ PhotonVision has chosen to publish to the sub-table `/photonvision/.timesync/{DE
 == Compatibility
 
 Version 1 implementations have used different timestamp units and a single server timestamp. Receivers must reject version 1 datagrams even when the length matches a version 2 ping. Even after negotiating TSP v2 over WebSockets, receivers must check the version of each UDP datagram.
+
+[#ntcore-design]
+== Clock estimation in ntcore
+
+The following design describes the ntcore reference implementation. Other implementations can interoperate using the exchange and packet formats above while choosing their own estimator, timers and quality policy.
+
+The target deployment has a robot controller serving NetworkTables, vision coprocessors on wired Ethernet and dashboards on Wi-Fi. The controller's clock is the common time base. Neither endpoint needs UTC or a shared epoch. The controller needs an accurate capture time for the first vision measurement as well as subsequent ones. Publishing early values with a rough WebSocket offset and then switching to UDP could introduce a jump relative to the robot's odometry.
+
+When a client negotiates TSP, ntcore holds outgoing updates while it collects a burst of UDP samples. It then converts queued capture times with the acquired clock and tracks drift with less frequent probes. The startup policy determines what happens if UDP never provides a usable estimate.
+
+=== Choosing a synchronization policy
+
+The link:networktables4.adoc#websockets-config[WebSocket handshake] selects the timestamp units and the available clock sources for each connection. Both 4.2 variants report protocol version `0x0402`. A server can serve all of these clients concurrently.
+
+[cols="4,2,3",options="header"]
+|===
+| WebSocket subprotocol, in preference order | Value timestamp units | Clock sources
+
+| `v4.2.tsp2.networktables.first.wpi.edu` | Nanoseconds | TSP v2 and WebSocket RTT
+| `v4.2.networktables.first.wpi.edu` | Nanoseconds | WebSocket RTT
+| `v4.1.networktables.first.wpi.edu` | Microseconds | WebSocket RTT
+| `networktables.first.wpi.edu` | Microseconds | WebSocket RTT
+|===
+
+The server also accepts the microsecond RTT-only subprotocol `rtt.networktables.first.wpi.edu`. The ntcore client omits it from its link:../src/main/native/cpp/ProtocolVersions.cpp[protocol offers].
+
+`StartServer()` uses the defaults in `ServerOptions`. The server listens on all interfaces (`listenAddress` is empty), uses port 5810 for TCP and UDP, stores persistent values in `networktables.json` (`persistFilename`) and leaves mDNS advertising off (`mdnsService` is empty).
+
+With a nonzero `port`, the link:../src/main/native/cpp/NetworkServer.cpp[server] attempts to start the IPv4 UDP responder before accepting WebSocket connections. Setting `disableUdpTimeSync` to true leaves the UDP port free. If UDP is disabled or the responder fails to start, the server omits only the TSP subprotocol. A port of zero disables both listeners.
+
+`StartClient(identity, options)` uses `ClientOptions.timeSyncMode` to select the offer and the startup policy.
+
+[cols="2,3,5",options="header"]
+|===
+| Mode | Offer | Behavior before first synchronization
+
+| `AUTO` (default)
+| All four subprotocols
+| Start UDP if negotiated. Use WebSocket RTT immediately if TSP was not negotiated or the local UDP client cannot start. If acquisition takes longer than three seconds, stop UDP and request WebSocket time on the same connection.
+
+| `REQUIRE_UDP`
+| Only 4.2 with TSP
+| Require a matching handshake. Reconnect if the local UDP client cannot start. If the socket starts but replies are missing or inconsistent, keep probing and hold outgoing updates indefinitely.
+
+| `WEBSOCKET`
+| Baseline 4.2, 4.1 and 4.0
+| Request WebSocket time immediately. This avoids waiting for UDP on networks where only TCP is available.
+|===
+
+For example, a wired vision coprocessor can require UDP while a dashboard can choose `WEBSOCKET`. The controller can use the default server options for both.
+
+[source,cpp]
+----
+auto inst = wpi::nt::NetworkTableInstance::GetDefault();
+inst.SetServer("robot.local");
+inst.StartClient("vision", {.timeSyncMode = wpi::nt::TimeSyncMode::REQUIRE_UDP});
+----
+
+The three-second fallback applies only to initial acquisition in `AUTO`. It preserves the negotiated timestamp units. Once the client selects WebSocket time or acquires a UDP clock, it keeps that source for the life of the connection. A UDP outage after acquisition leads to holdover and eventually reacquisition. Reconnecting starts a fresh negotiation.
+
+For link:networktables4.adoc#timestamps[WebSocket RTT], the client sends MessagePack ID `-1` with timestamp zero and its local send time as the value. The server echoes the value with a server timestamp. The client uses the first valid reply. The offset at receipt is the server timestamp plus half the RTT minus the local receive time. This produces a `COARSE` estimate without the UDP drift fit or its expiry timers. The client ignores RTT replies while using UDP. WebSocket PING frames maintain liveness on 4.1 and later. Version 4.0 uses periodic ID `-1` exchanges.
+
+=== Ownership and data flow
+
+. *Server UDP loop.* `NetworkServer` owns one link:../src/main/native/cpp/net/TimeSyncServer.cpp[TimeSyncServer] for all peers. It records T2 on entry to the receive callback and T3 just before packing the reply. It sends the pong directly to the sender and keeps no per-client clock state.
+. *Client UDP loop.* For a TSP connection, `NetworkClient` creates a link:../src/main/native/cpp/net/TimeSyncClient.cpp[TimeSyncClient] with its own libuv loop. This loop owns the connected IPv4 UDP socket, timer, outstanding ping and `ClockEstimator`. It uses the address and port of the connected WebSocket peer. It records T1 just before packing the ping and T4 on entry to the receive callback. Both endpoints use `wpi::nt::Now()` and nonblocking `TrySend`.
+. *Client NetworkTables loop.* The UDP loop posts `ClockModel` snapshots by value through `uv::Async<ClockModel>`. link:../src/main/native/cpp/NetworkClient.cpp[NetworkClient] applies them in order on the NetworkTables loop. `ClientImpl::SetClock` updates the model used for value conversion and records whether the connection has ever synchronized. Only the NetworkTables loop handles the client's WebSocket and outgoing network queue.
+. *Application threads.* link:../src/main/native/cpp/InstanceImpl.cpp[InstanceImpl] protects its copy of the model with a mutex and queues time synchronization events. Applications can query the current estimate or receive snapshots through a listener or poller. The UDP loop neither waits for the NetworkTables loop nor dispatches time synchronization events to applications.
+
+On fallback, disconnect or shutdown, the client stops and joins the UDP worker before detaching and closing the asynchronous handoff. The fallback timer checks the connection it belongs to. A disconnect clears the pending local queue and resets clock status, so delayed work from the previous connection cannot install a model on the next one.
+
+[#ntcore-acquisition]
+=== Acquiring the first estimate
+
+The client sends the first ping immediately. During acquisition, it schedules the next ping 10 ms after a matching, measurable reply or replaces an unanswered ping after 100 ms. Each new ping supersedes the previous one. With prompt replies and a consistent first window, the eight exchanges take seven 10 ms waits plus the exchange times. Both endpoints reject truncated datagrams. The client consumes each matching measurement once and ignores duplicates and late replies.
+
+link:../src/main/native/cpp/net/ClockEstimator.cpp[ClockSample::Measure] assigns the sample to local time T4. It computes the offset with the signed integer midpoint of `T2 - T1` and `T3 - T4` to avoid overflowing their sum. The estimator rejects network RTTs above 100 ms throughout acquisition and tracking.
+
+. Keep a sliding window of eight samples within one second. Restart the window if receive times stop increasing.
+. Sort the window by network RTT and take the five fastest samples. Select the sample with the median offset among those five.
+. Set the tolerance to the larger of 100 µs and half the minimum RTT. At least three of the five offsets, including the median, must agree with the median within that tolerance. Otherwise slide the window and try again.
+. Enter `TRACKING` at the newest T4 using the selected sample's offset and half RTT. Start with zero drift and zero pending correction. Keep the selected sample at its original T4 as the first point in the tracking fit.
+
+This same burst is required after the clock becomes stale. During acquisition the client has no usable offset to publish.
+
+[#ntcore-tracking]
+=== Maintaining the estimate
+
+During tracking and holdover the client sends a ping every 250 ms. The estimator checks the age of the last accepted update on timer ticks and on incoming measurements. Receiving a packet alone does not refresh the clock.
+
+* *Delay filter.* Let `bestRTT` be the minimum RTT in the accepted history. Reject a sample if its RTT exceeds `bestRTT + max(250 µs, bestRTT)`. This keeps transient queueing delays out of the fit.
+* *Clock steps.* Compare the measured offset with the current model's prediction at T4. If the absolute difference exceeds `max(1 ms, RTT)`, reject the offset. Three successive disagreements among low-delay samples invalidate the model and start a fresh acquisition burst with the third sample. A consistent sample clears the disagreement count.
+* *Drift fit.* Keep at most 32 accepted samples over the last eight seconds. Fit offset against local receive time by least squares. Subtract the latest T4 and the predicted offset from the respective coordinates before converting to floating point to preserve precision with large epochs. Update the slope once at least six points span at least two seconds. Otherwise retain the previous slope. Limit the drift to ±200 parts per million (ppm).
+* *Gradual correction.* The residual is the fitted offset at the latest T4 minus the previous model's prediction there. Anchor the new model at that prediction, then apply up to 250 µs of the residual over the next second. Each update recomputes the correction from the current prediction. This keeps the estimate continuous during tracking.
+
+For local time `t` in nanoseconds, the model uses elapsed seconds `s` relative to the latest update. Positive drift means the server clock runs faster than the client's clock.
+
+....
+s = (t - referenceTime) / 1000000000
+correction = clamp(residual, -250000, 250000)
+offsetAt(t) = anchorOffset + round(1000 * driftPpm * s
+                                 + correction * clamp(s, 0, 1))
+....
+
+After one second without an accepted update the client enters `HOLDOVER`. It keeps extrapolating the drift, and the next accepted update returns it to `TRACKING`. At three seconds, or if the local clock goes backwards past the model's reference time, it enters `STALE`, clears the fit history and requires a <<ntcore-acquisition,fresh burst>>. A newly acquired offset can differ from the previous estimate. The client exposes this discontinuity through the invalid interval.
+
+[#ntcore-values]
+=== Publishing and receiving measurements
+
+A WebSocket connection can be established before the client's clock is usable. `NetworkClient::HandleLocal` defers draining local messages, including publishes and subscriptions, while the clock is invalid. This also covers immediate loopback sends. link:../src/main/native/cpp/net/ClientImpl.cpp[ClientImpl::SendOutgoing] continues keepalives and holds queued updates even if the application calls `Flush()`. When a UDP model becomes valid, the NetworkTables loop drains local messages and requests a flush.
+
+The link:../src/main/native/cpp/net/ClientMessageQueue.hpp[local message queue] drops values that would exceed its 2 MiB value budget. The outgoing queue normally coalesces updates per publisher and falls back to coalescing even with `sendAll` when queued data reaches 1 MiB. On connection, local storage announces active publishers and can supply the last stored value for each topic. Applications that need every capture across an outage must retain their own history.
+
+Supply each measurement's capture time in the client's NetworkTables clock domain. A camera with its own clock needs a mapping to that domain. When encoding a queued value, link:../src/main/native/cpp/net/NetworkOutgoingQueue.hpp[NetworkOutgoingQueue] evaluates the current model at the original capture time.
+
+....
+serverTime = localCaptureTime + offsetAt(localCaptureTime)
+....
+
+For a capture before the model's reference time, the calculation extrapolates drift backwards without applying the pending correction. A value held during startup can therefore be timestamped using the acquired model even if the camera captured it before the first ping. The calculation preserves the zero sentinel, maps a nonzero time that would become zero to 1 ns, and saturates on overflow. It leaves timestamps embedded in topic payloads to the application.
+
+The receiving client retains the server timestamp. For a nonzero timestamp, `ClockModel::ToLocal` solves the same equation in reverse by repeatedly subtracting the estimated offset from the server time. The bounded rate makes this converge quickly. The implementation stops when the offset stabilizes or after seven iterations and rejects overflow. Incoming WebSocket processing continues while the clock is invalid, so check synchronization quality before relying on converted local times.
+
+Wire conversion happens per connection. When relaying to 4.0 or 4.1, the server truncates nanoseconds toward zero to microseconds, preserving a nonzero sub-microsecond magnitude as +1 or -1 µs. Decoding checks for overflow on multiplication by 1,000. A later 4.2 hop cannot recover precision lost on an older connection.
+
+[#ntcore-quality]
+=== Observing synchronization quality
+
+`GetTimeSyncStatus()` evaluates the instance's clock model at the time of the call. `GetServerTimeOffset()` returns an offset only while `valid` is true. For an application requiring active UDP tracking, check `state` as well.
+
+[cols="2,1,6",options="header"]
+|===
+| State | Valid | Meaning
+
+| `UNSYNCHRONIZED` | No | Initial state, waiting for the first estimate, disconnected or stopped.
+| `SERVER` | Yes | This instance supplies the reference clock. Its offset is zero.
+| `COARSE` | Yes | The client uses a WebSocket RTT estimate.
+| `TRACKING` | Yes | The client has acquired a UDP estimate and is maintaining it.
+| `HOLDOVER` | Yes | The last UDP model is still usable while updates are missing.
+| `STALE` | No | The UDP model has expired or a clock step was detected. Outgoing updates wait for reacquisition.
+|===
+
+`TimeSyncEventData` contains `state` and `valid` along with the following measurements. All times and durations are in nanoseconds.
+
+* `serverTimeOffset` is the predicted amount to add to local time at the snapshot instant. It is zero for an invalid clock.
+* `rtt2` is half the network RTT of the selected exchange. The optional statistics topic's `rtt2_ns` field above carries the full network RTT.
+* `driftPpm` is the estimated frequency difference in ppm. It excludes the temporary correction.
+* `sampleAge` is elapsed time since the model's reference time. The server and unsynchronized states report zero.
+* `uncertainty` is `rtt2 + abs(residual) + round(sampleAge * 200 / 1000000)`. It uses the residual before limiting the correction. The initial estimate and WebSocket estimate use zero residual. The server and unsynchronized states report zero uncertainty. A stale model retains diagnostics.
+
+Each instance emits local `TIME_SYNC` events on clock updates, including updates within the same state. Listeners see entry into holdover, expiry and recovery as well as server startup, disconnect and stop. Compare consecutive `state` fields to detect transitions. A listener requesting immediate notification receives the current snapshot in every state except `UNSYNCHRONIZED`, including when the clock is `STALE`. Event data describes the instant the event was generated. Query the status again for current age, offset and uncertainty. An application that needs the controller to observe a coprocessor's clock quality must publish that information explicitly. The optional statistics topic is one way to do this.
+
+[cols="1,3,4",options="header"]
+|===
+| API | Status query | Listener or poller and event data
+
+| C++ | `GetTimeSyncStatus()` | `AddTimeSyncListener`, `event.GetTimeSyncEventData()`
+| C | `NT_GetTimeSyncStatus` | `NT_EVENT_TIME_SYNC`, `event.data.timeSyncData`
+| Java | `getTimeSyncStatus()` | `addTimeSyncListener`, `event.timeSyncData`
+| RobotPy | `get_time_sync_status()` | `add_time_sync_listener`, `event.data`
+|===
+
+Java uses `ClientOptions.timeSyncMode` and `ServerOptions.disableUdpTimeSync`. RobotPy spells these `time_sync_mode` and `disable_udp_time_sync`. In C, initialize the option structures with `NT_CLIENT_OPTIONS_INIT` and `NT_SERVER_OPTIONS_INIT` and pass them to `NT_StartClientWithOptions` and `NT_StartServer`.
+
+=== Verification and accuracy limits
+
+link:../src/test/native/cpp/TimeSyncProtocolTest.cpp[Protocol tests] check the wire format. link:../src/test/native/cpp/ClockEstimatorTest.cpp[Estimator tests] exercise synthetic timestamps, outliers, drift, clock steps and recovery. link:../src/test/native/cpp/net/NetworkOutgoingQueueTest.cpp[Queue tests] check capture-time conversion.
+The link:../src/test/native/cpp/TimeSyncTest.cpp[native], link:../src/test/java/org/wpilib/networktables/TimeSyncTest.java[Java] and link:../src/test/python/test_time_sync.py[RobotPy] integration tests cover negotiation, initial fallback and quality events. A UDP outage with a live WebSocket exercises the sequence `TRACKING → HOLDOVER → STALE → TRACKING` before disconnect returns the instance to `UNSYNCHRONIZED`.
+
+Software timestamps include scheduling delays before receive callbacks and after send timestamps. An imbalance between forward and reverse path delays biases the estimate by half their difference. Filtering can remove transient delays while a persistent asymmetry can remain. Nanosecond units describe wire resolution. The reported uncertainty is a diagnostic estimate, and actual errors can exceed it.
+
+To measure accuracy on a robot, compare capture timestamps with an independent reference shared by the controller and coprocessor. Record time to first lock, first-value error and steady-state error including tail percentiles under normal load and with active Wi-Fi dashboards. Interrupt UDP while keeping the WebSocket connected and check the holdover error, the publication pause and the first timestamp after reacquisition.

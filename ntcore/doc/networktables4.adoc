@@ -111,6 +111,8 @@ The ntcore client selects its synchronization policy through +ClientOptions.time
 
 The client waits for a usable clock before releasing queued values. Once it has acquired a UDP estimate, it never switches to WebSocket time on that connection. If the estimate becomes stale, the client pauses outgoing updates until it reacquires UDP synchronization. WebSocket keepalives continue during acquisition. A connected WebSocket alone does not indicate clock readiness. The time synchronization status and events report +COARSE+ for a WebSocket estimate and +TRACKING+ for an actively synchronized UDP clock. Existing queue limits and coalescing options still apply while waiting for the clock.
 
+See the link:time-sync-protocol.adoc#ntcore-design[ntcore clock synchronization design] for the estimator, capture-time conversion and synchronization quality events.
+
 [[aliveness]]
 === Connection Aliveness Checking
 
