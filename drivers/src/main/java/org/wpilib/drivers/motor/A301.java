@@ -24,7 +24,7 @@ import org.wpilib.hardware.motor.MotorController;
  */
 public class A301 implements MotorController, AutoCloseable {
   /** The factory-default A301 device ID. */
-  public static final int kDefaultDeviceId = A301JNI.DEFAULT_DEVICE_ID;
+  public static final int DEFAULT_DEVICE_ID = A301JNI.DEFAULT_DEVICE_ID;
 
   /** A periodic status frame produced by the A301. */
   public enum PeriodicFrame {
@@ -236,7 +236,7 @@ public class A301 implements MotorController, AutoCloseable {
    * @param bus the CAN bus
    */
   public A301(CANPort bus) {
-    this(bus, kDefaultDeviceId);
+    this(bus, DEFAULT_DEVICE_ID);
   }
 
   /**

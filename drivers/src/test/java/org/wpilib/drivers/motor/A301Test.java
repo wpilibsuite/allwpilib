@@ -42,11 +42,11 @@ class A301Test {
   void releasesMotioncoreDeviceOnClose() {
     try (var motor = new A301(CANPort.CAN_D19)) {
       assertEquals(24, motor.getBusId());
-      assertEquals(A301.kDefaultDeviceId, motor.getDeviceId());
+      assertEquals(A301.DEFAULT_DEVICE_ID, motor.getDeviceId());
       assertThrows(AllocationException.class, () -> new A301(CANPort.CAN_D19));
     }
     try (var reopened = new A301(CANPort.CAN_D19)) {
-      assertEquals(A301.kDefaultDeviceId, reopened.getDeviceId());
+      assertEquals(A301.DEFAULT_DEVICE_ID, reopened.getDeviceId());
     }
   }
 
@@ -61,28 +61,28 @@ class A301Test {
     a301.setVoltage(6.0);
     assertEquals(0.5, a301.getThrottle());
 
-    assertEquals(A301Error.kOk, a301.setVelocity(125.0));
-    assertEquals(A301Error.kOk, a301.setRelativePosition(3.0));
-    assertEquals(A301Error.kOk, a301.setRelativePositionWithSpeed(3.0, 50.0));
-    assertEquals(A301Error.kOk, a301.setAbsolutePosition(0.25));
-    assertEquals(A301Error.kOk, a301.setAbsolutePositionWithSpeed(0.25, 50.0));
-    assertEquals(A301Error.kOk, a301.setCurrent(10.0));
-    assertEquals(A301Error.kOk, a301.setRelativeEncoderPosition(2.0));
-    assertEquals(A301Error.kOk, a301.setAbsoluteEncoderPosition(0.1));
-    assertEquals(A301Error.kOk, a301.setIdleMode(A301.IdleMode.BRAKE));
-    assertEquals(A301Error.kOk, a301.enableAbsolutePositionContinuousInput());
-    assertEquals(A301Error.kOk, a301.disableAbsolutePositionContinuousInput());
-    assertEquals(A301Error.kOk, a301.clearFaults());
+    assertEquals(A301Error.OK, a301.setVelocity(125.0));
+    assertEquals(A301Error.OK, a301.setRelativePosition(3.0));
+    assertEquals(A301Error.OK, a301.setRelativePositionWithSpeed(3.0, 50.0));
+    assertEquals(A301Error.OK, a301.setAbsolutePosition(0.25));
+    assertEquals(A301Error.OK, a301.setAbsolutePositionWithSpeed(0.25, 50.0));
+    assertEquals(A301Error.OK, a301.setCurrent(10.0));
+    assertEquals(A301Error.OK, a301.setRelativeEncoderPosition(2.0));
+    assertEquals(A301Error.OK, a301.setAbsoluteEncoderPosition(0.1));
+    assertEquals(A301Error.OK, a301.setIdleMode(A301.IdleMode.BRAKE));
+    assertEquals(A301Error.OK, a301.enableAbsolutePositionContinuousInput());
+    assertEquals(A301Error.OK, a301.disableAbsolutePositionContinuousInput());
+    assertEquals(A301Error.OK, a301.clearFaults());
 
     a301.setInverted(true);
     assertEquals(0.5, a301.getThrottle());
-    assertEquals(A301Error.kOk, a301.setAbsoluteEncoderRangeOffset(0.25));
-    assertEquals(A301Error.kParamInvalid, a301.setAbsoluteEncoderRangeOffset(0.75));
+    assertEquals(A301Error.OK, a301.setAbsoluteEncoderRangeOffset(0.25));
+    assertEquals(A301Error.PARAM_INVALID, a301.setAbsoluteEncoderRangeOffset(0.75));
 
     A301StatusSignal<Double> voltage = a301.getBusVoltage();
     assertFalse(voltage.isValid());
-    assertEquals(A301Error.kTimeout, voltage.getError());
-    assertEquals(A301Error.kTimeout, a301.getFaults().getError());
+    assertEquals(A301Error.TIMEOUT, voltage.getError());
+    assertEquals(A301Error.TIMEOUT, a301.getFaults().getError());
 
     a301.setThrottle(0.0);
     assertEquals(0.0, a301.getThrottle());
