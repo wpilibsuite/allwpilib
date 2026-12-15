@@ -167,6 +167,37 @@ TEST_CASE("ClientImpl rejects overflowing RTT timestamps", "[ntcore][client]") {
   CHECK(timeSyncUpdates == 0);
 }
 
+TEST_CASE("NT 4.0 uses subsequent RTT replies for keepalive",
+          "[ntcore][client]") {
+  RecordingWireConnection wire;
+  wire.version = NT_4_0;
+  wpi::util::Logger logger;
+  wpi::net::EventLoopRunner loop;
+  int updates = 0;
+  ClientImpl client{0,
+                    *loop.GetLoop(),
+                    wire,
+                    {},
+                    false,
+                    logger,
+                    [&](int64_t, int64_t, bool) { ++updates; },
+                    [](uint32_t) {}};
+  for (int i = 0; i < 2; ++i) {
+    REQUIRE(wire.binarySends.size() == static_cast<size_t>(i + 1));
+    auto [id, ping] = DecodeBinary(wire.binarySends.back());
+    REQUIRE(id == -1);
+    std::vector<uint8_t> response;
+    wpi::util::raw_uvector_ostream os{response};
+    WireEncodeBinary(os, -1, ping.GetInteger(), ping, NT_4_0);
+    client.ProcessIncomingBinary(i * 3000 + 1, response);
+    client.SendOutgoing((i + 1) * 3000, false);
+    CHECK(wire.disconnectReason.empty());
+  }
+  CHECK(updates == 1);
+  client.SendOutgoing(9000, false);
+  CHECK(wire.disconnectReason == "connection timed out");
+}
+
 TEST_CASE("NetworkOutgoingQueueTest CalculatePeriodUsesGcdAndMinimum",
           "[ntcore][network-outgoing-queue]") {
   std::vector<uint32_t> periods{100, 40, 60};
@@ -582,6 +613,32 @@ TEST_CASE("NetworkOutgoingQueueTest ClientImmediateValueAppliesTimeOffset",
   CHECK(value.time() == 10'000);
   CHECK(value.server_time() == 15'000);
   CHECK(value.GetDouble() == 1.0);
+}
+
+TEST_CASE("Client clock adjustments stay in the wire timestamp range",
+          "[ntcore][network-outgoing-queue]") {
+  constexpr auto MAX_TIME = (std::numeric_limits<int64_t>::max)();
+  constexpr auto MIN_TIME = (std::numeric_limits<int64_t>::min)();
+  auto [time, offset, expected] =
+      GENERATE_COPY(Catch::Generators::table<int64_t, int64_t, int64_t>(
+          {{MAX_TIME, 1, MAX_TIME},
+           {MIN_TIME, -1, MIN_TIME},
+           {0, 123, 0},
+           {1, -1, 1}}));
+  RecordingWireConnection wire;
+  wire.version = NT_4_2;
+  NetworkOutgoingQueue<ClientMessage> queue{wire, false};
+  queue.SetTimeOffset(offset);
+  auto value = Value::MakeInteger(7);
+  value.SetTime(time);
+  queue.SendValue(3, value, ValueSendMode::IMM);
+  REQUIRE(wire.binarySends.size() == 1u);
+  std::span<const uint8_t> input{wire.binarySends[0]};
+  int id;
+  Value received;
+  std::string error;
+  REQUIRE(WireDecodeBinary(&input, &id, &received, &error, 0, NT_4_2));
+  CHECK(received.server_time() == expected);
 }
 
 TEST_CASE("NetworkOutgoingQueueTest LocalQueueSendsImmediately",

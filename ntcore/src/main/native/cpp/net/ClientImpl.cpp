@@ -99,24 +99,24 @@ void ClientImpl::ProcessIncomingBinary(uint64_t curTimeMs,
     }
     DEBUG4("BinaryMessage({})", id);
 
-    // handle RTT ping response (only use first one)
+    // NT 4.0 uses every RTT reply for keepalive, even after initial sync.
     if (id == -1) {
-      if (m_wire.GetVersion() == NT_4_2) {
-        WARN("RTT protocol triggered but wire is version 4.2?");
+      if (m_wire.GetVersion() >= NT_4_2) {
+        WARN("Ignoring unexpected RTT response on a UDP time-sync connection");
         continue;
       }
 
+      if (!value.IsInteger()) {
+        WARN("RTT ping response with non-integer type {}",
+             static_cast<int>(value.type()));
+        continue;
+      }
+      if (m_wire.GetVersion() < NT_4_1) {
+        m_pongTimeMs = curTimeMs;
+      }
       if (!m_haveTimeOffset) {
-        if (!value.IsInteger()) {
-          WARN("RTT ping response with non-integer type {}",
-               static_cast<int>(value.type()));
-          continue;
-        }
         DEBUG4("RTT ping response time {} value {}", value.time(),
                value.GetInteger());
-        if (m_wire.GetVersion() < NT_4_1) {
-          m_pongTimeMs = curTimeMs;
-        }
         int64_t now = wpi::util::Now();
         int64_t rtt;
         if (wpi::util::SubOverflow(now, value.GetInteger(), rtt) || rtt < 0) {
