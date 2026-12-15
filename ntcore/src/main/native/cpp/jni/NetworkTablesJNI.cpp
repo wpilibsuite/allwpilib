@@ -39,6 +39,7 @@ static JClass logMessageCls;
 static JClass longCls;
 static JClass optionalLongCls;
 static JClass pubSubOptionsCls;
+static JClass serverOptionsCls;
 static JClass timeSyncEventDataCls;
 static JClass topicInfoCls;
 static JClass valueCls;
@@ -58,6 +59,7 @@ static const JClassInit classes[] = {
     {"java/lang/Long", &longCls},
     {"java/util/OptionalLong", &optionalLongCls},
     {"org/wpilib/networktables/PubSubOptions", &pubSubOptionsCls},
+    {"org/wpilib/networktables/ServerOptions", &serverOptionsCls},
     {"org/wpilib/networktables/TimeSyncEventData", &timeSyncEventDataCls},
     {"org/wpilib/networktables/TopicInfo", &topicInfoCls},
     {"org/wpilib/networktables/NetworkTableValue", &valueCls},
@@ -1177,13 +1179,33 @@ Java_org_wpilib_networktables_NetworkTablesJNI_stopLocal
 /*
  * Class:     org_wpilib_networktables_NetworkTablesJNI
  * Method:    startServer
- * Signature: (ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V
+ * Signature: (ILjava/lang/Object;)V
  */
 JNIEXPORT void JNICALL
 Java_org_wpilib_networktables_NetworkTablesJNI_startServer
-  (JNIEnv* env, jclass, jint inst, jstring persistFilename,
-   jstring listenAddress, jstring mdnsService, jint port)
+  (JNIEnv* env, jclass, jint inst, jobject options)
 {
+  if (!options) {
+    nullPointerEx.Throw(env, "options cannot be null");
+    return;
+  }
+
+  static jfieldID persistFilenameField = env->GetFieldID(
+      serverOptionsCls, "persistFilename", "Ljava/lang/String;");
+  static jfieldID listenAddressField =
+      env->GetFieldID(serverOptionsCls, "listenAddress", "Ljava/lang/String;");
+  static jfieldID mdnsServiceField =
+      env->GetFieldID(serverOptionsCls, "mdnsService", "Ljava/lang/String;");
+  static jfieldID portField = env->GetFieldID(serverOptionsCls, "port", "I");
+  static jfieldID disableUdpTimeSyncField =
+      env->GetFieldID(serverOptionsCls, "disableUdpTimeSync", "Z");
+
+  auto persistFilename =
+      static_cast<jstring>(env->GetObjectField(options, persistFilenameField));
+  auto listenAddress =
+      static_cast<jstring>(env->GetObjectField(options, listenAddressField));
+  auto mdnsService =
+      static_cast<jstring>(env->GetObjectField(options, mdnsServiceField));
   if (!persistFilename) {
     nullPointerEx.Throw(env, "persistFilename cannot be null");
     return;
@@ -1196,9 +1218,14 @@ Java_org_wpilib_networktables_NetworkTablesJNI_startServer
     nullPointerEx.Throw(env, "mdnsService cannot be null");
     return;
   }
-  wpi::nt::StartServer(inst, JStringRef{env, persistFilename}.str(),
-                       JStringRef{env, listenAddress}.c_str(),
-                       JStringRef{env, mdnsService}.c_str(), port);
+  wpi::nt::ServerOptions opts;
+  opts.persistFilename = JStringRef{env, persistFilename}.str();
+  opts.listenAddress = JStringRef{env, listenAddress}.str();
+  opts.mdnsService = JStringRef{env, mdnsService}.str();
+  opts.port = env->GetIntField(options, portField);
+  opts.disableUdpTimeSync =
+      env->GetBooleanField(options, disableUdpTimeSyncField);
+  wpi::nt::StartServer(inst, opts);
 }
 
 /*

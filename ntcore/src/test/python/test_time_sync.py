@@ -5,20 +5,51 @@ import time
 
 import pytest
 
-from ntcore import ClientOptions, NetworkTableInstance, TimeSyncEventData, _now
+from ntcore import (
+    ClientOptions,
+    NetworkTableInstance,
+    ServerOptions,
+    TimeSyncEventData,
+    _now,
+)
 
 
-@pytest.mark.parametrize("udp_available", [True, False])
-def test_server_client_protocol_version_and_value_timestamps(tmp_path, udp_available):
+def test_startup_options_defaults():
+    assert not ClientOptions().require_udp_time_sync
+    options = ServerOptions()
+    assert options.persist_filename == "networktables.json"
+    assert options.listen_address == ""
+    assert options.mdns_service == ""
+    assert options.port == NetworkTableInstance.DEFAULT_PORT
+    assert not options.disable_udp_time_sync
+
+    options = ServerOptions(mdns_service="robot", disable_udp_time_sync=True)
+    assert options.mdns_service == "robot"
+    assert options.disable_udp_time_sync
+
+
+@pytest.fixture
+def server_options(tmp_path):
+    return ServerOptions(
+        persist_filename=str(tmp_path / "nt.json"), listen_address="127.0.0.1"
+    )
+
+
+@pytest.mark.parametrize("udp_mode", ["enabled", "disabled", "occupied"])
+def test_server_client_protocol_version_and_value_timestamps(server_options, udp_mode):
+    udp_available = udp_mode == "enabled"
     server = NetworkTableInstance.create()
     client = NetworkTableInstance.create()
     occupied = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         port = 10033
-        if not udp_available:
+        if udp_mode == "occupied":
             occupied.bind(("127.0.0.1", 0))
             port = occupied.getsockname()[1]
-        server.start_server(str(tmp_path / "nt.json"), " 127.0.0.1 ", "", port)
+        server_options.listen_address = " 127.0.0.1 "
+        server_options.port = port
+        server_options.disable_udp_time_sync = udp_mode == "disabled"
+        server.start_server(server_options)
         client.set_server("127.0.0.1", port)
         client.start_client("timesync-test")
         deadline = time.monotonic() + 5
@@ -30,6 +61,8 @@ def test_server_client_protocol_version_and_value_timestamps(tmp_path, udp_avail
         client_connections = client.get_connections()
         assert len(server_connections) == 1
         assert len(client_connections) == 1
+        if udp_mode == "disabled":
+            occupied.bind(("127.0.0.1", port))
         expected_version = 0x0402 if udp_available else 0x0401
         assert server_connections[0].protocol_version == expected_version
         assert client_connections[0].protocol_version == expected_version
@@ -61,11 +94,12 @@ def test_server_client_protocol_version_and_value_timestamps(tmp_path, udp_avail
         occupied.close()
 
 
-def test_retry_without_udp_when_pings_go_unanswered(tmp_path):
+def test_retry_without_udp_when_pings_go_unanswered(server_options):
     server = NetworkTableInstance.create()
     client = NetworkTableInstance.create()
     try:
-        server.start_server(str(tmp_path / "nt.json"), "127.0.0.1", "", 10037)
+        server_options.port = 10037
+        server.start_server(server_options)
         deadline = time.monotonic() + 10
         while server.get_network_mode() & int(
             NetworkTableInstance.NetworkMode.STARTING
@@ -108,10 +142,11 @@ def test_retry_without_udp_when_pings_go_unanswered(tmp_path):
         NetworkTableInstance.destroy(server)
 
 
-def test_server_wire_timestamps_nanoseconds(tmp_path):
+def test_server_wire_timestamps_nanoseconds(server_options):
     server = NetworkTableInstance.create()
     try:
-        server.start_server(str(tmp_path / "nt.json"), "127.0.0.1", "", 10036)
+        server_options.port = 10036
+        server.start_server(server_options)
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as peer:
             peer.settimeout(2)
             client_time_ns = 123_456_789
@@ -128,13 +163,14 @@ def test_server_wire_timestamps_nanoseconds(tmp_path):
         NetworkTableInstance.destroy(server)
 
 
-def test_capture_time_survives_acquisition_and_udp_outage(tmp_path):
+def test_capture_time_survives_acquisition_and_udp_outage(server_options):
     """Forward the WebSocket throughout, but control each UDP reply."""
     state = TimeSyncEventData.State
     server = NetworkTableInstance.create()
     client = NetworkTableInstance.create()
     try:
-        server.start_server(str(tmp_path / "nt.json"), "127.0.0.1", "", 10039)
+        server_options.port = 10039
+        server.start_server(server_options)
         deadline = time.monotonic() + 15
         while server.get_network_mode() & int(
             NetworkTableInstance.NetworkMode.STARTING

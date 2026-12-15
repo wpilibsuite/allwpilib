@@ -10,6 +10,7 @@
 #include "wpi/nt/NetworkTableInstance.hpp"
 #include "wpi/nt/NetworkTableListener.hpp"
 #include "wpi/util/Synchronization.hpp"
+#include "wpi/util/string.hpp"
 
 class TimeSyncTest {
  public:
@@ -40,7 +41,9 @@ TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TestServer",
   wpi::nt::NetworkTableListenerPoller poller{m_inst};
   poller.AddTimeSyncListener(false);
 
-  m_inst.StartServer("timesynctest.json", "127.0.0.1", "", 10030);
+  m_inst.StartServer({.persistFilename = "timesynctest.json",
+                      .listenAddress = "127.0.0.1",
+                      .port = 10030});
   auto offset = m_inst.GetServerTimeOffset();
   REQUIRE(offset);
   REQUIRE(0 == *offset);
@@ -87,7 +90,9 @@ TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TestServerClientTimeSync",
   wpi::nt::NetworkTableListenerPoller poller{m_inst2};
   poller.AddTimeSyncListener(false);
 
-  m_inst.StartServer("timesynctest.json", "127.0.0.1", "", 10031);
+  m_inst.StartServer({.persistFilename = "timesynctest.json",
+                      .listenAddress = "127.0.0.1",
+                      .port = 10031});
   m_inst2.SetServer("127.0.0.1", 10031);
   m_inst2.StartClient("client", {.requireUdpTimeSync = true});
 
@@ -115,7 +120,8 @@ TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TrimListenAddress",
   auto address = GENERATE("127.0.0.1 ", " 127.0.0.1 ");
   wpi::nt::NetworkTableListenerPoller poller{m_inst2};
   poller.AddTimeSyncListener(false);
-  m_inst.StartServer("", address, "", 10034);
+  m_inst.StartServer(
+      {.persistFilename = "", .listenAddress = address, .port = 10034});
   m_inst2.SetServer("127.0.0.1", 10034);
   m_inst2.StartClient("client");
   REQUIRE(wpi::util::WaitForObject(poller.GetHandle(), 5.0, nullptr));
@@ -127,7 +133,9 @@ TEST_CASE_METHOD(TimeSyncTest, "NT falls back to 4.1 if UDP is unavailable",
   TimeSyncTestPeer occupied;
   wpi::nt::NetworkTableListenerPoller poller{m_inst2};
   poller.AddTimeSyncListener(false);
-  m_inst.StartServer("", "127.0.0.1", "", occupied.GetPort());
+  m_inst.StartServer({.persistFilename = "",
+                      .listenAddress = "127.0.0.1",
+                      .port = occupied.GetPort()});
   m_inst2.SetServer("127.0.0.1", occupied.GetPort());
   m_inst2.StartClient("client");
   REQUIRE(wpi::util::WaitForObject(poller.GetHandle(), 5.0, nullptr));
@@ -140,9 +148,49 @@ TEST_CASE_METHOD(TimeSyncTest, "NT falls back to 4.1 if UDP is unavailable",
 }
 
 TEST_CASE_METHOD(TimeSyncTest,
+                 "Disabling UDP leaves the port free and selects NT 4.1",
+                 "[ntcore][time-sync]") {
+  constexpr unsigned int PORT = 10044;
+  wpi::nt::NetworkTableListenerPoller poller{m_inst2};
+  poller.AddTimeSyncListener(false);
+  m_inst2.SetServer("127.0.0.1", PORT);
+  SECTION("C++ options") {
+    m_inst.StartServer({.persistFilename = "",
+                        .listenAddress = "127.0.0.1",
+                        .port = PORT,
+                        .disableUdpTimeSync = true});
+    m_inst2.StartClient("client");
+  }
+  SECTION("C options") {
+    auto filename = wpi::util::make_string("");
+    auto address = wpi::util::make_string("127.0.0.1");
+    NT_ServerOptions server = NT_SERVER_OPTIONS_INIT;
+    CHECK(server.port == NT_DEFAULT_PORT);
+    CHECK_FALSE(server.disableUdpTimeSync);
+    server.persistFilename = &filename;
+    server.listenAddress = &address;
+    server.port = PORT;
+    server.disableUdpTimeSync = true;
+    NT_StartServer(m_inst.GetHandle(), &server);
+    auto identity = wpi::util::make_string("client");
+    NT_ClientOptions client = NT_CLIENT_OPTIONS_INIT;
+    NT_StartClientWithOptions(m_inst2.GetHandle(), &identity, &client);
+  }
+  REQUIRE(wpi::util::WaitForObject(poller.GetHandle(), 5.0, nullptr));
+  auto connections = m_inst2.GetConnections();
+  REQUIRE(connections.size() == 1u);
+  CHECK(connections[0].protocol_version == wpi::nt::NT_4_1);
+  CHECK(m_inst2.GetTimeSyncStatus().state ==
+        wpi::nt::TimeSyncEventData::State::COARSE);
+  TimeSyncTestPeer udp{PORT};
+  CHECK(udp.GetPort() == PORT);
+}
+
+TEST_CASE_METHOD(TimeSyncTest,
                  "Stopping a client retires its time sync session",
                  "[ntcore][time-sync]") {
-  m_inst.StartServer("", "127.0.0.1", "", 10038);
+  m_inst.StartServer(
+      {.persistFilename = "", .listenAddress = "127.0.0.1", .port = 10038});
   m_inst2.SetServer("127.0.0.1", 10038);
   for (int i = 0; i < 3; ++i) {
     wpi::nt::NetworkTableListenerPoller poller{m_inst2};

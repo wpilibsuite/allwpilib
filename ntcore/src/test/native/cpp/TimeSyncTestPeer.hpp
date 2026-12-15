@@ -29,13 +29,13 @@ class TimeSyncTestPeer {
     sockaddr_storage sender{};
   };
 
-  TimeSyncTestPeer() {
-    m_loop.ExecSync([this](auto& loop) {
+  explicit TimeSyncTestPeer(unsigned int port = 0) {
+    m_loop.ExecSync([this, port](auto& loop) {
       m_udp = wpi::net::uv::Udp::Create(loop, AF_INET);
       if (!m_udp) {
         return;
       }
-      m_udp->Bind("127.0.0.1", 0);
+      m_udp->Bind("127.0.0.1", port);
       std::string address;
       wpi::net::uv::AddrToName(m_udp->GetSock(), &address, &m_port);
       m_udp->received.connect([this](auto& data, size_t size,

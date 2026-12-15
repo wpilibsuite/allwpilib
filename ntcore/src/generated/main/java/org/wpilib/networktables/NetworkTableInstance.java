@@ -1158,57 +1158,18 @@ public final class NetworkTableInstance implements AutoCloseable {
     NetworkTablesJNI.stopLocal(m_handle);
   }
 
-  /**
-   * Starts a server using the networktables.json as the persistent file, using the default
-   * listening address and port.
-   */
+  /** Starts a NetworkTables server with the default settings. */
   public void startServer() {
-    startServer("networktables.json");
+    startServer(new ServerOptions());
   }
 
   /**
-   * Starts a server using the specified persistent filename, using the default listening address
-   * and port.
+   * Starts a NetworkTables server with the specified options.
    *
-   * @param persistFilename the name of the persist file to use
+   * @param options server startup options
    */
-  public void startServer(String persistFilename) {
-    startServer(persistFilename, "", "");
-  }
-
-  /**
-   * Starts a server using the specified filename and listening address, using the default port.
-   *
-   * @param persistFilename the name of the persist file to use
-   * @param listenAddress the address to listen on, or empty to listen on any address
-   */
-  public void startServer(String persistFilename, String listenAddress) {
-    startServer(persistFilename, listenAddress, "");
-  }
-
-  /**
-   * Starts a server using the specified filename, listening address, and mdns service,
-   * using the default port.
-   *
-   * @param persistFilename the name of the persist file to use
-   * @param listenAddress the address to listen on, or empty to listen on any address
-   * @param mdnsService the mDNS service name to advertise, or empty to not advertise
-   */
-  public void startServer(String persistFilename, String listenAddress, String mdnsService) {
-    startServer(persistFilename, listenAddress, mdnsService, DEFAULT_PORT);
-  }
-
-  /**
-   * Starts a server using the specified filename, listening address, mdns service and port.
-   *
-   * @param persistFilename the name of the persist file to use
-   * @param listenAddress the address to listen on, or empty to listen on any address
-   * @param mdnsService the mDNS service name to advertise, or empty to not advertise
-   * @param port port to communicate over
-   */
-  public void startServer(String persistFilename, String listenAddress, String mdnsService,
-      int port) {
-    NetworkTablesJNI.startServer(m_handle, persistFilename, listenAddress, mdnsService, port);
+  public void startServer(ServerOptions options) {
+    NetworkTablesJNI.startServer(m_handle, options);
   }
 
   /** Stops the server if it is running. */

@@ -604,24 +604,12 @@ class NetworkTableInstance final {
   void StopLocal() { ::wpi::nt::StopLocal(m_handle); }
 
   /**
-   * Starts a server using the specified filename, listening address, and port.
+   * Starts a NetworkTables server.
    *
-   * @param persist_filename  the name of the persist file to use (UTF-8 string,
-   *                          null terminated)
-   * @param listen_address    the address to listen on, or an empty string to
-   *                          listen on any address. (UTF-8 string, null
-   *                          terminated)
-   * @param mdns_service      the mDNS service name to announce, or an empty
-   *                          string to not announce via mDNS (UTF-8 string,
-   *                          null terminated)
-   * @param port              port to communicate over
+   * @param options Server startup options.
    */
-  void StartServer(std::string_view persist_filename = "networktables.json",
-                   std::string_view listen_address = "",
-                   std::string_view mdns_service = "",
-                   unsigned int port = DEFAULT_PORT) {
-    ::wpi::nt::StartServer(m_handle, persist_filename, listen_address,
-                           mdns_service, port);
+  void StartServer(const ServerOptions& options = {}) {
+    ::wpi::nt::StartServer(m_handle, options);
   }
 
   /**

@@ -58,7 +58,9 @@ void TopicListenerTest::Connect(unsigned int port) {
   NT_ListenerPoller poller = wpi::nt::CreateListenerPoller(m_clientInst);
   wpi::nt::AddPolledListener(poller, m_clientInst,
                              wpi::nt::EventFlags::TIME_SYNC);
-  wpi::nt::StartServer(m_serverInst, "", "127.0.0.1", "", port);
+  wpi::nt::StartServer(
+      m_serverInst,
+      {.persistFilename = "", .listenAddress = "127.0.0.1", .port = port});
   wpi::nt::SetServer(m_clientInst, "127.0.0.1", port);
   wpi::nt::StartClient(m_clientInst, "client");
   REQUIRE(wpi::util::WaitForObject(poller, 5.0, nullptr));

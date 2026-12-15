@@ -30,6 +30,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.wpilib.networktables.NetworkTable;
 import org.wpilib.networktables.NetworkTableInstance;
+import org.wpilib.networktables.ServerOptions;
 import org.wpilib.networktables.Topic;
 
 @Execution(SAME_THREAD)
@@ -52,7 +53,10 @@ class PreferencesTest {
       fail(ex);
     }
 
-    m_inst.startServer(filepath.toString(), "", "", 0);
+    var serverOptions = new ServerOptions();
+    serverOptions.persistFilename = filepath.toString();
+    serverOptions.port = 0;
+    m_inst.startServer(serverOptions);
     try {
       int count = 0;
       while (m_inst.getNetworkMode().contains(NetworkTableInstance.NetworkMode.STARTING)) {

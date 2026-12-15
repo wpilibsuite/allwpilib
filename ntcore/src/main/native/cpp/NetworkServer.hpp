@@ -36,9 +36,7 @@ class IConnectionList;
 
 class NetworkServer {
  public:
-  NetworkServer(std::string_view persistentFilename,
-                std::string_view listenAddress, std::string_view mdnsService,
-                unsigned int port, net::ILocalStorage& localStorage,
+  NetworkServer(const ServerOptions& options, net::ILocalStorage& localStorage,
                 IConnectionList& connList, wpi::util::Logger& logger,
                 std::function<void(bool)> initDone);
   ~NetworkServer();

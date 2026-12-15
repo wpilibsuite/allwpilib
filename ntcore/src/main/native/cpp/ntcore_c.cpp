@@ -548,12 +548,19 @@ void NT_StopLocal(NT_Inst inst) {
   wpi::nt::StopLocal(inst);
 }
 
-void NT_StartServer(NT_Inst inst, const struct WPI_String* persist_filename,
-                    const struct WPI_String* listen_address,
-                    const struct WPI_String* mdns_service, unsigned int port) {
-  wpi::nt::StartServer(inst, wpi::util::to_string_view(persist_filename),
-                       wpi::util::to_string_view(listen_address),
-                       wpi::util::to_string_view(mdns_service), port);
+void NT_StartServer(NT_Inst inst, const struct NT_ServerOptions* options) {
+  wpi::nt::ServerOptions opts;
+  if (options) {
+    if (options->persistFilename) {
+      opts.persistFilename =
+          wpi::util::to_string_view(options->persistFilename);
+    }
+    opts.listenAddress = wpi::util::to_string_view(options->listenAddress);
+    opts.mdnsService = wpi::util::to_string_view(options->mdnsService);
+    opts.port = options->port;
+    opts.disableUdpTimeSync = options->disableUdpTimeSync;
+  }
+  wpi::nt::StartServer(inst, opts);
 }
 
 void NT_StopServer(NT_Inst inst) {

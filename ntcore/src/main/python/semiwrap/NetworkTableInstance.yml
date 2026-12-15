@@ -118,11 +118,10 @@ classes:
       StopLocal:
       StartServer:
         cpp_code: |
-          [](NetworkTableInstance * self, std::string_view persist_filename,  std::string_view listen_address,
-             std::string_view mdns_service, unsigned int port) {
+          [](NetworkTableInstance * self, wpi::nt::ServerOptions options) {
             pyntcore::onInstanceStart(self);
             py::gil_scoped_release release;
-            self->StartServer(persist_filename, listen_address, mdns_service, port);
+            self->StartServer(options);
           }
       StopServer:
       StopClient:

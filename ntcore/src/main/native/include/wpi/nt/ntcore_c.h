@@ -319,6 +319,32 @@ struct NT_ClientOptions {
 /** Default initializer for NT_ClientOptions. */
 #define NT_CLIENT_OPTIONS_INIT {sizeof(struct NT_ClientOptions), 0}
 
+/** Options for starting a NetworkTables server. */
+struct NT_ServerOptions {
+  /** Structure size. Set to sizeof(struct NT_ServerOptions). */
+  unsigned int structSize;
+
+  /** File used to store persistent topics, or NULL for networktables.json. */
+  const struct WPI_String* persistFilename;
+
+  /** Address to listen on, or NULL or empty for all addresses. */
+  const struct WPI_String* listenAddress;
+
+  /** mDNS service name, or NULL or empty to disable advertising. */
+  const struct WPI_String* mdnsService;
+
+  /** Server port for TCP and UDP. Set to zero to disable both listeners. */
+  unsigned int port;
+
+  /** Disable the UDP time server and NT 4.2, leaving NT 4.0 and 4.1 available.
+   */
+  NT_Bool disableUdpTimeSync;
+};
+
+/** Default initializer for NT_ServerOptions. */
+#define NT_SERVER_OPTIONS_INIT \
+  {sizeof(struct NT_ServerOptions), NULL, NULL, NULL, NT_DEFAULT_PORT, 0}
+
 /** NetworkTables publish/subscribe options. */
 struct NT_PubSubOptions {
   /**
@@ -1174,22 +1200,12 @@ void NT_StartLocal(NT_Inst inst);
 void NT_StopLocal(NT_Inst inst);
 
 /**
- * Starts a server using the specified filename, listening address, and port.
+ * Starts a NetworkTables server.
  *
- * @param inst              instance handle
- * @param persist_filename  the name of the persist file to use (UTF-8 string,
- *                          null terminated)
- * @param listen_address    the address to listen on, or an empty string to
- *                          listen on any address. (UTF-8 string, null
- *                          terminated)
- * @param mdns_service      the mDNS service name to advertise, or an empty
- *                          string to not advertise via mDNS. (UTF-8 string,
- *                          null terminated)
- * @param port              port to communicate over
+ * @param inst Instance handle.
+ * @param options Server startup options, or NULL for defaults.
  */
-void NT_StartServer(NT_Inst inst, const struct WPI_String* persist_filename,
-                    const struct WPI_String* listen_address,
-                    const struct WPI_String* mdns_service, unsigned int port);
+void NT_StartServer(NT_Inst inst, const struct NT_ServerOptions* options);
 
 /**
  * Stops the server if it is running.

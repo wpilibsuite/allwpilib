@@ -207,6 +207,31 @@ classes:
       .def(py::init([](bool requireUdpTimeSync) {
         return wpi::nt::ClientOptions{.requireUdpTimeSync = requireUdpTimeSync};
       }), py::kw_only(), py::arg("require_udp_time_sync") = false)
+  wpi::nt::ServerOptions:
+    force_no_default_constructor: true
+    attributes:
+      persistFilename:
+      listenAddress:
+      mdnsService:
+      port:
+      disableUdpTimeSync:
+    inline_code: |
+      .def(py::init([](std::string persistFilename, std::string listenAddress,
+                       std::string mdnsService, unsigned int port, bool disableUdpTimeSync) {
+        return wpi::nt::ServerOptions{
+          .persistFilename = std::move(persistFilename),
+          .listenAddress = std::move(listenAddress),
+          .mdnsService = std::move(mdnsService),
+          .port = port,
+          .disableUdpTimeSync = disableUdpTimeSync
+        };
+      }),
+        py::kw_only(),
+        py::arg("persist_filename") = wpi::nt::ServerOptions{}.persistFilename,
+        py::arg("listen_address") = "",
+        py::arg("mdns_service") = "",
+        py::arg("port") = NT_DEFAULT_PORT,
+        py::arg("disable_udp_time_sync") = false)
   wpi::nt::PubSubOptions:
     force_no_default_constructor: true
     auto_repr: false

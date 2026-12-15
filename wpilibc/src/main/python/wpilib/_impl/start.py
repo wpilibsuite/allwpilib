@@ -163,10 +163,10 @@ class RobotStarter:
             inst, [""], ntcore.PubSubOptions(disable_signal=True)
         )
 
+        server_options = ntcore.ServerOptions(mdns_service="robot")
         if not is_simulation:
-            inst.start_server("/home/systemcore/networktables.json", "", "robot")
-        else:
-            inst.start_server("networktables.json", "", "robot")
+            server_options.persist_filename = "/home/systemcore/networktables.json"
+        inst.start_server(server_options)
 
         # wait for the NT server to actually start
         for i in range(100):

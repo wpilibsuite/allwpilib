@@ -355,6 +355,27 @@ struct ClientOptions {
   bool requireUdpTimeSync = false;
 };
 
+/** Options for starting a NetworkTables server. */
+struct ServerOptions {
+  /** File used to store persistent topics. */
+  std::string persistFilename = "networktables.json";
+
+  /** Address to listen on, or empty to listen on all addresses. */
+  std::string listenAddress = "";
+
+  /** mDNS service name to advertise, or empty to disable advertising. */
+  std::string mdnsService = "";
+
+  /** Server port for TCP and UDP. Set to zero to disable both listeners. */
+  unsigned int port = NT_DEFAULT_PORT;
+
+  /**
+   * Disable the UDP time server and NT 4.2. Clients can still synchronize
+   * over WebSockets using NT 4.0 or 4.1.
+   */
+  bool disableUdpTimeSync = false;
+};
+
 /** NetworkTables publish/subscribe options. */
 struct PubSubOptions {
   /**
@@ -1135,22 +1156,12 @@ void StartLocal(NT_Inst inst);
 void StopLocal(NT_Inst inst);
 
 /**
- * Starts a server using the specified filename, listening address, and port.
+ * Starts a NetworkTables server.
  *
- * @param inst              instance handle
- * @param persist_filename  the name of the persist file to use (UTF-8 string,
- *                          null terminated)
- * @param listen_address    the address to listen on, or an empty string to
- *                          listen on any address. (UTF-8 string, null
- *                          terminated)
- * @param mdns_service      the mDNS service name to advertise, or an empty
- *                          string to not advertise via mDNS. (UTF-8 string,
- *                          null terminated)
- * @param port              port to communicate over
+ * @param inst Instance handle.
+ * @param options Server startup options.
  */
-void StartServer(NT_Inst inst, std::string_view persist_filename,
-                 std::string_view listen_address, std::string_view mdns_service,
-                 unsigned int port);
+void StartServer(NT_Inst inst, const ServerOptions& options = {});
 
 /**
  * Stops the server if it is running.

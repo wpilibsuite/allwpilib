@@ -43,9 +43,7 @@ class InstanceImpl {
 
   void StartLocal();
   void StopLocal();
-  void StartServer(std::string_view persistFilename,
-                   std::string_view listenAddress, std::string_view mdnsService,
-                   unsigned int port);
+  void StartServer(const ServerOptions& options);
   void StopServer();
   void StartClient(std::string_view identity, const ClientOptions& options);
   void StopClient();
