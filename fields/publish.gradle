@@ -19,7 +19,11 @@ task cppSourcesZip(type: Zip) {
     }
 
     from('src/generated/main/native/cpp/fields') {
-        include 'fields.cpp', 'protobuf/fields.npb.cpp'
+        include 'fields.cpp'
+        into '/'
+    }
+    from('src/generated/main/native/cpp/wpi/fields') {
+        include 'protobuf/fields.npb.cpp'
         into '/'
     }
     from('src/main/native/cpp') {
