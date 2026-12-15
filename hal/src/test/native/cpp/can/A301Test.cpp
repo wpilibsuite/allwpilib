@@ -146,7 +146,8 @@ TEST_CASE("A301 setpoint frames", "[hal][a301]") {
   std::vector<SentFrame> sentFrames;
   struct SendData {
     std::vector<SentFrame>* sentFrames;
-    bool failStops = false;
+    int failedStops = 0;
+    int32_t stopStatus = HAL_CAN_BUFFER_OVERRUN;
   } sendData{&sentFrames};
   CallbackHandle sendCallback{
       HALSIM_RegisterCanSendMessageCallback(
@@ -154,9 +155,10 @@ TEST_CASE("A301 setpoint frames", "[hal][a301]") {
              const HAL_CANMessage* message, int32_t periodMs, int32_t* status) {
             auto data = static_cast<SendData*>(param);
             data->sentFrames->push_back({busId, messageId, *message, periodMs});
-            if (data->failStops &&
+            if (data->failedStops > 0 &&
                 periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING) {
-              *status = HAL_CAN_BUFFER_OVERRUN;
+              --data->failedStops;
+              *status = data->stopStatus;
             }
           },
           &sendData),
@@ -190,23 +192,39 @@ TEST_CASE("A301 setpoint frames", "[hal][a301]") {
   CHECK(sentFrames[1].periodMs == 20);
   CHECK(LoadFloatLE(sentFrames[1].message.data) == 125.0f);
 
-  sendData.failStops = true;
+  sendData.failedStops = 2;
   sentFrames.clear();
   HAL_SetA301Setpoint(a301.handle, 0.25,
                       HAL_A301_CONTROL_TYPE_ABSOLUTE_POSITION, 0.0, &status);
   CHECK(status == HAL_CAN_BUFFER_OVERRUN);
-  REQUIRE(sentFrames.size() == 1);
-  CHECK(sentFrames[0].messageId == (0x02030000u | 3));
-  CHECK(sentFrames[0].periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING);
+  CHECK(sentFrames.size() == 2);
+  for (const auto& frame : sentFrames) {
+    CHECK(frame.messageId == (0x02030000u | 3));
+    CHECK(frame.periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING);
+  }
 
-  sendData.failStops = false;
+  // The first stop can report the previous velocity frame's transmit warning.
+  sendData.failedStops = 1;
+  sendData.stopStatus = HAL_WARN_CANSessionMux_TxQueueFull;
   sentFrames.clear();
-  status = 0;
+  HAL_SetA301Setpoint(a301.handle, 0.0, HAL_A301_CONTROL_TYPE_DUTY_CYCLE, 0.0,
+                      &status);
+  CHECK(status == 0);
+  REQUIRE(sentFrames.size() == 3);
+  for (int i = 0; i < 2; ++i) {
+    CHECK(sentFrames[i].messageId == (0x02030000u | 3));
+    CHECK(sentFrames[i].periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING);
+  }
+  CHECK(sentFrames[2].messageId == (0x02030080u | 3));
+  CHECK(sentFrames[2].periodMs == 20);
+  CHECK(LoadFloatLE(sentFrames[2].message.data) == 0.0f);
+
+  sentFrames.clear();
   HAL_SetA301Setpoint(a301.handle, 0.25,
                       HAL_A301_CONTROL_TYPE_ABSOLUTE_POSITION, 0.0, &status);
   REQUIRE(status == 0);
   REQUIRE(sentFrames.size() == 2);
-  CHECK(sentFrames[0].messageId == (0x02030000u | 3));
+  CHECK(sentFrames[0].messageId == (0x02030080u | 3));
   CHECK(sentFrames[0].periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING);
   CHECK(sentFrames[1].messageId == (0x02030200u | 3));
   CHECK(sentFrames[1].periodMs == 20);

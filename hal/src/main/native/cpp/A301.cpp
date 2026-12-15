@@ -206,6 +206,18 @@ void WritePacketRepeating(const A301Obj& a301, int32_t api, const uint8_t* data,
                               status);
 }
 
+int32_t StopControlFrame(const A301Obj& a301, int32_t api) {
+  int32_t status = 0;
+  HAL_StopCANPacketRepeating(a301.canHandle, api, &status);
+  if (status != 0) {
+    // Systemcore can return the last send error after removing the timer.
+    // Stopping an already removed timer succeeds.
+    status = 0;
+    HAL_StopCANPacketRepeating(a301.canHandle, api, &status);
+  }
+  return status;
+}
+
 // Hold configurationMutex through the response and any associated cache update.
 std::array<uint8_t, 64> WriteAndReadPacket(
     A301Obj& a301, int32_t writeApi, const uint8_t* writeData,
@@ -430,15 +442,9 @@ HAL_A301Handle HAL_InitializeA301(int32_t busId, int32_t deviceId,
   a301->canHandle = canHandle;
 
   for (int32_t api : kControlApis) {
-    HAL_StopCANPacketRepeating(canHandle, api, status);
+    *status = StopControlFrame(*a301, api);
     if (*status != 0) {
-      // Systemcore can return the last send error after removing the timer.
-      // Stopping an already removed timer succeeds.
-      *status = 0;
-      HAL_StopCANPacketRepeating(canHandle, api, status);
-      if (*status != 0) {
-        return HAL_INVALID_HANDLE;
-      }
+      return HAL_INVALID_HANDLE;
     }
   }
 
@@ -475,8 +481,7 @@ void HAL_FreeA301(HAL_A301Handle handle) {
   // an in-flight setter from restarting it after free returns.
   std::scoped_lock lock{a301->stateMutex};
   a301->closed = true;
-  int32_t status = 0;
-  HAL_StopCANPacketRepeating(a301->canHandle, a301->activeSetpointApi, &status);
+  StopControlFrame(*a301, a301->activeSetpointApi);
 }
 
 HAL_Bool HAL_CheckA301DeviceId(int32_t deviceId) {
@@ -699,11 +704,8 @@ void HAL_SetA301Setpoint(HAL_A301Handle handle, double value,
       return;
     }
     if (a301->activeSetpointApi != api) {
-      int32_t stopStatus = 0;
-      HAL_StopCANPacketRepeating(a301->canHandle, a301->activeSetpointApi,
-                                 &stopStatus);
-      if (stopStatus != 0) {
-        *status = stopStatus;
+      *status = StopControlFrame(*a301, a301->activeSetpointApi);
+      if (*status != 0) {
         return;
       }
     }
