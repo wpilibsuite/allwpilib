@@ -6,14 +6,14 @@
 
 #include "Constants.hpp"
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/math/controller/ElevatorFeedforward.hpp"
 #include "wpi/math/controller/PIDController.hpp"
 #include "wpi/math/trajectory/ExponentialProfile.hpp"
 #include "wpi/simulation/BatterySim.hpp"
 #include "wpi/simulation/ElevatorSim.hpp"
-#include "wpi/simulation/EncoderSim.hpp"
 #include "wpi/simulation/PWMMotorControllerSim.hpp"
+#include "wpi/simulation/QuadratureEncoderSim.hpp"
 #include "wpi/simulation/SystemcoreSim.hpp"
 #include "wpi/smartdashboard/Mechanism2d.hpp"
 #include "wpi/smartdashboard/MechanismLigament2d.hpp"
@@ -47,8 +47,8 @@ class Elevator {
   wpi::math::ElevatorFeedforward feedforward{
       Constants::ELEVATOR_KS, Constants::ELEVATOR_KG, Constants::ELEVATOR_KV,
       Constants::ELEVATOR_KA};
-  wpi::Encoder encoder{Constants::ENCODER_A_CHANNEL,
-                       Constants::ENCODER_B_CHANNEL};
+  wpi::QuadratureEncoder encoder{Constants::ENCODER_A_CHANNEL,
+                                 Constants::ENCODER_B_CHANNEL};
   wpi::PWMSparkMax motor{Constants::MOTOR_PORT};
   wpi::sim::PWMMotorControllerSim motorSim{motor};
 
@@ -62,7 +62,7 @@ class Elevator {
                                     true,
                                     0_m,
                                     {0.005}};
-  wpi::sim::EncoderSim encoderSim{encoder};
+  wpi::sim::QuadratureEncoderSim encoderSim{encoder};
 
   // Create a Mechanism2d display of an elevator
   wpi::Mechanism2d mech2d{10_in / 1_m, 51_in / 1_m};

@@ -6,12 +6,12 @@
 
 #include "Constants.hpp"
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/math/controller/ArmFeedforward.hpp"
 #include "wpi/math/controller/PIDController.hpp"
 #include "wpi/simulation/BatterySim.hpp"
-#include "wpi/simulation/EncoderSim.hpp"
 #include "wpi/simulation/PWMSim.hpp"
+#include "wpi/simulation/QuadratureEncoderSim.hpp"
 #include "wpi/simulation/SingleJointedArmSim.hpp"
 #include "wpi/simulation/SystemcoreSim.hpp"
 #include "wpi/smartdashboard/Mechanism2d.hpp"
@@ -37,7 +37,7 @@ class Arm {
 
   // Standard classes for controlling our arm
   wpi::math::PIDController controller{armKp, 0, 0};
-  wpi::Encoder encoder{ENCODER_A_CHANNEL, ENCODER_B_CHANNEL};
+  wpi::QuadratureEncoder encoder{ENCODER_A_CHANNEL, ENCODER_B_CHANNEL};
   wpi::PWMSparkMax motor{MOTOR_PORT};
 
   // Simulation classes help us simulate what's going on, including gravity.
@@ -54,7 +54,7 @@ class Arm {
       true,
       0_deg,
       {ARM_ENCODER_DIST_PER_PULSE}};
-  wpi::sim::EncoderSim encoderSim{encoder};
+  wpi::sim::QuadratureEncoderSim encoderSim{encoder};
 
   // Create a Mechanism2d display of an Arm
   wpi::Mechanism2d mech2d{60, 60};

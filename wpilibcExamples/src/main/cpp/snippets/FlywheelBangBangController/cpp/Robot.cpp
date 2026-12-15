@@ -5,12 +5,12 @@
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
 #include "wpi/driverstation/Joystick.hpp"
 #include "wpi/framework/TimedRobot.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/math/controller/BangBangController.hpp"
 #include "wpi/math/controller/SimpleMotorFeedforward.hpp"
 #include "wpi/math/system/Models.hpp"
-#include "wpi/simulation/EncoderSim.hpp"
 #include "wpi/simulation/FlywheelSim.hpp"
+#include "wpi/simulation/QuadratureEncoderSim.hpp"
 #include "wpi/system/RobotController.hpp"
 #include "wpi/telemetry/Telemetry.hpp"
 #include "wpi/tunables/Tunables.hpp"
@@ -79,7 +79,7 @@ class Robot : public wpi::TimedRobot {
   wpi::Joystick joystick{0};
 
   wpi::PWMSparkMax flywheelMotor{MOTOR_PORT};
-  wpi::Encoder encoder{ENCODER_A_CHANNEL, ENCODER_B_CHANNEL};
+  wpi::QuadratureEncoder encoder{ENCODER_A_CHANNEL, ENCODER_B_CHANNEL};
 
   wpi::math::BangBangController bangBangController;
 
@@ -108,7 +108,7 @@ class Robot : public wpi::TimedRobot {
           gearbox, FLYWHEEL_MOMENT_OF_INERTIA, FLYWHEEL_GEARING)};
 
   wpi::sim::FlywheelSim flywheelSim{plant, gearbox};
-  wpi::sim::EncoderSim encoderSim{encoder};
+  wpi::sim::QuadratureEncoderSim encoderSim{encoder};
 };
 
 #ifndef RUNNING_WPILIB_TESTS
