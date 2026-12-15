@@ -101,12 +101,11 @@ class InstanceImpl {
   static Cleanup s_cleanup;
 
   wpi::util::mutex m_mutex;
+  tsp::ClockModel m_clock;
   std::shared_ptr<NetworkServer> m_networkServer;
   std::shared_ptr<INetworkClient> m_networkClient;
   std::vector<std::pair<std::string, unsigned int>> m_servers;
   std::optional<INetworkClient::ServerResolver> m_serverResolver;
-  std::optional<int64_t> m_serverTimeOffset;
-  int64_t m_rtt2 = 0;
   int m_inst;
 };
 

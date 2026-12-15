@@ -119,8 +119,7 @@ class NetworkClient final : public NetworkClientBase {
   NetworkClient(
       int inst, std::string_view id, net::ILocalStorage& localStorage,
       IConnectionList& connList, wpi::util::Logger& logger,
-      std::function<void(int64_t serverTimeOffset, int64_t rtt2, bool valid)>
-          timeSyncUpdated);
+      std::function<void(const wpi::tsp::ClockModel&)> timeSyncUpdated);
   ~NetworkClient() final;
 
   void SetServers(
@@ -143,13 +142,11 @@ class NetworkClient final : public NetworkClientBase {
   void ForceDisconnect(std::string_view reason) override;
   void DoDisconnect(std::string_view reason) override;
 
-  std::function<void(int64_t serverTimeOffset, int64_t rtt2, bool valid)>
-      m_timeSyncUpdated;
+  std::function<void(const wpi::tsp::ClockModel&)> m_timeSyncUpdated;
   std::shared_ptr<net::WebSocketConnection> m_wire;
   std::unique_ptr<net::ClientImpl> m_clientImpl;
   std::unique_ptr<wpi::tsp::TimeSyncClient> m_tspClient;
-  std::shared_ptr<wpi::net::uv::Async<wpi::tsp::TimeSyncClient::Metadata>>
-      m_timeSyncAsync;
+  std::shared_ptr<wpi::net::uv::Async<wpi::tsp::ClockModel>> m_timeSyncAsync;
   std::pair<std::string, unsigned int> m_retryWithoutUdp;
 };
 

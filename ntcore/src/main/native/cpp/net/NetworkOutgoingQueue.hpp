@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "ClockEstimator.hpp"
 #include "Message.hpp"
 #include "WireConnection.hpp"
 #include "WireEncoder.hpp"
@@ -285,8 +286,10 @@ class NetworkOutgoingQueue {
     m_lastSendMs = curTimeMs;
   }
 
-  void SetTimeOffset(int64_t offsetNs) { m_timeOffsetNs = offsetNs; }
-  int64_t GetTimeOffset() const { return m_timeOffsetNs; }
+  /** Sets the mapping applied at each value's local capture time. */
+  void SetClock(const tsp::ClockModel& model) { m_clock = model; }
+  /** @return The mapping used for this connection. */
+  const tsp::ClockModel& GetClock() const { return m_clock; }
 
  public:
   WireConnection& m_wire;
@@ -316,8 +319,9 @@ class NetworkOutgoingQueue {
       if (time != 0) {
         // Clamp an unrepresentable server timestamp instead of wrapping it
         // across the entire timestamp range.
-        if (wpi::util::AddOverflow(time, m_timeOffsetNs, time)) {
-          time = m_timeOffsetNs > 0 ? INT64_MAX : INT64_MIN;
+        auto offset = m_clock.OffsetAt(time);
+        if (wpi::util::AddOverflow(time, offset, time)) {
+          time = offset > 0 ? INT64_MAX : INT64_MIN;
         }
         // make sure resultant time isn't exactly 0
         if (time == 0) {
@@ -409,7 +413,7 @@ class NetworkOutgoingQueue {
   wpi::util::DenseMap<int, HandleInfo> m_idMap;
   size_t m_totalSize{0};
   uint64_t m_lastSendMs{0};
-  int64_t m_timeOffsetNs{0};
+  tsp::ClockModel m_clock;
   unsigned int m_lastSetPeriodQueueIndex = 0;
   unsigned int m_lastSetPeriod = 100;
   bool m_local;

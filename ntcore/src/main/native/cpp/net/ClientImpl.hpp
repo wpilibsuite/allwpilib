@@ -44,23 +44,20 @@ class ClientImpl final : private ServerMessageHandler {
    * @param wire Connection used for NetworkTables traffic.
    * @param local True for a loopback connection.
    * @param logger Logger for network events.
-   * @param timeSyncUpdated Receives the offset and half RTT in nanoseconds.
+   * @param timeSyncUpdated Receives the current clock estimate.
    * @param setPeriodic Sets the outgoing message interval in milliseconds.
    */
-  ClientImpl(
-      uint64_t curTimeMs, WireConnection& wire, bool local,
-      wpi::util::Logger& logger,
-      std::function<void(int64_t serverTimeOffset, int64_t rtt2, bool valid)>
-          timeSyncUpdated,
-      std::function<void(uint32_t repeatMs)> setPeriodic);
+  ClientImpl(uint64_t curTimeMs, WireConnection& wire, bool local,
+             wpi::util::Logger& logger,
+             std::function<void(const wpi::tsp::ClockModel&)> timeSyncUpdated,
+             std::function<void(uint32_t repeatMs)> setPeriodic);
 
   /**
    * Applies an estimate on the NetworkTables thread.
    *
-   * @param offset Server time minus local time, in nanoseconds.
-   * @param rtt2 Half the measured network round trip, in nanoseconds.
+   * @param model Clock estimate for this connection.
    */
-  void SetTimeOffset(int64_t offset, int64_t rtt2);
+  void SetClock(const tsp::ClockModel& model);
 
   void ProcessIncomingText(std::string_view data);
   void ProcessIncomingBinary(uint64_t curTimeMs, std::span<const uint8_t> data);
@@ -69,7 +66,10 @@ class ClientImpl final : private ServerMessageHandler {
   void SendOutgoing(uint64_t curTimeMs, bool flush);
 
   /** @return True once the server clock offset is available. */
-  bool HasTimeOffset() const { return m_haveTimeOffset; }
+  bool HasTimeOffset() const { return m_outgoing.GetClock().IsValid(); }
+
+  /** @return True after initial lock, even during subsequent reacquisition. */
+  bool HasSynced() const { return m_hasSynced; }
 
   void SetLocal(ServerMessageHandler* local) { m_local = local; }
   void SendInitial();
@@ -102,8 +102,7 @@ class ClientImpl final : private ServerMessageHandler {
   WireConnection& m_wire;
   wpi::util::Logger& m_logger;
   ServerMessageHandler* m_local{nullptr};
-  std::function<void(int64_t serverTimeOffset, int64_t rtt2, bool valid)>
-      m_timeSyncUpdated;
+  std::function<void(const wpi::tsp::ClockModel&)> m_timeSyncUpdated;
   std::function<void(uint32_t repeatMs)> m_setPeriodic;
 
   // indexed by publisher index
@@ -120,7 +119,7 @@ class ClientImpl final : private ServerMessageHandler {
   uint64_t m_nextPingTimeMs{0};
   uint64_t m_pongTimeMs{0};
   int64_t m_rtt2Ns{(std::numeric_limits<int64_t>::max)()};
-  bool m_haveTimeOffset{false};
+  bool m_hasSynced{false};
 
   // periodic sweep handling
   static constexpr uint32_t MIN_PERIOD_MS = 5;

@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <format>
 #include <memory>
 #include <span>
@@ -282,8 +281,7 @@ void NetworkClientBase::DoDisconnect(std::string_view reason) {
 NetworkClient::NetworkClient(
     int inst, std::string_view id, net::ILocalStorage& localStorage,
     IConnectionList& connList, wpi::util::Logger& logger,
-    std::function<void(int64_t serverTimeOffset, int64_t rtt2, bool valid)>
-        timeSyncUpdated)
+    std::function<void(const wpi::tsp::ClockModel&)> timeSyncUpdated)
     : NetworkClientBase{inst, id, localStorage, connList, logger},
       m_timeSyncUpdated{std::move(timeSyncUpdated)} {
   m_loopRunner.ExecAsync([this](uv::Loop& loop) {
@@ -464,17 +462,22 @@ void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
 }
 
 void NetworkClient::StartTimeSync(const ConnectionInfo& connInfo) {
-  using namespace std::chrono_literals;
-  using Metadata = tsp::TimeSyncClient::Metadata;
-  m_timeSyncAsync = uv::Async<Metadata>::Create(m_loop);
+  m_timeSyncAsync = uv::Async<tsp::ClockModel>::Create(m_loop);
   if (m_timeSyncAsync) {
-    m_timeSyncAsync->wakeup.connect([this](Metadata meta) {
-      m_clientImpl->SetTimeOffset(meta.offset, meta.rtt / 2);
+    m_timeSyncAsync->wakeup.connect([this](const tsp::ClockModel& model) {
+      bool ready = !m_clientImpl->HasTimeOffset() && model.IsValid();
+      m_clientImpl->SetClock(model);
+      if (ready) {
+        HandleLocal();
+        m_clientImpl->SendOutgoing(m_loop.Now().count(), true);
+      }
     });
     // The UDP thread never touches NT state or waits for the NT thread.
     m_tspClient = std::make_unique<tsp::TimeSyncClient>(
-        m_logger, connInfo.remote_ip, connInfo.remote_port, 1s,
-        [async = m_timeSyncAsync](Metadata meta) { async->Send(meta); });
+        m_logger, connInfo.remote_ip, connInfo.remote_port,
+        [async = m_timeSyncAsync](tsp::ClockModel model) {
+          async->Send(model);
+        });
   }
 
   // A working WebSocket doesn't imply UDP can reach the server. Retry
@@ -484,7 +487,7 @@ void NetworkClient::StartTimeSync(const ConnectionInfo& connInfo) {
       [this, wire = std::weak_ptr{m_wire}, ip = connInfo.remote_ip,
        port = connInfo.remote_port] {
         if (m_clientImpl && wire.lock() == m_wire &&
-            !m_clientImpl->HasTimeOffset()) {
+            !m_clientImpl->HasSynced()) {
           m_retryWithoutUdp = {ip, port};
           ForceDisconnect("UDP time sync timed out, retrying without NT 4.2");
         }
@@ -518,5 +521,5 @@ void NetworkClient::DoDisconnect(std::string_view reason) {
   m_clientImpl.reset();
   m_wire.reset();
   NetworkClientBase::DoDisconnect(reason);
-  m_timeSyncUpdated(0, 0, false);
+  m_timeSyncUpdated({});
 }
