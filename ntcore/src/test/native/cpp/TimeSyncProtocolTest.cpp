@@ -61,8 +61,9 @@ TEST_CASE_METHOD(TimeSyncProtoTest, "TimeSyncProtoTest CalculateZero",
   uint64_t pong_client_time{100};
 
   // setup our ping/pong packets
-  TspPing ping{.version = 1, .message_id = 1, .client_time = ping_client_time};
-  TspPong pong{ping, pong_server_time};
+  TspPing ping{
+      .version = TSP_VERSION, .message_id = 1, .client_time = ping_client_time};
+  TspPong pong{ping, pong_server_time, pong_server_time};
 
   // WHEN we update statistics
   client.UpdateStatistics(pong_client_time, ping, pong);
@@ -89,8 +90,9 @@ TEST_CASE_METHOD(TimeSyncProtoTest, "TimeSyncProtoTest CalculateZeroOffset",
   uint64_t pong_client_time{120};
 
   // setup our ping/pong packets
-  TspPing ping{.version = 1, .message_id = 1, .client_time = ping_client_time};
-  TspPong pong{ping, pong_server_time};
+  TspPing ping{
+      .version = TSP_VERSION, .message_id = 1, .client_time = ping_client_time};
+  TspPong pong{ping, pong_server_time, pong_server_time};
 
   // WHEN we update statistics
   client.UpdateStatistics(pong_client_time, ping, pong);
@@ -118,8 +120,9 @@ TEST_CASE_METHOD(TimeSyncProtoTest, "TimeSyncProtoTest CalculateZeroRtt",
   uint64_t pong_client_time{100};
 
   // setup our ping/pong packets
-  TspPing ping{.version = 1, .message_id = 1, .client_time = ping_client_time};
-  TspPong pong{ping, pong_server_time};
+  TspPing ping{
+      .version = TSP_VERSION, .message_id = 1, .client_time = ping_client_time};
+  TspPong pong{ping, pong_server_time, pong_server_time};
 
   // WHEN we update statistics
   client.UpdateStatistics(pong_client_time, ping, pong);
@@ -146,11 +149,13 @@ TEST_CASE_METHOD(TimeSyncProtoTest, "TimeSyncProtoTest CalculateBoth",
 
   uint64_t ping_client_time{1000};
   uint64_t pong_server_time{ping_client_time + offset + network_latency};
-  uint64_t pong_client_time{ping_client_time + 2 * network_latency};
+  constexpr uint64_t RESIDENCE = 1000;
+  uint64_t pong_client_time{ping_client_time + 2 * network_latency + RESIDENCE};
 
   // setup our ping/pong packets
-  TspPing ping{.version = 1, .message_id = 1, .client_time = ping_client_time};
-  TspPong pong{ping, pong_server_time};
+  TspPing ping{
+      .version = TSP_VERSION, .message_id = 1, .client_time = ping_client_time};
+  TspPong pong{ping, pong_server_time, pong_server_time + RESIDENCE};
 
   // WHEN we update statistics
   client.UpdateStatistics(pong_client_time, ping, pong);
@@ -244,12 +249,14 @@ TEST_CASE_METHOD(TimeSyncProtoTest, "TimeSyncProtoTest RejectMalformedPings",
   TimeSyncServer server{logger, "127.0.0.1", 5813};
   TimeSyncTestPeer peer;
   std::array<uint8_t, 11> bytes{};
-  wpi::util::PackStruct(bytes, TspPing{1, 1, 123});
+  wpi::util::PackStruct(bytes, TspPing{TSP_VERSION, 1, 123});
   for (size_t size : {2u, 9u, 11u}) {
     REQUIRE(peer.Send(std::span{bytes}.first(size), 5813) ==
             static_cast<int>(size));
   }
-  wpi::util::PackStruct(bytes, TspPing{1, 1, 456});
+  wpi::util::PackStruct(bytes, TspPing{1, 1, 123});
+  REQUIRE(peer.Send(std::span{bytes}.first(10), 5813) == 10);
+  wpi::util::PackStruct(bytes, TspPing{TSP_VERSION, 1, 456});
   REQUIRE(peer.Send(std::span{bytes}.first(10), 5813) == 10);
   auto packet = peer.Receive(2s);
   REQUIRE(packet);
@@ -273,8 +280,8 @@ TEST_CASE_METHOD(TimeSyncProtoTest, "TimeSyncProtoTest AccumulatesMetadata",
         CHECK(instance->GetMetadata().pongsReceived == callbacks);
       }};
   instance = &client;
-  TspPing ping{1, 1, 100};
-  TspPong pong{ping, 110};
+  TspPing ping{TSP_VERSION, 1, 100};
+  TspPong pong{ping, 110, 110};
   client.UpdateStatistics(120, ping, pong);
   client.UpdateStatistics(140, ping, pong);
   CHECK(client.GetMetadata().pongsReceived == 2u);
@@ -309,11 +316,13 @@ TEST_CASE_METHOD(TimeSyncProtoTest, "TimeSyncProtoTest RejectInvalidTimestamps",
   size_t callbacks = 0;
   TimeSyncClient client{logger, "127.0.0.1", 5812, 1h,
                         [&](auto) { ++callbacks; }};
-  TspPing ping{1, 1, 100};
-  TspPong pong{ping, 110};
+  TspPing ping{TSP_VERSION, 1, 100};
+  TspPong pong{ping, 110, 110};
   client.UpdateStatistics(99, ping, pong);
+  client.UpdateStatistics(120, ping, TspPong{ping, 111, 110});
+  client.UpdateStatistics(120, ping, TspPong{ping, 110, 131});
   client.UpdateStatistics(UINT64_MAX, ping, pong);
-  client.UpdateStatistics(120, ping, TspPong{ping, UINT64_MAX});
+  client.UpdateStatistics(120, ping, TspPong{ping, 110, UINT64_MAX});
   CHECK(callbacks == 0u);
   CHECK(client.GetMetadata().pongsReceived == 0u);
   client.UpdateStatistics(120, ping, pong);
@@ -333,20 +342,23 @@ TEST_CASE_METHOD(TimeSyncProtoTest, "TimeSyncProtoTest AcceptsOnlyOneValidPong",
   REQUIRE(packet->data.size() == 10u);
   auto ping = wpi::util::UnpackStruct<TspPing>(packet->data);
   const auto& address = reinterpret_cast<const sockaddr&>(packet->sender);
-  std::array<uint8_t, 19> data;
-  auto send = [&](TspPong pong, size_t size = 18) {
+  std::array<uint8_t, 27> data;
+  auto send = [&](TspPong pong, size_t size = 26) {
     wpi::util::PackStruct(data, pong);
     REQUIRE(peer.Send(std::span{data}.first(size), address) ==
             static_cast<int>(size));
   };
-  TspPong valid{ping, ping.client_time};
+  CHECK(ping.version == 2);
+  TspPong valid{ping, ping.client_time, ping.client_time};
   valid.message_id = 2;
-  send(valid, 17);
-  send(valid, 19);
-  send({{2, 2, ping.client_time}, ping.client_time});
-  send({{1, 1, ping.client_time}, ping.client_time});
-  send({{1, 2, ping.client_time + 1}, ping.client_time});
-  send({{1, 2, ping.client_time}, UINT64_MAX});
+  send(valid, 18);
+  send(valid, 25);
+  send(valid, 27);
+  auto t = ping.client_time;
+  send({{1, 2, t}, t, t});
+  send({{2, 1, t}, t, t});
+  send({{2, 2, t + 1}, t, t});
+  send({{2, 2, t}, t, UINT64_MAX});
   send(valid);
   send(valid);
   auto deadline = std::chrono::steady_clock::now() + 1s;
@@ -384,17 +396,19 @@ TEST_CASE_METHOD(TimeSyncProtoTest,
   TimeSyncTestPeer peer;
   std::array<uint8_t, 10> bytes;
   constexpr uint64_t CLIENT_TIME_NS = 123'456'789;
-  wpi::util::PackStruct(bytes, TspPing{1, 1, CLIENT_TIME_NS});
+  wpi::util::PackStruct(bytes, TspPing{TSP_VERSION, 1, CLIENT_TIME_NS});
   auto beforePong = static_cast<uint64_t>(wpi::nt::Now());
   REQUIRE(peer.Send(bytes, 5814) == 10);
   auto packet = peer.Receive(2s);
   auto afterPong = static_cast<uint64_t>(wpi::nt::Now());
   REQUIRE(packet);
-  REQUIRE(packet->data.size() == 18u);
+  REQUIRE(packet->data.size() == 26u);
   auto pong = wpi::util::UnpackStruct<TspPong>(packet->data);
   CHECK(pong.client_time == CLIENT_TIME_NS);
-  CHECK(pong.server_time >= beforePong);
-  CHECK(pong.server_time <= afterPong);
+  CHECK(pong.version == 2);
+  CHECK(pong.server_receive_time >= beforePong);
+  CHECK(pong.server_send_time >= pong.server_receive_time);
+  CHECK(pong.server_send_time <= afterPong);
 
   auto beforePing = static_cast<uint64_t>(wpi::nt::Now());
   TimeSyncClient client{logger, "127.0.0.1", peer.GetPort(), 10ms, nullptr};

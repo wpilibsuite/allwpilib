@@ -1,6 +1,6 @@
-= Time Synchronization Protocol Specification, Version 1.0
+= Time Synchronization Protocol Specification, Version 2.0
 
-Protocol Revision 1.0, 08/25/2024
+Protocol Revision 2.0 (draft)
 
 == Background
 
@@ -11,34 +11,35 @@ These messages can wait behind ordinary topic updates. Unequal delays in the two
 NetworkTables 4.2 uses UDP for time synchronization. Each exchange is independent, so a client can send a fresh ping after a lost reply.
 The ntcore implementation uses a separate libuv event loop for UDP traffic to keep NetworkTables message processing from delaying pings and pongs.
 
-== Prior Art
+== Exchange
 
-The Time Synchronization Protocol (TSP) uses https://en.wikipedia.org/wiki/Cristian%27s_algorithm[Cristian’s algorithm] to estimate the server time from a single round trip, as in NetworkTables 4.1.
-
-== Roles
+TSP version 2 uses the four timestamps from https://www.rfc-editor.org/rfc/rfc5905.html#section-8[RFC 5905, section 8].
+The client records its send and receive times. The server records its receive and send times separately so that time spent processing a request is excluded from the measured network delay.
 
 [source,mermaid]
 ....
 sequenceDiagram
     participant C as Client
     participant S as Server
-
-    Note over C: Record ping.client_time (local time)
-    C->>S: TSP Ping (client_time)
-    Note over S: Record pong.server_time (server time)
-    S->>C: TSP Pong (client_time, server_time)
-    Note over C: Record pong_local_time (local time)<br/>rtt = pong_local_time - ping.client_time<br/>offset = pong.server_time - rtt/2 - ping.client_time<br/>offset = medianfilter(offset)
-
-    Note over C: Later, at local time Tn...<br/>Server time ≈ Tn + offset
+    C->>S: Ping (T1)
+    Note over S: Receive at T2, reply at T3
+    S->>C: Pong (T1, T2, T3)
+    Note over C: Receive at T4
 ....
 
 The server and client clocks may have different epochs. Both use nanoseconds. The NetworkTables server uses the same clock for TSP and value timestamps (`wpi::nt::Now()` in ntcore).
 
-The client periodically sends a <<tsp-ping,ping>> containing its local send time. The server replies immediately with a <<tsp-pong,pong>> containing the echoed send time and the server's current time.
+The client periodically sends a <<tsp-ping,ping>> containing its local send time. The server replies immediately with a <<tsp-pong,pong>> containing the echoed send time and both server timestamps.
 
 The client accepts at most one pong for its most recent ping. It discards replies whose `Client Local Time` does not match the outstanding ping.
-The round-trip time (RTT) is the local receive time minus the local send time. The client estimates the offset by subtracting the midpoint of these two times from the server timestamp.
-Adding the offset to a local timestamp converts it to the server time base. The ntcore client uses the median of the most recent 30 offset estimates, using all available estimates until the window fills.
+The timestamps must be nonnegative and fit in signed 64-bit integers. Discard a sample if T4 precedes T1, T3 precedes T2, or the resulting round-trip time is negative.
+
+....
+RTT = (T4 - T1) - (T3 - T2)
+offset = ((T2 - T1) + (T3 - T4)) / 2
+....
+
+Adding the offset to a local timestamp converts it to the server time base. The estimate assumes equal network delays in both directions. The ntcore client uses the median of the most recent 30 offset estimates, using all available estimates until the window fills.
 
 == Transport
 
@@ -46,7 +47,7 @@ Communication between server and clients shall occur over the User Datagram Prot
 
 == Message Format
 
-Each UDP datagram contains one packed message with little-endian integers and no padding. A ping is 10 bytes and a pong is 18 bytes. Receivers discard messages with an incorrect length, protocol version, or message ID.
+Each UDP datagram contains one packed message with little-endian integers and no padding. A ping is 10 bytes and a pong is 26 bytes. Receivers discard messages with an incorrect length, protocol version, or message ID.
 
 [#tsp-ping]
 === TSP Ping
@@ -58,7 +59,7 @@ Each UDP datagram contains one packed message with little-endian integers and no
 | 0
 | uint8
 | Protocol version
-| This field shall always be set to 1 (0b1) for TSP Version 1.
+| This field shall be set to 2 for TSP version 2.
 
 | 1
 | uint8
@@ -81,7 +82,7 @@ Each UDP datagram contains one packed message with little-endian integers and no
 | 0
 | uint8
 | Protocol version
-| This field shall always be set to 1 (0b1) for TSP Version 1.
+| This field shall be set to 2 for TSP version 2.
 
 | 1
 | uint8
@@ -95,8 +96,13 @@ Each UDP datagram contains one packed message with little-endian integers and no
 
 | 10
 | uint64
-| Server Local Time
-| The current time at the server in nanoseconds, at the time this Pong message was sent.
+| Server Receive Time
+| The server's local time in nanoseconds when the ping was received (T2).
+
+| 18
+| uint64
+| Server Send Time
+| The server's local time in nanoseconds when the pong was sent (T3).
 |===
 
 == Optional Protocol Extensions
@@ -125,11 +131,11 @@ Clients may publish statistics to NetworkTables. If they do, they shall publish 
 
 | rtt2_ns
 | Integer
-| The full round-trip time in nanoseconds, from ping transmission to pong reception. The NetworkTables time-sync event reports half this duration in `rtt2`.
+| The full round-trip time in nanoseconds, excluding server processing time. The NetworkTables time-sync event reports half this duration in `rtt2`.
 |===
 
 PhotonVision has chosen to publish to the sub-table `/photonvision/.timesync/{DEVICE_HOSTNAME}`. Future implementations of this protocol may decide to implement this as a structured data type.
 
-== Wireshark Dissector
+== Compatibility
 
-The https://raw.githubusercontent.com/PhotonVision/photonvision/refs/heads/main/devTools/photon.lua[PhotonVision Wireshark dissector] can help inspect TSP packets. Check that the dissector interprets the timestamps as nanoseconds and uses the configured UDP port.
+Version 1 implementations have used different timestamp units and a single server timestamp. Receivers must reject version 1 datagrams even when the length matches a version 2 ping. WebSocket subprotocol negotiation does not establish the format of independent UDP datagrams.

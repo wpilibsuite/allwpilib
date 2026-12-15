@@ -16,6 +16,7 @@ using namespace wpi::net;
 void wpi::tsp::TimeSyncServer::UdpCallback(uv::Buffer& data, size_t n,
                                            const sockaddr& sender,
                                            unsigned flags) {
+  uint64_t received = nt::Now();
   if (n != wpi::util::Struct<TspPing>::GetSize() ||
       (flags & UV_UDP_PARTIAL) != 0) {
     WPI_WARNING(m_logger, "Invalid TSP ping size: {}", n);
@@ -23,7 +24,7 @@ void wpi::tsp::TimeSyncServer::UdpCallback(uv::Buffer& data, size_t n,
   }
   TspPing ping{wpi::util::UnpackStruct<TspPing>(data.bytes().first(n))};
 
-  if (ping.version != 1) {
+  if (ping.version != TSP_VERSION) {
     WPI_WARNING(m_logger, "Invalid TSP ping version: {}", ping.version);
     return;
   }
@@ -32,13 +33,10 @@ void wpi::tsp::TimeSyncServer::UdpCallback(uv::Buffer& data, size_t n,
     return;
   }
 
-  uint64_t current_time = nt::Now();
-
-  TspPong pong{ping, current_time};
-  pong.message_id = 2;
-
+  ping.message_id = 2;
   std::array<uint8_t, wpi::util::Struct<TspPong>::GetSize()> pongData;
-  wpi::util::PackStruct(pongData, pong);
+  wpi::util::PackStruct(
+      pongData, TspPong{ping, received, static_cast<uint64_t>(nt::Now())});
   uv::Buffer pongBuf{pongData};
   int sent = m_udp->TrySend(sender, {&pongBuf, 1});
   if (static_cast<size_t>(sent) != pongData.size()) {

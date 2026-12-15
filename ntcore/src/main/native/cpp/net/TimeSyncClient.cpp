@@ -8,6 +8,7 @@
 #include <chrono>
 #include <limits>
 #include <mutex>
+#include <numeric>
 #include <utility>
 
 #include "wpi/net/uv/Timer.hpp"
@@ -22,16 +23,21 @@ bool wpi::tsp::TimeSyncClient::UpdateStatistics(uint64_t pong_local_time,
                                                 wpi::tsp::TspPong pong) {
   constexpr auto MAX_TIME =
       static_cast<uint64_t>((std::numeric_limits<int64_t>::max)());
-  if (pong_local_time < ping.client_time || pong_local_time > MAX_TIME ||
-      ping.client_time > MAX_TIME || pong.server_time > MAX_TIME) {
+  auto t1 = ping.client_time;
+  auto t2 = pong.server_receive_time;
+  auto t3 = pong.server_send_time;
+  auto t4 = pong_local_time;
+  if (t4 > MAX_TIME || t3 > MAX_TIME || t4 < t1 || t3 < t2 ||
+      t4 - t1 < t3 - t2) {
     WPI_WARNING(m_logger, "Invalid TSP timestamp values");
     return false;
   }
-  auto rtt = pong_local_time - ping.client_time;
-  // Compute the offset with checked timestamp ranges, without unsigned wrap.
-  auto midpoint = static_cast<int64_t>(ping.client_time + rtt / 2);
-  int64_t serverTimeOffsetNs =
-      static_cast<int64_t>(pong.server_time) - midpoint;
+  // Subtract server residence time. Each signed difference fits even when
+  // clocks have very different epochs. Their sum might not.
+  auto rtt = (t4 - t1) - (t3 - t2);
+  auto serverTimeOffsetNs =
+      std::midpoint(static_cast<int64_t>(t2) - static_cast<int64_t>(t1),
+                    static_cast<int64_t>(t3) - static_cast<int64_t>(t4));
 
   auto filtered = m_lastOffsets.Calculate(serverTimeOffsetNs);
 
@@ -53,7 +59,7 @@ bool wpi::tsp::TimeSyncClient::UpdateStatistics(uint64_t pong_local_time,
 
 void wpi::tsp::TimeSyncClient::Tick() {
   // Only replies to the most recent successfully sent ping are current.
-  TspPing ping{1, 1, static_cast<uint64_t>(nt::Now())};
+  TspPing ping{TSP_VERSION, 1, static_cast<uint64_t>(nt::Now())};
   std::array<uint8_t, wpi::util::Struct<TspPing>::GetSize()> pingData;
   wpi::util::PackStruct(pingData, ping);
   uv::Buffer pingBuf{pingData};
@@ -85,7 +91,7 @@ void wpi::tsp::TimeSyncClient::UdpCallback(uv::Buffer& buf, size_t nbytes,
 
   auto pong = wpi::util::UnpackStruct<TspPong>(buf.bytes().first(nbytes));
 
-  if (pong.version != 1) {
+  if (pong.version != TSP_VERSION) {
     WPI_WARNING(m_logger, "Invalid TSP pong version: {}", pong.version);
     return;
   }
