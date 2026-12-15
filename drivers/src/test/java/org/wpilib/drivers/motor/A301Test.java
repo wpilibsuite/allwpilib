@@ -51,6 +51,18 @@ class A301Test {
   }
 
   @Test
+  void rejectsASetpointDelayedPastCloseAndReopen() {
+    // Simulate a setter paused after the Java closed check but before JNI.
+    int oldHandle = A301JNI.initialize(CANPort.CAN_S0.value, 3);
+    A301JNI.free(oldHandle);
+    try (var replacement = new A301(CANPort.CAN_S0, 7)) {
+      int status = A301JNI.setSetpoint(oldHandle, 80.0, A301JNI.CONTROL_TYPE_VELOCITY, 0.0);
+      assertEquals(A301Error.HAL_ERROR, A301Error.fromHalStatus(status));
+      assertEquals(A301Error.OK, replacement.setVelocity(0.0));
+    }
+  }
+
+  @Test
   void controlsA301ThroughHighLevelApi() {
     A301 a301 = new A301(CANPort.CAN_S0, 31);
     assertEquals(0, a301.getBusId());

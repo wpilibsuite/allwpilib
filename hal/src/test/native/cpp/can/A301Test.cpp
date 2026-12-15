@@ -531,9 +531,11 @@ TEST_CASE("A301 waits for a fresh configuration reply", "[hal][a301]") {
   CHECK(reads == 3);
 }
 
-TEST_CASE("A301 free stops the setpoint during a configuration read",
+TEST_CASE("A301 free and reset stop the setpoint during a configuration read",
           "[hal][a301]") {
   HAL_Initialize();
+  bool reset = GENERATE(false, true);
+  CAPTURE(reset);
   int32_t status = 0;
   A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
   REQUIRE(status == 0);
@@ -572,7 +574,11 @@ TEST_CASE("A301 free stops the setpoint during a configuration read",
 
   std::thread reader{[&] { HAL_GetA301Inverted(motor.handle, &status); }};
   bool polling = state.polling.try_acquire_for(std::chrono::seconds{2});
-  HAL_FreeA301(motor.handle);
+  if (reset) {
+    wpi::hal::HandleBase::ResetGlobalHandles();
+  } else {
+    HAL_FreeA301(motor.handle);
+  }
   state.freed.release();
   reader.join();
   motor.handle = HAL_INVALID_HANDLE;
@@ -580,6 +586,31 @@ TEST_CASE("A301 free stops the setpoint during a configuration read",
   CHECK(state.stopped);
   CHECK(status == HAL_HANDLE_ERROR);
   CHECK(state.reads == 2);
+}
+
+TEST_CASE("A301 stale handles cannot access a replacement motor",
+          "[hal][a301]") {
+  HAL_Initialize();
+  int32_t status = 0;
+  auto stale = HAL_InitializeA301(0, 3, "A301Test", &status);
+  REQUIRE(status == 0);
+  HAL_FreeA301(stale);
+
+  A301Handle motor{HAL_InitializeA301(0, 7, "A301Test", &status)};
+  REQUIRE(status == 0);
+  std::vector<SentFrame> frames;
+  auto sendCallback = RecordSentFrames(frames);
+
+  // A caller can be paused between checking closed and entering the HAL.
+  HAL_SetA301Setpoint(stale, 80.0, HAL_A301_CONTROL_TYPE_VELOCITY, 0.0,
+                      &status);
+  CHECK(status == HAL_HANDLE_ERROR);
+  CHECK(HAL_GetA301DeviceId(stale, &status) == -1);
+  CHECK(status == HAL_HANDLE_ERROR);
+  HAL_FreeA301(stale);
+  CHECK(frames.empty());
+  CHECK(HAL_GetA301DeviceId(motor.handle, &status) == 7);
+  CHECK(status == 0);
 }
 
 TEST_CASE("A301 status frame periods", "[hal][a301]") {
@@ -763,6 +794,7 @@ TEST_CASE("A301 device ID detection", "[hal][a301]") {
     int32_t busId = -1;
     uint32_t messageId = 0;
     uint32_t messageIdMask = 0;
+    std::chrono::steady_clock::time_point nextFrame{};
   } detection;
   CallbackHandle openCallback{
       HALSIM_RegisterCanOpenStreamCallback(
@@ -780,15 +812,21 @@ TEST_CASE("A301 device ID detection", "[hal][a301]") {
       HALSIM_CancelCanOpenStreamCallback};
   CallbackHandle readCallback{
       HALSIM_RegisterCanReadStreamCallback(
-          [](const char*, void*, HAL_CANStreamHandle streamHandle,
+          [](const char*, void* param, HAL_CANStreamHandle streamHandle,
              HAL_CANStreamMessage* messages, uint32_t, uint32_t* messagesRead,
              int32_t* status) {
             CHECK(streamHandle == 301);
+            auto data = static_cast<DetectionData*>(param);
+            if (std::chrono::steady_clock::now() < data->nextFrame) {
+              *messagesRead = 0;
+              *status = 0;
+              return;
+            }
             messages[0].messageId = 0x0203b800u | 17;
             *messagesRead = 1;
             *status = HAL_ERR_CANSessionMux_SessionOverrun;
           },
-          nullptr),
+          &detection),
       HALSIM_CancelCanReadStreamCallback};
 
   int32_t status = 0;
@@ -798,12 +836,20 @@ TEST_CASE("A301 device ID detection", "[hal][a301]") {
   CHECK(detection.messageId == 0x0203b800);
   CHECK(detection.messageIdMask == 0x1fffffc0);
 
-  // The detected ID takes precedence over the requested ID on Motioncore.
+  // A reopened controller may retain the maximum status 0 period.
+  detection.nextFrame =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds{1000};
+  std::vector<SentFrame> frames;
+  auto sendCallback = RecordSentFrames(frames);
   A301Handle motor{HAL_InitializeA301(24, 3, "A301Test", &status)};
   REQUIRE(status == 0);
   CHECK(detection.busId == 24);
   CHECK(HAL_GetA301DeviceId(motor.handle, &status) == 17);
   CHECK(HAL_GetA301BusId(motor.handle, &status) == 24);
+  REQUIRE_FALSE(frames.empty());
+  for (const auto& frame : frames) {
+    CHECK((frame.messageId & 0x3f) == 17);
+  }
 
   A301Handle duplicate{HAL_InitializeA301(24, 4, "duplicate", &status)};
   CHECK(duplicate.handle == HAL_INVALID_HANDLE);

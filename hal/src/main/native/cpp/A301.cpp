@@ -23,7 +23,7 @@
 #include "wpi/hal/ErrorHandling.hpp"
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/Ports.h"
-#include "wpi/hal/handles/UnlimitedHandleResource.hpp"
+#include "wpi/hal/handles/HandlesInternal.hpp"
 #include "wpi/util/mutex.hpp"
 #include "wpi/util/timestamp.hpp"
 
@@ -126,6 +126,7 @@ constexpr std::array<int32_t, 5> kControlApis{
 
 struct A301Obj {
   ~A301Obj();
+  void Close();
 
   int32_t busId;
   int32_t deviceId;
@@ -137,8 +138,40 @@ struct A301Obj {
   wpi::util::mutex configurationMutex;
 };
 
-UnlimitedHandleResource<HAL_A301Handle, A301Obj, HAL_HandleEnum::A301>*
-    gA301Handles;
+// A call can be suspended between Java's closed check and the JNI lookup.
+// Use all 24 bits below the type as an allocation ID. Never recycle an ID,
+// even across simulation resets, so a delayed call cannot hit another motor.
+class A301Handles final : public HandleBase {
+ public:
+  HAL_A301Handle Allocate(const std::shared_ptr<A301Obj>& a301) {
+    std::scoped_lock lock{m_mutex};
+    if (!isHandleType(m_nextHandle, HAL_HandleEnum::A301)) {
+      return HAL_INVALID_HANDLE;
+    }
+    auto handle = m_nextHandle++;
+    m_handles.emplace(handle, a301);
+    return handle;
+  }
+
+  std::shared_ptr<A301Obj> Get(HAL_A301Handle handle) {
+    std::scoped_lock lock{m_mutex};
+    auto it = m_handles.find(handle);
+    if (it == m_handles.end() || it->second->closed) {
+      return nullptr;
+    }
+    return it->second;
+  }
+
+  void Free(HAL_A301Handle handle);
+  void ResetHandles() override;
+
+ private:
+  wpi::util::mutex m_mutex;
+  HAL_A301Handle m_nextHandle = createHandle(0, HAL_HandleEnum::A301, 0);
+  std::unordered_map<HAL_A301Handle, std::shared_ptr<A301Obj>> m_handles;
+};
+
+A301Handles* gA301Handles;
 wpi::util::mutex gAllocationsMutex;
 std::unordered_map<uint32_t, std::string> gAllocations;
 
@@ -216,6 +249,41 @@ int32_t StopControlFrame(const A301Obj& a301, int32_t api) {
     HAL_StopCANPacketRepeating(a301.canHandle, api, &status);
   }
   return status;
+}
+
+void A301Obj::Close() {
+  // Serialize with setters so an in-flight command cannot restart the timer.
+  std::scoped_lock lock{stateMutex};
+  if (!closed.exchange(true)) {
+    StopControlFrame(*this, activeSetpointApi);
+  }
+}
+
+void A301Handles::Free(HAL_A301Handle handle) {
+  auto a301 = Get(handle);
+  if (!a301) {
+    return;
+  }
+
+  // Keep the entry visible to a concurrent reset until the stop completes.
+  a301->Close();
+  std::scoped_lock lock{m_mutex};
+  m_handles.erase(handle);
+}
+
+void A301Handles::ResetHandles() {
+  decltype(m_handles) handles;
+  {
+    std::scoped_lock lock{m_mutex};
+    handles.swap(m_handles);
+  }
+  for (auto& [handle, a301] : handles) {
+    // No new references can be acquired. Unshared controllers are cleaned up
+    // here by HAL_CleanCAN, but readers can outlive the CAN table reset.
+    if (a301.use_count() > 1) {
+      a301->Close();
+    }
+  }
 }
 
 // Hold configurationMutex through the response and any associated cache update.
@@ -338,8 +406,7 @@ HAL_Bool Bit(uint8_t value, int bit) {
 
 namespace wpi::hal::init {
 void InitializeA301() {
-  static UnlimitedHandleResource<HAL_A301Handle, A301Obj, HAL_HandleEnum::A301>
-      handles;
+  static A301Handles handles;
   gA301Handles = &handles;
 }
 }  // namespace wpi::hal::init
@@ -367,9 +434,13 @@ int32_t HAL_DetectA301DeviceId(int32_t busId, int32_t* status) {
     return -1;
   }
 
-  std::this_thread::sleep_for(std::chrono::milliseconds{10});
+  // Status 0 can retain its maximum period across a controller reopen.
+  auto deadline = std::chrono::steady_clock::now() +
+                  std::chrono::milliseconds{kMaxStatusPeriodMs};
   int32_t lastStatus = HAL_ERR_CANSessionMux_MessageNotFound;
-  for (int retry = 0; retry < 4; ++retry) {
+  while (true) {
+    std::this_thread::sleep_for(std::chrono::milliseconds{10});
+    bool finalPoll = std::chrono::steady_clock::now() >= deadline;
     HAL_CANStreamMessage message{};
     uint32_t messagesRead = 0;
     int32_t readStatus = 0;
@@ -387,8 +458,8 @@ int32_t HAL_DetectA301DeviceId(int32_t busId, int32_t* status) {
     }
     lastStatus =
         readStatus != 0 ? readStatus : HAL_ERR_CANSessionMux_MessageNotFound;
-    if (retry != 3) {
-      std::this_thread::sleep_for(std::chrono::milliseconds{100});
+    if (finalPoll) {
+      break;
     }
   }
 
@@ -472,16 +543,7 @@ HAL_A301Handle HAL_InitializeA301(int32_t busId, int32_t deviceId,
 }
 
 void HAL_FreeA301(HAL_A301Handle handle) {
-  auto a301 = gA301Handles->Free(handle);
-  if (!a301) {
-    return;
-  }
-
-  // Readers can keep the CAN handle alive. Stop the setpoint now and prevent
-  // an in-flight setter from restarting it after free returns.
-  std::scoped_lock lock{a301->stateMutex};
-  a301->closed = true;
-  StopControlFrame(*a301, a301->activeSetpointApi);
+  gA301Handles->Free(handle);
 }
 
 HAL_Bool HAL_CheckA301DeviceId(int32_t deviceId) {
