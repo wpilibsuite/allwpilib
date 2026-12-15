@@ -14,14 +14,14 @@ wpi::cmd::CommandPtr Pneumatics::DisableCompressorCommand() {
       },
       [&] {
         // Enable closed-loop mode based on the digital pressure switch
-        // connected to the PCM/PH. The switch is open when the pressure is over
+        // connected to the PH. The switch is open when the pressure is over
         // ~120 PSI.
         compressor.EnableDigital();
       });
 }
 
 wpi::units::pounds_per_square_inch_t Pneumatics::GetPressure() {
-  // Get the pressure (in PSI) from an analog pressure sensor connected to
-  // the RIO.
-  return wpi::units::pounds_per_square_inch_t{pressureTransducer.Get()};
+  // Get the pressure (in PSI) from a REV Analog Pressure Sensor connected
+  // to analog channel 0 of the PH.
+  return compressor.GetPressure();
 }

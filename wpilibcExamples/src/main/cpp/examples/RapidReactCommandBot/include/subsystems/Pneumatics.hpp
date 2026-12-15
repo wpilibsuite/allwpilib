@@ -4,12 +4,10 @@
 
 #pragma once
 
-#include "Constants.hpp"
 #include "wpi/commands2/CommandPtr.hpp"
 #include "wpi/commands2/SubsystemBase.hpp"
 #include "wpi/hardware/pneumatic/Compressor.hpp"
-#include "wpi/hardware/pneumatic/PneumaticsControlModule.hpp"
-#include "wpi/hardware/rotation/AnalogPotentiometer.hpp"
+#include "wpi/hardware/pneumatic/PneumaticsModuleType.hpp"
 #include "wpi/units/pressure.hpp"
 
 class Pneumatics : wpi::cmd::SubsystemBase {
@@ -26,18 +24,7 @@ class Pneumatics : wpi::cmd::SubsystemBase {
   wpi::units::pounds_per_square_inch_t GetPressure();
 
  private:
-  // External analog pressure sensor
-  // product-specific voltage->pressure conversion, see product manual
-  // in this case, 250(V/5)-25
-  // the scale parameter in the AnalogPotentiometer constructor is scaled from
-  // 1 instead of 5, so if r is the raw AnalogPotentiometer output, the
-  // pressure is 250r-25
-  static constexpr double SCALE = 250;
-  static constexpr double OFFSET = -25;
-  wpi::AnalogPotentiometer pressureTransducer{/* the AnalogIn port*/ 2, SCALE,
-                                              OFFSET};
-
-  // Compressor connected to a PH with a default CAN ID
+  // Compressor connected to a PH with a default CAN ID (1)
   wpi::Compressor compressor{wpi::CANPort::CAN_S0,
-                             wpi::PneumaticsModuleType::CTRE_PCM};
+                             wpi::PneumaticsModuleType::REV_PH};
 };
