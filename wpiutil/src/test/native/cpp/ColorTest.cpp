@@ -143,3 +143,15 @@ TEST_CASE("ColorTest ToHexString", "[wpiutil]") {
   wpi::util::Color color2{255, 128, 64};
   CHECK("#FF8040" == color2.HexString());
 }
+
+TEST_CASE("ColorTest Struct", "[wpiutil]") {
+  constexpr wpi::util::Color color{0.125, 0.5, 0.875};
+  using StructType = wpi::util::Struct<wpi::util::Color>;
+  uint8_t buffer[StructType::GetSize()];
+  StructType::Pack(buffer, color);
+
+  CHECK(wpi::util::UnpackStruct<double, 0>(buffer) == color.red);
+  CHECK(wpi::util::UnpackStruct<double, 8>(buffer) == color.green);
+  CHECK(wpi::util::UnpackStruct<double, 16>(buffer) == color.blue);
+  CHECK(StructType::Unpack(buffer) == color);
+}

@@ -5,13 +5,18 @@
 package org.wpilib.util;
 
 import java.util.Objects;
+import org.wpilib.util.struct.ColorStruct;
+import org.wpilib.util.struct.StructSerializable;
 
 /**
  * Represents colors.
  *
  * <p>Limited to 12 bits of precision.
  */
-public class Color {
+public class Color implements StructSerializable {
+  /** Color struct for serialization. */
+  public static final ColorStruct struct = new ColorStruct();
+
   /** Red component (0-1). */
   public final double red;
 
