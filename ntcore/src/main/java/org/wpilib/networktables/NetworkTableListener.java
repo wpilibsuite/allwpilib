@@ -110,10 +110,12 @@ public final class NetworkTableListener implements AutoCloseable {
   }
 
   /**
-   * Create a time synchronization listener.
+   * Listen for clock updates and synchronization state changes. Consecutive events can have the
+   * same {@link TimeSyncEventData#state}.
    *
-   * @param inst instance
-   * @param immediateNotify notify listener of current time synchronization value
+   * @param inst Instance.
+   * @param immediateNotify Also report the current estimate if available, including a stale
+   *     estimate.
    * @param listener listener function
    * @return Listener
    */

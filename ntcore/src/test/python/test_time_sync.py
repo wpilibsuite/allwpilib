@@ -2,12 +2,15 @@ import select
 import socket
 import struct
 import time
+from itertools import groupby
 
 import pytest
 
 from ntcore import (
     ClientOptions,
+    EventFlags,
     NetworkTableInstance,
+    NetworkTableListenerPoller,
     ServerOptions,
     TimeSyncEventData,
     TimeSyncMode,
@@ -193,9 +196,11 @@ def test_capture_time_survives_acquisition_and_udp_outage(server_options, mode):
         subscriber = server.get_integer_topic("capture").subscribe(0)
         publisher = client.get_integer_topic("capture").publish()
         with (
+            NetworkTableListenerPoller(client) as poller,
             socket.create_server(("127.0.0.1", 0)) as proxy,
             socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp,
         ):
+            poller.add_time_sync_listener(False)
             proxy.settimeout(5)
             udp.bind(proxy.getsockname())
             client.set_server(*proxy.getsockname())
@@ -268,6 +273,20 @@ def test_capture_time_survives_acquisition_and_udp_outage(server_options, mode):
                         )
                         assert not client.get_time_sync_status().valid
                         assert client.is_connected()
+
+                client.stop_client()
+                events = poller.read_queue()
+                assert all(event.is_(EventFlags.TIME_SYNC) for event in events)
+                # Updates can repeat a state. Check the transitions in order,
+                # including holdover while the estimate is still usable.
+                updates = ((event.data.state, event.data.valid) for event in events)
+                assert [change for change, _ in groupby(updates)] == [
+                    (state.TRACKING, True),
+                    (state.HOLDOVER, True),
+                    (state.STALE, False),
+                    (state.TRACKING, True),
+                    (state.UNSYNCHRONIZED, False),
+                ]
     finally:
         NetworkTableInstance.destroy(client)
         NetworkTableInstance.destroy(server)

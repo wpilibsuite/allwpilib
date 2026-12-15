@@ -477,13 +477,12 @@ class NetworkTableInstance final {
   }
 
   /**
-   * Add a time synchronization listener. The callback function is called
-   * asynchronously on a separate thread, so it's important to use
-   * synchronization or atomics when accessing any shared state from the
-   * callback function.
+   * Listen for clock updates and synchronization state changes. Compare
+   * TimeSyncEventData::state between events to detect transitions. The
+   * callback runs on a separate thread, so synchronize access to shared data.
    *
-   * @param immediate_notify  notify listener of current time synchronization
-   *                          value
+   * @param immediate_notify Also report the current estimate if available,
+   *                         including a stale estimate.
    * @param callback          listener to add
    * @return Listener handle
    */

@@ -78,7 +78,7 @@ struct EventFlags {
   static constexpr unsigned int VALUE_ALL = VALUE_REMOTE | VALUE_LOCAL;
   /** Log message. */
   static constexpr unsigned int LOG_MESSAGE = NT_EVENT_LOG_MESSAGE;
-  /** Time synchronized with server. */
+  /** Clock estimate updated or synchronization state changed. */
   static constexpr unsigned int TIME_SYNC = NT_EVENT_TIME_SYNC;
 };
 

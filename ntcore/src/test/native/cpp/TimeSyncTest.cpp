@@ -98,7 +98,7 @@ TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TestServerClientTimeSync",
                       {.timeSyncMode = wpi::nt::TimeSyncMode::REQUIRE_UDP});
 
   // A second update distinguishes periodic synchronization from the initial
-  // measurement made on a legacy connection.
+  // measurement made on a WebSocket-only connection.
   for (int i = 0; i < 2; ++i) {
     REQUIRE(wpi::util::WaitForObject(poller.GetHandle(), 5.0, nullptr));
     auto events = poller.ReadQueue();
@@ -192,6 +192,12 @@ TEST_CASE_METHOD(
   CHECK(connections[0].protocol_version == wpi::nt::NT_4_2);
   CHECK(m_inst2.GetTimeSyncStatus().state ==
         wpi::nt::TimeSyncEventData::State::COARSE);
+  auto events = poller.ReadQueue();
+  REQUIRE(events.size() == 1u);
+  CHECK(events[0].Is(wpi::nt::EventFlags::TIME_SYNC));
+  REQUIRE(events[0].GetTimeSyncEventData());
+  CHECK(events[0].GetTimeSyncEventData()->state ==
+        wpi::nt::TimeSyncEventData::State::COARSE);
   if (disableServerUdp) {
     TimeSyncTestPeer udp{PORT};
     CHECK(udp.GetPort() == PORT);
@@ -216,5 +222,7 @@ TEST_CASE_METHOD(TimeSyncTest,
     REQUIRE_FALSE(events.empty());
     REQUIRE(events.back().GetTimeSyncEventData());
     CHECK_FALSE(events.back().GetTimeSyncEventData()->valid);
+    CHECK(events.back().GetTimeSyncEventData()->state ==
+          wpi::nt::TimeSyncEventData::State::UNSYNCHRONIZED);
   }
 }

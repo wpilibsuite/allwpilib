@@ -121,7 +121,7 @@ enum NT_EventFlags {
   NT_EVENT_VALUE_ALL = NT_EVENT_VALUE_REMOTE | NT_EVENT_VALUE_LOCAL,
   /** Log message. */
   NT_EVENT_LOG_MESSAGE = 0x100,
-  /** Time synchronized with server. */
+  /** Clock estimate updated or synchronization state changed. */
   NT_EVENT_TIME_SYNC = 0x200,
 };
 
