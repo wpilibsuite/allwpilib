@@ -733,7 +733,6 @@ class OpModeRobotTest {
 
   @Test
   void startListenerNotifyImmediately() throws InterruptedException {
-    List<String> log = new CopyOnWriteArrayList<>();
     MockRobot robot = new MockRobot();
     robot.addOpMode(RobotMode.TELEOPERATED, "TestOpMode", MockOpMode::new);
     robot.publishOpModes();
@@ -742,6 +741,8 @@ class OpModeRobotTest {
     Thread robotThread = new Thread(robot::startCompetition);
     robotThread.start();
     SimHooks.waitForProgramStart();
+
+    List<String> log = new CopyOnWriteArrayList<>();
 
     // Selected but not started: no immediate call; delivered once the opmode starts
     selectTeleop("TestOpMode", false);
