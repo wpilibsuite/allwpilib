@@ -65,7 +65,7 @@ Using WebSockets (RFC 6455) as the transport layer along with JSON and MessagePa
 [[design]]
 == Design
 
-Both text and binary <<WebSocket,WebSocket>> frames are used for transport.  Text frames are <<JSON,JSON>>, and binary frames are <<messagepack,MessagePack>>.  JSON is used for control messages for human readability and ease of debugging.  MessagePack is used only for time and space efficient encoding of values, and the MessagePack subset used in this protocol is small enough that a custom encoder/decoder can be easily implemented for languages that lack good MessagePack libraries.
+Both text and binary <<rfc6455,WebSocket>> frames are used for transport.  Text frames are <<rfc7159,JSON>>, and binary frames are <<messagepack,MessagePack>>.  JSON is used for control messages for human readability and ease of debugging.  MessagePack is used only for time and space efficient encoding of values, and the MessagePack subset used in this protocol is small enough that a custom encoder/decoder can be easily implemented for languages that lack good MessagePack libraries.
 
 Consistent with pub/sub nomenclature, this spec uses the term "topic" for what was called an "entry" or "key" in the <<networktables3,NT 3.0 spec>>.
 
@@ -497,7 +497,7 @@ Each subscription may have options set.  The following options have a defined me
 [[text-frames]]
 == Text Data Frames
 
-Each WebSockets text data frame shall consist of a list of <<JSON,JSON>> objects ("JSON messages").
+Each WebSockets text data frame shall consist of a list of <<rfc7159,JSON>> objects ("JSON messages").
 
 Each JSON message shall be a JSON object with two keys: a `method` key containing a lowercase string value describing the type of message as per the following table, and a `params` key containing the message parameters as a JSON object.  The contents of the params object depends on the method; see the sections for each message for details.
 
@@ -807,6 +807,7 @@ The `properties` JSON message shall contain the following parameters:
 |`update`
 |Map
 |Properties to update (from <<msg-setproperties,`setproperties`>>)
+|
 |===
 
 The client shall handle the `update` value as follows.  If a property is not included in the update map, its value is not changed.  If a property is provided in the update map with a value of null, the property is deleted.
