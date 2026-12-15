@@ -647,8 +647,8 @@ public class A301 implements MotorController, AutoCloseable {
   }
 
   /**
-   * Sets the duty cycle using a nominal bus voltage of 12 volts. The actual output voltage
-   * varies with the bus voltage.
+   * Sets the duty cycle using a nominal bus voltage of 12 volts. The actual output voltage varies
+   * with the bus voltage.
    *
    * @param outputVolts voltage setpoint in volts
    */
@@ -685,8 +685,8 @@ public class A301 implements MotorController, AutoCloseable {
   /**
    * Sets a periodic status frame period.
    *
-   * <p>A period of zero disables the frame. The controller may adjust the requested period.
-   * Use {@link #getStatusFramePeriod} to retrieve the effective value.
+   * <p>A period of zero disables the frame. The controller may adjust the requested period. Use
+   * {@link #getStatusFramePeriod} to retrieve the effective value.
    *
    * @param frame periodic status frame
    * @param periodMs requested period in milliseconds, from 0 to 1000
