@@ -24,7 +24,7 @@ constexpr auto TRACKING_INTERVAL = 250ms;
 }  // namespace
 
 void wpi::tsp::TimeSyncClient::Tick() {
-  auto now = nt::Now();
+  std::chrono::nanoseconds now{nt::Now()};
   if (m_estimator.Advance(now)) {
     m_callback(m_estimator.GetModel());
   }

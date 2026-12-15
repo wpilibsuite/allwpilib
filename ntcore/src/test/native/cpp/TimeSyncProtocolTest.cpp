@@ -5,7 +5,6 @@
 #include <array>
 #include <atomic>
 #include <chrono>
-#include <cstdlib>
 #include <future>
 #include <string>
 
@@ -40,7 +39,7 @@ TEST_CASE_METHOD(TimeSyncProtoTest, "TimeSyncProtoTest Smoketest",
   REQUIRE(ready.wait_for(2s) == std::future_status::ready);
   auto model = ready.get();
   CHECK(model.state == ClockModel::State::TRACKING);
-  CHECK(std::abs(model.offset) < 1'000'000'000);
+  CHECK(std::chrono::abs(model.offset) < 1s);
 }
 
 TEST_CASE_METHOD(TimeSyncProtoTest, "TimeSyncProtoTest RejectMalformedPings",
