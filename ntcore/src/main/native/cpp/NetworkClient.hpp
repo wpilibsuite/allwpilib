@@ -18,6 +18,7 @@
 #include "net/ClientImpl.hpp"
 #include "net/ClientMessageQueue.hpp"
 #include "net/Message.hpp"
+#include "net/TimeSyncClient.hpp"
 #include "net/WebSocketConnection.hpp"
 #include "wpi/net/DsClient.hpp"
 #include "wpi/net/EventLoopRunner.hpp"
@@ -134,6 +135,8 @@ class NetworkClient final : public NetworkClientBase {
 
  private:
   void HandleLocal();
+  void StartTimeSync(const ConnectionInfo& connInfo);
+  void StopTimeSync();
   void TcpConnected(wpi::net::uv::Tcp& tcp) final;
   void WsConnected(wpi::net::WebSocket& ws, wpi::net::uv::Tcp& tcp,
                    std::string_view protocol);
@@ -144,6 +147,9 @@ class NetworkClient final : public NetworkClientBase {
       m_timeSyncUpdated;
   std::shared_ptr<net::WebSocketConnection> m_wire;
   std::unique_ptr<net::ClientImpl> m_clientImpl;
+  std::unique_ptr<wpi::tsp::TimeSyncClient> m_tspClient;
+  std::shared_ptr<wpi::net::uv::Async<wpi::tsp::TimeSyncClient::Metadata>>
+      m_timeSyncAsync;
   std::pair<std::string, unsigned int> m_retryWithoutUdp;
 };
 

@@ -26,8 +26,8 @@ using namespace wpi::nt;
 using namespace wpi::nt::net;
 
 ClientImpl::ClientImpl(
-    uint64_t curTimeMs, wpi::net::uv::Loop& loop, WireConnection& wire,
-    const ConnectionInfo& connInfo, bool local, wpi::util::Logger& logger,
+    uint64_t curTimeMs, WireConnection& wire, bool local,
+    wpi::util::Logger& logger,
     std::function<void(int64_t serverTimeOffset, int64_t rtt2, bool valid)>
         timeSyncUpdated,
     std::function<void(uint32_t repeatMs)> setPeriodic)
@@ -40,30 +40,7 @@ ClientImpl::ClientImpl(
                                         ? NetworkPing::PING_INTERVAL_MS
                                         : RTT_INTERVAL_MS)},
       m_outgoing{wire, local} {
-  if (m_wire.GetVersion() >= NT_4_2) {
-    DEBUG4("Creating UDP-based time sync client");
-    using namespace std::chrono_literals;
-    m_timeSyncAsync =
-        wpi::net::uv::Async<tsp::TimeSyncClient::Metadata>::Create(loop);
-    if (!m_timeSyncAsync) {
-      m_wire.Disconnect("could not initialize time sync");
-      return;
-    }
-    m_timeSyncAsync->wakeup.connect([this](tsp::TimeSyncClient::Metadata meta) {
-      // TSP measurements use nanoseconds; NT reports half the full TSP RTT.
-      m_rtt2Ns = meta.rtt / 2;
-      DEBUG3("Time offset: {}", meta.offset);
-      m_outgoing.SetTimeOffset(meta.offset);
-      m_haveTimeOffset = true;
-      m_timeSyncUpdated(meta.offset, m_rtt2Ns, true);
-    });
-    m_tspClient = std::make_unique<tsp::TimeSyncClient>(
-        logger, connInfo.remote_ip, connInfo.remote_port, 1s,
-        [async = m_timeSyncAsync](tsp::TimeSyncClient::Metadata meta) {
-          // Never wait on the NT loop: it may be joining this client's thread.
-          async->Send(meta);
-        });
-  } else {
+  if (m_wire.GetVersion() < NT_4_2) {
     // immediately send RTT ping
     auto now = wpi::util::Now();
     DEBUG4("Sending initial RTT ping {}", now);
@@ -313,12 +290,11 @@ void ClientImpl::ServerSetValue(int topicId, const Value& value) {
   }
 }
 
-ClientImpl::~ClientImpl() {
-  m_tspClient.reset();
-  if (m_timeSyncAsync) {
-    m_timeSyncAsync->wakeup.disconnect_all();
-    m_timeSyncAsync->Close();
-  }
+void ClientImpl::SetTimeOffset(int64_t offset, int64_t rtt2) {
+  m_rtt2Ns = rtt2;
+  m_outgoing.SetTimeOffset(offset);
+  m_haveTimeOffset = true;
+  m_timeSyncUpdated(offset, rtt2, true);
 }
 
 void ClientImpl::ProcessIncomingText(std::string_view data) {

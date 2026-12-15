@@ -17,11 +17,8 @@
 #include "NetworkOutgoingQueue.hpp"
 #include "NetworkPing.hpp"
 #include "PubSubOptions.hpp"
-#include "TimeSyncClient.hpp"
 #include "WireConnection.hpp"
 #include "WireDecoder.hpp"
-#include "wpi/net/uv/Async.hpp"
-#include "wpi/net/uv/Loop.hpp"
 #include "wpi/util/DenseMap.hpp"
 
 namespace wpi::util {
@@ -44,23 +41,26 @@ class ClientImpl final : private ServerMessageHandler {
    * Creates a client for an established WebSocket connection.
    *
    * @param curTimeMs Current event loop time in milliseconds.
-   * @param loop NetworkTables loop that receives clock updates.
    * @param wire Connection used for NetworkTables traffic.
-   * @param connInfo Remote endpoint for UDP time synchronization.
    * @param local True for a loopback connection.
    * @param logger Logger for network events.
    * @param timeSyncUpdated Receives the offset and half RTT in nanoseconds.
    * @param setPeriodic Sets the outgoing message interval in milliseconds.
    */
   ClientImpl(
-      uint64_t curTimeMs, wpi::net::uv::Loop& loop, WireConnection& wire,
-      const ConnectionInfo& connInfo, bool local, wpi::util::Logger& logger,
+      uint64_t curTimeMs, WireConnection& wire, bool local,
+      wpi::util::Logger& logger,
       std::function<void(int64_t serverTimeOffset, int64_t rtt2, bool valid)>
           timeSyncUpdated,
       std::function<void(uint32_t repeatMs)> setPeriodic);
 
-  /** Stops time-sync callbacks before destroying client state. */
-  ~ClientImpl() override;
+  /**
+   * Applies an estimate on the NetworkTables thread.
+   *
+   * @param offset Server time minus local time, in nanoseconds.
+   * @param rtt2 Half the measured network round trip, in nanoseconds.
+   */
+  void SetTimeOffset(int64_t offset, int64_t rtt2);
 
   void ProcessIncomingText(std::string_view data);
   void ProcessIncomingBinary(uint64_t curTimeMs, std::span<const uint8_t> data);
@@ -114,12 +114,6 @@ class ClientImpl final : private ServerMessageHandler {
 
   // ping
   NetworkPing m_ping;
-
-  // If the server is new enough, use TSP. Created on NT connection (so we know
-  // the endpoint to use)
-  std::unique_ptr<wpi::tsp::TimeSyncClient> m_tspClient;
-  std::shared_ptr<wpi::net::uv::Async<wpi::tsp::TimeSyncClient::Metadata>>
-      m_timeSyncAsync;
 
   // timestamp handling
   static constexpr uint32_t RTT_INTERVAL_MS = 3000;
