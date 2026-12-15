@@ -39,7 +39,8 @@ set_property(TARGET apriltag PROPERTY FOLDER "libraries")
 target_compile_features(apriltag PUBLIC cxx_std_23)
 wpilib_target_warnings(apriltag)
 
-target_link_libraries(apriltag wpimath)
+target_include_directories(apriltag SYSTEM PUBLIC "$<BUILD_INTERFACE:${OpenCV_INCLUDE_DIRS}>")
+target_link_libraries(apriltag PUBLIC wpimath opencv_calib3d)
 
 target_include_directories(
     apriltag

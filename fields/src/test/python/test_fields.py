@@ -3,7 +3,7 @@ import math
 
 import pytest
 import robotpy_fields
-from wpimath import Pose3d, Rotation3d
+from wpimath import Pose3d, Rotation3d, Transform3d
 
 INCH_TO_METER = 0.0254
 FOOT_TO_METER = 0.3048
@@ -79,6 +79,38 @@ def make_test_field():
     )
 
 
+CLUSTER_POSE = Pose3d(1, 2, 0.5, Rotation3d(0, 0, math.radians(90)))
+
+# Offset of tag 6 from the cluster's pose.
+TAG_6_OFFSET = Transform3d(0, 0.3, 0, Rotation3d(0, 0, math.radians(10)))
+
+# Tag poses are relative to the field.
+CLUSTER_TAG_5_POSE = CLUSTER_POSE
+CLUSTER_TAG_6_POSE = CLUSTER_POSE + TAG_6_OFFSET
+
+
+def make_cluster_field():
+    return robotpy_fields.Field(
+        "2027 FRC Cluster Field",
+        "2027",
+        "Cluster Field",
+        None,
+        feet_to_meters(54),
+        feet_to_meters(27),
+        "frc",
+        [],
+        [
+            robotpy_fields.FieldCluster(
+                CLUSTER_POSE,
+                [
+                    robotpy_fields.FieldTag(5, CLUSTER_TAG_5_POSE),
+                    robotpy_fields.FieldTag(6, CLUSTER_TAG_6_POSE),
+                ],
+            )
+        ],
+    )
+
+
 def test_get_fields_contains_entire_enum():
     assert set(robotpy_fields.get_fields()) == set(ALL_FIELDS)
 
@@ -122,7 +154,13 @@ def test_builtin_field_metadata(field_id):
     assert parsed_json["field-dimensions"]["width"] == pytest.approx(field.get_width())
 
     assert_pose_close(field.get_origin(), Pose3d())
-    for tag in parsed_json.get("field-tags", []):
+    # Entries are single tags or clusters; check every tag either way.
+    json_tags = [
+        tag
+        for entry in parsed_json.get("field-tags", [])
+        for tag in entry.get("tags", [entry])
+    ]
+    for tag in json_tags:
         pose = field.get_tag_pose(tag["ID"])
         translation = tag["pose"]["translation"]
         assert pose.x == pytest.approx(translation["x"])
@@ -179,6 +217,73 @@ def test_field_tag_repr():
     tag = robotpy_fields.FieldTag(1, pose)
 
     assert repr(tag) == f"FieldTag(ID=1, pose={pose!r})"
+
+
+def test_field_cluster_repr():
+    pose = Pose3d(1, 2, 3, Rotation3d())
+    tag = robotpy_fields.FieldTag(5, pose)
+    cluster = robotpy_fields.FieldCluster(pose, [tag])
+
+    assert repr(cluster) == f"FieldCluster(pose={pose!r}, tags=[{tag!r}])"
+
+
+def test_cluster_tag_poses():
+    field = make_cluster_field()
+    assert field.has_tags()
+    assert len(field.get_tag_clusters()) == 1
+    assert field.get_individual_tags() == []
+    assert [tag.id for tag in field.get_tags()] == [5, 6]
+    assert_pose_close(field.get_tag_pose(6), CLUSTER_TAG_6_POSE)
+
+    poses = field.get_target_tag_poses(6)
+    assert poses is not None
+    assert set(poses) == {5, 6}
+    assert_pose_close(poses[5], CLUSTER_TAG_5_POSE)
+    assert_pose_close(poses[6], CLUSTER_TAG_6_POSE)
+
+    assert field.get_target_tag_poses(99) is None
+
+
+def test_cluster_tag_poses_use_origin():
+    field = make_cluster_field()
+    field.set_origin(robotpy_fields.Field.OriginPosition.BLUE_ALLIANCE_WALL_RIGHT_SIDE)
+
+    poses = field.get_target_tag_poses(5)
+    assert_pose_close(poses[5], CLUSTER_TAG_5_POSE.relative_to(field.get_origin()))
+    assert_pose_close(poses[6], CLUSTER_TAG_6_POSE.relative_to(field.get_origin()))
+
+
+def test_cluster_tag_offsets():
+    cluster = make_cluster_field().get_tag_clusters()[0]
+
+    assert cluster.contains_tag(5)
+    assert not cluster.contains_tag(99)
+
+    # Offsets are relative to the cluster's pose and independent of the origin.
+    offsets = cluster.get_tag_offsets()
+    assert set(offsets) == {5, 6}
+    assert offsets[5] == Transform3d()
+    assert offsets[6] == TAG_6_OFFSET
+
+
+def test_no_clusters():
+    field = make_test_field()
+
+    assert field.get_tag_clusters() == []
+    assert field.get_individual_tags() == field.get_tags()
+
+
+def test_cluster_round_trip(tmp_path):
+    field = make_cluster_field()
+    path = tmp_path / "cluster-field.json"
+
+    field.serialize(str(path))
+    deserialized = robotpy_fields.Field(str(path))
+
+    assert field == deserialized
+    written = json.loads(path.read_text(encoding="utf-8"))
+    assert "field-clusters" not in written
+    assert [("tags" in entry) for entry in written["field-tags"]] == [True]
 
 
 def test_2022_rapid_react_tag_poses():

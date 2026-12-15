@@ -153,6 +153,7 @@ wpilib_cc_library(
     srcs = [":generate-resources"] + [
         "src/generated/main/native/cpp/fields/fields.cpp",
         "src/main/native/cpp/Field.cpp",
+        "src/main/native/cpp/FieldCluster.cpp",
         "src/main/native/cpp/FieldImage.cpp",
         "src/main/native/cpp/FieldTag.cpp",
     ],

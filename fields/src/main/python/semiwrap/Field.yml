@@ -19,7 +19,7 @@ classes:
         overloads:
           "":
           std::string_view:
-          ? std::string_view, std::string_view, std::string_view, std::optional<FieldImage>, wpi::units::meter_t, wpi::units::meter_t, std::string_view, std::vector<FieldTag>
+          ? std::string_view, std::string_view, std::string_view, std::optional<FieldImage>, wpi::units::meter_t, wpi::units::meter_t, std::string_view, std::vector<FieldTag>, std::vector<FieldCluster>
           :
       operator==:
       GetName:
@@ -34,12 +34,15 @@ classes:
       GetJson:
       HasTags:
       GetTags:
+      GetIndividualTags:
+      GetTagClusters:
       SetOrigin:
         overloads:
           OriginPosition:
           const wpi::math::Pose3d&:
       GetOrigin:
       GetTagPose:
+      GetTargetTagPoses:
       Serialize:
     enums:
       OriginPosition:

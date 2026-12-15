@@ -112,31 +112,73 @@ def validate_field(json_file: Path, rel_json: str, field: dict):
         validate_field_tags(json_file, field["field-tags"])
 
 
-def validate_field_tags(json_file: Path, tags: list[dict]):
-    if not isinstance(tags, list):
+def validate_pose(json_file: Path, pose, what: str):
+    if not isinstance(pose, dict):
+        raise TypeError(f"{json_file}: each {what} pose must be an object")
+    translation = pose.get("translation")
+    if not isinstance(translation, dict):
+        raise TypeError(f"{json_file}: each translation must be an object")
+    for key in ("x", "y", "z"):
+        validate_number_object(translation, key, json_file)
+    rotation = pose.get("rotation")
+    if not isinstance(rotation, dict):
+        raise TypeError(f"{json_file}: each rotation must be an object")
+    quaternion = rotation.get("quaternion")
+    if not isinstance(quaternion, dict):
+        raise TypeError(f"{json_file}: each quaternion must be an object")
+    for key in ("W", "X", "Y", "Z"):
+        validate_number_object(quaternion, key, json_file)
+
+
+def validate_tag(json_file: Path, tag: dict, seen_ids: set[int]):
+    tag_id = tag.get("ID")
+    if not isinstance(tag_id, int) or isinstance(tag_id, bool):
+        raise TypeError(f"{json_file}: each tag ID must be an integer")
+    if tag_id in seen_ids:
+        raise ValueError(f"{json_file}: duplicate tag ID {tag_id}")
+    seen_ids.add(tag_id)
+    validate_pose(json_file, tag.get("pose"), "tag")
+
+
+def validate_field_tags(json_file: Path, targets: list[dict]):
+    """Validates the field-tags array.
+
+    Entries use the same rule as the Java and C++ loaders: an entry with a
+    "tags" key is a cluster, and an entry with an "ID" key is a single tag.
+    Tag IDs must be unique across the whole field, including cluster members,
+    since tag lookups return the first match.
+    """
+    if not isinstance(targets, list):
         raise TypeError(f"{json_file}: field-tags must be an array")
 
-    for tag in tags:
-        if not isinstance(tag, dict):
-            raise TypeError(f"{json_file}: each tag must be an object")
-        if not isinstance(tag.get("ID"), int):
-            raise TypeError(f"{json_file}: each tag ID must be an integer")
-        pose = tag.get("pose")
-        if not isinstance(pose, dict):
-            raise TypeError(f"{json_file}: each tag pose must be an object")
-        translation = pose.get("translation")
-        if not isinstance(translation, dict):
-            raise TypeError(f"{json_file}: each translation must be an object")
-        for key in ("x", "y", "z"):
-            validate_number_object(translation, key, json_file)
-        rotation = pose.get("rotation")
-        if not isinstance(rotation, dict):
-            raise TypeError(f"{json_file}: each rotation must be an object")
-        quaternion = rotation.get("quaternion")
-        if not isinstance(quaternion, dict):
-            raise TypeError(f"{json_file}: each quaternion must be an object")
-        for key in ("W", "X", "Y", "Z"):
-            validate_number_object(quaternion, key, json_file)
+    seen_ids: set[int] = set()
+    for target in targets:
+        if not isinstance(target, dict):
+            raise TypeError(f"{json_file}: each field-tags entry must be an object")
+        is_cluster = "tags" in target
+        is_tag = "ID" in target
+        if is_cluster and is_tag:
+            raise ValueError(f'{json_file}: field-tags entry has both "ID" and "tags"')
+        if is_tag:
+            validate_tag(json_file, target, seen_ids)
+        elif is_cluster:
+            validate_pose(json_file, target.get("pose"), "cluster")
+            members = target["tags"]
+            if not isinstance(members, list) or not members:
+                raise TypeError(
+                    f"{json_file}: each cluster's tags must be a non-empty array"
+                )
+            for member in members:
+                if not isinstance(member, dict):
+                    raise TypeError(f"{json_file}: each cluster tag must be an object")
+                if "tags" in member:
+                    raise ValueError(f"{json_file}: clusters cannot be nested")
+                validate_tag(json_file, member, seen_ids)
+        else:
+            raise ValueError(
+                f'{json_file}: field-tags entry needs "ID" (single tag) or '
+                '"tags" (cluster)'
+            )
 
 
 def validate_generator_config(config_file: Path, config: dict):
@@ -181,16 +223,31 @@ def load_generator_config(template_root: Path) -> dict:
     }
 
 
-def normalize_tags(tags: list[dict]) -> list[dict]:
+def normalize_pose(pose: dict) -> dict:
+    return {
+        "translation": pose["translation"],
+        "quaternion": pose["rotation"]["quaternion"],
+    }
+
+
+def normalize_tag(tag: dict) -> dict:
+    return {"kind": "tag", "id": tag["ID"], **normalize_pose(tag["pose"])}
+
+
+def normalize_targets(targets: list[dict]) -> list[dict]:
+    """Normalizes field-tags entries, preserving file order."""
     normalized = []
-    for tag in tags:
-        normalized.append(
-            {
-                "id": tag["ID"],
-                "translation": tag["pose"]["translation"],
-                "quaternion": tag["pose"]["rotation"]["quaternion"],
-            }
-        )
+    for target in targets:
+        if "tags" in target:
+            normalized.append(
+                {
+                    "kind": "cluster",
+                    "pose": normalize_pose(target["pose"]),
+                    "tags": [normalize_tag(tag) for tag in target["tags"]],
+                }
+            )
+        else:
+            normalized.append(normalize_tag(target))
     return normalized
 
 
@@ -231,11 +288,23 @@ def load_fields(resources_root: Path, generator_config: dict) -> dict[str, dict]
                     "factory_method": java_method_name("create", enum_name.lower())
                     + "Tags",
                 }
+            # Java keeps file order in one list; C++ stores standalone tags and
+            # clusters separately (see Field.hpp).
+            targets = normalize_targets(field.get("field-tags", []))
+            tags = [target for target in targets if target["kind"] == "tag"]
+            clusters = [target for target in targets if target["kind"] == "cluster"]
+
             java_tags_arg = "null"
             cpp_tags_span = "std::span<const FieldTag>{}"
+            cpp_clusters_span = "std::span<const ClusterData>{}"
             if layout is not None:
                 java_tags_arg = f"Fields::{layout['factory_method']}"
-                cpp_tags_span = f"std::span{{FIELD_TAGS_{layout['enum']}}}"
+                # C++ can't declare a zero-length array, so cluster-only fields
+                # use an empty span instead of FIELD_TAGS_*.
+                if tags:
+                    cpp_tags_span = f"std::span{{FIELD_TAGS_{layout['enum']}}}"
+                if clusters:
+                    cpp_clusters_span = f"std::span{{FIELD_CLUSTERS_{layout['enum']}}}"
 
             dimensions = field["field-dimensions"]
             fields[rel_json] = {
@@ -259,7 +328,10 @@ def load_fields(resources_root: Path, generator_config: dict) -> dict[str, dict]
                 "java_tags_arg": java_tags_arg,
                 "cpp_has_tags": "true" if has_tags else "false",
                 "cpp_tags_span": cpp_tags_span,
-                "tags": normalize_tags(field.get("field-tags", [])),
+                "cpp_clusters_span": cpp_clusters_span,
+                "targets": targets,
+                "tags": tags,
+                "clusters": clusters,
                 "order": generator_config["entry_order"].get(
                     enum_name,
                     len(generator_config["entry_order"]) + len(fields),

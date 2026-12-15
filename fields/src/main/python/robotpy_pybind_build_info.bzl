@@ -81,6 +81,16 @@ def fields_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], includ
             ],
         ),
         struct(
+            class_name = "FieldCluster",
+            yml_file = "semiwrap/FieldCluster.yml",
+            header_root = "$(execpath //fields:robotpy-native-fields.copy_headers)",
+            header_file = "$(execpath //fields:robotpy-native-fields.copy_headers)/wpi/fields/FieldCluster.hpp",
+            tmpl_class_names = [],
+            trampolines = [
+                ("wpi::fields::FieldCluster", "wpi__fields__FieldCluster.hpp"),
+            ],
+        ),
+        struct(
             class_name = "FieldImage",
             yml_file = "semiwrap/FieldImage.yml",
             header_root = "$(execpath //fields:robotpy-native-fields.copy_headers)",

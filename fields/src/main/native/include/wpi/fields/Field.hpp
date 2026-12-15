@@ -4,12 +4,14 @@
 
 #pragma once
 
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "wpi/fields/FieldCluster.hpp"
 #include "wpi/fields/FieldImage.hpp"
 #include "wpi/fields/FieldTag.hpp"
 #include "wpi/math/geometry/Pose3d.hpp"
@@ -43,6 +45,11 @@ void from_json(const wpi::util::json& json, Field& field);
  * facing +X, and +Z points up. A tag pose locates the center of the tag; zero
  * rotation is upright and faces +X. Positive yaw is counterclockwise viewed
  * from above. SetOrigin() changes the reference frame returned by GetTagPose().
+ *
+ * In JSON, the "field-tags" array holds both standalone tags and tag clusters:
+ * an entry with a "tags" key is a FieldCluster, and an entry with an "ID" key
+ * is a FieldTag. When serializing, standalone tags are written before
+ * clusters, so a file that interleaves them is reordered on a round trip.
  */
 class WPILIB_DLLEXPORT Field final {
  public:
@@ -77,12 +84,16 @@ class WPILIB_DLLEXPORT Field final {
    * @param fieldLength Field length.
    * @param fieldWidth Field width.
    * @param program FIRST program.
-   * @param tags Field tag metadata.
+   * @param tags Standalone field tags.
+   * @param clusters Field tag clusters.
+   * @throws std::invalid_argument if a tag ID appears more than once across
+   *         the standalone tags and clusters.
    */
   Field(std::string_view name, std::string_view season, std::string_view game,
         std::optional<FieldImage> image, wpi::units::meter_t fieldLength,
         wpi::units::meter_t fieldWidth, std::string_view program,
-        std::vector<FieldTag> tags = {});
+        std::vector<FieldTag> tags = {},
+        std::vector<FieldCluster> clusters = {});
 
   Field(const Field& other);
 
@@ -164,18 +175,40 @@ class WPILIB_DLLEXPORT Field final {
   std::string_view GetJson() const;
 
   /**
-   * Returns true if this field has tag metadata.
+   * Returns true if this field has tag metadata (standalone tags or tag
+   * clusters).
    *
    * @return True if this field has tag metadata.
    */
   bool HasTags() const;
 
   /**
-   * Returns a vector of all the FieldTags used by this field.
+   * Returns every tag used by this field, including tags inside clusters.
    *
-   * @return List of tags.
+   * Poses are not adjusted by SetOrigin().
+   *
+   * @return Every tag used by this field.
    */
   std::vector<FieldTag> GetTags() const;
+
+  /**
+   * Returns the standalone tags used by this field, excluding tags inside
+   * clusters.
+   *
+   * Poses are not adjusted by SetOrigin().
+   *
+   * @return The standalone tags used by this field.
+   */
+  std::span<const FieldTag> GetIndividualTags() const;
+
+  /**
+   * Returns the tag clusters used by this field.
+   *
+   * Poses are not adjusted by SetOrigin().
+   *
+   * @return The tag clusters used by this field.
+   */
+  std::span<const FieldCluster> GetTagClusters() const;
 
   /**
    * Sets the origin based on a predefined enumeration of coordinate frame
@@ -206,13 +239,28 @@ class WPILIB_DLLEXPORT Field final {
   wpi::math::Pose3d GetOrigin() const;
 
   /**
-   * Gets a tag pose by its ID.
+   * Gets a tag pose by its ID. Tags inside clusters are included.
    *
    * @param ID The ID of the tag.
    * @return The pose corresponding to the ID that was passed in or an empty
    * optional if a tag with that ID is not found.
    */
   std::optional<wpi::math::Pose3d> GetTagPose(int ID) const;
+
+  /**
+   * Gets the poses of every tag in the target (standalone tag or tag cluster)
+   * containing the tag with the given ID.
+   *
+   * For a standalone tag this is a one-entry map; for a cluster it contains
+   * every tag in the cluster. Poses are relative to the origin set by
+   * SetOrigin().
+   *
+   * @param ID The ID of any tag in the target.
+   * @return The poses keyed by tag ID, or an empty optional if no tag with that
+   * ID was found.
+   */
+  std::optional<std::map<int, wpi::math::Pose3d>> GetTargetTagPoses(
+      int ID) const;
 
   /**
    * Serializes a field to a JSON file.
@@ -233,6 +281,8 @@ class WPILIB_DLLEXPORT Field final {
 
   void SetOwnedTags(std::vector<FieldTag> tags);
 
+  const FieldCluster* FindCluster(int ID) const;
+
   std::string m_name;
   std::string m_season;
   std::string m_game;
@@ -244,6 +294,7 @@ class WPILIB_DLLEXPORT Field final {
   bool m_hasTags = false;
   std::span<const FieldTag> m_tags;
   std::vector<FieldTag> m_ownedTags;
+  std::vector<FieldCluster> m_clusters;
   wpi::math::Pose3d m_origin;
   std::string_view (*m_getJson)() = nullptr;
   std::string m_json;

@@ -63,6 +63,7 @@ depends = ["wpiutil", "wpimath"]
 [tool.semiwrap.extension_modules."robotpy_fields._fields".headers]
 # wpi/fields
 Field = "wpi/fields/Field.hpp"
+FieldCluster = "wpi/fields/FieldCluster.hpp"
 FieldImage = "wpi/fields/FieldImage.hpp"
 FieldTag = "wpi/fields/FieldTag.hpp"
 fields = "wpi/fields/fields.hpp"

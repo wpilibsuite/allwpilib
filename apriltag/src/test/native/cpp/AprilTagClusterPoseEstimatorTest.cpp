@@ -1,0 +1,211 @@
+// Copyright (c) FIRST and other WPILib contributors.
+// Open Source Software; you can modify and/or share it under the terms of
+// the WPILib BSD license file in the root directory of this project.
+
+#include "wpi/apriltag/AprilTagClusterPoseEstimator.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <map>
+#include <numbers>
+#include <stdexcept>
+#include <vector>
+
+#include <Eigen/Core>
+#include <catch2/catch_test_macros.hpp>
+
+#include "wpi/math/geometry/Rotation3d.hpp"
+#include "wpi/math/geometry/Transform3d.hpp"
+#include "wpi/math/geometry/Translation3d.hpp"
+#include "wpi/units/angle.hpp"
+#include "wpi/units/length.hpp"
+
+using namespace wpi::apriltag;
+
+namespace {
+
+const AprilTagPoseEstimator::Config kConfig{0.1651_m, 600.0, 600.0, 320.0,
+                                            240.0};
+
+// Transform from the camera to the tag poses' coordinate frame
+const wpi::math::Transform3d kCameraToOrigin{
+    wpi::math::Translation3d{0.1_m, -0.05_m, 3_m},
+    wpi::math::Rotation3d{0.1_rad, -0.2_rad, 0.05_rad}};
+
+std::array<double, 8> ProjectCorners(
+    const wpi::math::Pose3d& tagPose,
+    const AprilTagPoseEstimator::Config& config = kConfig,
+    const wpi::math::Transform3d& cameraToOrigin = kCameraToOrigin) {
+  auto h = config.tagSize / 2;
+  const std::array<wpi::math::Translation3d, 4> offsets{
+      wpi::math::Translation3d{0_m, -h, -h},
+      wpi::math::Translation3d{0_m, h, -h},
+      wpi::math::Translation3d{0_m, h, h},
+      wpi::math::Translation3d{0_m, -h, h},
+  };
+  std::array<double, 8> corners;
+  for (int i = 0; i < 4; ++i) {
+    auto p = tagPose.Translation() + offsets[i].RotateBy(tagPose.Rotation());
+    auto c =
+        p.RotateBy(cameraToOrigin.Rotation()) + cameraToOrigin.Translation();
+    corners[2 * i] = config.fx * c.X().value() / c.Z().value() + config.cx;
+    corners[2 * i + 1] = config.fy * c.Y().value() / c.Z().value() + config.cy;
+  }
+  return corners;
+}
+
+void CheckNear(const wpi::math::Transform3d& expected,
+               const wpi::math::Transform3d& actual,
+               double translationTolerance = 1e-5,
+               double angleTolerance = 1e-5) {
+  CHECK(expected.Translation().Distance(actual.Translation()).value() <
+        translationTolerance);
+  // A rotation can come out as 2π instead of 0 depending on the quaternion's
+  // sign, so measure the angle the short way round.
+  double angle = std::abs(
+      actual.Rotation().RelativeTo(expected.Rotation()).Angle().value());
+  CHECK(std::min(angle, 2 * std::numbers::pi - angle) < angleTolerance);
+}
+
+}  // namespace
+
+TEST_CASE("AprilTagClusterPoseEstimatorTest MultiTag", "[apriltag][cluster]") {
+  std::map<int, wpi::math::Pose3d> tagPoses{
+      {1, wpi::math::Pose3d{0_m, 0_m, 0_m,
+                            wpi::math::Rotation3d{0_deg, 90_deg, 0_deg}}},
+      {2, wpi::math::Pose3d{0.5_m, 0.2_m, 0.1_m,
+                            wpi::math::Rotation3d{0_deg, 80_deg, 10_deg}}},
+  };
+
+  std::vector<int> ids{1, 2, 7};
+  std::vector<std::array<double, 8>> corners{
+      ProjectCorners(tagPoses[1]), ProjectCorners(tagPoses[2]),
+      std::array<double, 8>{}};  // unknown tag, ignored
+
+  AprilTagClusterPoseEstimator estimator{kConfig};
+  auto estimate = estimator.Estimate(ids, corners, tagPoses);
+
+  CheckNear(kCameraToOrigin, estimate.pose1);
+  CHECK(estimate.error1 < 1e-3);
+}
+
+TEST_CASE("AprilTagClusterPoseEstimatorTest SingleTag", "[apriltag][cluster]") {
+  std::map<int, wpi::math::Pose3d> tagPoses{
+      {4, wpi::math::Pose3d{0.2_m, 0.1_m, 0_m,
+                            wpi::math::Rotation3d{0_deg, 90_deg, 0_deg}}},
+  };
+
+  std::vector<int> ids{4};
+  std::vector<std::array<double, 8>> corners{ProjectCorners(tagPoses[4])};
+
+  AprilTagClusterPoseEstimator estimator{kConfig};
+  auto estimate = estimator.Estimate(ids, corners, tagPoses);
+
+  CheckNear(kCameraToOrigin, estimate.pose1);
+  CHECK(estimate.error1 <= estimate.error2);
+}
+
+TEST_CASE("AprilTagClusterPoseEstimatorTest SingleTagFarFromOrigin",
+          "[apriltag][cluster]") {
+  // A 20 cm upright tag far from the origin, yawed 90° so it faces +Y, with
+  // the camera 2 m in front of it looking straight at it.
+  const AprilTagPoseEstimator::Config config{0.2_m, 600.0, 600.0, 320.0, 240.0};
+  std::map<int, wpi::math::Pose3d> tagPoses{
+      {1, wpi::math::Pose3d{6.5_m, 1.1_m, 1.3_m,
+                            wpi::math::Rotation3d{0_deg, 0_deg, 90_deg}}},
+  };
+  // The camera is at (6.5, 3.1, 1.3) facing -Y. Its axes (OpenCV convention:
+  // X right, Y down, Z forward) are -X, -Z and -Y in field coordinates.
+  Eigen::Matrix3d fieldToCamera;
+  fieldToCamera << -1, 0, 0,  //
+      0, 0, -1,               //
+      0, -1, 0;
+  const wpi::math::Transform3d cameraToOrigin{
+      wpi::math::Translation3d{6.5_m, 1.3_m, 3.1_m},
+      wpi::math::Rotation3d{fieldToCamera}};
+
+  std::vector<int> ids{1};
+  std::vector<std::array<double, 8>> corners{
+      ProjectCorners(tagPoses[1], config, cameraToOrigin)};
+
+  AprilTagClusterPoseEstimator estimator{config};
+  auto estimate = estimator.Estimate(ids, corners, tagPoses);
+
+  // Looking exactly straight at a tag, small tilts barely move its corners, so
+  // the solved pose varies by a few millimeters between platforms even though
+  // it fits the corners almost exactly. The tolerances still catch a flipped
+  // or wrong pose.
+  CheckNear(cameraToOrigin, estimate.pose1, 0.01, 0.01);
+  CHECK(estimate.error1 < 1e-3);
+}
+
+TEST_CASE("AprilTagClusterPoseEstimatorTest NonFiniteSolveReturnsFailed",
+          "[apriltag][cluster]") {
+  // NaN image corners can't be solved, which must be reported as a failed
+  // estimate.
+  std::map<int, wpi::math::Pose3d> tagPoses{
+      {1, wpi::math::Pose3d{0_m, 0_m, 0_m,
+                            wpi::math::Rotation3d{0_deg, 90_deg, 0_deg}}}};
+  std::array<double, 8> nanCorners;
+  nanCorners.fill(std::numeric_limits<double>::quiet_NaN());
+  std::vector<int> ids{1};
+  std::vector<std::array<double, 8>> corners{nanCorners};
+
+  AprilTagClusterPoseEstimator estimator{kConfig};
+  auto estimate = estimator.Estimate(ids, corners, tagPoses);
+
+  CHECK(std::isinf(estimate.error1));
+  CHECK(std::isinf(estimate.error2));
+}
+
+TEST_CASE("AprilTagClusterPoseEstimatorTest NoKnownTags",
+          "[apriltag][cluster]") {
+  std::vector<int> ids{1};
+  std::vector<std::array<double, 8>> corners{std::array<double, 8>{}};
+
+  AprilTagClusterPoseEstimator estimator{kConfig};
+  auto estimate = estimator.Estimate(ids, corners, {});
+
+  CHECK(std::isinf(estimate.error1));
+  CHECK(std::isinf(estimate.error2));
+}
+
+TEST_CASE("AprilTagClusterPoseEstimatorTest DegenerateSolveReturnsFailed",
+          "[apriltag][cluster]") {
+  // Coincident image corners make OpenCV's SQPnP reject the input
+  std::map<int, wpi::math::Pose3d> tagPoses{
+      {1, wpi::math::Pose3d{0_m, 0_m, 0_m,
+                            wpi::math::Rotation3d{0_deg, 90_deg, 0_deg}}},
+      {2, wpi::math::Pose3d{0.5_m, 0_m, 0_m,
+                            wpi::math::Rotation3d{0_deg, 90_deg, 0_deg}}}};
+  std::array<double, 8> point;
+  point.fill(100);
+  std::vector<int> ids{1, 2};
+  std::vector<std::array<double, 8>> corners{point, point};
+
+  AprilTagClusterPoseEstimator estimator{kConfig};
+  AprilTagPoseEstimate estimate;
+  REQUIRE_NOTHROW(estimate = estimator.Estimate(ids, corners, tagPoses));
+
+  CHECK(std::isinf(estimate.error1));
+  CHECK(std::isinf(estimate.error2));
+}
+
+TEST_CASE("AprilTagClusterPoseEstimatorTest NullDetection",
+          "[apriltag][cluster]") {
+  std::vector<const AprilTagDetection*> detections{nullptr};
+
+  AprilTagClusterPoseEstimator estimator{kConfig};
+  CHECK_THROWS_AS(estimator.Estimate(detections, {}), std::invalid_argument);
+}
+
+TEST_CASE("AprilTagClusterPoseEstimatorTest MismatchedLengths",
+          "[apriltag][cluster]") {
+  std::vector<int> ids{1, 2};
+  std::vector<std::array<double, 8>> corners{std::array<double, 8>{}};
+
+  AprilTagClusterPoseEstimator estimator{kConfig};
+  CHECK_THROWS_AS(estimator.Estimate(ids, corners, {}), std::invalid_argument);
+}

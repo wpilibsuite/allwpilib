@@ -5,12 +5,13 @@
 package org.wpilib.fields;
 
 import io.avaje.jsonb.Json;
+import java.util.Map;
 import java.util.Objects;
 import org.wpilib.math.geometry.Pose3d;
 
 /** Represents a field tag's metadata. */
 @Json
-public final class FieldTag {
+public final class FieldTag implements FieldTarget {
   @Json.Property("ID")
   private final int m_id;
 
@@ -44,8 +45,19 @@ public final class FieldTag {
    *
    * @return The tag's pose.
    */
+  @Override
   public Pose3d getPose() {
     return m_pose;
+  }
+
+  @Override
+  public boolean containsTag(int id) {
+    return m_id == id;
+  }
+
+  @Override
+  public Map<Integer, Pose3d> getTagPoses() {
+    return Map.of(m_id, m_pose);
   }
 
   @Override

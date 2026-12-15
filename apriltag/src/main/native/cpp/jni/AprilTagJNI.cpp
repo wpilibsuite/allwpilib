@@ -4,11 +4,16 @@
 
 #include <jni.h>
 
+#include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstring>
+#include <map>
+#include <vector>
 
 #define WPI_RAWFRAME_JNI
 #include "org_wpilib_vision_apriltag_jni_AprilTagJNI.h"
+#include "wpi/apriltag/AprilTagClusterPoseEstimator.hpp"
 #include "wpi/apriltag/AprilTagDetector.hpp"
 #include "wpi/apriltag/AprilTagImageGenerator.hpp"
 #include "wpi/apriltag/AprilTagPoseEstimator.hpp"
@@ -594,6 +599,70 @@ Java_org_wpilib_vision_apriltag_jni_AprilTagJNI_estimatePose
   AprilTagPoseEstimator estimator(
       {wpi::units::meter_t{tagSize}, fx, fy, cx, cy});
   return MakeJObject(env, estimator.Estimate(harr, carr));
+}
+
+/*
+ * Class:     org_wpilib_vision_apriltag_jni_AprilTagJNI
+ * Method:    estimateClusterPose
+ * Signature: ([I[D[I[DDDDDD)Ljava/lang/Object;
+ */
+JNIEXPORT jobject JNICALL
+Java_org_wpilib_vision_apriltag_jni_AprilTagJNI_estimateClusterPose
+  (JNIEnv* env, jclass, jintArray ids, jdoubleArray corners, jintArray tagIds,
+   jdoubleArray tagPoses, jdouble tagSize, jdouble fx, jdouble fy, jdouble cx,
+   jdouble cy)
+{
+  if (!ids) {
+    nullPointerEx.Throw(env, "ids cannot be null");
+    return nullptr;
+  }
+  if (!corners) {
+    nullPointerEx.Throw(env, "corners cannot be null");
+    return nullptr;
+  }
+  if (!tagIds) {
+    nullPointerEx.Throw(env, "tagIds cannot be null");
+    return nullptr;
+  }
+  if (!tagPoses) {
+    nullPointerEx.Throw(env, "tagPoses cannot be null");
+    return nullptr;
+  }
+
+  JSpan<const jint> idArr{env, ids};
+  JSpan<const jdouble> cornerArr{env, corners};
+  if (cornerArr.size() != idArr.size() * 8) {
+    illegalArgEx.Throw(env, "corners array must have 8 values per ID");
+    return nullptr;
+  }
+  JSpan<const jint> tagIdArr{env, tagIds};
+  JSpan<const jdouble> tagPoseArr{env, tagPoses};
+  if (tagPoseArr.size() != tagIdArr.size() * 7) {
+    illegalArgEx.Throw(env, "tagPoses array must have 7 values per tag ID");
+    return nullptr;
+  }
+
+  std::vector<int> idVec{idArr.begin(), idArr.end()};
+  std::vector<std::array<double, 8>> cornerVec(idArr.size());
+  for (size_t i = 0; i < cornerVec.size(); ++i) {
+    std::copy_n(cornerArr.begin() + i * 8, 8, cornerVec[i].begin());
+  }
+
+  std::map<int, wpi::math::Pose3d> poseMap;
+  for (size_t i = 0; i < tagIdArr.size(); ++i) {
+    const jdouble* p = tagPoseArr.data() + i * 7;
+    poseMap.insert_or_assign(
+        tagIdArr[i],
+        wpi::math::Pose3d{wpi::math::Translation3d{wpi::units::meter_t{p[0]},
+                                                   wpi::units::meter_t{p[1]},
+                                                   wpi::units::meter_t{p[2]}},
+                          wpi::math::Rotation3d{
+                              wpi::math::Quaternion{p[3], p[4], p[5], p[6]}}});
+  }
+
+  AprilTagClusterPoseEstimator estimator(
+      {wpi::units::meter_t{tagSize}, fx, fy, cx, cy});
+  return MakeJObject(env, estimator.Estimate(idVec, cornerVec, poseMap));
 }
 
 /*
