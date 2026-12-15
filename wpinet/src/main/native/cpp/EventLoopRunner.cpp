@@ -66,26 +66,21 @@ void EventLoopRunner::Stop() {
 }
 
 void EventLoopRunner::ExecAsync(LoopFunc func) {
-  std::shared_ptr<Thread::UvExecFunc> doExec;
-  if (auto thr = m_owner.GetThread()) {
-    doExec = thr->m_doExec.lock();
-  }
-  // Release the thread lock before taking the async queue lock; callbacks can
-  // take the thread lock through GetLoop().
-  if (doExec) {
-    doExec->Call(std::move(func));
+  // Keep the loop alive without holding the thread lock during dispatch.
+  // Callbacks can acquire that lock through GetLoop().
+  if (auto thr = m_owner.GetThreadSharedPtr()) {
+    if (auto doExec = thr->m_doExec.lock()) {
+      doExec->Call(std::move(func));
+    }
   }
 }
 
 void EventLoopRunner::ExecSync(LoopFunc func) {
-  std::shared_ptr<Thread::UvExecFunc> doExec;
-  if (auto thr = m_owner.GetThread()) {
-    doExec = thr->m_doExec.lock();
-  }
-  // As in ExecAsync(), don't hold the thread lock while dispatching.
   wpi::util::future<void> f;
-  if (doExec) {
-    f = doExec->Call(std::move(func));
+  if (auto thr = m_owner.GetThreadSharedPtr()) {
+    if (auto doExec = thr->m_doExec.lock()) {
+      f = doExec->Call(std::move(func));
+    }
   }
   if (f.valid()) {
     f.get();
