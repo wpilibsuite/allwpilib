@@ -47,6 +47,21 @@ std::optional<ClockSample> ClockSample::Measure(uint64_t t1, uint64_t t2,
                      static_cast<int64_t>((t4 - t1) - (t3 - t2))};
 }
 
+wpi::nt::TimeSyncEventData ClockModel::StatusAt(int64_t now) const {
+  nt::TimeSyncEventData status;
+  status.state = state;
+  status.valid = IsValid();
+  status.serverTimeOffset = status.valid ? OffsetAt(now) : 0;
+  status.rtt2 = rtt2;
+  if (state != State::UNSYNCHRONIZED && state != State::SERVER &&
+      now > referenceTime) {
+    status.sampleAge = now - referenceTime;
+  }
+  status.driftPpm = driftPpm;
+  status.uncertainty = UncertaintyAt(now);
+  return status;
+}
+
 int64_t ClockModel::OffsetAt(int64_t localTime) const {
   if (driftPpm == 0 && correction == 0) {
     return offset;

@@ -42,7 +42,7 @@ class ListenerStorage final : public IListenerStorage {
   void Notify(unsigned int flags, unsigned int level, std::string_view filename,
               unsigned int line, std::string_view message) final;
   void NotifyTimeSync(std::span<const NT_Listener> handles, unsigned int flags,
-                      int64_t serverTimeOffset, int64_t rtt2, bool valid) final;
+                      const TimeSyncEventData& status) final;
 
   // user-facing functions
   NT_Listener AddListener(ListenerCallback callback);

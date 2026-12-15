@@ -36,8 +36,8 @@ class IListenerStorage {
                       std::string_view filename, unsigned int line,
                       std::string_view message) = 0;
   virtual void NotifyTimeSync(std::span<const NT_Listener> handles,
-                              unsigned int flags, int64_t serverTimeOffset,
-                              int64_t rtt2, bool valid) = 0;
+                              unsigned int flags,
+                              const TimeSyncEventData& status) = 0;
 
   void Notify(std::span<const NT_Listener> handles, unsigned int flags,
               const ConnectionInfo* info) {

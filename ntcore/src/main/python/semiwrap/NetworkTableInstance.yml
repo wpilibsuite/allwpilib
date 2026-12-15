@@ -148,6 +148,7 @@ classes:
       GetConnections:
       IsConnected:
       GetServerTimeOffset:
+      GetTimeSyncStatus:
       StartEntryDataLog:
       StopEntryDataLog:
       StartConnectionDataLog:

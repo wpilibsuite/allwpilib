@@ -117,8 +117,9 @@ void InstanceImpl::StartServer(const ServerOptions& options) {
         }
       });
   networkMode = NT_NET_MODE_SERVER | NT_NET_MODE_STARTING;
-  listenerStorage.NotifyTimeSync({}, NT_EVENT_TIME_SYNC, 0, 0, true);
   m_clock = {tsp::ClockModel::State::SERVER};
+  listenerStorage.NotifyTimeSync({}, NT_EVENT_TIME_SYNC,
+                                 m_clock.StatusAt(Now()));
 }
 
 void InstanceImpl::StopServer() {
@@ -130,7 +131,7 @@ void InstanceImpl::StopServer() {
     }
     server = std::move(m_networkServer);
     networkMode = NT_NET_MODE_NONE;
-    listenerStorage.NotifyTimeSync({}, NT_EVENT_TIME_SYNC, 0, 0, false);
+    listenerStorage.NotifyTimeSync({}, NT_EVENT_TIME_SYNC, {});
     m_clock = {};
   }
 }
@@ -145,9 +146,8 @@ void InstanceImpl::StartClient(std::string_view identity) {
       [this](const tsp::ClockModel& model) {
         std::scoped_lock lock{m_mutex};
         m_clock = model;
-        listenerStorage.NotifyTimeSync(
-            {}, NT_EVENT_TIME_SYNC, model.IsValid() ? model.OffsetAt(Now()) : 0,
-            model.rtt2, model.IsValid());
+        listenerStorage.NotifyTimeSync({}, NT_EVENT_TIME_SYNC,
+                                       model.StatusAt(Now()));
       });
   if (m_serverResolver) {
     m_networkClient->SetServers(m_servers, *m_serverResolver);
@@ -170,7 +170,7 @@ void InstanceImpl::StopClient() {
   client.reset();
   {
     std::scoped_lock lock{m_mutex};
-    listenerStorage.NotifyTimeSync({}, NT_EVENT_TIME_SYNC, 0, 0, false);
+    listenerStorage.NotifyTimeSync({}, NT_EVENT_TIME_SYNC, {});
     m_clock = {};
   }
 }
@@ -206,12 +206,9 @@ std::shared_ptr<INetworkClient> InstanceImpl::GetClient() {
   return m_networkClient;
 }
 
-std::optional<int64_t> InstanceImpl::GetServerTimeOffset() {
+TimeSyncEventData InstanceImpl::GetTimeSyncStatus() {
   std::scoped_lock lock{m_mutex};
-  if (!m_clock.IsValid()) {
-    return std::nullopt;
-  }
-  return m_clock.OffsetAt(Now());
+  return m_clock.StatusAt(Now());
 }
 
 void InstanceImpl::AddTimeSyncListener(NT_Listener listener,
@@ -221,10 +218,10 @@ void InstanceImpl::AddTimeSyncListener(NT_Listener listener,
   listenerStorage.Activate(listener, eventMask);
   if ((eventMask & (NT_EVENT_TIME_SYNC | NT_EVENT_IMMEDIATE)) ==
           (NT_EVENT_TIME_SYNC | NT_EVENT_IMMEDIATE) &&
-      m_clock.IsValid()) {
+      m_clock.state != tsp::ClockModel::State::UNSYNCHRONIZED) {
     listenerStorage.NotifyTimeSync({&listener, 1},
                                    NT_EVENT_TIME_SYNC | NT_EVENT_IMMEDIATE,
-                                   m_clock.OffsetAt(Now()), m_clock.rtt2, true);
+                                   m_clock.StatusAt(Now()));
   }
 }
 
