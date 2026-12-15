@@ -8,8 +8,10 @@
 #include <array>
 #include <barrier>
 #include <bit>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <semaphore>
 #include <thread>
 #include <vector>
 
@@ -509,6 +511,57 @@ TEST_CASE("A301 waits for a fresh configuration reply", "[hal][a301]") {
   CHECK(HAL_GetA301Inverted(a301.handle, &status));
   CHECK(status == 0);
   CHECK(reads == 3);
+}
+
+TEST_CASE("A301 free stops the setpoint during a configuration read",
+          "[hal][a301]") {
+  HAL_Initialize();
+  int32_t status = 0;
+  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  REQUIRE(status == 0);
+  HAL_SetA301Setpoint(motor.handle, 125.0, HAL_A301_CONTROL_TYPE_VELOCITY, 0.0,
+                      &status);
+  REQUIRE(status == 0);
+
+  struct ReadState {
+    std::binary_semaphore polling{0};
+    std::binary_semaphore freed{0};
+    int reads = 0;
+    std::vector<SentFrame> frames;
+    bool stopped = false;
+  } state;
+  auto sendCallback = RecordSentFrames(state.frames);
+  CallbackHandle receiveCallback{
+      HALSIM_RegisterCanReceiveMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t id,
+             HAL_CANReceiveMessage*, int32_t*) {
+            auto& state = *static_cast<ReadState*>(param);
+            // Skip the pre-request read and hold the first response poll open.
+            if (id != (0x02035040u | 5) || ++state.reads != 2) {
+              return;
+            }
+            state.polling.release();
+            if (state.freed.try_acquire_for(std::chrono::seconds{2})) {
+              state.stopped = std::any_of(
+                  state.frames.begin(), state.frames.end(), [](const auto& f) {
+                    return f.messageId == (0x02030000u | 5) &&
+                           f.periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING;
+                  });
+            }
+          },
+          &state),
+      HALSIM_CancelCanReceiveMessageCallback};
+
+  std::thread reader{[&] { HAL_GetA301Inverted(motor.handle, &status); }};
+  bool polling = state.polling.try_acquire_for(std::chrono::seconds{2});
+  HAL_FreeA301(motor.handle);
+  state.freed.release();
+  reader.join();
+  motor.handle = HAL_INVALID_HANDLE;
+  CHECK(polling);
+  CHECK(state.stopped);
+  CHECK(status == HAL_HANDLE_ERROR);
+  CHECK(state.reads == 2);
 }
 
 TEST_CASE("A301 status frame periods", "[hal][a301]") {

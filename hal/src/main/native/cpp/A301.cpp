@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <chrono>
 #include <cmath>
@@ -131,6 +132,7 @@ struct A301Obj {
   HAL_CANHandle canHandle;
   std::array<int32_t, 4> statusPeriods{10, 50, 20, 20};
   int32_t activeSetpointApi = kDutyCycleSetpointApi;
+  std::atomic<bool> closed{false};
   wpi::util::mutex stateMutex;
   wpi::util::mutex configurationMutex;
 };
@@ -218,6 +220,10 @@ std::array<uint8_t, 64> WriteAndReadPacket(
 
   int32_t lastSendStatus = 0;
   for (int32_t retry = 0; retry <= maxRetries; ++retry) {
+    if (a301.closed) {
+      *status = HAL_HANDLE_ERROR;
+      return data;
+    }
     lastSendStatus = 0;
     if (rtr) {
       HAL_CANMessage message{};
@@ -234,6 +240,10 @@ std::array<uint8_t, 64> WriteAndReadPacket(
       HAL_CANReceiveMessage message{};
       int32_t readStatus = 0;
       HAL_ReadCANPacketNew(a301.canHandle, readApi, &message, &readStatus);
+      if (a301.closed) {
+        *status = HAL_HANDLE_ERROR;
+        return data;
+      }
       // Some backends repeat the pre-request reply. A timestamp of zero is
       // unspecified, and a paused clock can stamp both reads with the current
       // tick even when the controller has sent a new reply.
@@ -456,7 +466,17 @@ HAL_A301Handle HAL_InitializeA301(int32_t busId, int32_t deviceId,
 }
 
 void HAL_FreeA301(HAL_A301Handle handle) {
-  gA301Handles->Free(handle);
+  auto a301 = gA301Handles->Free(handle);
+  if (!a301) {
+    return;
+  }
+
+  // Readers can keep the CAN handle alive. Stop the setpoint now and prevent
+  // an in-flight setter from restarting it after free returns.
+  std::scoped_lock lock{a301->stateMutex};
+  a301->closed = true;
+  int32_t status = 0;
+  HAL_StopCANPacketRepeating(a301->canHandle, a301->activeSetpointApi, &status);
 }
 
 HAL_Bool HAL_CheckA301DeviceId(int32_t deviceId) {
@@ -674,6 +694,10 @@ void HAL_SetA301Setpoint(HAL_A301Handle handle, double value,
   std::array<uint8_t, 8> data{};
   {
     std::scoped_lock lock{a301->stateMutex};
+    if (a301->closed) {
+      *status = HAL_HANDLE_ERROR;
+      return;
+    }
     if (a301->activeSetpointApi != api) {
       int32_t stopStatus = 0;
       HAL_StopCANPacketRepeating(a301->canHandle, a301->activeSetpointApi,
