@@ -6,6 +6,9 @@ extra_includes:
 - pybind11/stl.h
 - wpi/nt/Topic.hpp
 
+enums:
+  TimeSyncMode:
+
 functions:
   RemoveListener:
     internal: true
@@ -202,11 +205,11 @@ classes:
   wpi::nt::ClientOptions:
     force_no_default_constructor: true
     attributes:
-      requireUdpTimeSync:
+      timeSyncMode:
     inline_code: |
-      .def(py::init([](bool requireUdpTimeSync) {
-        return wpi::nt::ClientOptions{.requireUdpTimeSync = requireUdpTimeSync};
-      }), py::kw_only(), py::arg("require_udp_time_sync") = false)
+      .def(py::init([](wpi::nt::TimeSyncMode timeSyncMode) {
+        return wpi::nt::ClientOptions{.timeSyncMode = timeSyncMode};
+      }), py::kw_only(), py::arg("time_sync_mode") = wpi::nt::TimeSyncMode::AUTO)
   wpi::nt::ServerOptions:
     force_no_default_constructor: true
     attributes:

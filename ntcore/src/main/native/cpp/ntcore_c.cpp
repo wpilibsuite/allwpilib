@@ -573,9 +573,12 @@ void NT_StartClient(NT_Inst inst, const struct WPI_String* identity) {
 
 void NT_StartClientWithOptions(NT_Inst inst, const struct WPI_String* identity,
                                const struct NT_ClientOptions* options) {
-  wpi::nt::StartClient(
-      inst, wpi::util::to_string_view(identity),
-      {.requireUdpTimeSync = options && options->requireUdpTimeSync});
+  wpi::nt::ClientOptions opts;
+  if (options) {
+    opts.timeSyncMode =
+        static_cast<wpi::nt::TimeSyncMode>(options->timeSyncMode);
+  }
+  wpi::nt::StartClient(inst, wpi::util::to_string_view(identity), opts);
 }
 
 void NT_StopClient(NT_Inst inst) {

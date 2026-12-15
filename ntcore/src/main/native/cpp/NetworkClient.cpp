@@ -369,13 +369,9 @@ void NetworkClient::TcpConnected(uv::Tcp& tcp) {
   DEBUG4("Starting WebSocket client on {} port {}", peer.first, peer.second);
   wpi::net::WebSocket::ClientOptions options;
   options.handshakeTimeout = WEBSOCKET_HANDSHAKE_TIMEOUT;
-  auto protocols = GetProtocols(false, true);
-  if (m_options.requireUdpTimeSync) {
-    protocols = protocols.first(1);  // Only offer the TSP v2 subprotocol.
-  }
   auto ws = wpi::net::WebSocket::CreateClient(
-      tcp, std::format("/nt/{}", wpi::net::EscapeURI(m_id)), "", protocols,
-      options);
+      tcp, std::format("/nt/{}", wpi::net::EscapeURI(m_id)), "",
+      GetClientProtocols(m_options.timeSyncMode), options);
   ws->SetMaxMessageSize(MAX_MESSAGE_SIZE);
   ws->open.connect([this, &tcp, ws = ws.get()](std::string_view protocol) {
     if (m_connList.IsConnected()) {
@@ -390,7 +386,8 @@ void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
                                 std::string_view protocol) {
   auto version = ProtocolStringToVersion(protocol);
   bool useUdp = protocol == NT_TSP_PROTOCOL;
-  if (version == 0 || (m_options.requireUdpTimeSync && !useUdp)) {
+  if (version == 0 ||
+      (m_options.timeSyncMode == TimeSyncMode::REQUIRE_UDP && !useUdp)) {
     ws.Terminate(1002, "unsupported NetworkTables subprotocol");
     return;
   }
@@ -488,7 +485,7 @@ void NetworkClient::StartUdpTimeSync(const ConnectionInfo& connInfo) {
   }
 
   if (!m_tspClient || !m_tspClient->IsRunning()) {
-    if (m_options.requireUdpTimeSync) {
+    if (m_options.timeSyncMode == TimeSyncMode::REQUIRE_UDP) {
       ForceDisconnect("could not initialize required UDP time sync");
     } else {
       StopUdpTimeSync();
@@ -497,7 +494,7 @@ void NetworkClient::StartUdpTimeSync(const ConnectionInfo& connInfo) {
     return;
   }
 
-  if (m_options.requireUdpTimeSync) {
+  if (m_options.timeSyncMode == TimeSyncMode::REQUIRE_UDP) {
     return;
   }
 

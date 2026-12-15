@@ -307,17 +307,28 @@ struct NT_Event {
   } data;
 };
 
+/** Client clock synchronization policy. */
+enum NT_TimeSyncMode {
+  /** Prefer UDP, with WebSocket fallback during initial synchronization. */
+  NT_TIME_SYNC_AUTO = 0,
+  /** Require UDP synchronization before sending values. */
+  NT_TIME_SYNC_REQUIRE_UDP = 1,
+  /** Use WebSocket RTT only, even if the server offers UDP. */
+  NT_TIME_SYNC_WEBSOCKET = 2,
+};
+
 /** Options for starting a NetworkTables client. */
 struct NT_ClientOptions {
   /** Structure size. Set to sizeof(struct NT_ClientOptions). */
   unsigned int structSize;
 
-  /** Require TSP v2 and UDP synchronization before sending values. */
-  NT_Bool requireUdpTimeSync;
+  /** Clock synchronization policy. Defaults to NT_TIME_SYNC_AUTO. */
+  enum NT_TimeSyncMode timeSyncMode;
 };
 
 /** Default initializer for NT_ClientOptions. */
-#define NT_CLIENT_OPTIONS_INIT {sizeof(struct NT_ClientOptions), 0}
+#define NT_CLIENT_OPTIONS_INIT \
+  {sizeof(struct NT_ClientOptions), NT_TIME_SYNC_AUTO}
 
 /** Options for starting a NetworkTables server. */
 struct NT_ServerOptions {

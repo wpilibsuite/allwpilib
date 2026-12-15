@@ -81,7 +81,7 @@ Topic have UTF-8 string names.  Names starting with `$` are reserved for use by 
 
 All MessagePack messages are timestamped. Timestamps use integer nanoseconds on version 4.2 connections and integer microseconds on version 4.0 and 4.1 connections. The units are determined by the negotiated WebSockets subprotocol for each connection, in both directions. A server relaying values between protocol versions shall convert timestamps to the receiving connection's units. Conversion to microseconds truncates toward zero. A nonzero timestamp smaller than one microsecond in magnitude is encoded as +1 or -1 microsecond to preserve its sign. The special timestamp value of zero retains its existing meaning in every version.
 
-Timestamps in messages always use the server time base.  The server time base is synchronized across the network by the means described in this section (an implementation of <<cristians-algorithm, Cristian's algorithm>>).
+Timestamps in messages always use the server time base. Clients estimate the offset between their local clock and the server clock using WebSocket RTT (<<cristians-algorithm, Cristian's algorithm>>) or, on version 4.2, the optional UDP exchange described below.
 
 Implementations should expose the actual timestamps for messages as well as provide methods to convert from server time base to local time to facilitate applications that prefer the server time base (e.g. a dashboard showing robot events might prefer to use server time instead of wall clock time).
 
@@ -89,11 +89,11 @@ Due to the fact there can be multiple publishers for a single topic and unpredic
 
 ==== WebSocket Time Synchronization
 
-The topic ID of -1 is reserved for timestamp communication.  Clients shall periodically (e.g. every few seconds) send, in a manner that minimizes transmission delays, a MessagePack message with ID of -1, a timestamp of 0, and an implementation-selected type and data value (typically int or float 64) containing its (the client's) current local time.
+Topic ID -1 is reserved for timestamp exchanges. To synchronize over WebSockets, the client shall send a MessagePack message with ID -1, a timestamp of zero and a value containing its current local time. The client chooses the value type (typically integer or float64) and units. Clients using versions 4.0 and 4.1 shall repeat this exchange periodically, for example every few seconds. Version 4.2 clients using WebSocket time may use a single initial exchange.
 
-When the server receives an -1 ID message from a client, it shall respond to the client, in a manner that minimizes transmission delays, with a MessagePack message with ID=-1, a timestamp of its (the server's) current local time in the negotiated timestamp units, and the client-provided data value.
+The server shall promptly respond with ID -1, its current time in the connection's negotiated timestamp units, and the client's original value and type. The server shall support this exchange on both version 4.2 subprotocols so that an initial UDP failure can be handled on the same connection.
 
-When the client receives an -1 ID message from the server, it shall compute the round trip time (RTT) from the delta between the message's data value and the current local time.  If the RTT is less than that from previous measurements, the client shall use the timestamp in the message plus ½ the RTT as the server time equivalent to the current local time, and use this equivalence to compute server time base timestamps from local time for future messages.
+The client shall compute the round trip time (RTT) by subtracting the echoed send time from its current local time. For the first measurement or a new minimum RTT, it shall use the server's timestamp plus half the RTT as the estimated server time at receipt. A client using UDP synchronization shall not apply WebSocket RTT measurements to its UDP clock estimate.
 
 ==== Optional UDP Time Synchronization for version 4.2
 
@@ -103,9 +103,13 @@ The ntcore server enables UDP by default. Setting +ServerOptions.disableUdpTimeS
 
 When TSP is negotiated, the ntcore client starts with a burst of UDP pings. By default, if the client cannot open the UDP socket or establish an initial estimate within three seconds, it stops UDP and uses the WebSocket RTT exchange on the same connection. This choice lasts for the rest of the connection. Timestamp units do not change.
 
-Coprocessors that require UDP synchronization can set +ClientOptions.requireUdpTimeSync+ to true when calling +StartClient+. Such clients offer only the TSP subprotocol and continue probing if UDP is temporarily unavailable.
+The ntcore client selects its synchronization policy through +ClientOptions.timeSyncMode+ when calling +StartClient+.
 
-The client waits for a usable clock before releasing queued values. Once it has acquired a UDP estimate, it never switches to WebSocket time on that connection. If the estimate becomes stale, the client pauses outgoing updates until it reacquires UDP synchronization. WebSocket keepalives continue during acquisition. A connected WebSocket alone does not indicate clock readiness. Check the time synchronization status or listen for synchronization events. Existing queue limits and coalescing options still apply while waiting for the clock.
+* +AUTO+ (default) prefers TSP and allows the initial fallback described above.
+* +REQUIRE_UDP+ offers only the TSP subprotocol. A coprocessor using this mode waits for UDP synchronization even if the initial exchange takes longer than three seconds.
+* +WEBSOCKET+ omits the TSP subprotocol and starts the WebSocket RTT exchange immediately. This mode still prefers version 4.2.
+
+The client waits for a usable clock before releasing queued values. Once it has acquired a UDP estimate, it never switches to WebSocket time on that connection. If the estimate becomes stale, the client pauses outgoing updates until it reacquires UDP synchronization. WebSocket keepalives continue during acquisition. A connected WebSocket alone does not indicate clock readiness. The time synchronization status and events report +COARSE+ for a WebSocket estimate and +TRACKING+ for an actively synchronized UDP clock. Existing queue limits and coalescing options still apply while waiting for the clock.
 
 [[aliveness]]
 === Connection Aliveness Checking

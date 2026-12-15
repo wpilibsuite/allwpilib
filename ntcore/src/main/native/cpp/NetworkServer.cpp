@@ -77,7 +77,7 @@ class NetworkServer::ServerConnection4 final
                     wpi::util::Logger& logger)
       : ServerConnection{server, addr, port, logger},
         HttpWebSocketServerConnection(
-            stream, GetProtocols(true, server.m_tspServer.has_value()),
+            stream, GetServerProtocols(server.m_tspServer.has_value()),
             HANDSHAKE_TIMEOUT) {
     m_info.protocol_version = NT_4_0;
   }

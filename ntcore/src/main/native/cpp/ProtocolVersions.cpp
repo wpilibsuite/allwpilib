@@ -4,6 +4,8 @@
 
 #include "ProtocolVersions.hpp"
 
+#include "wpi/nt/ntcore_cpp.hpp"
+
 using namespace wpi::nt;
 
 static constexpr std::string_view PROTOCOL_4_2 =
@@ -12,15 +14,26 @@ static constexpr std::string_view PROTOCOL_4_1 =
     "v4.1.networktables.first.wpi.edu";
 static constexpr std::string_view PROTOCOL_4_0 = "networktables.first.wpi.edu";
 
-std::span<const std::string_view> wpi::nt::GetProtocols(bool server,
-                                                        bool useUdp) {
-  static constexpr std::string_view PROTOCOLS[] = {
-      NT_TSP_PROTOCOL, PROTOCOL_4_2, PROTOCOL_4_1, PROTOCOL_4_0,
-      NT_RTT_PROTOCOL};
-  std::span<const std::string_view> protocols{PROTOCOLS};
-  if (!server) {
-    protocols = protocols.first(protocols.size() - 1);
+static constexpr std::string_view PROTOCOLS[] = {
+    NT_TSP_PROTOCOL, PROTOCOL_4_2, PROTOCOL_4_1, PROTOCOL_4_0, NT_RTT_PROTOCOL};
+
+std::span<const std::string_view> wpi::nt::GetClientProtocols(
+    TimeSyncMode mode) {
+  // Exclude the server's RTT-only subprotocol.
+  auto protocols = std::span{PROTOCOLS}.first(std::size(PROTOCOLS) - 1);
+  switch (mode) {
+    case TimeSyncMode::AUTO:
+      return protocols;
+    case TimeSyncMode::REQUIRE_UDP:
+      return protocols.first(1);
+    case TimeSyncMode::WEBSOCKET:
+      return protocols.subspan(1);
   }
+  return {};
+}
+
+std::span<const std::string_view> wpi::nt::GetServerProtocols(bool useUdp) {
+  std::span<const std::string_view> protocols{PROTOCOLS};
   return useUdp ? protocols : protocols.subspan(1);
 }
 

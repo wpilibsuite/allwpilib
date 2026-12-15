@@ -9,9 +9,6 @@ public final class ClientOptions {
   /** Creates options with the default client settings. */
   public ClientOptions() {}
 
-  /**
-   * Require TSP v2 and wait for UDP clock synchronization before sending values. By default, the
-   * client can fall back to WebSocket synchronization.
-   */
-  public boolean requireUdpTimeSync;
+  /** Clock synchronization policy. */
+  public TimeSyncMode timeSyncMode = TimeSyncMode.AUTO;
 }

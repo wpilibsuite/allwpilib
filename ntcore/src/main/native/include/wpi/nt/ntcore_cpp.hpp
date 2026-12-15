@@ -345,13 +345,26 @@ class Event {
   }
 };
 
+/** Client clock synchronization policy. */
+enum class TimeSyncMode {
+  /**
+   * Prefer UDP. Use WebSocket RTT if the server does not offer TSP v2 or
+   * initial UDP synchronization fails. Never switch after UDP lock.
+   */
+  AUTO = NT_TIME_SYNC_AUTO,
+  /**
+   * Connect only to servers offering TSP v2 and wait for UDP clock
+   * synchronization before sending values.
+   */
+  REQUIRE_UDP = NT_TIME_SYNC_REQUIRE_UDP,
+  /** Use WebSocket RTT only, even if the server offers UDP. */
+  WEBSOCKET = NT_TIME_SYNC_WEBSOCKET,
+};
+
 /** Options for starting a NetworkTables client. */
 struct ClientOptions {
-  /**
-   * Require TSP v2 and wait for UDP clock synchronization before sending
-   * values. By default, the client can fall back to WebSocket synchronization.
-   */
-  bool requireUdpTimeSync = false;
+  /** Clock synchronization policy. */
+  TimeSyncMode timeSyncMode = TimeSyncMode::AUTO;
 };
 
 /** Options for starting a NetworkTables server. */

@@ -41,6 +41,7 @@ static JClass optionalLongCls;
 static JClass pubSubOptionsCls;
 static JClass serverOptionsCls;
 static JClass timeSyncEventDataCls;
+static JClass timeSyncModeCls;
 static JClass topicInfoCls;
 static JClass valueCls;
 static JClass valueEventDataCls;
@@ -61,6 +62,7 @@ static const JClassInit classes[] = {
     {"org/wpilib/networktables/PubSubOptions", &pubSubOptionsCls},
     {"org/wpilib/networktables/ServerOptions", &serverOptionsCls},
     {"org/wpilib/networktables/TimeSyncEventData", &timeSyncEventDataCls},
+    {"org/wpilib/networktables/TimeSyncMode", &timeSyncModeCls},
     {"org/wpilib/networktables/TopicInfo", &topicInfoCls},
     {"org/wpilib/networktables/NetworkTableValue", &valueCls},
     {"org/wpilib/networktables/ValueEventData", &valueEventDataCls}};
@@ -1257,12 +1259,23 @@ Java_org_wpilib_networktables_NetworkTablesJNI_startClient
     nullPointerEx.Throw(env, "options cannot be null");
     return;
   }
-  static jfieldID requireUdpTimeSync =
-      env->GetFieldID(clientOptionsCls, "requireUdpTimeSync", "Z");
+  static jfieldID modeField =
+      env->GetFieldID(clientOptionsCls, "timeSyncMode",
+                      "Lorg/wpilib/networktables/TimeSyncMode;");
+  static jmethodID ordinal =
+      env->GetMethodID(timeSyncModeCls, "ordinal", "()I");
+  auto mode = env->GetObjectField(options, modeField);
+  if (!mode) {
+    nullPointerEx.Throw(env, "timeSyncMode cannot be null");
+    return;
+  }
+  auto value = env->CallIntMethod(mode, ordinal);
+  if (env->ExceptionCheck()) {
+    return;
+  }
   wpi::nt::StartClient(
       inst, JStringRef{env, identity}.str(),
-      {.requireUdpTimeSync =
-           env->GetBooleanField(options, requireUdpTimeSync) != 0});
+      {.timeSyncMode = static_cast<wpi::nt::TimeSyncMode>(value)});
 }
 
 /*

@@ -89,6 +89,7 @@ class TimeSyncTest {
 
   private enum UdpMode {
     ENABLED,
+    WEBSOCKET_ONLY,
     DISABLED,
     OCCUPIED
   }
@@ -110,7 +111,12 @@ class TimeSyncTest {
       m_inst.startServer(serverOptions);
       client.setServer("127.0.0.1", port);
       var clientOptions = new ClientOptions();
-      clientOptions.requireUdpTimeSync = udpAvailable;
+      assertEquals(TimeSyncMode.AUTO, clientOptions.timeSyncMode);
+      if (mode == UdpMode.ENABLED) {
+        clientOptions.timeSyncMode = TimeSyncMode.REQUIRE_UDP;
+      } else if (mode == UdpMode.WEBSOCKET_ONLY) {
+        clientOptions.timeSyncMode = TimeSyncMode.WEBSOCKET;
+      }
       client.startClient("timesync-test", clientOptions);
       for (int i = 0;
           i < 100 && (m_inst.getConnections().length == 0 || !client.isConnected());

@@ -94,7 +94,8 @@ TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TestServerClientTimeSync",
                       .listenAddress = "127.0.0.1",
                       .port = 10031});
   m_inst2.SetServer("127.0.0.1", 10031);
-  m_inst2.StartClient("client", {.requireUdpTimeSync = true});
+  m_inst2.StartClient("client",
+                      {.timeSyncMode = wpi::nt::TimeSyncMode::REQUIRE_UDP});
 
   // A second update distinguishes periodic synchronization from the initial
   // measurement made on a legacy connection.
@@ -148,10 +149,12 @@ TEST_CASE_METHOD(TimeSyncTest,
         wpi::nt::TimeSyncEventData::State::COARSE);
 }
 
-TEST_CASE_METHOD(TimeSyncTest,
-                 "Disabling UDP leaves the port free and retains NT 4.2",
-                 "[ntcore][time-sync]") {
+TEST_CASE_METHOD(
+    TimeSyncTest,
+    "NT 4.2 uses WebSocket time when either endpoint opts out of UDP",
+    "[ntcore][time-sync]") {
   constexpr unsigned int PORT = 10044;
+  bool disableServerUdp = GENERATE(false, true);
   wpi::nt::NetworkTableListenerPoller poller{m_inst2};
   poller.AddTimeSyncListener(false);
   m_inst2.SetServer("127.0.0.1", PORT);
@@ -159,8 +162,10 @@ TEST_CASE_METHOD(TimeSyncTest,
     m_inst.StartServer({.persistFilename = "",
                         .listenAddress = "127.0.0.1",
                         .port = PORT,
-                        .disableUdpTimeSync = true});
-    m_inst2.StartClient("client");
+                        .disableUdpTimeSync = disableServerUdp});
+    auto mode = disableServerUdp ? wpi::nt::TimeSyncMode::AUTO
+                                 : wpi::nt::TimeSyncMode::WEBSOCKET;
+    m_inst2.StartClient("client", {.timeSyncMode = mode});
   }
   SECTION("C options") {
     auto filename = wpi::util::make_string("");
@@ -171,10 +176,14 @@ TEST_CASE_METHOD(TimeSyncTest,
     server.persistFilename = &filename;
     server.listenAddress = &address;
     server.port = PORT;
-    server.disableUdpTimeSync = true;
+    server.disableUdpTimeSync = disableServerUdp;
     NT_StartServer(m_inst.GetHandle(), &server);
     auto identity = wpi::util::make_string("client");
     NT_ClientOptions client = NT_CLIENT_OPTIONS_INIT;
+    CHECK(client.timeSyncMode == NT_TIME_SYNC_AUTO);
+    if (!disableServerUdp) {
+      client.timeSyncMode = NT_TIME_SYNC_WEBSOCKET;
+    }
     NT_StartClientWithOptions(m_inst2.GetHandle(), &identity, &client);
   }
   REQUIRE(wpi::util::WaitForObject(poller.GetHandle(), 5.0, nullptr));
@@ -183,8 +192,10 @@ TEST_CASE_METHOD(TimeSyncTest,
   CHECK(connections[0].protocol_version == wpi::nt::NT_4_2);
   CHECK(m_inst2.GetTimeSyncStatus().state ==
         wpi::nt::TimeSyncEventData::State::COARSE);
-  TimeSyncTestPeer udp{PORT};
-  CHECK(udp.GetPort() == PORT);
+  if (disableServerUdp) {
+    TimeSyncTestPeer udp{PORT};
+    CHECK(udp.GetPort() == PORT);
+  }
 }
 
 TEST_CASE_METHOD(TimeSyncTest,
