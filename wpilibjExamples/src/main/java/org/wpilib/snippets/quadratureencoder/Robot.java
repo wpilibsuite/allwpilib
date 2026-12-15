@@ -29,6 +29,9 @@ public class Robot extends TimedRobot {
     encoder.setDistancePerPulse(4.0 / 256.0);
     // Reverses the direction of the encoder
     encoder.setReverseDirection(true);
+    // Calculates the rate over the last 100 milliseconds instead of the default 50
+    // A longer window gives a smoother rate, but responds more slowly to changes
+    encoder.setRateWindow(100);
 
     encoder2x.getRate();
   }
