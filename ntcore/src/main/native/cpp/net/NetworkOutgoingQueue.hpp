@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <concepts>
 #include <numeric>
 #include <optional>
@@ -319,7 +320,8 @@ class NetworkOutgoingQueue {
       if (time != 0) {
         // Clamp an unrepresentable server timestamp instead of wrapping it
         // across the entire timestamp range.
-        auto offset = m_clock.OffsetAt(time);
+        int64_t offset =
+            m_clock.OffsetAt(std::chrono::nanoseconds{time}).count();
         if (wpi::util::AddOverflow(time, offset, time)) {
           time = offset > 0 ? INT64_MAX : INT64_MIN;
         }

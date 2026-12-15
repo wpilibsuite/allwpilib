@@ -6,30 +6,33 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <numeric>
 
 #include "wpi/util/MathExtras.hpp"
 
+using namespace std::chrono_literals;
+using std::chrono::nanoseconds;
 using namespace wpi::tsp;
 using State = ClockModel::State;
 
 namespace {
-constexpr int64_t SECOND = 1'000'000'000;
+using FloatNanoseconds = std::chrono::duration<double, std::nano>;
 constexpr double MAX_DRIFT_PPM = 200;
-constexpr int64_t MAX_CORRECTION = 250'000;
-constexpr int64_t MAX_RTT = 100'000'000;
-constexpr int64_t HOLDOVER_AFTER = SECOND;
-constexpr int64_t EXPIRE_AFTER = 3 * SECOND;
+constexpr auto MAX_CORRECTION = 250us;
+constexpr auto MAX_RTT = 100ms;
+constexpr auto HOLDOVER_AFTER = 1s;
+constexpr auto EXPIRE_AFTER = 3s;
 
 // Subtract integer epochs before converting to double, including for clocks
 // with more than 53 bits of uptime.
-double Difference(int64_t a, int64_t b) {
-  int64_t result;
-  if (wpi::util::SubOverflow(a, b, result)) {
-    return static_cast<double>(a) - static_cast<double>(b);
+FloatNanoseconds Difference(nanoseconds a, nanoseconds b) {
+  nanoseconds::rep result;
+  if (wpi::util::SubOverflow(a.count(), b.count(), result)) {
+    return FloatNanoseconds{a} - FloatNanoseconds{b};
   }
-  return static_cast<double>(result);
+  return FloatNanoseconds{result};
 }
 }  // namespace
 
@@ -43,50 +46,52 @@ std::optional<ClockSample> ClockSample::Measure(uint64_t t1, uint64_t t2,
   auto offset =
       std::midpoint(static_cast<int64_t>(t2) - static_cast<int64_t>(t1),
                     static_cast<int64_t>(t3) - static_cast<int64_t>(t4));
-  return ClockSample{static_cast<int64_t>(t4), offset,
-                     static_cast<int64_t>((t4 - t1) - (t3 - t2))};
+  return ClockSample{nanoseconds{t4}, nanoseconds{offset},
+                     nanoseconds{(t4 - t1) - (t3 - t2)}};
 }
 
-wpi::nt::TimeSyncEventData ClockModel::StatusAt(int64_t now) const {
+wpi::nt::TimeSyncEventData ClockModel::StatusAt(nanoseconds now) const {
   nt::TimeSyncEventData status;
   status.state = state;
   status.valid = IsValid();
-  status.serverTimeOffset = status.valid ? OffsetAt(now) : 0;
-  status.rtt2 = rtt2;
+  status.serverTimeOffset = status.valid ? OffsetAt(now).count() : 0;
+  status.rtt2 = rtt2.count();
   if (state != State::UNSYNCHRONIZED && state != State::SERVER &&
       now > referenceTime) {
-    status.sampleAge = now - referenceTime;
+    status.sampleAge = (now - referenceTime).count();
   }
   status.driftPpm = driftPpm;
-  status.uncertainty = UncertaintyAt(now);
+  status.uncertainty = UncertaintyAt(now).count();
   return status;
 }
 
-int64_t ClockModel::OffsetAt(int64_t localTime) const {
-  if (driftPpm == 0 && correction == 0) {
+nanoseconds ClockModel::OffsetAt(nanoseconds localTime) const {
+  if (driftPpm == 0 && correction == 0ns) {
     return offset;
   }
-  double seconds = Difference(localTime, referenceTime) / SECOND;
-  auto adjustment = std::llround(driftPpm * 1000 * seconds +
-                                 correction * std::clamp(seconds, 0.0, 1.0));
-  int64_t result;
-  if (wpi::util::AddOverflow(offset, static_cast<int64_t>(adjustment),
-                             result)) {
-    return adjustment > 0 ? INT64_MAX : -INT64_MAX;
+  // One ppm is one microsecond of drift per second.
+  auto seconds = Difference(localTime, referenceTime) / 1s;
+  std::chrono::duration<double, std::micro> driftPerSecond{driftPpm};
+  auto drift = FloatNanoseconds{driftPerSecond} * seconds;
+  auto slew = correction * std::clamp(seconds, 0.0, 1.0);
+  nanoseconds adjustment{std::llround((drift + slew).count())};
+  nanoseconds::rep result;
+  if (wpi::util::AddOverflow(offset.count(), adjustment.count(), result)) {
+    return adjustment > 0ns ? nanoseconds::max() : -nanoseconds::max();
   }
-  return result;
+  return nanoseconds{result};
 }
 
 std::optional<int64_t> ClockModel::ToLocal(int64_t serverTime) const {
   // Solve server = local + OffsetAt(local). The bounded clock rate error
   // shrinks each iteration's error by more than three orders of magnitude.
-  int64_t estimate = offset;
+  int64_t estimate = offset.count();
   int64_t local;
   for (int i = 0; i < 7; ++i) {
     if (wpi::util::SubOverflow(serverTime, estimate, local)) {
       return std::nullopt;
     }
-    auto next = OffsetAt(local);
+    int64_t next = OffsetAt(nanoseconds{local}).count();
     if (next == estimate) {
       break;
     }
@@ -95,12 +100,13 @@ std::optional<int64_t> ClockModel::ToLocal(int64_t serverTime) const {
   return local;
 }
 
-int64_t ClockModel::UncertaintyAt(int64_t now) const {
+nanoseconds ClockModel::UncertaintyAt(nanoseconds now) const {
   if (state == State::SERVER || state == State::UNSYNCHRONIZED) {
-    return 0;
+    return 0ns;
   }
-  double age = std::max(0.0, Difference(now, referenceTime));
-  return uncertainty + std::llround(age * MAX_DRIFT_PPM / 1e6);
+  auto age = std::max(FloatNanoseconds::zero(), Difference(now, referenceTime));
+  return uncertainty +
+         nanoseconds{std::llround(age.count() * MAX_DRIFT_PPM / 1e6)};
 }
 
 void ClockEstimator::Invalidate() {
@@ -109,7 +115,7 @@ void ClockEstimator::Invalidate() {
   m_model.state = State::STALE;
 }
 
-bool ClockEstimator::Advance(int64_t now) {
+bool ClockEstimator::Advance(nanoseconds now) {
   if (!m_model.IsValid()) {
     return false;
   }
@@ -134,7 +140,7 @@ bool ClockEstimator::Acquire(ClockSample sample) {
   if (!m_samples.empty() && sample.time <= m_samples.back().time) {
     m_samples.clear();
   }
-  while (!m_samples.empty() && sample.time - m_samples.front().time > SECOND) {
+  while (!m_samples.empty() && sample.time - m_samples.front().time > 1s) {
     m_samples.pop_front();
   }
   m_samples.push_back(sample);
@@ -145,12 +151,12 @@ bool ClockEstimator::Acquire(ClockSample sample) {
   std::copy(m_samples.begin(), m_samples.end(), burst.begin());
   m_samples.pop_front();
   std::ranges::sort(burst, {}, &ClockSample::rtt);
-  auto tolerance = std::max<int64_t>(100'000, burst.front().rtt / 2);
+  auto tolerance = std::max<nanoseconds>(100us, burst.front().rtt / 2);
   std::sort(burst.begin(), burst.begin() + FASTEST,
             [](auto a, auto b) { return a.offset < b.offset; });
   auto selected = burst[FASTEST / 2];
   auto agrees = [&](const ClockSample& s) {
-    return std::abs(Difference(s.offset, selected.offset)) <= tolerance;
+    return std::chrono::abs(Difference(s.offset, selected.offset)) <= tolerance;
   };
   if (std::count_if(burst.begin(), burst.begin() + FASTEST, agrees) < 3) {
     return false;
@@ -176,12 +182,12 @@ bool ClockEstimator::Update(ClockSample sample) {
 
   auto bestRtt =
       std::ranges::min_element(m_samples, {}, &ClockSample::rtt)->rtt;
-  if (sample.rtt > bestRtt + std::max<int64_t>(250'000, bestRtt)) {
+  if (sample.rtt > bestRtt + std::max<nanoseconds>(250us, bestRtt)) {
     return changed;
   }
   auto predicted = m_model.OffsetAt(sample.time);
   auto error = Difference(sample.offset, predicted);
-  if (std::abs(error) > std::max<int64_t>(1'000'000, sample.rtt)) {
+  if (std::chrono::abs(error) > std::max<nanoseconds>(1ms, sample.rtt)) {
     if (++m_disagreements < 3) {
       return changed;
     }
@@ -195,14 +201,13 @@ bool ClockEstimator::Update(ClockSample sample) {
   // Fit offset versus local time over recent low-delay samples. Center both
   // axes on the newest prediction to keep absolute epochs out of the fit.
   m_samples.push_back(sample);
-  while (m_samples.size() > 32 ||
-         sample.time - m_samples.front().time > 8 * SECOND) {
+  while (m_samples.size() > 32 || sample.time - m_samples.front().time > 8s) {
     m_samples.pop_front();
   }
   double sumX = 0, sumY = 0, sumXX = 0, sumXY = 0;
   for (const auto& s : m_samples) {
-    double x = Difference(s.time, sample.time);
-    double y = Difference(s.offset, predicted);
+    double x = Difference(s.time, sample.time).count();
+    double y = Difference(s.offset, predicted).count();
     sumX += x;
     sumY += y;
     sumXX += x * x;
@@ -210,17 +215,17 @@ bool ClockEstimator::Update(ClockSample sample) {
   }
   double count = m_samples.size();
   double drift = m_model.driftPpm;
-  if (count >= 6 && sample.time - m_samples.front().time >= 2 * SECOND) {
+  if (count >= 6 && sample.time - m_samples.front().time >= 2s) {
     drift = std::clamp(
         1e6 * (count * sumXY - sumX * sumY) / (count * sumXX - sumX * sumX),
         -MAX_DRIFT_PPM, MAX_DRIFT_PPM);
   }
-  auto residual = std::llround((sumY - drift * sumX / 1e6) / count);
+  nanoseconds residual{std::llround((sumY - drift * sumX / 1e6) / count)};
   // Anchor the next segment exactly on the old estimate. Slew towards the
   // fit over the next second instead of stepping the published clock.
   m_model = {State::TRACKING, sample.time, predicted, sample.rtt / 2, drift};
   m_model.correction =
-      std::clamp<int64_t>(residual, -MAX_CORRECTION, MAX_CORRECTION);
-  m_model.uncertainty = m_model.rtt2 + std::abs(residual);
+      std::clamp<nanoseconds>(residual, -MAX_CORRECTION, MAX_CORRECTION);
+  m_model.uncertainty = m_model.rtt2 + std::chrono::abs(residual);
   return true;
 }

@@ -4,6 +4,7 @@
 
 #include "ClientImpl.hpp"
 
+#include <chrono>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -22,6 +23,7 @@
 #include "wpi/util/MathExtras.hpp"
 #include "wpi/util/timestamp.hpp"
 
+using std::chrono::nanoseconds;
 using namespace wpi::nt;
 using namespace wpi::nt::net;
 
@@ -99,11 +101,12 @@ void ClientImpl::ProcessIncomingBinary(uint64_t curTimeMs,
           WARN("RTT ping response has invalid timestamp values");
           continue;
         }
-        int64_t rtt2 = rtt / 2;
-        if (rtt2 < m_rtt2Ns) {
+        auto rtt2 = nanoseconds{rtt} / 2;
+        if (rtt2 < m_rtt2) {
           int64_t serverTimeAtResponse;
           int64_t serverTimeOffsetNs;
-          if (wpi::util::AddOverflow(value.server_time(), rtt2,
+          if (wpi::util::AddOverflow(value.server_time(),
+                                     static_cast<int64_t>(rtt2.count()),
                                      serverTimeAtResponse) ||
               wpi::util::SubOverflow(serverTimeAtResponse, now,
                                      serverTimeOffsetNs) ||
@@ -111,8 +114,11 @@ void ClientImpl::ProcessIncomingBinary(uint64_t curTimeMs,
             WARN("RTT ping response has invalid timestamp values");
             continue;
           }
-          SetClock({tsp::ClockModel::State::COARSE, now, serverTimeOffsetNs,
-                    rtt2, 0, 0, rtt2});
+          SetClock({.state = tsp::ClockModel::State::COARSE,
+                    .referenceTime = nanoseconds{now},
+                    .offset = nanoseconds{serverTimeOffsetNs},
+                    .rtt2 = rtt2,
+                    .uncertainty = rtt2});
         }
       }
       continue;
@@ -288,7 +294,7 @@ void ClientImpl::ServerSetValue(int topicId, const Value& value) {
 }
 
 void ClientImpl::SetClock(const tsp::ClockModel& model) {
-  m_rtt2Ns = model.rtt2;
+  m_rtt2 = model.rtt2;
   m_outgoing.SetClock(model);
   m_hasSynced |= model.IsValid();
   m_timeSyncUpdated(model);

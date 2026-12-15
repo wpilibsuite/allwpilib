@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 
+#include <chrono>
 #include <deque>
 #include <limits>
 #include <memory>
@@ -27,6 +28,9 @@
 #include "net/WireDecoder.hpp"
 #include "wpi/nt/NetworkTableValue.hpp"
 #include "wpi/util/raw_ostream.hpp"
+
+using namespace std::chrono_literals;
+using std::chrono::nanoseconds;
 
 namespace wpi::nt::net {
 namespace {
@@ -597,7 +601,7 @@ TEST_CASE("NetworkOutgoingQueueTest ClientImmediateValueAppliesTimeOffset",
           "[ntcore][network-outgoing-queue]") {
   RecordingWireConnection wire;
   NetworkOutgoingQueue<ClientMessage> queue{wire, false};
-  queue.SetClock({tsp::ClockModel::State::TRACKING, 0, 5'000});
+  queue.SetClock({tsp::ClockModel::State::TRACKING, 0ns, 5us});
 
   queue.SendValue(3, Value::MakeDouble(1.0, 10'000), ValueSendMode::IMM);
 
@@ -622,7 +626,7 @@ TEST_CASE("Client clock adjustments stay in the wire timestamp range",
   RecordingWireConnection wire;
   wire.version = NT_4_2;
   NetworkOutgoingQueue<ClientMessage> queue{wire, false};
-  queue.SetClock({tsp::ClockModel::State::TRACKING, 0, offset});
+  queue.SetClock({tsp::ClockModel::State::TRACKING, 0ns, nanoseconds{offset}});
   auto value = Value::MakeInteger(7);
   value.SetTime(time);
   queue.SendValue(3, value, ValueSendMode::IMM);
@@ -754,8 +758,8 @@ TEST_CASE("ClientImpl waits for the connection's clock estimate",
                     [&](const tsp::ClockModel& model) {
                       ++updates;
                       CHECK(model.IsValid());
-                      CHECK(model.offset == 1'000'000'123);
-                      CHECK(model.rtt2 == 456);
+                      CHECK(model.offset == 1s + 123ns);
+                      CHECK(model.rtt2 == 456ns);
                     },
                     [](uint32_t) {}};
   CHECK_FALSE(client.HasTimeOffset());
@@ -764,7 +768,7 @@ TEST_CASE("ClientImpl waits for the connection's clock estimate",
   constexpr uint8_t RTT_REPLY[] = {0x94, 0xff, 1, 2, 0};
   client.ProcessIncomingBinary(0, RTT_REPLY);
   CHECK_FALSE(client.HasTimeOffset());
-  client.SetClock({tsp::ClockModel::State::TRACKING, 0, 1'000'000'123, 456});
+  client.SetClock({tsp::ClockModel::State::TRACKING, 0ns, 1s + 123ns, 456ns});
   CHECK(client.HasTimeOffset());
   CHECK(updates == 1);
   client.StartWebSocketTimeSync();
@@ -776,10 +780,11 @@ TEST_CASE("A queued capture uses the clock at capture time",
   RecordingWireConnection wire;
   wire.version = NT_4_2;
   NetworkOutgoingQueue<ClientMessage> queue{wire, false};
-  constexpr int64_t CAPTURE = 1'000'000'000;
-  queue.SendValue(3, Value::MakeInteger(7, CAPTURE), ValueSendMode::ALL);
-  tsp::ClockModel model{tsp::ClockModel::State::TRACKING, 2 * CAPTURE, 123'456,
-                        456, 50};
+  constexpr nanoseconds CAPTURE = 1s;
+  queue.SendValue(3, Value::MakeInteger(7, CAPTURE.count()),
+                  ValueSendMode::ALL);
+  tsp::ClockModel model{tsp::ClockModel::State::TRACKING, 2 * CAPTURE,
+                        123'456ns, 456ns, 50};
   queue.SetClock(model);
   queue.SendOutgoing(5, true);
   REQUIRE(wire.binaryWrites.size() == 1u);
@@ -788,8 +793,8 @@ TEST_CASE("A queued capture uses the clock at capture time",
   Value value;
   std::string error;
   REQUIRE(WireDecodeBinary(&bytes, &id, &value, &error, 0, NT_4_2));
-  CHECK(value.server_time() == CAPTURE + 123'456 - 50'000);
-  CHECK(model.ToLocal(value.server_time()) == CAPTURE);
+  CHECK(nanoseconds{value.server_time()} == CAPTURE + 123'456ns - 50us);
+  CHECK(model.ToLocal(value.server_time()) == CAPTURE.count());
 }
 
 TEST_CASE("Outgoing values use each connection's timestamp units",
@@ -801,7 +806,7 @@ TEST_CASE("Outgoing values use each connection's timestamp units",
     RecordingWireConnection wire;
     wire.version = version;
     NetworkOutgoingQueue<Message> queue{wire, false};
-    queue.SetClock({tsp::ClockModel::State::TRACKING, 0, 123});
+    queue.SetClock({tsp::ClockModel::State::TRACKING, 0ns, 123ns});
     queue.SendValue(3, Value::MakeInteger(7, 6001), mode);
     queue.SendOutgoing(5, true);
     auto& writes =
