@@ -21,6 +21,7 @@
 #include "wpi/hal/CANAPI.h"
 #include "wpi/hal/ErrorHandling.hpp"
 #include "wpi/hal/Errors.h"
+#include "wpi/hal/Ports.h"
 #include "wpi/hal/handles/UnlimitedHandleResource.hpp"
 #include "wpi/util/mutex.hpp"
 #include "wpi/util/timestamp.hpp"
@@ -29,28 +30,32 @@ using namespace wpi::hal;
 
 namespace {
 
+// FIRST A301 frame IDs from REVLib CANA301Frames.h (ac6c5356).
 constexpr uint32_t kVelocitySetpointId = 0x02030000;
 constexpr uint32_t kDutyCycleSetpointId = 0x02030080;
 constexpr uint32_t kRelativePositionSetpointId = 0x02030100;
 constexpr uint32_t kCurrentSetpointId = 0x02030180;
 constexpr uint32_t kAbsolutePositionSetpointId = 0x02030200;
 constexpr uint32_t kClearFaultsId = 0x02031b80;
-constexpr uint32_t kGetFirmwareVersionId = 0x02032600;
 constexpr uint32_t kSetRelativeEncoderPositionId = 0x02032800;
-constexpr uint32_t kSetAbsoluteEncoderPositionId = 0x02032880;
-constexpr uint32_t kSetContinuousInputId = 0x02032900;
-constexpr uint32_t kSetAbsoluteRangeOffsetId = 0x02032980;
-constexpr uint32_t kSetIdleModeId = 0x02033d00;
-constexpr uint32_t kSetStatusPeriodId = 0x02034400;
-constexpr uint32_t kSetStatusPeriodResponseId = 0x02034440;
-constexpr uint32_t kGetIdleModeId = 0x02035100;
-constexpr uint32_t kGetIdleModeResponseId = 0x02035140;
-constexpr uint32_t kGetContinuousInputId = 0x02035180;
-constexpr uint32_t kGetContinuousInputResponseId = 0x020351c0;
-constexpr uint32_t kGetAbsoluteRangeOffsetId = 0x02035200;
-constexpr uint32_t kGetAbsoluteRangeOffsetResponseId = 0x02035240;
-constexpr uint32_t kGetStatusPeriodId = 0x02036000;
-constexpr uint32_t kGetStatusPeriodResponseId = 0x02036040;
+constexpr uint32_t kSetAbsoluteEncoderPositionId = 0x02032840;
+constexpr uint32_t kGetFirmwareVersionId = 0x02033800;
+constexpr uint32_t kGetStatus0PeriodResponseId = 0x02034000;
+constexpr uint32_t kGetStatus0PeriodId = 0x02034400;
+constexpr uint32_t kSetStatus0PeriodResponseId = 0x02034800;
+constexpr uint32_t kSetStatus0PeriodId = 0x02034c00;
+constexpr uint32_t kGetIdleModeResponseId = 0x02035000;
+constexpr uint32_t kGetInvertedResponseId = 0x02035040;
+constexpr uint32_t kGetContinuousInputResponseId = 0x02035080;
+constexpr uint32_t kGetAbsoluteRangeOffsetResponseId = 0x020350c0;
+constexpr uint32_t kGetIdleModeId = 0x02035400;
+constexpr uint32_t kGetInvertedId = 0x02035440;
+constexpr uint32_t kGetContinuousInputId = 0x02035480;
+constexpr uint32_t kGetAbsoluteRangeOffsetId = 0x020354c0;
+constexpr uint32_t kSetIdleModeId = 0x02035c00;
+constexpr uint32_t kSetInvertedId = 0x02035c40;
+constexpr uint32_t kSetContinuousInputId = 0x02035c80;
+constexpr uint32_t kSetAbsoluteRangeOffsetId = 0x02035cc0;
 constexpr uint32_t kStatus0Id = 0x0203b800;
 constexpr uint32_t kStatus1Id = 0x0203b840;
 constexpr uint32_t kStatus2Id = 0x0203b880;
@@ -77,9 +82,19 @@ constexpr int32_t kSetContinuousInputApi = ApiFromExtId(kSetContinuousInputId);
 constexpr int32_t kSetAbsoluteRangeOffsetApi =
     ApiFromExtId(kSetAbsoluteRangeOffsetId);
 constexpr int32_t kSetIdleModeApi = ApiFromExtId(kSetIdleModeId);
-constexpr int32_t kSetStatusPeriodApi = ApiFromExtId(kSetStatusPeriodId);
-constexpr int32_t kSetStatusPeriodResponseApi =
-    ApiFromExtId(kSetStatusPeriodResponseId);
+constexpr int32_t kSetInvertedApi = ApiFromExtId(kSetInvertedId);
+constexpr int32_t kGetInvertedApi = ApiFromExtId(kGetInvertedId);
+constexpr int32_t kGetInvertedResponseApi =
+    ApiFromExtId(kGetInvertedResponseId);
+
+// Period commands use consecutive API IDs for status frames 0 through 3.
+constexpr int32_t kSetStatus0PeriodApi = ApiFromExtId(kSetStatus0PeriodId);
+constexpr int32_t kSetStatus0PeriodResponseApi =
+    ApiFromExtId(kSetStatus0PeriodResponseId);
+constexpr int32_t kGetStatus0PeriodApi = ApiFromExtId(kGetStatus0PeriodId);
+constexpr int32_t kGetStatus0PeriodResponseApi =
+    ApiFromExtId(kGetStatus0PeriodResponseId);
+
 constexpr int32_t kGetIdleModeApi = ApiFromExtId(kGetIdleModeId);
 constexpr int32_t kGetIdleModeResponseApi =
     ApiFromExtId(kGetIdleModeResponseId);
@@ -90,13 +105,9 @@ constexpr int32_t kGetAbsoluteRangeOffsetApi =
     ApiFromExtId(kGetAbsoluteRangeOffsetId);
 constexpr int32_t kGetAbsoluteRangeOffsetResponseApi =
     ApiFromExtId(kGetAbsoluteRangeOffsetResponseId);
-constexpr int32_t kGetStatusPeriodApi = ApiFromExtId(kGetStatusPeriodId);
-constexpr int32_t kGetStatusPeriodResponseApi =
-    ApiFromExtId(kGetStatusPeriodResponseId);
-constexpr int32_t kStatus0Api = ApiFromExtId(kStatus0Id);
-constexpr int32_t kStatus1Api = ApiFromExtId(kStatus1Id);
-constexpr int32_t kStatus2Api = ApiFromExtId(kStatus2Id);
-constexpr int32_t kStatus3Api = ApiFromExtId(kStatus3Id);
+constexpr std::array<int32_t, 4> kStatusApis{
+    ApiFromExtId(kStatus0Id), ApiFromExtId(kStatus1Id),
+    ApiFromExtId(kStatus2Id), ApiFromExtId(kStatus3Id)};
 
 constexpr int32_t kControlPeriodMs = 20;
 constexpr int32_t kDefaultReadTimeoutMs = 20;
@@ -117,11 +128,9 @@ struct A301Obj {
   int32_t deviceId;
   HAL_CANHandle canHandle;
   std::array<int32_t, 4> statusPeriods{10, 250, 20, 20};
-  bool inverted = false;
   int32_t activeSetpointApi = kDutyCycleSetpointApi;
   wpi::util::mutex stateMutex;
   wpi::util::mutex configurationMutex;
-  std::string previousAllocation;
 };
 
 UnlimitedHandleResource<HAL_A301Handle, A301Obj, HAL_HandleEnum::A301>*
@@ -210,6 +219,7 @@ std::array<uint8_t, 64> WriteAndReadPacket(A301Obj& a301, int32_t writeApi,
 
   int32_t lastSendStatus = 0;
   for (int32_t retry = 0; retry <= kMaxReadRetries; ++retry) {
+    lastSendStatus = 0;
     if (rtr) {
       HAL_CANMessage message{};
       message.dataSize = expectedReadSize;
@@ -225,14 +235,16 @@ std::array<uint8_t, 64> WriteAndReadPacket(A301Obj& a301, int32_t writeApi,
       HAL_CANReceiveMessage message{};
       int32_t readStatus = 0;
       HAL_ReadCANPacketNew(a301.canHandle, readApi, &message, &readStatus);
-      if (readStatus == 0) {
-        auto copySize =
-            std::min<uint8_t>(message.message.dataSize, data.size());
-        std::memcpy(data.data(), message.message.data, copySize);
+      // Some CAN backends can return the pre-request reply again. A zero
+      // timestamp means the simulation callback did not supply one.
+      bool stale = oldStatus == 0 && oldMessage.timeStamp != 0 &&
+                   message.timeStamp == oldMessage.timeStamp;
+      if (readStatus == 0 && !stale) {
         if (message.message.dataSize != expectedReadSize) {
           *status = HAL_ERR_CANSessionMux_InvalidBuffer;
           return data;
         }
+        std::memcpy(data.data(), message.message.data, expectedReadSize);
         *status = 0;
         return data;
       }
@@ -246,43 +258,36 @@ std::array<uint8_t, 64> WriteAndReadPacket(A301Obj& a301, int32_t writeApi,
   return data;
 }
 
-std::array<uint8_t, 8> ReadPeriodicPacket(A301Obj& a301, int32_t api,
-                                          int32_t periodMs, int64_t* timestamp,
-                                          int32_t* status) {
+std::array<uint8_t, 8> ReadPeriodicPacket(A301Obj& a301,
+                                          HAL_A301PeriodicFrame frame,
+                                          int64_t* timestamp, int32_t* status) {
   std::array<uint8_t, 8> data{};
   HAL_CANReceiveMessage message{};
-  HAL_ReadCANPacketLatest(a301.canHandle, api, &message, status);
+  HAL_ReadCANPacketLatest(a301.canHandle, kStatusApis[frame], &message, status);
   if (*status != 0) {
     return data;
   }
 
-  *timestamp = message.timeStamp;
-  auto copySize = std::min<uint8_t>(message.message.dataSize, data.size());
-  std::memcpy(data.data(), message.message.data, copySize);
   if (message.message.dataSize != data.size()) {
     *status = HAL_ERR_CANSessionMux_InvalidBuffer;
     return data;
   }
 
-  int32_t timeoutMs =
-      std::max(static_cast<int32_t>(periodMs * 2.1), kMinimumPeriodicTimeoutMs);
+  *timestamp = message.timeStamp;
+  std::memcpy(data.data(), message.message.data, data.size());
+  int32_t periodMs;
+  {
+    std::scoped_lock lock{a301.stateMutex};
+    periodMs = a301.statusPeriods[frame];
+  }
+  int64_t timeoutMs = std::max<int64_t>(static_cast<int64_t>(periodMs * 2.1),
+                                        kMinimumPeriodicTimeoutMs);
   int64_t now = wpi::util::Now();
   if (now >= message.timeStamp &&
-      now - message.timeStamp > static_cast<int64_t>(timeoutMs) * 1'000'000) {
+      now - message.timeStamp > timeoutMs * 1'000'000) {
     *status = HAL_CAN_TIMEOUT;
   }
   return data;
-}
-
-int32_t GetStatusPeriod(A301Obj& a301, HAL_A301PeriodicFrame frame,
-                        int32_t* status) {
-  auto index = static_cast<int32_t>(frame);
-  if (index < 0 || index >= static_cast<int32_t>(a301.statusPeriods.size())) {
-    *status = HAL_PARAMETER_OUT_OF_RANGE;
-    return 0;
-  }
-  std::scoped_lock lock{a301.stateMutex};
-  return a301.statusPeriods[index];
 }
 
 HAL_Bool Bit(uint8_t value, int bit) {
@@ -304,12 +309,21 @@ extern "C" {
 int32_t HAL_DetectA301DeviceId(int32_t busId, int32_t* status) {
   wpi::hal::init::CheckInit();
   *status = 0;
+  if (busId < 0 || busId >= HAL_GetNumCanBuses()) {
+    *status = HAL_PARAMETER_OUT_OF_RANGE;
+    return -1;
+  }
 
   constexpr uint32_t kDeviceIdMask = 0x3f;
   constexpr uint32_t kAllExceptDeviceIdMask = 0x1fffffc0;
   HAL_CANStreamHandle stream = HAL_CAN_OpenStreamSession(
       busId, kStatus0Id, kAllExceptDeviceIdMask, 1, status);
   if (*status != 0) {
+    return -1;
+  }
+  // Simulation has no stream until an open-stream callback is registered.
+  if (stream == HAL_INVALID_HANDLE) {
+    *status = HAL_ERR_CANSessionMux_MessageNotFound;
     return -1;
   }
 
@@ -324,8 +338,12 @@ int32_t HAL_DetectA301DeviceId(int32_t busId, int32_t* status) {
          readStatus == HAL_ERR_CANSessionMux_SessionOverrun) &&
         messagesRead == 1) {
       HAL_CAN_CloseStreamSession(stream);
-      *status = 0;
-      return message.messageId & kDeviceIdMask;
+      int32_t deviceId = message.messageId & kDeviceIdMask;
+      if (!HAL_CheckA301DeviceId(deviceId)) {
+        *status = HAL_PARAMETER_OUT_OF_RANGE;
+        return -1;
+      }
+      return deviceId;
     }
     lastStatus =
         readStatus != 0 ? readStatus : HAL_ERR_CANSessionMux_MessageNotFound;
@@ -382,7 +400,6 @@ HAL_A301Handle HAL_InitializeA301(int32_t busId, int32_t deviceId,
   a301->busId = busId;
   a301->deviceId = deviceId;
   a301->canHandle = canHandle;
-  a301->previousAllocation = allocationLocation ? allocationLocation : "";
 
   HAL_A301Handle handle = gA301Handles->Allocate(a301);
   if (handle == HAL_INVALID_HANDLE) {
@@ -459,26 +476,17 @@ void HAL_GetA301PeriodicStatus0(HAL_A301Handle handle,
     return;
   }
 
-  bool inverted;
-  int32_t periodMs;
-  {
-    std::scoped_lock lock{a301->stateMutex};
-    inverted = a301->inverted;
-    periodMs = a301->statusPeriods[0];
-  }
-  auto data = ReadPeriodicPacket(*a301, kStatus0Api, periodMs,
-                                 &frame->timestamp, status);
+  auto data =
+      ReadPeriodicPacket(*a301, HAL_A301_STATUS_0, &frame->timestamp, status);
   int16_t appliedOutput = static_cast<int16_t>(LoadU16LE(data.data()));
   uint16_t voltage = static_cast<uint16_t>(data[2]) |
                      (static_cast<uint16_t>(data[3] & 0x0f) << 8);
   uint16_t current = static_cast<uint16_t>(data[3] >> 4) |
                      (static_cast<uint16_t>(data[4]) << 4);
-  frame->appliedOutput =
-      appliedOutput * 3.082369457075716e-05 * (inverted ? -1.0 : 1.0);
+  frame->appliedOutput = appliedOutput * 3.082369457075716e-05;
   frame->voltage = voltage * 0.0073260073260073;
   frame->current = current * 0.0366300366300366;
   frame->motorTemperature = data[5];
-  frame->inverted = inverted;
   frame->primaryHeartbeatLock = data[6] & 0x01;
   frame->gearboxRPM = static_cast<HAL_A301GearboxRPM>((data[6] >> 1) & 0x0f);
 }
@@ -496,12 +504,8 @@ void HAL_GetA301PeriodicStatus1(HAL_A301Handle handle,
     return;
   }
 
-  int32_t periodMs = GetStatusPeriod(*a301, HAL_A301_STATUS_1, status);
-  if (*status != 0) {
-    return;
-  }
-  auto data = ReadPeriodicPacket(*a301, kStatus1Api, periodMs,
-                                 &frame->timestamp, status);
+  auto data =
+      ReadPeriodicPacket(*a301, HAL_A301_STATUS_1, &frame->timestamp, status);
   frame->otherFault = Bit(data[0], 0);
   frame->motorTypeFault = Bit(data[0], 1);
   frame->sensorFault = Bit(data[0], 2);
@@ -541,6 +545,7 @@ void HAL_GetA301PeriodicStatus1(HAL_A301Handle handle,
   frame->hasResetStickyWarning = Bit(data[5], 6);
   frame->otherStickyWarning = Bit(data[5], 7);
   frame->isFollower = Bit(data[6], 0);
+  frame->configGeneration = (data[6] >> 1) & 0x0f;
 }
 
 void HAL_GetA301PeriodicStatus2(HAL_A301Handle handle,
@@ -556,16 +561,9 @@ void HAL_GetA301PeriodicStatus2(HAL_A301Handle handle,
     return;
   }
 
-  bool inverted;
-  int32_t periodMs;
-  {
-    std::scoped_lock lock{a301->stateMutex};
-    inverted = a301->inverted;
-    periodMs = a301->statusPeriods[2];
-  }
-  auto data = ReadPeriodicPacket(*a301, kStatus2Api, periodMs,
-                                 &frame->timestamp, status);
-  frame->encoderVelocity = LoadFloatLE(data.data()) * (inverted ? -1.0 : 1.0);
+  auto data =
+      ReadPeriodicPacket(*a301, HAL_A301_STATUS_2, &frame->timestamp, status);
+  frame->encoderVelocity = LoadFloatLE(data.data());
   frame->relativeEncoderPosition = LoadFloatLE(data.data() + 4);
 }
 
@@ -582,12 +580,8 @@ void HAL_GetA301PeriodicStatus3(HAL_A301Handle handle,
     return;
   }
 
-  int32_t periodMs = GetStatusPeriod(*a301, HAL_A301_STATUS_3, status);
-  if (*status != 0) {
-    return;
-  }
-  auto data = ReadPeriodicPacket(*a301, kStatus3Api, periodMs,
-                                 &frame->timestamp, status);
+  auto data =
+      ReadPeriodicPacket(*a301, HAL_A301_STATUS_3, &frame->timestamp, status);
   frame->absoluteEncoderPosition = LoadFloatLE(data.data() + 4);
 }
 
@@ -642,13 +636,6 @@ void HAL_SetA301Setpoint(HAL_A301Handle handle, double value,
   std::array<uint8_t, 8> data{};
   {
     std::scoped_lock lock{a301->stateMutex};
-    // Position targets use the same coordinate system as the encoder position
-    // setters and periodic position feedback, which are not inverted.
-    if (a301->inverted &&
-        controlType != HAL_A301_CONTROL_TYPE_RELATIVE_POSITION &&
-        controlType != HAL_A301_CONTROL_TYPE_ABSOLUTE_POSITION) {
-      value *= -1.0;
-    }
     if (a301->activeSetpointApi != api) {
       int32_t stopStatus = 0;
       HAL_StopCANPacketRepeating(a301->canHandle, a301->activeSetpointApi,
@@ -676,8 +663,9 @@ void HAL_SetA301IdleMode(HAL_A301Handle handle, HAL_A301IdleMode idleMode,
     *status = HAL_PARAMETER_OUT_OF_RANGE;
     return;
   }
-  uint8_t data[] = {static_cast<uint8_t>(idleMode)};
-  WritePacket(*a301, kSetIdleModeApi, data, sizeof(data), status);
+  std::array<uint8_t, 4> data{};
+  StoreU32LE(data.data(), static_cast<uint32_t>(idleMode));
+  WritePacket(*a301, kSetIdleModeApi, data.data(), data.size(), status);
 }
 
 HAL_A301IdleMode HAL_GetA301IdleMode(HAL_A301Handle handle, int32_t* status) {
@@ -686,9 +674,9 @@ HAL_A301IdleMode HAL_GetA301IdleMode(HAL_A301Handle handle, int32_t* status) {
     return HAL_A301_IDLE_MODE_COAST;
   }
   auto data = WriteAndReadPacket(*a301, kGetIdleModeApi, nullptr, 0,
-                                 kGetIdleModeResponseApi, 1,
+                                 kGetIdleModeResponseApi, 4,
                                  kConfigurationReadTimeoutMs, false, status);
-  return static_cast<HAL_A301IdleMode>(data[0]);
+  return static_cast<HAL_A301IdleMode>(LoadU32LE(data.data()));
 }
 
 void HAL_SetA301AbsolutePositionContinuousInput(HAL_A301Handle handle,
@@ -724,12 +712,6 @@ void HAL_SetA301AbsoluteEncoderRangeOffset(HAL_A301Handle handle, double offset,
     *status = HAL_PARAMETER_OUT_OF_RANGE;
     return;
   }
-  {
-    std::scoped_lock lock{a301->stateMutex};
-    if (a301->inverted) {
-      offset *= -1.0;
-    }
-  }
   std::array<uint8_t, 4> data{};
   StoreFloatLE(data.data(), offset);
   WritePacket(*a301, kSetAbsoluteRangeOffsetApi, data.data(), data.size(),
@@ -745,14 +727,7 @@ double HAL_GetA301AbsoluteEncoderRangeOffset(HAL_A301Handle handle,
   auto data = WriteAndReadPacket(*a301, kGetAbsoluteRangeOffsetApi, nullptr, 0,
                                  kGetAbsoluteRangeOffsetResponseApi, 4,
                                  kConfigurationReadTimeoutMs, false, status);
-  double offset = LoadFloatLE(data.data());
-  {
-    std::scoped_lock lock{a301->stateMutex};
-    if (a301->inverted) {
-      offset *= -1.0;
-    }
-  }
-  return offset;
+  return LoadFloatLE(data.data());
 }
 
 void HAL_SetA301Inverted(HAL_A301Handle handle, HAL_Bool inverted,
@@ -761,8 +736,8 @@ void HAL_SetA301Inverted(HAL_A301Handle handle, HAL_Bool inverted,
   if (!a301) {
     return;
   }
-  std::scoped_lock lock{a301->stateMutex};
-  a301->inverted = inverted;
+  uint8_t data[] = {static_cast<uint8_t>(inverted != 0)};
+  WritePacket(*a301, kSetInvertedApi, data, sizeof(data), status);
 }
 
 HAL_Bool HAL_GetA301Inverted(HAL_A301Handle handle, int32_t* status) {
@@ -770,8 +745,10 @@ HAL_Bool HAL_GetA301Inverted(HAL_A301Handle handle, int32_t* status) {
   if (!a301) {
     return false;
   }
-  std::scoped_lock lock{a301->stateMutex};
-  return a301->inverted;
+  auto data = WriteAndReadPacket(*a301, kGetInvertedApi, nullptr, 0,
+                                 kGetInvertedResponseApi, 1,
+                                 kConfigurationReadTimeoutMs, false, status);
+  return data[0] & 1;
 }
 
 void HAL_ClearA301Faults(HAL_A301Handle handle, int32_t* status) {
@@ -798,23 +775,22 @@ void HAL_SetA301StatusFramePeriod(HAL_A301Handle handle,
   }
   periodMs = std::min(periodMs, kMaxStatusPeriodMs);
 
-  std::array<uint8_t, 5> request{};
-  request[0] = frameIndex;
-  StoreU32LE(request.data() + 1, periodMs);
-  auto response =
-      WriteAndReadPacket(*a301, kSetStatusPeriodApi, request.data(),
-                         request.size(), kSetStatusPeriodResponseApi, 6,
-                         kConfigurationReadTimeoutMs, false, status);
+  std::array<uint8_t, 4> request{};
+  StoreU32LE(request.data(), periodMs);
+  auto response = WriteAndReadPacket(
+      *a301, kSetStatus0PeriodApi + frameIndex, request.data(), request.size(),
+      kSetStatus0PeriodResponseApi + frameIndex, 5, kConfigurationReadTimeoutMs,
+      false, status);
   if (*status != 0) {
     return;
   }
-  if (response[0] != 0 || response[1] != frameIndex) {
+  if (response[0] != 0) {
     *status = MakeError(HAL_INCOMPATIBLE_STATE,
                         "A301 rejected the status frame period");
     return;
   }
 
-  int32_t effectivePeriodMs = LoadU32LE(response.data() + 2);
+  int32_t effectivePeriodMs = LoadU32LE(response.data() + 1);
   std::scoped_lock lock{a301->stateMutex};
   a301->statusPeriods[frameIndex] = effectivePeriodMs;
 }
@@ -833,20 +809,14 @@ int32_t HAL_GetA301StatusFramePeriod(HAL_A301Handle handle,
     return 0;
   }
 
-  uint8_t request[] = {static_cast<uint8_t>(frameIndex)};
   auto response =
-      WriteAndReadPacket(*a301, kGetStatusPeriodApi, request, sizeof(request),
-                         kGetStatusPeriodResponseApi, 5,
+      WriteAndReadPacket(*a301, kGetStatus0PeriodApi + frameIndex, nullptr, 0,
+                         kGetStatus0PeriodResponseApi + frameIndex, 4,
                          kConfigurationReadTimeoutMs, false, status);
   if (*status != 0) {
     return 0;
   }
-  if (response[0] != frameIndex) {
-    *status = MakeError(HAL_INCOMPATIBLE_STATE,
-                        "A301 returned a mismatched status frame");
-    return 0;
-  }
-  int32_t periodMs = LoadU32LE(response.data() + 1);
+  int32_t periodMs = LoadU32LE(response.data());
   {
     std::scoped_lock lock{a301->stateMutex};
     a301->statusPeriods[frameIndex] = periodMs;

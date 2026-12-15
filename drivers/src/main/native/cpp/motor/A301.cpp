@@ -329,6 +329,7 @@ void A301::SetVoltage(wpi::units::volt_t outputVolts) {
 void A301::SetInverted(bool isInverted) {
   int32_t status = 0;
   HAL_SetA301Inverted(m_handle, isInverted, &status);
+  WPILIB_ReportError(status, "A301 inversion");
 }
 
 bool A301::GetInverted() const {
@@ -342,6 +343,7 @@ A301& A301::SetStatusFramePeriod(PeriodicFrame frame, int periodMs) {
   int32_t status = 0;
   HAL_SetA301StatusFramePeriod(
       m_handle, static_cast<HAL_A301PeriodicFrame>(frame), periodMs, &status);
+  WPILIB_ReportError(status, "A301 status frame period");
   return *this;
 }
 
@@ -457,5 +459,10 @@ A301Error A301::SetSetpoint(HAL_A301ControlType controlType, double setpoint,
                             double positionSpeed) {
   int32_t status = 0;
   HAL_SetA301Setpoint(m_handle, setpoint, controlType, positionSpeed, &status);
+  // MotorController setters have no error return.
+  if (controlType == HAL_A301_CONTROL_TYPE_DUTY_CYCLE ||
+      controlType == HAL_A301_CONTROL_TYPE_VOLTAGE) {
+    WPILIB_ReportError(status, "A301 setpoint");
+  }
   return detail::A301ErrorFromHalStatus(status);
 }

@@ -41,10 +41,12 @@ void HandleBase::ResetHandles() {
 }
 void HandleBase::ResetGlobalHandles() {
   std::unique_lock lock(globalHandleMutex);
-  for (auto i = globalHandles->rbegin(); i != globalHandles->rend(); ++i) {
-    if (*i != nullptr) {
+  // Reset owners before their dependencies (e.g. A301 before CAN). A reset
+  // callback may grow the registry while the mutex is unlocked.
+  for (auto i = globalHandles->size(); i > 0; --i) {
+    if (auto* resource = (*globalHandles)[i - 1]) {
       lock.unlock();
-      (*i)->ResetHandles();
+      resource->ResetHandles();
       lock.lock();
     }
   }

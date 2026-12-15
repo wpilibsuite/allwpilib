@@ -23,7 +23,7 @@ public class A301 implements MotorController, AutoCloseable {
 
   /** A periodic status frame produced by the A301. */
   public enum PeriodicFrame {
-    /** Applied output, voltage, current, temperature, inversion, and gearbox information. */
+    /** Applied output, voltage, current, temperature, heartbeat, and gearbox information. */
     STATUS_0(A301JNI.STATUS_0),
     /** Fault and warning information. */
     STATUS_1(A301JNI.STATUS_1),
@@ -302,7 +302,10 @@ public class A301 implements MotorController, AutoCloseable {
     if (result == null) {
       A301FirmwareVersion version = A301JNI.getFirmwareVersion(m_handle);
       result = "v" + version.major + "." + version.minor + "." + version.patch;
-      m_firmwareString = result;
+      // A failed read returns an empty version. Retry after the device connects.
+      if (version.raw != 0) {
+        m_firmwareString = result;
+      }
     }
     return result;
   }
@@ -644,10 +647,8 @@ public class A301 implements MotorController, AutoCloseable {
   }
 
   /**
-   * Sets the controller's internal voltage setpoint.
-   *
-   * <p>Unlike the default {@link MotorController} implementation, the A301 regulates this voltage
-   * internally, so this is a set-and-forget command.
+   * Sets the duty cycle using a nominal bus voltage of 12 volts. The actual output voltage
+   * varies with the bus voltage.
    *
    * @param outputVolts voltage setpoint in volts
    */
@@ -659,7 +660,8 @@ public class A301 implements MotorController, AutoCloseable {
   }
 
   /**
-   * Sets whether non-position control output is inverted.
+   * Configures motor inversion on the A301. The controller also adjusts the reported encoder
+   * position and velocity.
    *
    * @param isInverted true to invert the output
    */
@@ -670,7 +672,7 @@ public class A301 implements MotorController, AutoCloseable {
   }
 
   /**
-   * Returns whether non-position control output is inverted.
+   * Reads the motor inversion setting from the A301.
    *
    * @return true when the output is inverted
    */
@@ -683,8 +685,8 @@ public class A301 implements MotorController, AutoCloseable {
   /**
    * Sets a periodic status frame period.
    *
-   * <p>The controller may normalize the requested period. Use {@link #getStatusFramePeriod} to
-   * retrieve the effective value.
+   * <p>A period of zero disables the frame. The controller may adjust the requested period.
+   * Use {@link #getStatusFramePeriod} to retrieve the effective value.
    *
    * @param frame periodic status frame
    * @param periodMs requested period in milliseconds, from 0 to 1000

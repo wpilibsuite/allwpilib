@@ -230,7 +230,7 @@ public class A301JNI extends JNIWrapper {
   public static native double getAbsoluteEncoderRangeOffset(int handle);
 
   /**
-   * Sets whether non-position control output is inverted.
+   * Configures motor inversion on the A301.
    *
    * @param handle native A301 handle
    * @param inverted true to invert the output
@@ -239,7 +239,7 @@ public class A301JNI extends JNIWrapper {
   public static native int setInverted(int handle, boolean inverted);
 
   /**
-   * Returns whether non-position control output is inverted.
+   * Reads the motor inversion setting from the A301.
    *
    * @param handle native A301 handle
    * @return true when the output is inverted

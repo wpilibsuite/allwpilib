@@ -85,7 +85,6 @@ struct HAL_A301PeriodicStatus0 {
   double voltage;
   double current;
   int32_t motorTemperature;
-  HAL_Bool inverted;
   HAL_Bool primaryHeartbeatLock;
   HAL_A301GearboxRPM gearboxRPM;
   int64_t timestamp;
@@ -136,6 +135,8 @@ struct HAL_A301PeriodicStatus1 {
   HAL_Bool motorLoopSpeedStickyWarning;
 
   HAL_Bool isFollower;
+  /** Four-bit counter for controller configuration changes. */
+  uint8_t configGeneration;
   int64_t timestamp;
 };
 
@@ -364,7 +365,8 @@ double HAL_GetA301AbsoluteEncoderRangeOffset(HAL_A301Handle handle,
                                              int32_t* status);
 
 /**
- * Sets whether non-position A301 control output is inverted.
+ * Configures motor inversion on the A301. The controller also adjusts the
+ * reported encoder position and velocity.
  *
  * @param handle A301 handle
  * @param inverted true to invert the output
@@ -374,7 +376,7 @@ void HAL_SetA301Inverted(HAL_A301Handle handle, HAL_Bool inverted,
                          int32_t* status);
 
 /**
- * Gets whether non-position A301 control output is inverted.
+ * Reads the motor inversion setting from the A301.
  *
  * @param handle A301 handle
  * @param status error status variable; 0 on success
@@ -391,7 +393,8 @@ HAL_Bool HAL_GetA301Inverted(HAL_A301Handle handle, int32_t* status);
 void HAL_ClearA301Faults(HAL_A301Handle handle, int32_t* status);
 
 /**
- * Sets an A301 periodic status frame period in milliseconds.
+ * Sets an A301 periodic status frame period in milliseconds. A period of
+ * zero disables the frame.
  *
  * @param handle A301 handle
  * @param frame periodic status frame

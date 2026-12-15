@@ -7,17 +7,29 @@ package org.wpilib.drivers.motor;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.wpilib.hardware.bus.CANPort;
 import org.wpilib.hardware.hal.HAL;
+import org.wpilib.hardware.hal.util.AllocationException;
 
 class A301Test {
   @BeforeAll
   static void initializeHal() {
     HAL.initialize();
+  }
+
+  @Test
+  void releasesMotioncoreDeviceOnClose() {
+    try (var motor = new A301(CANPort.CAN_D19)) {
+      assertEquals(24, motor.getBusId());
+      assertEquals(A301.kDefaultDeviceId, motor.getDeviceId());
+      assertThrows(AllocationException.class, () -> new A301(CANPort.CAN_D19));
+    }
+    try (var reopened = new A301(CANPort.CAN_D19)) {
+      assertEquals(A301.kDefaultDeviceId, reopened.getDeviceId());
+    }
   }
 
   @Test
@@ -45,13 +57,14 @@ class A301Test {
     assertEquals(A301Error.kOk, a301.clearFaults());
 
     a301.setInverted(true);
-    assertTrue(a301.getInverted());
+    assertEquals(0.5, a301.getThrottle());
     assertEquals(A301Error.kOk, a301.setAbsoluteEncoderRangeOffset(0.25));
     assertEquals(A301Error.kParamInvalid, a301.setAbsoluteEncoderRangeOffset(0.75));
 
     A301StatusSignal<Double> voltage = a301.getBusVoltage();
     assertFalse(voltage.isValid());
     assertEquals(A301Error.kTimeout, voltage.getError());
+    assertEquals(A301Error.kTimeout, a301.getFaults().getError());
 
     a301.setThrottle(0.0);
     assertEquals(0.0, a301.getThrottle());

@@ -4,10 +4,15 @@
 
 #include "wpi/drivers/motor/A301.hpp"
 
+#include <vector>
+
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "wpi/hal/CAN.h"
 #include "wpi/hal/Errors.h"
+#include "wpi/hal/simulation/CanData.h"
+#include "wpi/hal/simulation/MockHooks.h"
 
 using namespace wpi;
 
@@ -35,7 +40,18 @@ TEST_CASE("A301 high-level API", "[drivers][a301]") {
   CHECK(a301.ClearFaults() == A301Error::kOk);
 
   a301.SetInverted(true);
+  auto callback = HALSIM_RegisterCanReceiveMessageCallback(
+      [](const char*, void*, int32_t, uint32_t messageId,
+         HAL_CANReceiveMessage* message, int32_t* status) {
+        if (messageId == (0x02035040u | 31)) {
+          message->message.dataSize = 1;
+          message->message.data[0] = 1;
+          *status = 0;
+        }
+      },
+      nullptr);
   CHECK(a301.GetInverted());
+  HALSIM_CancelCanReceiveMessageCallback(callback);
   CHECK(a301.SetAbsoluteEncoderRangeOffset(0.25) == A301Error::kOk);
   CHECK(a301.SetAbsoluteEncoderRangeOffset(0.75) == A301Error::kParamInvalid);
 
@@ -45,6 +61,34 @@ TEST_CASE("A301 high-level API", "[drivers][a301]") {
 
   a301.SetThrottle(0.0);
   CHECK(a301.GetThrottle() == Catch::Approx(0.0));
+}
+
+TEST_CASE("A301 reports failed commands that have no error return",
+          "[drivers][a301]") {
+  A301 motor{CANPort::CAN_S0, 31};
+  static std::vector<int32_t> errors;
+  errors.clear();
+  HALSIM_SetSendError([](HAL_Bool, int32_t code, const WPI_String*,
+                         const WPI_String*, const WPI_String*, HAL_Bool) {
+    errors.push_back(code);
+    return 0;
+  });
+  auto callback = HALSIM_RegisterCanSendMessageCallback(
+      [](const char*, void*, int32_t, uint32_t, const HAL_CANMessage*, int32_t,
+         int32_t* status) { *status = HAL_CAN_BUFFER_OVERRUN; },
+      nullptr);
+  motor.SetThrottle(0.25);
+  motor.SetVoltage(wpi::units::volt_t{6.0});
+  motor.SetInverted(true);
+  motor.FaultsPeriodMs(-1);
+  auto result = motor.SetVelocity(12.0);
+  HALSIM_CancelCanSendMessageCallback(callback);
+  HALSIM_SetSendError(nullptr);
+
+  CHECK(result == A301Error::kCANDisconnected);
+  CHECK(errors == std::vector<int32_t>{
+                      HAL_CAN_BUFFER_OVERRUN, HAL_CAN_BUFFER_OVERRUN,
+                      HAL_CAN_BUFFER_OVERRUN, HAL_PARAMETER_OUT_OF_RANGE});
 }
 
 TEST_CASE("A301 status signal maps HAL errors", "[drivers][a301]") {

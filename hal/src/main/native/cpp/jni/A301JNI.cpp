@@ -67,11 +67,10 @@ jobject MakePeriodicStatus0(JNIEnv* env, const HAL_A301PeriodicStatus0& frame,
   if (!cls) {
     return nullptr;
   }
-  jmethodID constructor = env->GetMethodID(cls, "<init>", "(DDDIZZIIJ)V");
+  jmethodID constructor = env->GetMethodID(cls, "<init>", "(DDDIZIIJ)V");
   jobject result = env->NewObject(
       cls, constructor, frame.appliedOutput, frame.voltage, frame.current,
-      frame.motorTemperature, static_cast<jboolean>(frame.inverted),
-      static_cast<jboolean>(frame.primaryHeartbeatLock),
+      frame.motorTemperature, static_cast<jboolean>(frame.primaryHeartbeatLock),
       static_cast<jint>(frame.gearboxRPM), status,
       static_cast<jlong>(frame.timestamp));
   env->DeleteLocalRef(cls);
@@ -109,11 +108,11 @@ jobject MakePeriodicStatus1(JNIEnv* env, const HAL_A301PeriodicStatus1& frame,
   if (!cls) {
     return nullptr;
   }
-  jmethodID constructor = env->GetMethodID(cls, "<init>", "(IIIIZIJ)V");
-  jobject result =
-      env->NewObject(cls, constructor, faults, warnings, stickyFaults,
-                     stickyWarnings, static_cast<jboolean>(frame.isFollower),
-                     status, static_cast<jlong>(frame.timestamp));
+  jmethodID constructor = env->GetMethodID(cls, "<init>", "(IIIIZIIJ)V");
+  jobject result = env->NewObject(
+      cls, constructor, faults, warnings, stickyFaults, stickyWarnings,
+      static_cast<jboolean>(frame.isFollower), frame.configGeneration, status,
+      static_cast<jlong>(frame.timestamp));
   env->DeleteLocalRef(cls);
   return result;
 }
@@ -249,6 +248,9 @@ Java_org_wpilib_hardware_hal_A301JNI_getFirmwareVersion
   HAL_A301FirmwareVersion version{};
   HAL_GetA301FirmwareVersion(handle, &version, &status);
   CheckStatus(env, status, false);
+  if (env->ExceptionCheck()) {
+    return nullptr;
+  }
   return MakeFirmwareVersion(env, version);
 }
 
@@ -347,13 +349,18 @@ Java_org_wpilib_hardware_hal_A301JNI_setAbsoluteEncoderPosition
  */
 JNIEXPORT jint JNICALL
 Java_org_wpilib_hardware_hal_A301JNI_setSetpoint
-  (JNIEnv*, jclass, jint handle, jdouble value, jint controlType,
+  (JNIEnv* env, jclass, jint handle, jdouble value, jint controlType,
    jdouble positionSpeed)
 {
   int32_t status = 0;
   HAL_SetA301Setpoint(handle, value,
                       static_cast<HAL_A301ControlType>(controlType),
                       positionSpeed, &status);
+  // MotorController setters have no error return.
+  if (controlType == HAL_A301_CONTROL_TYPE_DUTY_CYCLE ||
+      controlType == HAL_A301_CONTROL_TYPE_VOLTAGE) {
+    CheckStatus(env, status, false);
+  }
   return status;
 }
 
@@ -451,10 +458,11 @@ Java_org_wpilib_hardware_hal_A301JNI_getAbsoluteEncoderRangeOffset
  */
 JNIEXPORT jint JNICALL
 Java_org_wpilib_hardware_hal_A301JNI_setInverted
-  (JNIEnv*, jclass, jint handle, jboolean inverted)
+  (JNIEnv* env, jclass, jint handle, jboolean inverted)
 {
   int32_t status = 0;
   HAL_SetA301Inverted(handle, inverted, &status);
+  CheckStatus(env, status, false);
   return status;
 }
 
@@ -494,11 +502,12 @@ Java_org_wpilib_hardware_hal_A301JNI_clearFaults
  */
 JNIEXPORT jint JNICALL
 Java_org_wpilib_hardware_hal_A301JNI_setStatusFramePeriod
-  (JNIEnv*, jclass, jint handle, jint frame, jint periodMs)
+  (JNIEnv* env, jclass, jint handle, jint frame, jint periodMs)
 {
   int32_t status = 0;
   HAL_SetA301StatusFramePeriod(
       handle, static_cast<HAL_A301PeriodicFrame>(frame), periodMs, &status);
+  CheckStatus(env, status, false);
   return status;
 }
 

@@ -135,6 +135,9 @@ public class A301PeriodicStatus1 {
   /** Whether the controller is following another controller. */
   public final boolean isFollower;
 
+  /** Four-bit counter for controller configuration changes. */
+  public final int configGeneration;
+
   /** HAL status associated with the read. */
   public final int status;
 
@@ -149,6 +152,7 @@ public class A301PeriodicStatus1 {
    * @param stickyFaults packed sticky fault bits
    * @param stickyWarnings packed sticky warning bits
    * @param isFollower whether the controller is following another controller
+   * @param configGeneration controller configuration generation
    * @param status HAL status associated with the read
    * @param timestamp CAN frame timestamp in nanoseconds
    */
@@ -158,6 +162,7 @@ public class A301PeriodicStatus1 {
       int stickyFaults,
       int stickyWarnings,
       boolean isFollower,
+      int configGeneration,
       int status,
       long timestamp) {
     this.faults = faults;
@@ -203,6 +208,7 @@ public class A301PeriodicStatus1 {
     overvoltageStickyWarning = getBit(stickyWarnings, 8);
     motorLoopSpeedStickyWarning = getBit(stickyWarnings, 9);
     this.isFollower = isFollower;
+    this.configGeneration = configGeneration;
     this.status = status;
     this.timestamp = timestamp;
   }

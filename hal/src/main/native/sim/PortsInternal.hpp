@@ -7,7 +7,7 @@
 #include <stdint.h>
 
 namespace wpi::hal {
-constexpr int32_t NUM_CAN_BUSES = 5;
+constexpr int32_t NUM_CAN_BUSES = 25;
 constexpr int32_t NUM_SYSTEMCORE_CAN_BUSES = 5;
 constexpr int32_t ACCELEROMETERS = 1;
 constexpr int32_t NUM_SMART_IO = 6;

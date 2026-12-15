@@ -520,27 +520,30 @@ class A301 final : public MotorController {
   double GetThrottle() const override;
 
   /**
-   * Sets the controller's internal voltage setpoint.
+   * Sets the duty cycle using a nominal bus voltage of 12 volts. The actual
+   * output voltage varies with the bus voltage.
    *
    * @param outputVolts voltage setpoint
    */
   void SetVoltage(wpi::units::volt_t outputVolts) override;
 
   /**
-   * Sets whether non-position control output is inverted.
+   * Configures motor inversion on the A301. The controller also adjusts the
+   * reported encoder position and velocity.
    *
    * @param isInverted true to invert the output
    */
   void SetInverted(bool isInverted) override;
 
-  /** @return true when non-position control output is inverted */
+  /** @return true when the A301 reports that motor inversion is enabled */
   bool GetInverted() const override;
 
   /**
    * Sets a periodic status frame period.
    *
-   * The controller may normalize the requested period. Use
-   * GetStatusFramePeriod() to retrieve the effective value.
+   * A period of zero disables the frame. The controller may adjust the
+   * requested period. Use GetStatusFramePeriod() to retrieve the effective
+   * value.
    *
    * @param frame periodic status frame
    * @param periodMs requested period in milliseconds, from 0 to 1000

@@ -38,6 +38,17 @@ struct CallbackHandle {
   ~CallbackHandle() { cancel(handle); }
 };
 
+CallbackHandle RecordSentFrames(std::vector<SentFrame>& sentFrames) {
+  return {HALSIM_RegisterCanSendMessageCallback(
+              [](const char*, void* param, int32_t busId, uint32_t messageId,
+                 const HAL_CANMessage* message, int32_t periodMs, int32_t*) {
+                static_cast<std::vector<SentFrame>*>(param)->push_back(
+                    {busId, messageId, *message, periodMs});
+              },
+              &sentFrames),
+          HALSIM_CancelCanSendMessageCallback};
+}
+
 struct A301Handle {
   HAL_A301Handle handle;
 
@@ -134,11 +145,20 @@ TEST_CASE("A301 setpoint frames", "[hal][a301]") {
 
   sentFrames.clear();
   HAL_SetA301Inverted(a301.handle, true, &status);
+  REQUIRE(status == 0);
+  REQUIRE(sentFrames.size() == 1);
+  CHECK(sentFrames[0].messageId == (0x02035c40u | 3));
+  CHECK(sentFrames[0].periodMs == 0);
+  CHECK(sentFrames[0].message.dataSize == 1);
+  CHECK(sentFrames[0].message.data[0] == 1);
+
+  // The controller applies inversion to the output.
+  sentFrames.clear();
   HAL_SetA301Setpoint(a301.handle, 6.0, HAL_A301_CONTROL_TYPE_VOLTAGE, 0.0,
                       &status);
   REQUIRE(status == 0);
   REQUIRE_FALSE(sentFrames.empty());
-  CHECK(LoadFloatLE(sentFrames.back().message.data) == -0.5f);
+  CHECK(LoadFloatLE(sentFrames.back().message.data) == 0.5f);
 
   sentFrames.clear();
   HAL_SetA301Setpoint(a301.handle, 3.0, HAL_A301_CONTROL_TYPE_RELATIVE_POSITION,
@@ -167,7 +187,7 @@ TEST_CASE("A301 setpoint frames", "[hal][a301]") {
   HAL_SetA301AbsoluteEncoderPosition(a301.handle, 0.25, &status);
   REQUIRE(status == 0);
   REQUIRE(sentFrames.size() == 1);
-  CHECK(sentFrames[0].messageId == (0x02032880u | 3));
+  CHECK(sentFrames[0].messageId == (0x02032840u | 3));
   CHECK(LoadFloatLE(sentFrames[0].message.data) == 0.25f);
 }
 
@@ -186,7 +206,7 @@ TEST_CASE("A301 periodic status decoding", "[hal][a301]") {
   status0[6] = 1 | (HAL_A301_GEARBOX_RPM_500 << 1);
 
   std::array<uint8_t, 8> status1{0x81, 0xc1, 0x81, 0x42,
-                                 0x41, 0x42, 0x01, 0x00};
+                                 0x41, 0x42, 0xf5, 0x00};
   std::array<uint8_t, 8> status2{};
   StoreFloatLE(status2.data(), 123.5f);
   StoreFloatLE(status2.data() + 4, 4.25f);
@@ -234,6 +254,8 @@ TEST_CASE("A301 periodic status decoding", "[hal][a301]") {
   A301Handle a301{HAL_InitializeA301(0, 4, "A301Test", &status)};
   REQUIRE(status == 0);
 
+  HAL_SetA301Inverted(a301.handle, true, &status);
+  REQUIRE(status == 0);
   HAL_A301PeriodicStatus0 frame0{};
   HAL_GetA301PeriodicStatus0(a301.handle, &frame0, &status);
   REQUIRE(status == 0);
@@ -259,12 +281,12 @@ TEST_CASE("A301 periodic status decoding", "[hal][a301]") {
   CHECK(frame1.overcurrentStickyWarning);
   CHECK(frame1.hasResetStickyWarning);
   CHECK(frame1.isFollower);
+  CHECK(frame1.configGeneration == 10);
 
-  HAL_SetA301Inverted(a301.handle, true, &status);
   HAL_A301PeriodicStatus2 frame2{};
   HAL_GetA301PeriodicStatus2(a301.handle, &frame2, &status);
   REQUIRE(status == 0);
-  CHECK(frame2.encoderVelocity == -123.5);
+  CHECK(frame2.encoderVelocity == 123.5);
   CHECK(frame2.relativeEncoderPosition == 4.25);
 
   HAL_A301PeriodicStatus3 frame3{};
@@ -276,64 +298,44 @@ TEST_CASE("A301 periodic status decoding", "[hal][a301]") {
 TEST_CASE("A301 configuration request and response frames", "[hal][a301]") {
   HAL_Initialize();
   std::vector<SentFrame> sentFrames;
-  float rangeOffset = 0.125f;
-  CallbackHandle sendCallback{
-      HALSIM_RegisterCanSendMessageCallback(
-          [](const char*, void* param, int32_t busId, uint32_t messageId,
-             const HAL_CANMessage* message, int32_t periodMs, int32_t*) {
-            static_cast<std::vector<SentFrame>*>(param)->push_back(
-                {busId, messageId, *message, periodMs});
-          },
-          &sentFrames),
-      HALSIM_CancelCanSendMessageCallback};
+  uint8_t inverted = 0xfe;
+  auto sendCallback = RecordSentFrames(sentFrames);
   CallbackHandle receiveCallback{
       HALSIM_RegisterCanReceiveMessageCallback(
           [](const char*, void* param, int32_t, uint32_t messageId,
              HAL_CANReceiveMessage* message, int32_t* status) {
             std::array<uint8_t, 8> data{};
             uint8_t dataSize = 0;
-            int64_t timestamp = wpi::util::Now();
             switch (messageId & ~0x3fu) {
-              case 0x02032600:
+              case 0x02033800:
                 data = {27, 1, 0x12, 0x34, 11, 2, 0, 0};
                 dataSize = 8;
                 break;
-              case 0x02035140:
-                data[0] = HAL_A301_IDLE_MODE_BRAKE;
+              case 0x02035000:
+                StoreU32LE(data.data(), HAL_A301_IDLE_MODE_BRAKE);
+                dataSize = 4;
+                break;
+              case 0x02035040:
+                data[0] = *static_cast<uint8_t*>(param);
                 dataSize = 1;
                 break;
-              case 0x020351c0:
+              case 0x02035080:
                 data[0] = 1;
                 dataSize = 1;
                 break;
-              case 0x02035240:
-                StoreFloatLE(data.data(), *static_cast<float*>(param));
+              case 0x020350c0:
+                StoreFloatLE(data.data(), 0.125f);
                 dataSize = 4;
-                break;
-              case 0x02034440:
-                data[0] = 0;
-                data[1] = HAL_A301_STATUS_2;
-                StoreU32LE(data.data() + 2, 1000);
-                dataSize = 6;
-                break;
-              case 0x02036040:
-                data[0] = HAL_A301_STATUS_2;
-                StoreU32LE(data.data() + 1, 125);
-                dataSize = 5;
-                break;
-              case 0x0203b880:
-                dataSize = 8;
-                timestamp -= 600'000'000;
                 break;
               default:
                 return;
             }
-            message->timeStamp = timestamp;
+            message->timeStamp = wpi::util::Now();
             message->message.dataSize = dataSize;
             std::memcpy(message->message.data, data.data(), dataSize);
             *status = 0;
           },
-          &rangeOffset),
+          &inverted),
       HALSIM_CancelCanReceiveMessageCallback};
 
   int32_t status = 0;
@@ -352,57 +354,175 @@ TEST_CASE("A301 configuration request and response frames", "[hal][a301]") {
   CHECK(version.raw == 0x1b011234);
   REQUIRE(sentFrames.size() == 1);
   CHECK(sentFrames[0].messageId ==
-        ((0x02032600u | 5) | HAL_CAN_IS_FRAME_REMOTE));
+        ((0x02033800u | 5) | HAL_CAN_IS_FRAME_REMOTE));
   CHECK(sentFrames[0].message.dataSize == 8);
 
   sentFrames.clear();
+  HAL_SetA301IdleMode(a301.handle, HAL_A301_IDLE_MODE_BRAKE, &status);
+  REQUIRE(status == 0);
+  HAL_SetA301Inverted(a301.handle, true, &status);
+  REQUIRE(status == 0);
+  HAL_SetA301AbsolutePositionContinuousInput(a301.handle, true, &status);
+  REQUIRE(status == 0);
+  HAL_SetA301AbsoluteEncoderRangeOffset(a301.handle, 0.25, &status);
+  REQUIRE(status == 0);
+  REQUIRE(sentFrames.size() == 4);
+  CHECK(sentFrames[0].messageId == (0x02035c00u | 5));
+  CHECK(sentFrames[0].message.dataSize == 4);
+  CHECK(sentFrames[0].message.data[0] == 1);
+  CHECK(sentFrames[0].message.data[1] == 0);
+  CHECK(sentFrames[0].message.data[2] == 0);
+  CHECK(sentFrames[0].message.data[3] == 0);
+  CHECK(sentFrames[1].messageId == (0x02035c40u | 5));
+  CHECK(sentFrames[1].message.dataSize == 1);
+  CHECK(sentFrames[1].message.data[0] == 1);
+  CHECK(sentFrames[2].messageId == (0x02035c80u | 5));
+  CHECK(sentFrames[2].message.dataSize == 1);
+  CHECK(sentFrames[2].message.data[0] == 1);
+  CHECK(sentFrames[3].messageId == (0x02035cc0u | 5));
+  CHECK(sentFrames[3].message.dataSize == 4);
+  CHECK(LoadFloatLE(sentFrames[3].message.data) == 0.25f);
+
+  sentFrames.clear();
   CHECK(HAL_GetA301IdleMode(a301.handle, &status) == HAL_A301_IDLE_MODE_BRAKE);
+  REQUIRE(status == 0);
+  // Read the controller's setting even when it differs from the last write.
+  CHECK_FALSE(HAL_GetA301Inverted(a301.handle, &status));
+  REQUIRE(status == 0);
+  inverted = 0xff;
+  CHECK(HAL_GetA301Inverted(a301.handle, &status));
   REQUIRE(status == 0);
   CHECK(HAL_GetA301AbsolutePositionContinuousInput(a301.handle, &status));
   REQUIRE(status == 0);
   CHECK(HAL_GetA301AbsoluteEncoderRangeOffset(a301.handle, &status) == 0.125);
   REQUIRE(status == 0);
-  REQUIRE(sentFrames.size() == 3);
-  CHECK(sentFrames[0].messageId == (0x02035100u | 5));
-  CHECK(sentFrames[1].messageId == (0x02035180u | 5));
-  CHECK(sentFrames[2].messageId == (0x02035200u | 5));
+  REQUIRE(sentFrames.size() == 5);
+  CHECK(sentFrames[0].messageId == (0x02035400u | 5));
+  CHECK(sentFrames[1].messageId == (0x02035440u | 5));
+  CHECK(sentFrames[2].messageId == (0x02035440u | 5));
+  CHECK(sentFrames[3].messageId == (0x02035480u | 5));
+  CHECK(sentFrames[4].messageId == (0x020354c0u | 5));
+  for (auto& frame : sentFrames) {
+    CHECK(frame.message.dataSize == 0);
+  }
+}
 
-  HAL_SetA301Inverted(a301.handle, true, &status);
-  REQUIRE(status == 0);
-  sentFrames.clear();
-  HAL_SetA301AbsoluteEncoderRangeOffset(a301.handle, 0.25, &status);
-  REQUIRE(status == 0);
-  REQUIRE(sentFrames.size() == 1);
-  CHECK(sentFrames[0].messageId == (0x02032980u | 5));
-  rangeOffset = LoadFloatLE(sentFrames[0].message.data);
-  CHECK(rangeOffset == -0.25f);
-  CHECK(HAL_GetA301AbsoluteEncoderRangeOffset(a301.handle, &status) == 0.25);
-  REQUIRE(status == 0);
+TEST_CASE("A301 waits for a fresh configuration reply", "[hal][a301]") {
+  HAL_Initialize();
+  int reads = 0;
+  CallbackHandle receiveCallback{
+      HALSIM_RegisterCanReceiveMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t messageId,
+             HAL_CANReceiveMessage* message, int32_t* status) {
+            if (messageId != (0x02035040u | 5)) {
+              return;
+            }
+            // The previous reply is still visible on the first poll.
+            bool fresh = ++*static_cast<int*>(param) >= 3;
+            message->timeStamp = fresh ? 200 : 100;
+            message->message.dataSize = 1;
+            message->message.data[0] = fresh;
+            *status = 0;
+          },
+          &reads),
+      HALSIM_CancelCanReceiveMessageCallback};
 
-  sentFrames.clear();
-  HAL_SetA301StatusFramePeriod(a301.handle, HAL_A301_STATUS_2, 250, &status);
+  int32_t status = 0;
+  A301Handle a301{HAL_InitializeA301(0, 5, "A301Test", &status)};
   REQUIRE(status == 0);
-  REQUIRE(sentFrames.size() == 1);
-  CHECK(sentFrames[0].messageId == (0x02034400u | 5));
-  CHECK(sentFrames[0].message.dataSize == 5);
-  CHECK(sentFrames[0].message.data[0] == HAL_A301_STATUS_2);
-  CHECK(sentFrames[0].message.data[1] == 250);
-
-  HAL_A301PeriodicStatus2 frame{};
-  HAL_GetA301PeriodicStatus2(a301.handle, &frame, &status);
+  CHECK(HAL_GetA301Inverted(a301.handle, &status));
   CHECK(status == 0);
+  CHECK(reads == 3);
+}
 
-  sentFrames.clear();
-  CHECK(HAL_GetA301StatusFramePeriod(a301.handle, HAL_A301_STATUS_2, &status) ==
-        125);
+TEST_CASE("A301 status frame periods", "[hal][a301]") {
+  HAL_Initialize();
+  std::vector<SentFrame> sentFrames;
+  struct Response {
+    uint32_t messageId = 0;
+    uint8_t result = 0;
+    uint8_t setSize = 5;
+    uint32_t period = 1000;
+  } response;
+  auto sendCallback = RecordSentFrames(sentFrames);
+  CallbackHandle receiveCallback{
+      HALSIM_RegisterCanReceiveMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t messageId,
+             HAL_CANReceiveMessage* message, int32_t* status) {
+            auto response = static_cast<Response*>(param);
+            response->messageId = messageId;
+            message->timeStamp = wpi::util::Now();
+            if (messageId == (0x0203b880u | 5)) {
+              message->timeStamp -= 600'000'000;
+              message->message.dataSize = 8;
+            } else if ((messageId & ~0xffu) == 0x02034800) {
+              message->message.dataSize = response->setSize;
+              message->message.data[0] = response->result;
+              StoreU32LE(message->message.data + 1, response->period);
+            } else if ((messageId & ~0xffu) == 0x02034000) {
+              message->message.dataSize = 4;
+              StoreU32LE(message->message.data, 125);
+            } else {
+              return;
+            }
+            *status = 0;
+          },
+          &response),
+      HALSIM_CancelCanReceiveMessageCallback};
+
+  int32_t status = 0;
+  A301Handle a301{HAL_InitializeA301(0, 5, "A301Test", &status)};
   REQUIRE(status == 0);
-  REQUIRE(sentFrames.size() == 1);
-  CHECK(sentFrames[0].messageId == (0x02036000u | 5));
-  CHECK(sentFrames[0].message.dataSize == 1);
-  CHECK(sentFrames[0].message.data[0] == HAL_A301_STATUS_2);
+  for (uint32_t i = 0; i < 4; ++i) {
+    auto frame = static_cast<HAL_A301PeriodicFrame>(i);
+    sentFrames.clear();
+    HAL_SetA301StatusFramePeriod(a301.handle, frame, 256, &status);
+    REQUIRE(status == 0);
+    REQUIRE(sentFrames.size() == 1);
+    CHECK(sentFrames[0].messageId == ((0x02034c00u + i * 0x40) | 5));
+    CHECK(sentFrames[0].message.dataSize == 4);
+    CHECK(sentFrames[0].message.data[0] == 0);
+    CHECK(sentFrames[0].message.data[1] == 1);
+    CHECK(sentFrames[0].message.data[2] == 0);
+    CHECK(sentFrames[0].message.data[3] == 0);
+    CHECK(response.messageId == ((0x02034800u + i * 0x40) | 5));
+  }
+
+  // The controller accepted 1000 ms instead of the requested 256 ms.
+  HAL_A301PeriodicStatus2 frame2{};
+  HAL_GetA301PeriodicStatus2(a301.handle, &frame2, &status);
+  REQUIRE(status == 0);
+
+  response.period = 125;
+  response.result = 1;
+  HAL_SetA301StatusFramePeriod(a301.handle, HAL_A301_STATUS_2, 125, &status);
+  REQUIRE(status == HAL_USE_LAST_ERROR);
+  HAL_GetLastError(&status);
+  CHECK(status == HAL_INCOMPATIBLE_STATE);
+
+  status = 0;
+  response.result = 0;
+  response.setSize = 6;
+  HAL_SetA301StatusFramePeriod(a301.handle, HAL_A301_STATUS_2, 125, &status);
+  CHECK(status == HAL_ERR_CANSessionMux_InvalidBuffer);
+
+  // Rejected and malformed replies must leave the previous timeout intact.
+  status = 0;
+  HAL_GetA301PeriodicStatus2(a301.handle, &frame2, &status);
+  REQUIRE(status == 0);
+  for (uint32_t i = 0; i < 4; ++i) {
+    auto frame = static_cast<HAL_A301PeriodicFrame>(i);
+    sentFrames.clear();
+    CHECK(HAL_GetA301StatusFramePeriod(a301.handle, frame, &status) == 125);
+    REQUIRE(status == 0);
+    REQUIRE(sentFrames.size() == 1);
+    CHECK(sentFrames[0].messageId == ((0x02034400u + i * 0x40) | 5));
+    CHECK(sentFrames[0].message.dataSize == 0);
+    CHECK(response.messageId == ((0x02034000u + i * 0x40) | 5));
+  }
 
   // The 600 ms old frame now exceeds the 500 ms minimum timeout.
-  HAL_GetA301PeriodicStatus2(a301.handle, &frame, &status);
+  HAL_GetA301PeriodicStatus2(a301.handle, &frame2, &status);
   CHECK(status == HAL_CAN_TIMEOUT);
 }
 
@@ -446,21 +566,58 @@ TEST_CASE("A301 device ID detection", "[hal][a301]") {
   CHECK(detection.busId == 5);
   CHECK(detection.messageId == 0x0203b800);
   CHECK(detection.messageIdMask == 0x1fffffc0);
+
+  // The detected ID takes precedence over the requested ID on Motioncore.
+  A301Handle motor{HAL_InitializeA301(24, 3, "A301Test", &status)};
+  REQUIRE(status == 0);
+  CHECK(detection.busId == 24);
+  CHECK(HAL_GetA301DeviceId(motor.handle, &status) == 17);
+  CHECK(HAL_GetA301BusId(motor.handle, &status) == 24);
+
+  A301Handle duplicate{HAL_InitializeA301(24, 4, "duplicate", &status)};
+  CHECK(duplicate.handle == HAL_INVALID_HANDLE);
+  REQUIRE(status == HAL_USE_LAST_ERROR);
+  HAL_GetLastError(&status);
+  CHECK(status == HAL_RESOURCE_IS_ALLOCATED);
+}
+
+TEST_CASE("A301 bus and device allocation", "[hal][a301]") {
+  HAL_Initialize();
+  int32_t status = 0;
+  // Without a detection stream, use the requested ID on every Motioncore bus.
+  for (int bus = 5; bus < 25; ++bus) {
+    CAPTURE(bus);
+    A301Handle motor{HAL_InitializeA301(bus, 42, "A301Test", &status)};
+    REQUIRE(status == 0);
+    CHECK(HAL_GetA301DeviceId(motor.handle, &status) == 42);
+    CHECK(HAL_GetA301BusId(motor.handle, &status) == bus);
+  }
+
+  for (int bus : {-1, 25}) {
+    CHECK(HAL_DetectA301DeviceId(bus, &status) == -1);
+    CHECK(status == HAL_PARAMETER_OUT_OF_RANGE);
+    A301Handle motor{HAL_InitializeA301(bus, 3, "A301Test", &status)};
+    CHECK(motor.handle == HAL_INVALID_HANDLE);
+    CHECK(status == HAL_PARAMETER_OUT_OF_RANGE);
+  }
+  for (int id : {-1, 63}) {
+    A301Handle motor{HAL_InitializeA301(0, id, "A301Test", &status)};
+    CHECK(motor.handle == HAL_INVALID_HANDLE);
+    CHECK(status == HAL_PARAMETER_OUT_OF_RANGE);
+  }
+
+  A301Handle first{HAL_InitializeA301(0, 3, "A301Test", &status)};
+  REQUIRE(status == 0);
+  A301Handle second{HAL_InitializeA301(1, 3, "A301Test", &status)};
+  REQUIRE(status == 0);
+  CHECK(first.handle != second.handle);
 }
 
 TEST_CASE("A301 allocation is released by a global handle reset",
           "[hal][a301]") {
   HAL_Initialize();
   std::vector<SentFrame> sentFrames;
-  CallbackHandle sendCallback{
-      HALSIM_RegisterCanSendMessageCallback(
-          [](const char*, void* param, int32_t busId, uint32_t messageId,
-             const HAL_CANMessage* message, int32_t periodMs, int32_t*) {
-            static_cast<std::vector<SentFrame>*>(param)->push_back(
-                {busId, messageId, *message, periodMs});
-          },
-          &sentFrames),
-      HALSIM_CancelCanSendMessageCallback};
+  auto sendCallback = RecordSentFrames(sentFrames);
 
   int32_t status = 0;
   HAL_A301Handle first = HAL_InitializeA301(0, 6, "A301Test", &status);

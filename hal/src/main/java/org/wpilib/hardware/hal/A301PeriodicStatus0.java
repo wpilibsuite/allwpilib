@@ -18,9 +18,6 @@ public class A301PeriodicStatus0 {
   /** Motor temperature in degrees Celsius. */
   public final int motorTemperature;
 
-  /** Whether non-position control output is inverted. */
-  public final boolean inverted;
-
   /** Whether the primary heartbeat is locked. */
   public final boolean primaryHeartbeatLock;
 
@@ -40,7 +37,6 @@ public class A301PeriodicStatus0 {
    * @param voltage controller input voltage in volts
    * @param current motor current in amperes
    * @param motorTemperature motor temperature in degrees Celsius
-   * @param inverted whether non-position control output is inverted
    * @param primaryHeartbeatLock whether the primary heartbeat is locked
    * @param gearboxRPM gearbox speed variant
    * @param status HAL status associated with the read
@@ -51,7 +47,6 @@ public class A301PeriodicStatus0 {
       double voltage,
       double current,
       int motorTemperature,
-      boolean inverted,
       boolean primaryHeartbeatLock,
       int gearboxRPM,
       int status,
@@ -60,7 +55,6 @@ public class A301PeriodicStatus0 {
     this.voltage = voltage;
     this.current = current;
     this.motorTemperature = motorTemperature;
-    this.inverted = inverted;
     this.primaryHeartbeatLock = primaryHeartbeatLock;
     this.gearboxRPM = gearboxRPM;
     this.status = status;

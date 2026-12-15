@@ -3,6 +3,12 @@ import wpilib
 import wpilib_drivers
 
 
+def test_a301_motioncore_fallback():
+    motor = wpilib_drivers.A301(wpilib.CANPort.CAN_D19, 42)
+    assert motor.get_bus_id() == 24
+    assert motor.get_device_id() == 42
+
+
 def test_a301_high_level_api():
     a301 = wpilib_drivers.A301(wpilib.CANPort.CAN_S0, 31)
 
@@ -39,7 +45,7 @@ def test_a301_high_level_api():
     assert a301.clear_faults() == wpilib_drivers.A301Error.OK
 
     a301.set_inverted(True)
-    assert a301.get_inverted()
+    assert a301.get_throttle() == pytest.approx(0.5)
     assert a301.set_absolute_encoder_range_offset(0.25) == wpilib_drivers.A301Error.OK
     assert (
         a301.set_absolute_encoder_range_offset(0.75)
