@@ -353,7 +353,7 @@ class LimelightNetworkTablesTest {
     NetworkTable telemetryTable = nt.getTable("/Telemetry/limelight/" + name);
     NetworkTable poseTable = telemetryTable.getSubTable("MT2_WPIBLUE");
 
-    try (Limelight limelight = new Limelight(name).withStaleFrameThreshold(0.01);
+    try (Limelight limelight = new Limelight(name).withStaleFrameThreshold(1.0);
         RawPublisher publisher = publisher(nt, name);
         StructArraySubscriber<Pose2d> acceptedSub =
             poseTable.getStructArrayTopic("accepted", Pose2d.struct).subscribe(new Pose2d[0])) {
@@ -371,6 +371,7 @@ class LimelightNetworkTablesTest {
       assertEquals(1, estimates.length);
       assertEquals(1, acceptedSub.get().length);
 
+      limelight.withStaleFrameThreshold(0.01);
       Thread.sleep(25);
       limelight.logTelemetry();
       nt.flushLocal();

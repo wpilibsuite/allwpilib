@@ -438,7 +438,7 @@ TEST_CASE(
           .Subscribe({});
 
   Limelight camera{name};
-  camera.WithStaleFrameThreshold(0.01_s);
+  camera.WithStaleFrameThreshold(1.0_s);
   wpi::nt::RawPublisher publisher = Publisher(nt, name);
   publisher.Set(Frame(1, true, 0.1), wpi::nt::Now());
   nt.FlushLocal();
@@ -455,6 +455,7 @@ TEST_CASE(
   CHECK(1u == estimates.size());
   CHECK(1u == acceptedSub.Get().size());
 
+  camera.WithStaleFrameThreshold(0.01_s);
   std::this_thread::sleep_for(std::chrono::milliseconds(25));
   camera.LogTelemetry();
   nt.FlushLocal();
