@@ -301,6 +301,9 @@ cppHeadersZip {
 }
 
 cppSourcesZip {
+    from('src/main/native/systemcore') {
+        into '/systemcore'
+    }
     from('src/main/native/thirdparty/ada/src') {
         into '/'
     }
