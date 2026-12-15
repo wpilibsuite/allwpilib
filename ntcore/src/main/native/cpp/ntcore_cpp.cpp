@@ -660,8 +660,13 @@ void StopServer(NT_Inst inst) {
 }
 
 void StartClient(NT_Inst inst, std::string_view identity) {
+  StartClient(inst, identity, false);
+}
+
+void StartClient(NT_Inst inst, std::string_view identity,
+                 bool requireUdpTimeSync) {
   if (auto ii = InstanceImpl::GetTyped(inst, Handle::INSTANCE)) {
-    ii->StartClient(identity);
+    ii->StartClient(identity, requireUdpTimeSync);
   }
 }
 

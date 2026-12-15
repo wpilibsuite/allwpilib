@@ -1196,6 +1196,18 @@ void NT_StopServer(NT_Inst inst);
 void NT_StartClient(NT_Inst inst, const struct WPI_String* identity);
 
 /**
+ * Starts a client with a time synchronization requirement.
+ *
+ * @param inst Instance handle.
+ * @param identity Network identity to advertise (must not be empty).
+ * @param requireUdpTimeSync If true, only negotiate NT 4.2 and wait for
+ *     UDP clock acquisition before sending values. If false, allow legacy
+ *     WebSocket synchronization on NT 4.0 and 4.1.
+ */
+void NT_StartClientWithOptions(NT_Inst inst, const struct WPI_String* identity,
+                               NT_Bool requireUdpTimeSync);
+
+/**
  * Stops the client if it is running.
  *
  * @param inst  instance handle

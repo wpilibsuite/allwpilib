@@ -1159,6 +1159,18 @@ void StopServer(NT_Inst inst);
 void StartClient(NT_Inst inst, std::string_view identity);
 
 /**
+ * Starts a client with a time synchronization requirement.
+ *
+ * @param inst Instance handle.
+ * @param identity Network identity to advertise (must not be empty).
+ * @param requireUdpTimeSync If true, only negotiate NT 4.2 and wait for
+ *     UDP clock acquisition before sending values. If false, allow legacy
+ *     WebSocket synchronization on NT 4.0 and 4.1.
+ */
+void StartClient(NT_Inst inst, std::string_view identity,
+                 bool requireUdpTimeSync);
+
+/**
  * Stops the client if it is running.
  *
  * @param inst  instance handle

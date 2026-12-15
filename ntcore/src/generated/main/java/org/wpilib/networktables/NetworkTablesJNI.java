@@ -1427,6 +1427,17 @@ public final class NetworkTablesJNI {
   public static native void startClient(int inst, String identity);
 
   /**
+   * Starts a client with a time synchronization requirement.
+   *
+   * @param inst NT instance handle.
+   * @param identity Network identity to advertise (must not be empty).
+   * @param requireUdpTimeSync If true, only negotiate NT 4.2 and wait for UDP clock acquisition
+   *     before sending values. If false, allow legacy WebSocket synchronization on NT 4.0 and 4.1.
+   */
+  public static native void startClientWithOptions(
+      int inst, String identity, boolean requireUdpTimeSync);
+
+  /**
    * Stops the client if it is running.
    *
    * @param inst NT instance handle.

@@ -34,6 +34,9 @@ class TimeSyncClient {
   /** Stops the UDP loop before destroying callback state. */
   ~TimeSyncClient();
 
+  /** @return True if the UDP socket and acquisition timer started. */
+  bool IsRunning() const { return m_running; }
+
  private:
   void Tick();
   void UdpCallback(wpi::net::uv::Buffer& buf, size_t nbytes,
@@ -41,6 +44,7 @@ class TimeSyncClient {
 
   wpi::util::Logger& m_logger;
   std::function<void(ClockModel)> m_callback;
+  bool m_running = false;
   ClockEstimator m_estimator;
   std::optional<TspPing> m_lastPing;
   wpi::net::EventLoopRunner m_loopRunner;

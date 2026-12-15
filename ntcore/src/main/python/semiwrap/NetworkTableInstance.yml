@@ -165,6 +165,9 @@ classes:
         ignore: true
       operator==:
       StartClient:
+        overloads:
+          std::string_view:
+          std::string_view, bool:
     inline_code: |
       .def("config_python_logging", [](NetworkTableInstance * self,
         NetworkTableInstance::LogLevel min_level, NetworkTableInstance::LogLevel max_level, py::str log_name) {

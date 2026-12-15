@@ -281,8 +281,10 @@ void NetworkClientBase::DoDisconnect(std::string_view reason) {
 NetworkClient::NetworkClient(
     int inst, std::string_view id, net::ILocalStorage& localStorage,
     IConnectionList& connList, wpi::util::Logger& logger,
+    bool requireUdpTimeSync,
     std::function<void(const wpi::tsp::ClockModel&)> timeSyncUpdated)
     : NetworkClientBase{inst, id, localStorage, connList, logger},
+      m_requireUdpTimeSync{requireUdpTimeSync},
       m_timeSyncUpdated{std::move(timeSyncUpdated)} {
   m_loopRunner.ExecAsync([this](uv::Loop& loop) {
     m_parallelConnect = wpi::net::ParallelTcpConnector::Create(
@@ -367,9 +369,13 @@ void NetworkClient::TcpConnected(uv::Tcp& tcp) {
   DEBUG4("Starting WebSocket client on {} port {}", peer.first, peer.second);
   wpi::net::WebSocket::ClientOptions options;
   options.handshakeTimeout = WEBSOCKET_HANDSHAKE_TIMEOUT;
+  auto protocols = GetProtocols(false, peer != m_retryWithoutUdp);
+  if (m_requireUdpTimeSync) {
+    protocols = protocols.first(1);  // Only NT 4.2 supports TSP.
+  }
   auto ws = wpi::net::WebSocket::CreateClient(
-      tcp, std::format("/nt/{}", wpi::net::EscapeURI(m_id)), "",
-      GetProtocols(false, peer != m_retryWithoutUdp), options);
+      tcp, std::format("/nt/{}", wpi::net::EscapeURI(m_id)), "", protocols,
+      options);
   ws->SetMaxMessageSize(MAX_MESSAGE_SIZE);
   ws->open.connect([this, &tcp, ws = ws.get()](std::string_view protocol) {
     if (m_connList.IsConnected()) {
@@ -383,7 +389,7 @@ void NetworkClient::TcpConnected(uv::Tcp& tcp) {
 void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
                                 std::string_view protocol) {
   auto version = ProtocolStringToVersion(protocol);
-  if (version == 0) {
+  if (version == 0 || (m_requireUdpTimeSync && version < NT_4_2)) {
     ws.Terminate(1002, "unsupported NetworkTables subprotocol");
     return;
   }
@@ -444,6 +450,9 @@ void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
   }
   if (version >= NT_4_2) {
     StartTimeSync(connInfo);
+    if (!ws.IsOpen()) {
+      return;
+    }
   }
   m_clientImpl->SetLocal(&m_localStorage);
   m_localStorage.StartNetwork(&m_localQueue);
@@ -480,8 +489,17 @@ void NetworkClient::StartTimeSync(const ConnectionInfo& connInfo) {
         });
   }
 
+  // Keep probing on this connection if UDP is required. Reconnect only
+  // if the local socket could not be started.
+  if (m_requireUdpTimeSync) {
+    if (!m_tspClient || !m_tspClient->IsRunning()) {
+      ForceDisconnect("could not initialize required UDP time sync");
+    }
+    return;
+  }
+
   // A working WebSocket doesn't imply UDP can reach the server. Retry
-  // this endpoint with legacy time sync if the first few pings are lost.
+  // this endpoint with legacy time sync if initial acquisition times out.
   uv::Timer::SingleShot(
       m_loop, INITIAL_SYNC_TIMEOUT,
       [this, wire = std::weak_ptr{m_wire}, ip = connInfo.remote_ip,

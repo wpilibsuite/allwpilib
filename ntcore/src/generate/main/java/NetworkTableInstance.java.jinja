@@ -946,6 +946,17 @@ public final class NetworkTableInstance implements AutoCloseable {
     NetworkTablesJNI.startClient(m_handle, identity);
   }
 
+  /**
+   * Starts a client with a time synchronization requirement.
+   *
+   * @param identity Network identity to advertise (must not be empty).
+   * @param requireUdpTimeSync If true, only negotiate NT 4.2 and wait for UDP clock acquisition
+   *     before sending values. If false, allow legacy WebSocket synchronization on NT 4.0 and 4.1.
+   */
+  public void startClient(String identity, boolean requireUdpTimeSync) {
+    NetworkTablesJNI.startClientWithOptions(m_handle, identity, requireUdpTimeSync);
+  }
+
   /** Stops the client if it is running. */
   public void stopClient() {
     NetworkTablesJNI.stopClient(m_handle);

@@ -640,6 +640,18 @@ class NetworkTableInstance final {
   }
 
   /**
+   * Starts a client with a time synchronization requirement.
+   *
+   * @param identity Network identity to advertise (must not be empty).
+   * @param requireUdpTimeSync If true, only negotiate NT 4.2 and wait for
+   *     UDP clock acquisition before sending values. If false, allow legacy
+   *     WebSocket synchronization on NT 4.0 and 4.1.
+   */
+  void StartClient(std::string_view identity, bool requireUdpTimeSync) {
+    ::wpi::nt::StartClient(m_handle, identity, requireUdpTimeSync);
+  }
+
+  /**
    * Stops the client if it is running.
    */
   void StopClient() { ::wpi::nt::StopClient(m_handle); }

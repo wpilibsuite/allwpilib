@@ -115,6 +115,7 @@ wpi::tsp::TimeSyncClient::TimeSyncClient(
     }
     m_timer->timeout.connect(&TimeSyncClient::Tick, this);
     m_timer->Start(uv::Timer::Time{0});
+    m_running = !failed && m_timer->IsActive();
   });
 }
 

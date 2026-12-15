@@ -150,7 +150,7 @@ def test_capture_time_survives_acquisition_and_udp_outage(tmp_path):
             proxy.settimeout(5)
             udp.bind(proxy.getsockname())
             client.set_server(*proxy.getsockname())
-            client.start_client("vision")
+            client.start_client("vision", require_udp_time_sync=True)
             downstream, _ = proxy.accept()
             with (
                 downstream,
@@ -186,7 +186,9 @@ def test_capture_time_survives_acquisition_and_udp_outage(tmp_path):
                     publisher.set(frame, captured)
                     client.flush()
                     # Exercise the loopback immediate-send path before lock.
-                    until = time.monotonic() + 0.15
+                    # A strict client must wait beyond the normal fallback
+                    # deadline without reconnecting or using WebSocket time.
+                    until = time.monotonic() + (3.3 if frame == 1 else 0.15)
                     pump_until(lambda: time.monotonic() >= until, reply=False)
                     assert subscriber.get() == frame - 1
                     assert client.get_server_time_offset() is None
@@ -218,3 +220,28 @@ def test_capture_time_survives_acquisition_and_udp_outage(tmp_path):
     finally:
         NetworkTableInstance.destroy(client)
         NetworkTableInstance.destroy(server)
+
+
+def test_required_udp_excludes_legacy_websocket_protocols():
+    client = NetworkTableInstance.create()
+    try:
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            server.settimeout(5)
+            client.set_server(*server.getsockname())
+            client.start_client("vision", require_udp_time_sync=True)
+            peer, _ = server.accept()
+            with peer:
+                peer.settimeout(2)
+                request = b""
+                while b"\r\n\r\n" not in request:
+                    data = peer.recv(4096)
+                    assert data
+                    request += data
+                protocols = [
+                    line.split(b":", 1)[1].strip()
+                    for line in request.splitlines()
+                    if line.lower().startswith(b"sec-websocket-protocol:")
+                ]
+                assert protocols == [b"v4.2.networktables.first.wpi.edu"]
+    finally:
+        NetworkTableInstance.destroy(client)

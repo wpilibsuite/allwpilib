@@ -1229,6 +1229,24 @@ Java_org_wpilib_networktables_NetworkTablesJNI_startClient
 
 /*
  * Class:     org_wpilib_networktables_NetworkTablesJNI
+ * Method:    startClientWithOptions
+ * Signature: (ILjava/lang/String;Z)V
+ */
+JNIEXPORT void JNICALL
+Java_org_wpilib_networktables_NetworkTablesJNI_startClientWithOptions
+  (JNIEnv* env, jclass, jint inst, jstring identity,
+   jboolean requireUdpTimeSync)
+{
+  if (!identity) {
+    nullPointerEx.Throw(env, "identity cannot be null");
+    return;
+  }
+  wpi::nt::StartClient(inst, JStringRef{env, identity}.str(),
+                       requireUdpTimeSync);
+}
+
+/*
+ * Class:     org_wpilib_networktables_NetworkTablesJNI
  * Method:    stopClient
  * Signature: (I)V
  */

@@ -99,7 +99,9 @@ When the client receives an -1 ID message from the server, it shall compute the 
 
 Clients and servers use the link:time-sync-protocol.adoc[Time Synchronization Protocol] (TSP version 2) over UDP on the same port number as the WebSocket connection. Both TSP and MessagePack value timestamps use nanoseconds on version 4.2 connections.
 
-If the initial UDP exchange fails, a client can reconnect without offering version 4.2. The ntcore client starts with a burst of pings and retries the same endpoint with versions 4.1 and 4.0 if it cannot establish an initial estimate within three seconds. It waits for a consistent estimate before releasing queued values. If the established estimate becomes stale, the client pauses outgoing updates until it reacquires synchronization on the same connection. WebSocket keepalives continue during acquisition. The timestamp units remain fixed for the lifetime of each WebSocket connection.
+If the initial UDP exchange fails, a client can reconnect without offering version 4.2. The ntcore client starts with a burst of pings and by default retries the same endpoint with versions 4.1 and 4.0 if it cannot establish an initial estimate within three seconds. It waits for a consistent estimate before releasing queued values. If the established estimate becomes stale, the client pauses outgoing updates until it reacquires synchronization on the same connection. WebSocket keepalives continue during acquisition.
+
+Coprocessors that require UDP synchronization can use the ntcore +StartClient+ overload with +requireUdpTimeSync+ set to true. Such clients offer only version 4.2 and continue probing if UDP is temporarily unavailable. A connected WebSocket alone does not indicate clock readiness. Check the time synchronization status or listen for synchronization events. Existing queue limits and coalescing options still apply while waiting for the clock. The timestamp units remain fixed for the lifetime of each WebSocket connection.
 
 [[aliveness]]
 === Connection Aliveness Checking

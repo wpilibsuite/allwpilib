@@ -139,14 +139,15 @@ void InstanceImpl::StopServer() {
   }
 }
 
-void InstanceImpl::StartClient(std::string_view identity) {
+void InstanceImpl::StartClient(std::string_view identity,
+                               bool requireUdpTimeSync) {
   std::scoped_lock lock{m_mutex};
   if (networkMode != NT_NET_MODE_NONE) {
     return;
   }
   m_networkClient = std::make_shared<NetworkClient>(
       m_inst, identity, localStorage, connectionList, logger,
-      [this](const tsp::ClockModel& model) {
+      requireUdpTimeSync, [this](const tsp::ClockModel& model) {
         std::scoped_lock lock{m_mutex};
         m_clock = model;
         listenerStorage.NotifyTimeSync({}, NT_EVENT_TIME_SYNC,
