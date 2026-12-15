@@ -3,9 +3,14 @@
 // the WPILib BSD license file in the root directory of this project.
 
 #pragma once
+
+#include <string_view>
+
 #include "wpi/math/geometry/Quaternion.hpp"
 #include "wpi/math/geometry/Rotation2d.hpp"
 #include "wpi/math/geometry/Rotation3d.hpp"
+#include "wpi/telemetry/TelemetryLoggable.hpp"
+#include "wpi/telemetry/TelemetryTable.hpp"
 #include "wpi/units/acceleration.hpp"
 #include "wpi/units/angle.hpp"
 #include "wpi/units/angular_velocity.hpp"
@@ -15,7 +20,7 @@ namespace wpi {
 /**
  * Systemcore onboard IMU
  */
-class OnboardIMU {
+class OnboardIMU : public wpi::telemetry::TelemetryLoggable {
  public:
   /**
    * A mount orientation of Systemcore
@@ -43,7 +48,7 @@ class OnboardIMU {
    * @return yaw value
    * @Common This is one of the commonly used methods for this class
    */
-  wpi::units::radian_t GetYaw();
+  wpi::units::radian_t GetYaw() const;
 
   /**
    * Reset the current yaw value to 0. Future reads of the yaw value will be
@@ -132,8 +137,12 @@ class OnboardIMU {
    */
   wpi::units::meters_per_second_squared_t GetAccelZ();
 
+  void LogTo(wpi::telemetry::TelemetryTable& table) const override;
+
+  std::string_view GetTelemetryType() const override;
+
  private:
-  wpi::units::radian_t GetYawNoOffset();
+  wpi::units::radian_t GetYawNoOffset() const;
   MountOrientation m_mountOrientation;
   wpi::units::radian_t m_yawOffset{0};
 };

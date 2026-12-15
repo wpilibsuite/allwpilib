@@ -7,14 +7,17 @@ package org.wpilib.hardware.imu;
 import static org.wpilib.units.Units.Radians;
 
 import org.wpilib.hardware.hal.IMUJNI;
+import org.wpilib.internal.UnitTelemetry;
 import org.wpilib.math.geometry.Quaternion;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.telemetry.TelemetryLoggable;
+import org.wpilib.telemetry.TelemetryTable;
 import org.wpilib.units.measure.Angle;
 import org.wpilib.util.UsageReporting;
 
 /** Systemcore onboard IMU. */
-public class OnboardIMU {
+public class OnboardIMU implements TelemetryLoggable {
   /** A mount orientation of Systemcore. */
   public enum MountOrientation {
     /** Flat (mounted parallel to the ground). */
@@ -179,6 +182,16 @@ public class OnboardIMU {
    */
   public double getAccelZ() {
     return getRawAccels()[2];
+  }
+
+  @Override
+  public void logTo(TelemetryTable table) {
+    UnitTelemetry.log(table, "Value", Math.toDegrees(getYawRadians()), "deg");
+  }
+
+  @Override
+  public String getTelemetryType() {
+    return "Gyro";
   }
 
   private double[] getRawEulerAngles() {

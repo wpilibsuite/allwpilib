@@ -14,6 +14,11 @@ import org.wpilib.hardware.hal.util.UncleanStatusException;
 import org.wpilib.simulation.CallbackStore;
 import org.wpilib.simulation.OnboardIMUSim;
 import org.wpilib.simulation.testutils.DoubleCallback;
+import org.wpilib.telemetry.MockTelemetryBackend;
+import org.wpilib.telemetry.MockTelemetryBackend.LogStringValue;
+import org.wpilib.telemetry.MockTelemetryBackend.SetPropertyValue;
+import org.wpilib.telemetry.Telemetry;
+import org.wpilib.telemetry.TelemetryRegistry;
 
 class OnboardIMUTest {
   @Test
@@ -81,6 +86,35 @@ class OnboardIMUTest {
       assertThrows(UncleanStatusException.class, () -> imu.setYawTrim(Double.NaN));
       assertThrows(UncleanStatusException.class, () -> imu.setYawTrim(Double.POSITIVE_INFINITY));
       assertEquals(Math.toRadians(1.5), OnboardIMUSim.getYawTrim(), 1e-9);
+    }
+  }
+
+  @Test
+  void testTelemetry() {
+    TelemetryRegistry.reset();
+    MockTelemetryBackend mock = new MockTelemetryBackend();
+    TelemetryRegistry.registerBackend("", mock);
+
+    try {
+      OnboardIMU imu = new OnboardIMU(OnboardIMU.MountOrientation.FLAT);
+      OnboardIMUSim.setYaw(0.5);
+      imu.resetYaw();
+      OnboardIMUSim.setYaw(0.5 + Math.PI / 2);
+
+      Telemetry.log("imu", imu);
+
+      assertEquals("Gyro", mock.getLastValue("/imu/.type", LogStringValue.class).value());
+      assertEquals(90.0, mock.getLastValue("/imu/Value", Double.class), 1e-9);
+      assertTrue(
+          mock.getActions().stream()
+              .anyMatch(
+                  action ->
+                      "/imu/Value".equals(action.path())
+                          && new SetPropertyValue("unit", "\"deg\"").equals(action.value())));
+    } finally {
+      OnboardIMUSim.setYaw(0.0);
+      TelemetryRegistry.reset();
+      mock.close();
     }
   }
 }
