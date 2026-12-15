@@ -4,6 +4,8 @@
 
 #include "TimeSyncReceiver.hpp"
 
+#include <chrono>
+
 #include "wpi/nt/ntcore_cpp.hpp"
 
 #ifdef __linux__
@@ -25,6 +27,8 @@
 #include "wpi/util/timestamp.hpp"
 #endif
 
+using namespace std::chrono_literals;
+using std::chrono::nanoseconds;
 using namespace wpi::net;
 using namespace wpi::tsp;
 
@@ -32,16 +36,17 @@ using namespace wpi::tsp;
 namespace {
 ReceiveClock::Reading ReadClocks() {
   auto read = [] {
-    return ReceiveClock::Reading{wpi::util::NowDefault(), wpi::nt::Now(),
-                                 wpi::util::GetSystemTime(),
-                                 wpi::util::NowDefault()};
+    return ReceiveClock::Reading{
+        nanoseconds{wpi::util::NowDefault()}, nanoseconds{wpi::nt::Now()},
+        ReceiveClock::Realtime{nanoseconds{wpi::util::GetSystemTime()}},
+        nanoseconds{wpi::util::NowDefault()}};
   };
   // A cold first call or preemption can take longer than the allowed skew.
   auto reading = read();
   return reading.IsTimely() ? reading : read();
 }
 
-int64_t ReceiveTime(msghdr& msg, ReceiveClock& clock) {
+nanoseconds ReceiveTime(msghdr& msg, ReceiveClock& clock) {
   auto reading = ReadClocks();
   if (msg.msg_flags & MSG_CTRUNC) {
     return reading.now;
@@ -53,12 +58,14 @@ int64_t ReceiveTime(msghdr& msg, ReceiveClock& clock) {
     }
     __kernel_timespec ts;
     std::memcpy(&ts, CMSG_DATA(c), sizeof(ts));
-    constexpr int64_t SECOND = 1'000'000'000;
-    if (ts.tv_sec < 0 || ts.tv_nsec < 0 || ts.tv_nsec >= SECOND ||
-        ts.tv_sec > (INT64_MAX - ts.tv_nsec) / SECOND) {
+    std::chrono::seconds seconds{ts.tv_sec};
+    nanoseconds fraction{ts.tv_nsec};
+    if (seconds < 0s || fraction < 0ns || fraction >= 1s ||
+        seconds > std::chrono::duration_cast<std::chrono::seconds>(
+                      nanoseconds::max() - fraction)) {
       break;
     }
-    return clock.Convert(ts.tv_sec * SECOND + ts.tv_nsec, reading);
+    return clock.Convert(ReceiveClock::Realtime{seconds + fraction}, reading);
   }
   return reading.now;
 }
@@ -148,7 +155,7 @@ void wpi::tsp::StartTimeSyncReceive(uv::Udp& udp,
   udp.received.connect([callback](uv::Buffer& buf, size_t size,
                                   const sockaddr& sender, unsigned flags) {
     if (!(flags & UV_UDP_PARTIAL)) {
-      callback(buf.bytes().first(size), sender, wpi::nt::Now());
+      callback(buf.bytes().first(size), sender, nanoseconds{wpi::nt::Now()});
     }
   });
 

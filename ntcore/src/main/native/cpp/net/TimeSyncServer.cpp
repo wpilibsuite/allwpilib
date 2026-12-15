@@ -5,6 +5,7 @@
 #include "TimeSyncServer.hpp"
 
 #include <array>
+#include <chrono>
 
 #include "net/TimeSyncReceiver.hpp"
 #include "net/TimeSyncStructs.hpp"
@@ -16,7 +17,7 @@ using namespace wpi::net;
 
 void wpi::tsp::TimeSyncServer::UdpCallback(std::span<const uint8_t> data,
                                            const sockaddr& sender,
-                                           int64_t received) {
+                                           std::chrono::nanoseconds received) {
   if (data.size() != wpi::util::Struct<TspPing>::GetSize()) {
     WPI_WARNING(m_logger, "Invalid TSP ping size: {}", data.size());
     return;
@@ -34,8 +35,9 @@ void wpi::tsp::TimeSyncServer::UdpCallback(std::span<const uint8_t> data,
 
   ping.message_id = 2;
   std::array<uint8_t, wpi::util::Struct<TspPong>::GetSize()> pongData;
-  wpi::util::PackStruct(pongData, TspPong{ping, static_cast<uint64_t>(received),
-                                          static_cast<uint64_t>(nt::Now())});
+  wpi::util::PackStruct(pongData,
+                        TspPong{ping, static_cast<uint64_t>(received.count()),
+                                static_cast<uint64_t>(nt::Now())});
   uv::Buffer pongBuf{pongData};
   int sent = m_udp->TrySend(sender, {&pongBuf, 1});
   if (static_cast<size_t>(sent) != pongData.size()) {

@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -41,7 +42,8 @@ class TimeSyncClient {
 
  private:
   void Tick();
-  void UdpCallback(std::span<const uint8_t> data, int64_t received);
+  void UdpCallback(std::span<const uint8_t> data,
+                   std::chrono::nanoseconds received);
 
   wpi::util::Logger& m_logger;
   std::function<void(ClockModel)> m_callback;

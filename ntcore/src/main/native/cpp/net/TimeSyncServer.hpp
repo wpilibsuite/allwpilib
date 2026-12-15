@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 
+#include <chrono>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -43,7 +44,7 @@ class TimeSyncServer {
 
  private:
   void UdpCallback(std::span<const uint8_t> data, const sockaddr& sender,
-                   int64_t received);
+                   std::chrono::nanoseconds received);
 };
 
 }  // namespace wpi::tsp
