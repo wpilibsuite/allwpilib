@@ -21,6 +21,7 @@
 #include "wpi/nt/NetworkTableValue.hpp"
 #include "wpi/nt/ntcore_c.h"
 #include "wpi/util/DenseMap.hpp"
+#include "wpi/util/MathExtras.hpp"
 #include "wpi/util/SmallVector.hpp"
 #include "wpi/util/raw_ostream.hpp"
 
@@ -313,7 +314,11 @@ class NetworkOutgoingQueue {
     int64_t time = value.time();
     if constexpr (std::same_as<ValueMsg, ClientValueMsg>) {
       if (time != 0) {
-        time += m_timeOffsetNs;
+        // Clamp an unrepresentable server timestamp instead of wrapping it
+        // across the entire timestamp range.
+        if (wpi::util::AddOverflow(time, m_timeOffsetNs, time)) {
+          time = m_timeOffsetNs > 0 ? INT64_MAX : INT64_MIN;
+        }
         // make sure resultant time isn't exactly 0
         if (time == 0) {
           time = 1;
