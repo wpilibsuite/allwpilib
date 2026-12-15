@@ -38,9 +38,9 @@ public class SerialPort implements AutoCloseable {
   public enum StopBits {
     /** One stop bit. */
     ONE(10),
-    /** One and a half stop bits. */
+    /** One and a half stop bits (5 data bits only). */
     ONE_POINT_FIVE(15),
-    /** Two stop bits. */
+    /** Two stop bits (6-8 data bits only). */
     TWO(20);
 
     /** StopBits value. */

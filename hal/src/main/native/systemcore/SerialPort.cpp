@@ -81,6 +81,15 @@ bool GetTermios(SerialPortStorage& port, termios2* settings, int32_t* status) {
   return true;
 }
 
+// The HAL expresses stop bits in tenths. With five data bits, CSTOPB
+// selects one and a half stop bits instead of two.
+constexpr int32_t GetStopBits(tcflag_t flags) {
+  if ((flags & CSTOPB) == 0) {
+    return 10;
+  }
+  return (flags & CSIZE) == CS5 ? 15 : 20;
+}
+
 Clock::time_point GetDeadline(const SerialPortStorage& port) {
   auto now = Clock::now();
   auto timeout = std::chrono::duration<double>{port.timeout};
@@ -244,6 +253,8 @@ HAL_SerialPortHandle HAL_InitializeSerialPort(const char* portName,
   settings.c_ospeed = 9600;
   settings.c_cc[VMIN] = 1;
   settings.c_cc[VTIME] = 0;
+  settings.c_cc[VSTART] = 0x11;  // XON
+  settings.c_cc[VSTOP] = 0x13;   // XOFF
   if (!ApplyTermios(*port, settings, status)) {
     return HAL_INVALID_HANDLE;
   }
@@ -320,8 +331,12 @@ void HAL_SetSerialDataBits(HAL_SerialPortHandle handle, int32_t bits,
   if (!GetTermios(*port, &settings, status)) {
     return;
   }
-  settings.c_cflag &= ~CSIZE;
-  settings.c_cflag |= dataBits;
+  auto flags = (settings.c_cflag & ~CSIZE) | dataBits;
+  if (GetStopBits(flags) != GetStopBits(settings.c_cflag)) {
+    *status = HAL_PARAMETER_OUT_OF_RANGE;
+    return;
+  }
+  settings.c_cflag = flags;
   ApplyTermios(*port, settings, status);
 }
 
@@ -379,11 +394,6 @@ void HAL_SetSerialStopBits(HAL_SerialPortHandle handle, int32_t stopBits,
   if (!port) {
     return;
   }
-  if (stopBits != 10 && stopBits != 15 && stopBits != 20) {
-    *status = HAL_PARAMETER_OUT_OF_RANGE;
-    return;
-  }
-
   std::scoped_lock lock{port->mutex};
   termios2 settings;
   if (!GetTermios(*port, &settings, status)) {
@@ -393,6 +403,10 @@ void HAL_SetSerialStopBits(HAL_SerialPortHandle handle, int32_t stopBits,
     settings.c_cflag &= ~CSTOPB;
   } else {
     settings.c_cflag |= CSTOPB;
+  }
+  if (GetStopBits(settings.c_cflag) != stopBits) {
+    *status = HAL_PARAMETER_OUT_OF_RANGE;
+    return;
   }
   ApplyTermios(*port, settings, status);
 }

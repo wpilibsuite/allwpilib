@@ -55,7 +55,8 @@ void HAL_SetSerialBaudRate(HAL_SerialPortHandle handle, int32_t baud,
 /**
  * Sets the number of data bits on a serial port.
  *
- * Defaults to 8.
+ * Defaults to 8. Set one stop bit before switching between 5 data bits and
+ * 6-8 data bits to avoid changing the stop bit count.
  *
  * @param[in] handle  the serial port handle
  * @param[in] bits    the number of data bits (5-8)
@@ -86,8 +87,8 @@ void HAL_SetSerialParity(HAL_SerialPortHandle handle, int32_t parity,
  *
  * Valid values are:
  *   10: One stop bit (default)
- *   15: One and a half stop bits
- *   20: Two stop bits
+ *   15: One and a half stop bits (5 data bits only)
+ *   20: Two stop bits (6-8 data bits only)
  *
  * @param[in] handle    the serial port handle
  * @param[in] stopBits  the stop bit value (see remarks for valid values)

@@ -111,17 +111,51 @@ TEST_CASE_METHOD(SerialPty, "Serial resets stop bits and flow control on open",
   constexpr tcflag_t softwareFlow = IXON | IXOFF | IXANY;
   settings.c_iflag |= softwareFlow;
   settings.c_cflag |= CSTOPB | CRTSCTS;
+  settings.c_cc[VSTART] = 0;
+  settings.c_cc[VSTOP] = 0;
   REQUIRE(ioctl(slave, TCSETS2, &settings) == 0);
   settings = GetSettings(slave);
   REQUIRE((settings.c_iflag & softwareFlow) == softwareFlow);
   REQUIRE((settings.c_cflag & CSTOPB) != 0);
   REQUIRE((settings.c_cflag & CRTSCTS) != 0);
+  REQUIRE(settings.c_cc[VSTART] == 0);
+  REQUIRE(settings.c_cc[VSTOP] == 0);
 
   OpenSerial();
   settings = GetSerialSettings();
   CHECK((settings.c_iflag & softwareFlow) == 0);
   CHECK((settings.c_cflag & CSTOPB) == 0);
   CHECK((settings.c_cflag & CRTSCTS) == 0);
+  CHECK(settings.c_cc[VSTART] == 0x11);
+  CHECK(settings.c_cc[VSTOP] == 0x13);
+}
+
+TEST_CASE_METHOD(SerialPty, "Serial rejects incompatible stop and data bits",
+                 "[serial]") {
+  OpenSerial();
+  int32_t status = 0;
+  HAL_SetSerialStopBits(m_serial, 15, &status);
+  CHECK(status == HAL_PARAMETER_OUT_OF_RANGE);
+  auto settings = GetSerialSettings();
+  CHECK((settings.c_cflag & CSTOPB) == 0);
+
+  status = 0;
+  HAL_SetSerialStopBits(m_serial, 20, &status);
+  REQUIRE(status == 0);
+  settings = GetSerialSettings();
+  REQUIRE((settings.c_cflag & CSTOPB) != 0);
+
+  HAL_SetSerialDataBits(m_serial, 5, &status);
+  CHECK(status == HAL_PARAMETER_OUT_OF_RANGE);
+  settings = GetSerialSettings();
+  CHECK((settings.c_cflag & CSIZE) == CS8);
+  CHECK((settings.c_cflag & CSTOPB) != 0);
+
+  status = 0;
+  HAL_SetSerialStopBits(m_serial, 10, &status);
+  REQUIRE(status == 0);
+  settings = GetSerialSettings();
+  CHECK((settings.c_cflag & CSTOPB) == 0);
 }
 
 TEST_CASE_METHOD(SerialPty, "Serial flow control modes are mutually exclusive",

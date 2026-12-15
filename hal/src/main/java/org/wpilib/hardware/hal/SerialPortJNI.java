@@ -36,7 +36,8 @@ public class SerialPortJNI extends JNIWrapper {
   /**
    * Sets the number of data bits on a serial port.
    *
-   * <p>Defaults to 8.
+   * <p>Defaults to 8. Set one stop bit before switching between 5 data bits and 6-8 data bits to
+   * avoid changing the stop bit count.
    *
    * @param handle the serial port handle
    * @param bits the number of data bits (5-8)
@@ -59,7 +60,8 @@ public class SerialPortJNI extends JNIWrapper {
   /**
    * Sets the number of stop bits on a serial port.
    *
-   * <p>Valid values are: 10: One stop bit (default) 15: One and a half stop bits 20: Two stop bits
+   * <p>Use 10 for one stop bit (default), 15 for one and a half stop bits (5 data bits only), or 20
+   * for two stop bits (6-8 data bits only).
    *
    * @param handle the serial port handle
    * @param stopBits the stop bit value (see remarks for valid values)
