@@ -10,6 +10,7 @@
 #include <cerrno>
 #include <future>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -61,6 +62,7 @@ class SystemCoreUsbDeviceDetector final : public UsbDeviceDetector::Impl {
   ~SystemCoreUsbDeviceDetector() override { Stop(); }
 
   bool Start() override {
+    std::scoped_lock lock{m_lifecycleMutex};
     if (m_running) {
       return true;
     }
@@ -80,6 +82,7 @@ class SystemCoreUsbDeviceDetector final : public UsbDeviceDetector::Impl {
   }
 
   void Stop() override {
+    std::scoped_lock lock{m_lifecycleMutex};
     if (!m_thread.joinable()) {
       m_running = false;
       return;
@@ -305,6 +308,8 @@ class SystemCoreUsbDeviceDetector final : public UsbDeviceDetector::Impl {
   int m_port;
   UsbDeviceDetector::Callback m_connected;
   UsbDeviceDetector::Callback m_disconnected;
+  // Keep IsRunning independent so callbacks can query it during a join.
+  std::mutex m_lifecycleMutex;
   std::jthread m_thread;
   sd_device_monitor* m_monitor = nullptr;
   sd_event* m_event = nullptr;
