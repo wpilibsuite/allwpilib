@@ -329,6 +329,9 @@ TEST_CASE("A301 periodic status decoding", "[hal][a301]") {
               default:
                 return;
             }
+            if (!source) {
+              return;
+            }
             message->timeStamp = wpi::util::Now();
             message->message.dataSize = source->size();
             std::memcpy(message->message.data, source->data(), source->size());
@@ -380,6 +383,14 @@ TEST_CASE("A301 periodic status decoding", "[hal][a301]") {
   HAL_GetA301PeriodicStatus3(a301.handle, &frame3, &status);
   REQUIRE(status == 0);
   CHECK(frame3.absoluteEncoderPosition == -0.25);
+
+  // A second read without a new frame returns this controller's cached sample.
+  receiveData.status3 = nullptr;
+  HAL_A301PeriodicStatus3 cached{};
+  HAL_GetA301PeriodicStatus3(a301.handle, &cached, &status);
+  REQUIRE(status == 0);
+  CHECK(cached.timestamp == frame3.timestamp);
+  CHECK(cached.absoluteEncoderPosition == frame3.absoluteEncoderPosition);
 }
 
 TEST_CASE("A301 configuration request and response frames", "[hal][a301]") {
@@ -586,6 +597,85 @@ TEST_CASE("A301 free and reset stop the setpoint during a configuration read",
   CHECK(state.stopped);
   CHECK(status == HAL_HANDLE_ERROR);
   CHECK(state.reads == 2);
+}
+
+TEST_CASE("A301 reset during startup cancels the initial setpoint",
+          "[hal][a301]") {
+  HAL_Initialize();
+  std::vector<SentFrame> frames;
+  auto sendCallback = RecordSentFrames(frames);
+  int reads = 0;
+  CallbackHandle receiveCallback{
+      HALSIM_RegisterCanReceiveMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t id,
+             HAL_CANReceiveMessage*, int32_t*) {
+            // Reset on the first response poll, after the pre-request read.
+            if (id == (0x02034000u | 5) && ++*static_cast<int*>(param) == 2) {
+              wpi::hal::HandleBase::ResetGlobalHandles();
+            }
+          },
+          &reads),
+      HALSIM_CancelCanReceiveMessageCallback};
+
+  int32_t status = 0;
+  A301Handle interrupted{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  CHECK(reads == 2);
+  CHECK(interrupted.handle == HAL_INVALID_HANDLE);
+  CHECK(status == HAL_HANDLE_ERROR);
+  auto start = std::find_if(frames.begin(), frames.end(), [](const auto& f) {
+    return f.messageId == (0x02030080u | 5) && f.periodMs > 0;
+  });
+  REQUIRE(start != frames.end());
+  CHECK(std::any_of(start, frames.end(), [](const auto& f) {
+    return f.messageId == (0x02030080u | 5) &&
+           f.periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING;
+  }));
+  A301Handle reopened{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  REQUIRE(status == 0);
+  CHECK(reopened.handle != HAL_INVALID_HANDLE);
+}
+
+TEST_CASE("A301 can reopen before an old configuration read returns",
+          "[hal][a301]") {
+  HAL_Initialize();
+  int32_t status = 0;
+  struct ReadState {
+    A301Handle first{HAL_INVALID_HANDLE};
+    A301Handle replacement{HAL_INVALID_HANDLE};
+    int reads = 0;
+    int32_t reopenStatus = 0;
+    std::vector<SentFrame> frames;
+  } state;
+  state.first.handle = HAL_InitializeA301(0, 5, "A301Test", &status);
+  REQUIRE(status == 0);
+  auto sendCallback = RecordSentFrames(state.frames);
+  CallbackHandle receiveCallback{
+      HALSIM_RegisterCanReceiveMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t id,
+             HAL_CANReceiveMessage*, int32_t*) {
+            auto& state = *static_cast<ReadState*>(param);
+            if (id != (0x02035040u | 5) || ++state.reads != 2) {
+              return;
+            }
+            HAL_FreeA301(state.first.handle);
+            state.first.handle = HAL_INVALID_HANDLE;
+            state.replacement.handle =
+                HAL_InitializeA301(0, 5, "A301Test", &state.reopenStatus);
+            // The old reader must not cancel the replacement's timer.
+            state.frames.clear();
+          },
+          &state),
+      HALSIM_CancelCanReceiveMessageCallback};
+
+  HAL_GetA301Inverted(state.first.handle, &status);
+  CHECK(status == HAL_HANDLE_ERROR);
+  CHECK(state.reads == 2);
+  REQUIRE(state.reopenStatus == 0);
+  REQUIRE(state.replacement.handle != HAL_INVALID_HANDLE);
+  CHECK(state.frames.empty());
+  HAL_SetA301Setpoint(state.replacement.handle, 0.25,
+                      HAL_A301_CONTROL_TYPE_DUTY_CYCLE, 0.0, &status);
+  CHECK(status == 0);
 }
 
 TEST_CASE("A301 stale handles cannot access a replacement motor",
@@ -910,7 +1000,7 @@ TEST_CASE("A301 allocation is released by a global handle reset",
   constexpr std::array<uint32_t, 5> expectedStopIds{
       0x02030080u | 6, 0x02030000u | 6, 0x02030100u | 6, 0x02030180u | 6,
       0x02030200u | 6};
-  // CAN cleanup also stops the one-shot period queries from initialization.
+  CHECK(sentFrames.size() == expectedStopIds.size());
   CHECK(
       std::all_of(sentFrames.begin(), sentFrames.end(), [](const auto& frame) {
         return frame.periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING;
