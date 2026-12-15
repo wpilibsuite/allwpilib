@@ -416,6 +416,40 @@ TEST_CASE("LimelightNetworkTablesTest.TelemetryPublishesCameraPoseInFieldSpace",
   CHECK(published[0].Z().value() == Catch::Approx(0.5).margin(1e-9));
   CHECK(published[0].Rotation().Z().value() ==
         Catch::Approx(std::numbers::pi / 2.0).margin(1e-9));
+
+  std::vector<uint8_t> pitched = Encode(MakeMap({
+      {"v", true},
+      {"fidx", static_cast<int64_t>(51)},
+      {"tl", 10.0},
+      {"cl", 5.0},
+      {"botpose_orb_wpiblue", std::vector<double>{1, 2, 0.4, 0, 30, 0}},
+      {"t6c_rs", std::vector<double>{0.3, 0.0, 0.5, 0, 0, 0}},
+      {"botpose_tagcount", static_cast<int64_t>(1)},
+      {"botpose_avgdist", 2.0},
+      {"botpose_avgarea", 1.0},
+      {"Fiducial", MakeList({MakeMap({{"fID", static_cast<int64_t>(7)},
+                                      {"fielded", true},
+                                      {"ambig", 0.1}})})},
+  }));
+  LimelightResults pitchedResults = Limelight::Decode(pitched, 200'000'000);
+  PoseEstimate pitchedEstimate =
+      camera.GetPoseEstimate(PoseEstimateType::MT2_WPIBLUE, pitchedResults);
+  camera.LogTelemetry();
+  nt.FlushLocal();
+
+  std::vector<wpi::math::Pose3d> pitchedPublished = cameraPoseSub.Get();
+  double pitchRad = 30.0 * std::numbers::pi / 180.0;
+  CHECK(pitchedEstimate.IsValid());
+  REQUIRE(1u == pitchedPublished.size());
+  CHECK(pitchedPublished[0].X().value() ==
+        Catch::Approx(1.0 + 0.3 * std::cos(pitchRad) + 0.5 * std::sin(pitchRad))
+            .margin(1e-9));
+  CHECK(pitchedPublished[0].Y().value() == Catch::Approx(2.0).margin(1e-9));
+  CHECK(pitchedPublished[0].Z().value() ==
+        Catch::Approx(0.4 - 0.3 * std::sin(pitchRad) + 0.5 * std::cos(pitchRad))
+            .margin(1e-9));
+  CHECK(pitchedPublished[0].Rotation().Y().value() ==
+        Catch::Approx(pitchRad).margin(1e-9));
 }
 
 TEST_CASE("LimelightNetworkTablesTest.TypeOutsideTheEnumGivesARejectedEstimate",

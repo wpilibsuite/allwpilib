@@ -361,6 +361,53 @@ class LimelightNetworkTablesTest {
           () -> assertEquals(2.3, published[0].getY(), 1e-9),
           () -> assertEquals(0.5, published[0].getZ(), 1e-9),
           () -> assertEquals(Math.PI / 2.0, published[0].getRotation().getZ(), 1e-9));
+
+      byte[] pitched =
+          encode(
+              map(
+                  "v",
+                  true,
+                  "fidx",
+                  51L,
+                  "tl",
+                  10.0,
+                  "cl",
+                  5.0,
+                  "botpose_orb_wpiblue",
+                  new double[] {1, 2, 0.4, 0, 30, 0},
+                  "t6c_rs",
+                  new double[] {0.3, 0.0, 0.5, 0, 0, 0},
+                  "botpose_tagcount",
+                  1L,
+                  "botpose_avgdist",
+                  2.0,
+                  "botpose_avgarea",
+                  1.0,
+                  "Fiducial",
+                  list(map("fID", 7L, "fielded", true, "ambig", 0.1))));
+      LimelightResults pitchedResults = Limelight.decode(pitched, 200_000_000L);
+      PoseEstimate pitchedEstimate =
+          limelight.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE, pitchedResults);
+      limelight.logTelemetry();
+      nt.flushLocal();
+
+      Pose3d[] pitchedPublished = cameraPoseSub.get();
+      double pitchRad = Math.toRadians(30.0);
+      assertAll(
+          () -> assertTrue(pitchedEstimate.isValid()),
+          () -> assertEquals(1, pitchedPublished.length),
+          () ->
+              assertEquals(
+                  1.0 + 0.3 * Math.cos(pitchRad) + 0.5 * Math.sin(pitchRad),
+                  pitchedPublished[0].getX(),
+                  1e-9),
+          () -> assertEquals(2.0, pitchedPublished[0].getY(), 1e-9),
+          () ->
+              assertEquals(
+                  0.4 - 0.3 * Math.sin(pitchRad) + 0.5 * Math.cos(pitchRad),
+                  pitchedPublished[0].getZ(),
+                  1e-9),
+          () -> assertEquals(pitchRad, pitchedPublished[0].getRotation().getY(), 1e-9));
     }
   }
 

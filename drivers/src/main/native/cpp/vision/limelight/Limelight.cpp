@@ -356,9 +356,10 @@ struct Limelight::Impl {
       slot.rejected.push_back(estimate.pose);
     }
     slot.cameraPoses.clear();
-    if (estimate.IsValid() &&
+    wpi::math::Pose3d robotPose3d = results.GetRobotPose(estimate.type);
+    if (estimate.IsValid() && detail::IsFinitePose3d(robotPose3d) &&
         detail::IsFinitePose3d(results.cameraPoseRobotSpace)) {
-      slot.cameraPoses.push_back(wpi::math::Pose3d{estimate.pose}.TransformBy(
+      slot.cameraPoses.push_back(robotPose3d.TransformBy(
           wpi::math::Transform3d{results.cameraPoseRobotSpace.Translation(),
                                  results.cameraPoseRobotSpace.Rotation()}));
     }

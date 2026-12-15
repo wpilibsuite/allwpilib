@@ -790,14 +790,16 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
             && Double.isFinite(estimate.pose.getRotation().getRadians());
     slot.accepted = estimate.isValid() ? new Pose2d[] {estimate.pose} : new Pose2d[0];
     slot.rejected = drawRejected ? new Pose2d[] {estimate.pose} : new Pose2d[0];
-    if (estimate.isValid() && isFinitePose3d(results.cameraPoseRobotSpace)) {
+    Pose3d robotPose3d = results.getRobotPose(estimate.type);
+    if (estimate.isValid()
+        && isFinitePose3d(robotPose3d)
+        && isFinitePose3d(results.cameraPoseRobotSpace)) {
       slot.cameraPoses =
           new Pose3d[] {
-            new Pose3d(estimate.pose)
-                .transformBy(
-                    new Transform3d(
-                        results.cameraPoseRobotSpace.getTranslation(),
-                        results.cameraPoseRobotSpace.getRotation()))
+            robotPose3d.transformBy(
+                new Transform3d(
+                    results.cameraPoseRobotSpace.getTranslation(),
+                    results.cameraPoseRobotSpace.getRotation()))
           };
     } else {
       slot.cameraPoses = new Pose3d[0];
