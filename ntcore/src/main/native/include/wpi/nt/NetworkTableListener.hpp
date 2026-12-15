@@ -131,11 +131,12 @@ class NetworkTableListener final {
   }
 
   /**
-   * Create a time synchronization listener.
+   * Listen for clock updates and synchronization state changes. Consecutive
+   * events can have the same TimeSyncEventData::state.
    *
-   * @param inst              instance
-   * @param immediate_notify  notify listener of current time synchronization
-   *                          value
+   * @param inst Instance.
+   * @param immediate_notify Also report the current estimate if available,
+   *                         including a stale estimate.
    * @param listener          listener function
    * @return Listener
    */
@@ -351,13 +352,12 @@ class NetworkTableListenerPoller final {
   }
 
   /**
-   * Add a time synchronization listener. The callback function is called
-   * asynchronously on a separate thread, so it's important to use
-   * synchronization or atomics when accessing any shared state from the
-   * callback function.
+   * Queue clock updates and synchronization state changes. Each event
+   * contains a TimeSyncEventData snapshot. Consecutive events can have
+   * the same state.
    *
-   * @param immediate_notify  notify listener of current time synchronization
-   *                          value
+   * @param immediate_notify Also report the current estimate if available,
+   *                         including a stale estimate.
    * @return Listener handle
    */
   NT_Listener AddTimeSyncListener(bool immediate_notify) {

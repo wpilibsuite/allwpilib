@@ -73,6 +73,7 @@ class TimeSyncTest {
       assertEquals(1, events.length);
       assertNotNull(events[0].timeSyncData);
       assertFalse(events[0].timeSyncData.valid);
+      assertEquals(TimeSyncEventData.State.UNSYNCHRONIZED, events[0].timeSyncData.state);
     }
   }
 
@@ -101,7 +102,9 @@ class TimeSyncTest {
     boolean udpAvailable = mode == UdpMode.ENABLED;
     var loopback = InetAddress.getByName("127.0.0.1");
     try (var occupied = mode == UdpMode.OCCUPIED ? new DatagramSocket(0, loopback) : null;
-        var client = NetworkTableInstance.create()) {
+        var client = NetworkTableInstance.create();
+        var poller = new NetworkTableListenerPoller(client)) {
+      poller.addTimeSyncListener(false);
       int port = occupied == null ? 10032 : occupied.getLocalPort();
       var serverOptions = new ServerOptions();
       serverOptions.persistFilename = "";
@@ -146,6 +149,11 @@ class TimeSyncTest {
       assertTrue(status.sampleAge >= 0);
       assertTrue(status.uncertainty >= status.rtt2);
       assertTrue(Double.isFinite(status.driftPpm));
+      var events = poller.readQueue();
+      assertTrue(events.length > 0);
+      assertTrue(events[0].is(NetworkTableEvent.Kind.TIME_SYNC));
+      assertEquals(status.state, events[0].timeSyncData.state);
+      assertTrue(events[0].timeSyncData.valid);
       try (var publisher = m_inst.getIntegerTopic("timestamp-test").publish();
           var subscriber = client.getIntegerTopic("timestamp-test").subscribe(0)) {
         publisher.set(7, 123_456_789);

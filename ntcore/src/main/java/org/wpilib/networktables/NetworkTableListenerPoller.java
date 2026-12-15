@@ -95,11 +95,11 @@ public final class NetworkTableListenerPoller implements AutoCloseable {
   }
 
   /**
-   * Add a time synchronization listener. The callback function is called asynchronously on a
-   * separate thread, so it's important to use synchronization or atomics when accessing any shared
-   * state from the callback function.
+   * Queue clock updates and synchronization state changes. Each event contains a {@link
+   * TimeSyncEventData} snapshot. Consecutive events can have the same state.
    *
-   * @param immediateNotify notify listener of current time synchronization value
+   * @param immediateNotify Also report the current estimate if available, including a stale
+   *     estimate.
    * @return Listener handle
    */
   public int addTimeSyncListener(boolean immediateNotify) {
