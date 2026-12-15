@@ -4,9 +4,7 @@
 
 #pragma once
 
-#include <stdint.h>
-
-#include <numeric>
+#include <chrono>
 
 #include "wpi/util/MathExtras.hpp"
 
@@ -15,14 +13,19 @@ namespace wpi::tsp {
 /** Maps Linux realtime packet timestamps into the local NT clock domain. */
 class ReceiveClock {
  public:
+  using Realtime = std::chrono::sys_time<std::chrono::nanoseconds>;
+
   struct Reading {
-    int64_t before;    // Default steady clock
-    int64_t now;       // NT clock at receive
-    int64_t realtime;  // System clock
-    int64_t after;     // Default steady clock
+    std::chrono::nanoseconds before;  // Default steady clock
+    std::chrono::nanoseconds now;     // NT clock at receive
+    Realtime realtime;                // System clock
+    std::chrono::nanoseconds after;   // Default steady clock
 
     /** @return True if the clock reads are close enough to pair. */
-    bool IsTimely() const { return after - before <= MAX_SKEW; }
+    bool IsTimely() const {
+      return before >= std::chrono::nanoseconds::zero() && after >= before &&
+             after - before <= MAX_SKEW;
+    }
   };
 
   /**
@@ -30,7 +33,7 @@ class ReceiveClock {
    *
    * @param initial Clock readings taken when starting the receiver.
    */
-  explicit ReceiveClock(Reading initial) { Convert(0, initial); }
+  explicit ReceiveClock(Reading initial) { Convert(Realtime{}, initial); }
 
   /**
    * Convert a receive timestamp, falling back to callback time if the clocks
@@ -40,21 +43,22 @@ class ReceiveClock {
    * @param reading Clock readings taken immediately after recvmsg().
    * @return Local NT receive time in nanoseconds.
    */
-  int64_t Convert(int64_t timestamp, Reading reading) {
+  std::chrono::nanoseconds Convert(Realtime timestamp, Reading reading) {
     auto [before, now, realtime, after] = reading;
     // A simulated or overridden NT clock need not track the steady clock.
     // Preemption during the cross-clock reading also spoils the mapping.
-    if (before < 0 || now < before || now > after || realtime <= 0 ||
+    if (now < before || now > after || realtime <= Realtime{} ||
         !reading.IsTimely()) {
-      m_validSince = 0;
+      m_validSince = {};
       return now;
     }
 
-    auto steady = std::midpoint(now, after);
-    auto offset = realtime - steady;
-    int64_t change;
-    if (!m_validSince || wpi::util::SubOverflow(offset, m_offset, change) ||
-        change < -MAX_SKEW || change > MAX_SKEW) {
+    auto steady = now + (after - now) / 2;
+    auto offset = realtime.time_since_epoch() - steady;
+    std::chrono::nanoseconds::rep change;
+    if (m_validSince == Realtime{} ||
+        wpi::util::SubOverflow(offset.count(), m_offset.count(), change) ||
+        change < -MAX_SKEW.count() || change > MAX_SKEW.count()) {
       // A wall clock step can strand queued packets in the previous epoch.
       m_validSince = realtime;
       m_offset = offset;
@@ -74,10 +78,11 @@ class ReceiveClock {
   }
 
  private:
-  static constexpr int64_t MAX_SKEW = 10'000;      // 10 us
-  static constexpr int64_t MAX_AGE = 100'000'000;  // 100 ms
-  int64_t m_offset = 0;
-  int64_t m_validSince = 0;
+  static constexpr std::chrono::nanoseconds MAX_SKEW =
+      std::chrono::microseconds{10};
+  static constexpr auto MAX_AGE = std::chrono::milliseconds{100};
+  std::chrono::nanoseconds m_offset{};
+  Realtime m_validSince{};
 };
 
 }  // namespace wpi::tsp

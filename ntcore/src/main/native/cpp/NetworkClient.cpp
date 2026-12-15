@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <format>
 #include <memory>
 #include <span>
@@ -25,14 +26,15 @@
 #include "wpi/net/uv/util.hpp"
 #include "wpi/util/StringExtras.hpp"
 
+using namespace std::chrono_literals;
 using namespace wpi::nt;
 namespace uv = wpi::net::uv;
 
 static constexpr std::string_view NETWORK_TABLES_SERVICE_TYPE =
     "_networktables._tcp";
-static constexpr uv::Timer::Time RECONNECT_RATE{1000};
-static constexpr uv::Timer::Time WEBSOCKET_HANDSHAKE_TIMEOUT{500};
-static constexpr uv::Timer::Time INITIAL_SYNC_TIMEOUT{3000};
+static constexpr auto RECONNECT_RATE = 1s;
+static constexpr auto WEBSOCKET_HANDSHAKE_TIMEOUT = 500ms;
+static constexpr auto INITIAL_SYNC_TIMEOUT = 3s;
 // use a larger max message size for websockets
 static constexpr size_t MAX_MESSAGE_SIZE = 2 * 1024 * 1024;
 
@@ -299,7 +301,7 @@ NetworkClient::NetworkClient(
           m_clientImpl->SendOutgoing(m_loop.Now().count(), false);
         }
       });
-      m_readLocalTimer->Start(uv::Timer::Time{100}, uv::Timer::Time{100});
+      m_readLocalTimer->Start(100ms, 100ms);
     }
 
     m_sendOutgoingTimer = uv::Timer::Create(loop);
@@ -416,7 +418,7 @@ void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
       // capture a shared_ptr copy of ws to make sure it doesn't get destroyed
       // until after DoDisconnect returns
       uv::Timer::SingleShot(
-          m_loop, uv::Timer::Time{0},
+          m_loop, 0ms,
           [this, reason = std::string{reason}, keepws = ws.shared_from_this()] {
             // Check that the loop is not shutting down. keepws->GetStream()
             // would dereference the underlying uv::Tcp which may have been

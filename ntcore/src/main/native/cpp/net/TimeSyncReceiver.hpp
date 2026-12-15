@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 
+#include <chrono>
 #include <functional>
 #include <span>
 
@@ -13,8 +14,8 @@
 
 namespace wpi::tsp {
 
-using TimeSyncReceiveCallback =
-    std::function<void(std::span<const uint8_t>, const sockaddr&, int64_t)>;
+using TimeSyncReceiveCallback = std::function<void(
+    std::span<const uint8_t>, const sockaddr&, std::chrono::nanoseconds)>;
 
 /**
  * Start receiving TSP datagrams on the UDP loop. The caller retains the UDP

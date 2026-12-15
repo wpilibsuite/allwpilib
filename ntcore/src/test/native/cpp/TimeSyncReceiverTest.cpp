@@ -24,53 +24,54 @@
 #endif
 
 using namespace std::chrono_literals;
+using std::chrono::nanoseconds;
 using namespace wpi::tsp;
 
 namespace {
-constexpr int64_t WALL = 1'700'000'000'000'000'000;
+constexpr ReceiveClock::Realtime WALL{1'700'000'000s};
 
-ReceiveClock::Reading Reading(int64_t now, int64_t epoch = WALL) {
-  return {now - 10, now, epoch + now + 10, now + 20};
+ReceiveClock::Reading Reading(nanoseconds now,
+                              ReceiveClock::Realtime epoch = WALL) {
+  return {now - 10ns, now, epoch + now + 10ns, now + 20ns};
 }
 }  // namespace
 
 TEST_CASE("TSP converts kernel receive times to the NT clock",
           "[ntcore][time-sync-protocol]") {
-  ReceiveClock clock{Reading(1'000'000)};
-  auto reading = Reading(3'000'000);
-  CHECK(clock.Convert(WALL + 2'000'001, reading) == 2'000'001);
-  CHECK(clock.Convert(0, reading) == reading.now);
-  CHECK(clock.Convert(WALL + 999'999, reading) == reading.now);
-  CHECK(clock.Convert(WALL + 3'000'005, reading) == reading.now);
-  CHECK(clock.Convert(WALL + 4'000'000, reading) == reading.now);
-  CHECK(clock.Convert(WALL + 2'000'000, Reading(103'000'000)) == 103'000'000);
+  ReceiveClock clock{Reading(1ms)};
+  auto reading = Reading(3ms);
+  CHECK(clock.Convert(WALL + 2ms + 1ns, reading) == 2ms + 1ns);
+  CHECK(clock.Convert({}, reading) == reading.now);
+  CHECK(clock.Convert(WALL + 1ms - 1ns, reading) == reading.now);
+  CHECK(clock.Convert(WALL + 3ms + 5ns, reading) == reading.now);
+  CHECK(clock.Convert(WALL + 4ms, reading) == reading.now);
+  auto later = Reading(102ms);
+  CHECK(clock.Convert(later.realtime - 100ms, later) == 2ms + 10ns);
+  CHECK(clock.Convert(later.realtime - 100ms - 1ns, later) == later.now);
 }
 
 TEST_CASE("TSP discards ambiguous timestamps across a realtime step",
           "[ntcore][time-sync-protocol]") {
-  ReceiveClock clock{Reading(1'000'000)};
-  auto epoch = WALL + GENERATE(-500'000, 500'000);
-  CHECK(clock.Convert(WALL + 1'100'000, Reading(2'000'000, epoch)) ==
-        2'000'000);
-  CHECK(clock.Convert(epoch + 1'900'000, Reading(2'100'000, epoch)) ==
-        2'100'000);
-  CHECK(clock.Convert(epoch + 2'200'000, Reading(2'300'000, epoch)) ==
-        2'200'000);
+  ReceiveClock clock{Reading(1ms)};
+  auto epoch = WALL + GENERATE(-500us, 500us);
+  CHECK(clock.Convert(WALL + 1100us, Reading(2ms, epoch)) == 2ms);
+  CHECK(clock.Convert(epoch + 1900us, Reading(2100us, epoch)) == 2100us);
+  CHECK(clock.Convert(epoch + 2200us, Reading(2300us, epoch)) == 2200us);
 }
 
 TEST_CASE("TSP falls back to NT time if the clocks cannot be correlated",
           "[ntcore][time-sync-protocol]") {
-  ReceiveClock clock{Reading(1'000'000)};
-  auto reading = Reading(2'000'000);
+  ReceiveClock clock{Reading(1ms)};
+  auto reading = Reading(2ms);
   SECTION("Overridden NT clock") {
-    reading.now = 42;
+    reading.now = 42ns;
   }
   SECTION("Preempted clock read") {
-    reading.after += 20'000;
+    reading.after += 20us;
   }
-  CHECK(clock.Convert(WALL + 1'500'000, reading) == reading.now);
-  CHECK(clock.Convert(WALL + 2'500'000, Reading(3'000'000)) == 3'000'000);
-  CHECK(clock.Convert(WALL + 3'500'000, Reading(4'000'000)) == 3'500'000);
+  CHECK(clock.Convert(WALL + 1500us, reading) == reading.now);
+  CHECK(clock.Convert(WALL + 2500us, Reading(3ms)) == 3ms);
+  CHECK(clock.Convert(WALL + 3500us, Reading(4ms)) == 3500us);
 }
 
 #if defined(__linux__) && defined(SO_TIMESTAMPNS_NEW)
@@ -81,7 +82,7 @@ TEST_CASE("TSP timestamps datagrams while the loop is delayed",
   bool timestamps = GENERATE(true, false);
   CAPTURE(connected, timestamps);
   TimeSyncTestPeer peer;
-  std::array<std::promise<int64_t>, 2> packets;
+  std::array<std::promise<nanoseconds>, 2> packets;
   int enabled = 0;
   int disableResult = 0;
   unsigned int port = 0;
@@ -95,11 +96,12 @@ TEST_CASE("TSP timestamps datagrams while the loop is delayed",
     }
     std::string address;
     uv::AddrToName(udp->GetSock(), &address, &port);
-    StartTimeSyncReceive(*udp, [&](auto data, const auto&, int64_t received) {
-      if (data.size() == 1 && data[0] < packets.size()) {
-        packets[data[0]].set_value(received);
-      }
-    });
+    StartTimeSyncReceive(*udp,
+                         [&](auto data, const auto&, nanoseconds received) {
+                           if (data.size() == 1 && data[0] < packets.size()) {
+                             packets[data[0]].set_value(received);
+                           }
+                         });
     uv_os_fd_t fd;
     socklen_t size = sizeof(enabled);
     if (uv_fileno(udp->GetRawHandle(), &fd) != 0) {
@@ -123,16 +125,16 @@ TEST_CASE("TSP timestamps datagrams while the loop is delayed",
 
   // Both callbacks run after release. Only kernel timestamps can distinguish
   // which packet was already queued at the midpoint.
-  int64_t midpoint = 0;
-  int64_t release = 0;
+  nanoseconds midpoint{};
+  nanoseconds release{};
   runner.ExecSync([&](auto&) {
     peer.Send(std::array<uint8_t, 1>{0}, port);
     std::this_thread::sleep_for(5ms);
-    midpoint = wpi::nt::Now();
+    midpoint = nanoseconds{wpi::nt::Now()};
     std::this_thread::sleep_for(5ms);
     peer.Send(std::array<uint8_t, 1>{1}, port);
     std::this_thread::sleep_for(5ms);
-    release = wpi::nt::Now();
+    release = nanoseconds{wpi::nt::Now()};
   });
   auto first = packets[0].get_future();
   auto second = packets[1].get_future();

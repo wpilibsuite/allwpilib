@@ -5,6 +5,7 @@
 #include "TimeSyncClient.hpp"
 
 #include <array>
+#include <chrono>
 #include <utility>
 
 #include "net/TimeSyncReceiver.hpp"
@@ -13,12 +14,13 @@
 #include "wpi/util/Logger.hpp"
 #include "wpi/util/struct/Struct.hpp"
 
+using namespace std::chrono_literals;
 using namespace wpi::net;
 
 namespace {
-constexpr uv::Timer::Time ACQUISITION_INTERVAL{10};
-constexpr uv::Timer::Time REPLY_TIMEOUT{100};
-constexpr uv::Timer::Time TRACKING_INTERVAL{250};
+constexpr auto ACQUISITION_INTERVAL = 10ms;
+constexpr auto REPLY_TIMEOUT = 100ms;
+constexpr auto TRACKING_INTERVAL = 250ms;
 }  // namespace
 
 void wpi::tsp::TimeSyncClient::Tick() {
@@ -46,7 +48,7 @@ void wpi::tsp::TimeSyncClient::Tick() {
 }
 
 void wpi::tsp::TimeSyncClient::UdpCallback(std::span<const uint8_t> data,
-                                           int64_t received) {
+                                           std::chrono::nanoseconds received) {
   if (data.size() != wpi::util::Struct<TspPong>::GetSize()) {
     WPI_WARNING(m_logger, "Invalid TSP pong size: {}", data.size());
     return;
@@ -67,7 +69,7 @@ void wpi::tsp::TimeSyncClient::UdpCallback(std::span<const uint8_t> data,
   }
 
   auto sample = ClockSample::Measure(pong.client_time, pong.server_receive_time,
-                                     pong.server_send_time, received);
+                                     pong.server_send_time, received.count());
   if (!sample) {
     return;
   }
@@ -111,7 +113,7 @@ wpi::tsp::TimeSyncClient::TimeSyncClient(
       return;
     }
     m_timer->timeout.connect(&TimeSyncClient::Tick, this);
-    m_timer->Start(uv::Timer::Time{0});
+    m_timer->Start(0ms);
     m_running = !failed && m_timer->IsActive();
   });
 }
