@@ -12,6 +12,8 @@ A pub/sub WebSockets protocol based on NetworkTables concepts.
 
 NetworkTables 4.2 uses nanoseconds for MessagePack timestamps. It also supports an optional link:time-sync-protocol.adoc[UDP time synchronization protocol] (TSP v2) to improve clock accuracy. Versions 4.0 and 4.1 retain microsecond wire timestamps for compatibility.
 
+See link:networktables4.2.adoc[Changes in Version 4.2] for the differences from version 4.1 and examples of relaying timestamps between versions.
+
 [[motivation4.1]]
 == Motivation for Version 4.1
 
@@ -859,9 +861,9 @@ For comparison, a double value update in NT 3.0 is 14 bytes (and does not contai
 While the server (robot) APIs can have minimal to no changes, the current NetworkTables API doesn’t directly map to a pub/sub approach, except for the listener API.  A new API will be required to take full advantage of the features of this protocol.  One big advantage of the current APIs is that the client and server APIs are the same, so if we update the client API it should work on the server as well.
 
 [[drawback-tcp]]
-=== TCP Only
+=== TCP Transport for Topic Data
 
-Everything is sent via the WebSockets pipe, which can result in latency spikes due to TCP retransmissions, even for timestamp updates.  Should there be a send-via-UDP option?  Web technologies generally can’t use UDP but this feature could be useful for other use cases.  However, adding this would add significant complexity and might be better left to MQTT or other full-stack alternatives.
+TCP retransmissions can delay topic updates and WebSocket RTT measurements. Version 4.2 can move clock synchronization to UDP. Topic data and control messages continue to use WebSockets.
 
 [[drawback-client-server]]
 === No peer-to-peer client connections
