@@ -20,19 +20,24 @@ class Robot : public wpi::TimedRobot {
     // Get the x velocity. We are inverting this because gamepads return
     // negative values when we push forward.
     const auto xVelocity = -velocityLimiter.Calculate(controller.GetLeftY()) *
-                           Drivetrain::kMaxVelocity;
+                           Drivetrain::MAX_VELOCITY;
 
     // Get the rate of angular rotation. We are inverting this because we want a
     // positive value when we pull to the left (remember, CCW is positive in
     // mathematics). Gamepads return positive values when you pull to
     // the right by default.
     const auto rot = -rotLimiter.Calculate(controller.GetRightX()) *
-                     Drivetrain::kMaxAngularVelocity;
+                     Drivetrain::MAX_ANGULAR_VELOCITY;
 
     drive.Drive(xVelocity, rot);
   }
 
   void SimulationPeriodic() override { drive.SimulationPeriodic(); }
+
+  void DisabledStart() override {
+    // This just makes sure that our simulation code knows that the motor's off.
+    drive.Stop();
+  }
 
  private:
   wpi::Gamepad controller{0};

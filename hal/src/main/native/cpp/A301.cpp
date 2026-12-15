@@ -247,7 +247,7 @@ std::array<uint8_t, 64> WriteAndReadPacket(A301Obj& a301, int32_t writeApi,
 }
 
 std::array<uint8_t, 8> ReadPeriodicPacket(A301Obj& a301, int32_t api,
-                                          int32_t periodMs, uint64_t* timestamp,
+                                          int32_t periodMs, int64_t* timestamp,
                                           int32_t* status) {
   std::array<uint8_t, 8> data{};
   HAL_CANReceiveMessage message{};
@@ -266,9 +266,9 @@ std::array<uint8_t, 8> ReadPeriodicPacket(A301Obj& a301, int32_t api,
 
   int32_t timeoutMs =
       std::max(static_cast<int32_t>(periodMs * 2.1), kMinimumPeriodicTimeoutMs);
-  uint64_t now = wpi::util::Now();
+  int64_t now = wpi::util::Now();
   if (now >= message.timeStamp &&
-      now - message.timeStamp > static_cast<uint64_t>(timeoutMs) * 1000) {
+      now - message.timeStamp > static_cast<int64_t>(timeoutMs) * 1'000'000) {
     *status = HAL_CAN_TIMEOUT;
   }
   return data;

@@ -22,6 +22,7 @@ class IMUData {
   HAL_SIMDATAVALUE_DEFINE_NAME(AccelZ)
 
   HAL_SIMDATAVALUE_DEFINE_NAME(Yaw)
+  HAL_SIMDATAVALUE_DEFINE_NAME(YawTrim)
 
  public:
   SimDataValue<double, HAL_MakeDouble, GetAngleXName> angleX{0};
@@ -37,6 +38,7 @@ class IMUData {
   SimDataValue<double, HAL_MakeDouble, GetAccelZName> accelZ{0};
 
   SimDataValue<double, HAL_MakeDouble, GetYawName> yaw{0};
+  SimDataValue<double, HAL_MakeDouble, GetYawTrimName> yawTrim{0};
 };
 extern IMUData* SimIMUData;
 

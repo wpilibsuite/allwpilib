@@ -15,7 +15,7 @@ public class A301PeriodicStatus2 {
   /** HAL status associated with the read. */
   public final int status;
 
-  /** CAN frame timestamp in microseconds. */
+  /** CAN frame timestamp in nanoseconds. */
   public final long timestamp;
 
   /**
@@ -24,7 +24,7 @@ public class A301PeriodicStatus2 {
    * @param encoderVelocity relative encoder velocity in RPM
    * @param relativeEncoderPosition relative encoder position in motor rotations
    * @param status HAL status associated with the read
-   * @param timestamp CAN frame timestamp in microseconds
+   * @param timestamp CAN frame timestamp in nanoseconds
    */
   public A301PeriodicStatus2(
       double encoderVelocity, double relativeEncoderPosition, int status, long timestamp) {

@@ -4,8 +4,8 @@ classes:
     methods:
       A301:
         overloads:
-          CANBusMap:
-          CANBusMap, int:
+          CANPort:
+          CANPort, int:
       GetBusId:
       GetDeviceId:
       GetFirmwareVersion:
@@ -47,7 +47,6 @@ classes:
       SetVoltage:
       SetInverted:
       GetInverted:
-      Disable:
       SetStatusFramePeriod:
       GetStatusFramePeriod:
       FaultsPeriodMs:

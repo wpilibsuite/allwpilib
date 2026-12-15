@@ -23,9 +23,9 @@ class A301StatusSignal {
    *
    * @param value most recently received value
    * @param status HAL status associated with the read
-   * @param timestamp CAN frame timestamp in microseconds
+   * @param timestamp CAN frame timestamp in nanoseconds
    */
-  A301StatusSignal(T value, int32_t status, uint64_t timestamp)
+  A301StatusSignal(T value, int32_t status, int64_t timestamp)
       : m_value{std::move(value)}, m_status{status}, m_timestamp{timestamp} {}
 
   /**
@@ -69,11 +69,11 @@ class A301StatusSignal {
   int32_t GetStatus() const { return m_status; }
 
   /**
-   * Returns the CAN frame timestamp in microseconds.
+   * Returns the CAN frame timestamp in nanoseconds.
    *
-   * @return frame timestamp in microseconds
+   * @return frame timestamp in nanoseconds
    */
-  uint64_t GetTimestamp() const { return m_timestamp; }
+  int64_t GetTimestamp() const { return m_timestamp; }
 
   /**
    * Maps the value while retaining its status and timestamp.
@@ -93,7 +93,7 @@ class A301StatusSignal {
  private:
   T m_value{};
   int32_t m_status{};
-  uint64_t m_timestamp{};
+  int64_t m_timestamp{};
 };
 
 }  // namespace wpi

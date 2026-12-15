@@ -12,7 +12,7 @@
 using namespace wpi;
 
 TEST_CASE("A301 high-level API", "[drivers][a301]") {
-  A301 a301{CANBusMap::CAN_S0, 31};
+  A301 a301{CANPort::CAN_S0, 31};
   CHECK(a301.GetBusId() == 0);
   CHECK(a301.GetDeviceId() == 31);
 
@@ -43,7 +43,7 @@ TEST_CASE("A301 high-level API", "[drivers][a301]") {
   CHECK_FALSE(voltage.IsValid());
   CHECK(voltage.GetError() == A301Error::kTimeout);
 
-  a301.Disable();
+  a301.SetThrottle(0.0);
   CHECK(a301.GetThrottle() == Catch::Approx(0.0));
 }
 

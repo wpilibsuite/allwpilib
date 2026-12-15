@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.wpilib.hardware.bus.CANBusMap;
+import org.wpilib.hardware.bus.CANPort;
 import org.wpilib.hardware.hal.HAL;
 
 class A301Test {
@@ -22,7 +22,7 @@ class A301Test {
 
   @Test
   void controlsA301ThroughHighLevelApi() {
-    A301 a301 = new A301(CANBusMap.CAN_S0, 31);
+    A301 a301 = new A301(CANPort.CAN_S0, 31);
     assertEquals(0, a301.getBusId());
     assertEquals(31, a301.getDeviceId());
 
@@ -53,7 +53,7 @@ class A301Test {
     assertFalse(voltage.isValid());
     assertEquals(A301Error.kTimeout, voltage.getError());
 
-    a301.disable();
+    a301.setThrottle(0.0);
     assertEquals(0.0, a301.getThrottle());
     a301.close();
     a301.close();

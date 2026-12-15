@@ -8,7 +8,7 @@ cc_binary(
     ],
     deps = [
         "//cscore",
-        "//wpigui",
+        "//wpigui:with_static_sdl",
         "@bzlmodrio-opencv//libraries/cpp/opencv",
     ],
 )

@@ -5,7 +5,7 @@
 #include <numbers>
 
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
-#include "wpi/driverstation/Gamepad.hpp"
+#include "wpi/driverstation/Joystick.hpp"
 #include "wpi/framework/TimedRobot.hpp"
 #include "wpi/hardware/rotation/Encoder.hpp"
 #include "wpi/math/controller/LinearQuadraticRegulator.hpp"
@@ -24,17 +24,17 @@
  * to control an elevator.
  */
 class Robot : public wpi::TimedRobot {
-  static constexpr int kMotorPort = 0;
-  static constexpr int kEncoderAChannel = 0;
-  static constexpr int kEncoderBChannel = 1;
-  static constexpr int kJoystickPort = 0;
+  static constexpr int MOTOR_PORT = 0;
+  static constexpr int ENCODER_A_CHANNEL = 0;
+  static constexpr int ENCODER_B_CHANNEL = 1;
+  static constexpr int JOYSTICK_PORT = 0;
 
-  static constexpr wpi::units::meter_t kRaisedPosition = 2_ft;
-  static constexpr wpi::units::meter_t kLoweredPosition = 0_ft;
+  static constexpr wpi::units::meter_t RAISED_POSITION = 2_ft;
+  static constexpr wpi::units::meter_t LOWERED_POSITION = 0_ft;
 
-  static constexpr wpi::units::meter_t kDrumRadius = 0.75_in;
-  static constexpr wpi::units::kilogram_t kCarriageMass = 4.5_kg;
-  static constexpr double kGearRatio = 6.0;
+  static constexpr wpi::units::meter_t DRUM_RADIUS = 0.75_in;
+  static constexpr wpi::units::kilogram_t CARRIAGE_MASS = 4.5_kg;
+  static constexpr double GEAR_RATIO = 6.0;
 
   // The plant holds a state-space model of our elevator. This system has the
   // following properties:
@@ -43,8 +43,8 @@ class Robot : public wpi::TimedRobot {
   // Inputs (what we can "put in"): [voltage], in volts.
   // Outputs (what we can measure): [position], in meters.
   wpi::math::LinearSystem<2, 1, 1> elevatorPlant =
-      wpi::math::Models::ElevatorFromPhysicalConstants(
-          wpi::math::DCMotor::NEO(2), kCarriageMass, kDrumRadius, kGearRatio)
+      wpi::math::Models::LinearPositionFromPhysicalConstants(
+          wpi::math::DCMotor::Neo(2), CARRIAGE_MASS, DRUM_RADIUS, GEAR_RATIO)
           .Slice(0);
 
   // The observer fuses our encoder data and voltage inputs to reject noise.
@@ -81,23 +81,24 @@ class Robot : public wpi::TimedRobot {
                                             12_V, 20_ms};
 
   // An encoder set up to measure elevator height in meters.
-  wpi::Encoder encoder{kEncoderAChannel, kEncoderBChannel};
+  wpi::Encoder encoder{ENCODER_A_CHANNEL, ENCODER_B_CHANNEL};
 
-  wpi::PWMSparkMax motor{kMotorPort};
-  wpi::Gamepad joystick{kJoystickPort};
+  wpi::PWMSparkMax motor{MOTOR_PORT};
+  wpi::Joystick joystick{JOYSTICK_PORT};
 
-  wpi::math::TrapezoidProfile<wpi::units::meters> profile{{3_fps, 6_fps_sq}};
+  wpi::math::TrapezoidProfile<wpi::units::meters>::Constraints constraints{
+      3_fps, 6_fps_sq};
 
   wpi::math::TrapezoidProfile<wpi::units::meters>::State lastProfiledReference;
 
  public:
   Robot() {
     // Circumference = pi * d, so distance per click = pi * d / counts
-    encoder.SetDistancePerPulse(2.0 * std::numbers::pi * kDrumRadius.value() /
+    encoder.SetDistancePerPulse(2.0 * std::numbers::pi * DRUM_RADIUS.value() /
                                 4096.0);
   }
 
-  void TeleopInit() override {
+  void TeleopStart() override {
     // Reset our loop to make sure it's in a known state.
     loop.Reset(wpi::math::Vectord<2>{encoder.GetDistance(), encoder.GetRate()});
 
@@ -110,15 +111,17 @@ class Robot : public wpi::TimedRobot {
     // Sets the target height of our elevator. This is similar to setting the
     // setpoint of a PID controller.
     wpi::math::TrapezoidProfile<wpi::units::meters>::State goal;
-    if (joystick.GetRightBumperButton()) {
-      // We pressed the bumper, so let's set our next reference
-      goal = {kRaisedPosition, 0_fps};
+    if (joystick.GetTrigger()) {
+      // We pressed the trigger, so let's set our next reference
+      goal = {RAISED_POSITION, 0_fps};
     } else {
-      // We released the bumper, so let's spin down
-      goal = {kLoweredPosition, 0_fps};
+      // We released the trigger, so let's spin down
+      goal = {LOWERED_POSITION, 0_fps};
     }
-    lastProfiledReference =
-        profile.Calculate(20_ms, lastProfiledReference, goal);
+    auto sample = wpi::math::TrapezoidProfile<wpi::units::meters>::Generate(
+                      constraints, lastProfiledReference, goal)
+                      .SampleAt(20_ms);
+    lastProfiledReference = {sample.position, sample.velocity};
 
     loop.SetNextR(
         wpi::math::Vectord<2>{lastProfiledReference.position.value(),

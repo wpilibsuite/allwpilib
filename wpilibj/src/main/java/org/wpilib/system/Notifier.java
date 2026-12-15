@@ -13,6 +13,7 @@ import org.wpilib.driverstation.DriverStationErrors;
 import org.wpilib.hardware.hal.NotifierJNI;
 import org.wpilib.units.measure.Frequency;
 import org.wpilib.units.measure.Time;
+import org.wpilib.util.UsageReporting;
 import org.wpilib.util.WPIUtilJNI;
 
 /**
@@ -22,6 +23,8 @@ import org.wpilib.util.WPIUtilJNI;
  * will run repeatedly with the given period until stop() is called.
  */
 public class Notifier implements AutoCloseable {
+  private static final AtomicInteger instances = new AtomicInteger();
+
   // The thread waiting on the HAL alarm.
   private Thread m_thread;
 
@@ -62,6 +65,8 @@ public class Notifier implements AutoCloseable {
    */
   public Notifier(Runnable callback) {
     requireNonNullParam(callback, "callback", "Notifier");
+
+    UsageReporting.reportUsage("Notifier", instances.incrementAndGet(), "");
 
     m_callback = callback;
     m_notifier.set(NotifierJNI.createNotifier());
@@ -148,7 +153,7 @@ public class Notifier implements AutoCloseable {
    * @param delay Time in seconds to wait before the callback is called.
    */
   public void startSingle(double delay) {
-    NotifierJNI.setNotifierAlarm(m_notifier.get(), (long) (delay * 1e6), 0, false, false);
+    NotifierJNI.setNotifierAlarm(m_notifier.get(), (long) (delay * 1e9), 0, false, false);
   }
 
   /**
@@ -170,8 +175,8 @@ public class Notifier implements AutoCloseable {
    *     call to this method.
    */
   public void startPeriodic(double period) {
-    long periodMicroS = (long) (period * 1e6);
-    NotifierJNI.setNotifierAlarm(m_notifier.get(), periodMicroS, periodMicroS, false, false);
+    long periodNs = (long) (period * 1e9);
+    NotifierJNI.setNotifierAlarm(m_notifier.get(), periodNs, periodNs, false, false);
   }
 
   /**

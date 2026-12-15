@@ -138,7 +138,7 @@ public class A301PeriodicStatus1 {
   /** HAL status associated with the read. */
   public final int status;
 
-  /** CAN frame timestamp in microseconds. */
+  /** CAN frame timestamp in nanoseconds. */
   public final long timestamp;
 
   /**
@@ -150,7 +150,7 @@ public class A301PeriodicStatus1 {
    * @param stickyWarnings packed sticky warning bits
    * @param isFollower whether the controller is following another controller
    * @param status HAL status associated with the read
-   * @param timestamp CAN frame timestamp in microseconds
+   * @param timestamp CAN frame timestamp in nanoseconds
    */
   public A301PeriodicStatus1(
       int faults,

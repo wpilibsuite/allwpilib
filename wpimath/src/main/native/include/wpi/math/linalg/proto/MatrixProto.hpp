@@ -7,9 +7,9 @@
 #include <stdexcept>
 
 #include "wpi/math/linalg/EigenCore.hpp"
+#include "wpi/math/protobuf/wpimath.npb.h"
 #include "wpi/util/protobuf/Protobuf.hpp"
 #include "wpi/util/protobuf/ProtobufCallbacks.hpp"
-#include "wpimath/protobuf/wpimath.npb.h"
 
 template <int Rows, int Cols, int Options, int MaxRows, int MaxCols>
   requires(Cols != 1)
@@ -48,8 +48,10 @@ struct wpi::util::Protobuf<
     }
 
     wpi::math::Matrixd<Rows, Cols, Options, MaxRows, MaxCols> mat;
-    for (int i = 0; i < Rows * Cols; i++) {
-      mat(i) = items[i];
+    for (int row = 0; row < Rows; row++) {
+      for (int col = 0; col < Cols; col++) {
+        mat(row, col) = items[row * Cols + col];
+      }
     }
 
     return mat;
@@ -58,9 +60,9 @@ struct wpi::util::Protobuf<
   static bool Pack(
       OutputStream& stream,
       const wpi::math::Matrixd<Rows, Cols, Options, MaxRows, MaxCols>& value) {
-    std::span<const double> dataSpan{value.data(),
-                                     static_cast<size_t>(Rows * Cols)};
-    wpi::util::PackCallback<double> data{dataSpan};
+    // The wire format is row-major regardless of Eigen's storage order.
+    auto rowMajor = value.template reshaped<Eigen::RowMajor>();
+    wpi::util::PackCallback<double, decltype(rowMajor)> data{rowMajor};
     wpi_proto_ProtobufMatrix msg{
         .num_rows = Rows,
         .num_cols = Cols,

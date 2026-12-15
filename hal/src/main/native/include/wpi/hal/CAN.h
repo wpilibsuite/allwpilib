@@ -25,6 +25,18 @@
 #define HAL_ERR_CANSessionMux_NotAllowed -44088
 #define HAL_ERR_CANSessionMux_NotInitialized -44089
 #define HAL_ERR_CANSessionMux_SessionOverrun 44050
+
+/** The mode of a Systemcore CAN bus. */
+HAL_ENUM(HAL_CANBusMode) {
+  /** Not reported yet. */
+  HAL_CAN_BUS_MODE_UNKNOWN = 0,
+  /** Classic CAN at 1 Mbit/s. */
+  HAL_CAN_BUS_MODE_CLASSIC = 1,
+  /** CAN FD at 1 Mbit/s with a 5 Mbit/s data phase. */
+  HAL_CAN_BUS_MODE_FD_5M = 2,
+  /** A mode set outside of the HAL. */
+  HAL_CAN_BUS_MODE_OTHER = 3
+};
 /** @} */
 
 /**
@@ -90,6 +102,26 @@ void HAL_CAN_GetCANStatus(int32_t busId, float* percentBusUtilization,
                           uint32_t* busOffCount, uint32_t* txFullCount,
                           uint32_t* receiveErrorCount,
                           uint32_t* transmitErrorCount, int32_t* status);
+
+/**
+ * Sets the mode of a Systemcore CAN bus and waits for the bus to come back up.
+ *
+ * Fails if the bus is owned by a device or a vendor library.
+ *
+ * @param[in]  busId  the bus number (0-4)
+ * @param[in]  mode   HAL_CAN_BUS_MODE_CLASSIC or HAL_CAN_BUS_MODE_FD_5M
+ * @param[out] status Error status variable. 0 on success.
+ */
+void HAL_CAN_SetBusMode(int32_t busId, HAL_CANBusMode mode, int32_t* status);
+
+/**
+ * Gets the mode of a Systemcore CAN bus.
+ *
+ * @param[in]  busId  the bus number (0-4)
+ * @param[out] status Error status variable. 0 on success.
+ * @return the bus mode
+ */
+HAL_CANBusMode HAL_CAN_GetBusMode(int32_t busId, int32_t* status);
 /** @} */
 /**
  * @ingroup hal_canstream

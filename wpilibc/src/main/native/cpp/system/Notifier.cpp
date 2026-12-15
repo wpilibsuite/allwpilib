@@ -4,6 +4,7 @@
 
 #include "wpi/system/Notifier.hpp"
 
+#include <atomic>
 #include <utility>
 
 #include "wpi/hal/DriverStation.hpp"
@@ -11,8 +12,15 @@
 #include "wpi/hal/Threads.h"
 #include "wpi/system/Errors.hpp"
 #include "wpi/util/Synchronization.h"
+#include "wpi/util/UsageReporting.hpp"
 
 using namespace wpi;
+
+namespace {
+
+std::atomic<int> notifierInstances{0};
+
+}  // namespace
 
 Notifier::Notifier(int priority, std::function<void()> callback) {
   if (!callback) {
@@ -68,6 +76,8 @@ Notifier::Notifier(int priority, std::function<void()> callback) {
       WPILIB_CheckErrorStatus(status, "AcknowledgeNotifier");
     }
   });
+  int instance = notifierInstances.fetch_add(1, std::memory_order_relaxed) + 1;
+  wpi::util::ReportUsage("Notifier", instance, "");
 }
 
 Notifier::~Notifier() {
@@ -105,14 +115,14 @@ void Notifier::SetCallback(std::function<void()> callback) {
 
 void Notifier::StartSingle(wpi::units::second_t delay) {
   int32_t status = 0;
-  HAL_SetNotifierAlarm(m_notifier, static_cast<uint64_t>(delay * 1e6), 0, false,
+  HAL_SetNotifierAlarm(m_notifier, static_cast<int64_t>(delay * 1e9), 0, false,
                        false, &status);
 }
 
 void Notifier::StartPeriodic(wpi::units::second_t period) {
   int32_t status = 0;
-  HAL_SetNotifierAlarm(m_notifier, static_cast<uint64_t>(period * 1e6),
-                       static_cast<uint64_t>(period * 1e6), false, false,
+  HAL_SetNotifierAlarm(m_notifier, static_cast<int64_t>(period * 1e9),
+                       static_cast<int64_t>(period * 1e9), false, false,
                        &status);
 }
 

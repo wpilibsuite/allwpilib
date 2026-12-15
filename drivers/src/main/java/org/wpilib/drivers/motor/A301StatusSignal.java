@@ -74,7 +74,7 @@ public final class A301StatusSignal<T> {
   }
 
   /**
-   * Returns the timestamp of the underlying CAN status frame in microseconds.
+   * Returns the timestamp of the underlying CAN status frame in nanoseconds.
    *
    * @return the frame timestamp
    */

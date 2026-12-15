@@ -12,7 +12,7 @@
 #include "wpi/drivers/motor/A301Error.hpp"
 #include "wpi/drivers/motor/A301StatusSignal.hpp"
 #include "wpi/hal/A301.h"
-#include "wpi/hardware/bus/CANBusMap.hpp"
+#include "wpi/hardware/bus/CANPort.hpp"
 #include "wpi/hardware/motor/MotorController.hpp"
 #include "wpi/units/voltage.hpp"
 #include "wpi/util/Handle.hpp"
@@ -140,8 +140,8 @@ class A301 final : public MotorController {
     /** @return zero on success, or a HAL error code */
     int32_t GetStatus() const { return A301StatusSignal<bool>::GetStatus(); }
 
-    /** @return the CAN frame timestamp in microseconds */
-    uint64_t GetTimestamp() const {
+    /** @return the CAN frame timestamp in nanoseconds */
+    int64_t GetTimestamp() const {
       return A301StatusSignal<bool>::GetTimestamp();
     }
   };
@@ -172,8 +172,8 @@ class A301 final : public MotorController {
     /** @return zero on success, or a HAL error code */
     int32_t GetStatus() const { return A301StatusSignal<double>::GetStatus(); }
 
-    /** @return the CAN frame timestamp in microseconds */
-    uint64_t GetTimestamp() const {
+    /** @return the CAN frame timestamp in nanoseconds */
+    int64_t GetTimestamp() const {
       return A301StatusSignal<double>::GetTimestamp();
     }
   };
@@ -204,8 +204,8 @@ class A301 final : public MotorController {
     /** @return zero on success, or a HAL error code */
     int32_t GetStatus() const { return A301StatusSignal<Faults>::GetStatus(); }
 
-    /** @return the CAN frame timestamp in microseconds */
-    uint64_t GetTimestamp() const {
+    /** @return the CAN frame timestamp in nanoseconds */
+    int64_t GetTimestamp() const {
       return A301StatusSignal<Faults>::GetTimestamp();
     }
   };
@@ -240,8 +240,8 @@ class A301 final : public MotorController {
       return A301StatusSignal<Warnings>::GetStatus();
     }
 
-    /** @return the CAN frame timestamp in microseconds */
-    uint64_t GetTimestamp() const {
+    /** @return the CAN frame timestamp in nanoseconds */
+    int64_t GetTimestamp() const {
       return A301StatusSignal<Warnings>::GetTimestamp();
     }
   };
@@ -276,8 +276,8 @@ class A301 final : public MotorController {
       return A301StatusSignal<GearboxRPM>::GetStatus();
     }
 
-    /** @return the CAN frame timestamp in microseconds */
-    uint64_t GetTimestamp() const {
+    /** @return the CAN frame timestamp in nanoseconds */
+    int64_t GetTimestamp() const {
       return A301StatusSignal<GearboxRPM>::GetTimestamp();
     }
   };
@@ -287,7 +287,7 @@ class A301 final : public MotorController {
    *
    * @param bus CAN bus containing the controller
    */
-  explicit A301(CANBusMap bus);
+  explicit A301(CANPort bus);
 
   /**
    * Constructs an A301.
@@ -298,7 +298,7 @@ class A301 final : public MotorController {
    * @param bus CAN bus containing the controller
    * @param deviceId requested device ID
    */
-  A301(CANBusMap bus, int deviceId);
+  A301(CANPort bus, int deviceId);
 
   /**
    * Copy construction is disabled.
@@ -535,9 +535,6 @@ class A301 final : public MotorController {
 
   /** @return true when non-position control output is inverted */
   bool GetInverted() const override;
-
-  /** Stops the motor output. */
-  void Disable() override;
 
   /**
    * Sets a periodic status frame period.

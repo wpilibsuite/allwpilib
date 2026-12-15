@@ -26,9 +26,8 @@ public class DCMotorSim extends LinearSystemSim<N2, N1, N2> {
    * Creates a simulated DC motor mechanism.
    *
    * @param plant The linear system representing the DC motor. This system can be created with
-   *     {@link org.wpilib.math.system.Models#singleJointedArmFromPhysicalConstants(DCMotor, double,
-   *     double)} or {@link org.wpilib.math.system.Models#singleJointedArmFromSysId(double,
-   *     double)}.
+   *     {@link org.wpilib.math.system.Models#angularPositionFromPhysicalConstants(DCMotor, double,
+   *     double)} or {@link org.wpilib.math.system.Models#angularPositionFromSysId(double, double)}.
    * @param gearbox The type of and number of motors in the DC motor gearbox.
    * @param measurementStdDevs The standard deviations of the measurements. Can be omitted if no
    *     noise is desired. If present must have 2 elements. The first element is for position. The
@@ -151,16 +150,33 @@ public class DCMotorSim extends LinearSystemSim<N2, N1, N2> {
   }
 
   /**
-   * Returns the DC motor's current draw.
+   * Returns the current drawn by the DC motor from its motor controller. A positive value
+   * corresponds to torque output in the positive (forward) direction, while a negative value
+   * corresponds to torque output in the negative (reverse) direction.
    *
-   * @return The DC motor's current draw in amps.
+   * @return The DC motor current draw in amps.
    */
-  public double getCurrentDraw() {
+  public double getMotorCurrent() {
     // I = V / R - omega / (Kv * R)
     // Reductions are output over input, so a reduction of 2:1 means the motor is spinning
     // 2x faster than the output
-    return m_gearbox.getCurrent(m_x.get(1, 0) * m_gearing, m_u.get(0, 0))
-        * Math.signum(m_u.get(0, 0));
+    return m_gearbox.getCurrent(m_x.get(1, 0) * m_gearing, m_u.get(0, 0));
+  }
+
+  /**
+   * Returns the current drawn by the DC motor controller from the battery. A positive value
+   * corresponds to current being drawn from the battery, while a negative value corresponds to
+   * current being regenerated into the battery.
+   *
+   * @return The DC motor controller current draw in amps.
+   */
+  public double getSupplyCurrent() {
+    // I_supply = I_stator * duty cycle
+    double supplyVoltage = RobotController.getBatteryVoltage();
+    if (supplyVoltage < 1e-6) {
+      return 0.0;
+    }
+    return getMotorCurrent() * (m_u.get(0, 0) / supplyVoltage);
   }
 
   /**

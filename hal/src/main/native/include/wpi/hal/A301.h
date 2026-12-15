@@ -88,7 +88,7 @@ struct HAL_A301PeriodicStatus0 {
   HAL_Bool inverted;
   HAL_Bool primaryHeartbeatLock;
   HAL_A301GearboxRPM gearboxRPM;
-  uint64_t timestamp;
+  int64_t timestamp;
 };
 
 /** A301 periodic status frame 1. */
@@ -136,20 +136,20 @@ struct HAL_A301PeriodicStatus1 {
   HAL_Bool motorLoopSpeedStickyWarning;
 
   HAL_Bool isFollower;
-  uint64_t timestamp;
+  int64_t timestamp;
 };
 
 /** A301 periodic status frame 2. */
 struct HAL_A301PeriodicStatus2 {
   double encoderVelocity;
   double relativeEncoderPosition;
-  uint64_t timestamp;
+  int64_t timestamp;
 };
 
 /** A301 periodic status frame 3. */
 struct HAL_A301PeriodicStatus3 {
   double absoluteEncoderPosition;
-  uint64_t timestamp;
+  int64_t timestamp;
 };
 
 #ifdef __cplusplus

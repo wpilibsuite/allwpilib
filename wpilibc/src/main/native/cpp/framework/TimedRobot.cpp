@@ -9,23 +9,21 @@
 #include <cstdio>
 #include <utility>
 
-#include "wpi/driverstation/DriverStation.hpp"
-#include "wpi/driverstation/internal/DriverStationBackend.hpp"
-#include "wpi/hal/DriverStation.hpp"
-#include "wpi/hal/UsageReporting.hpp"
+#include "wpi/driverstation/RobotState.hpp"
 #include "wpi/system/Errors.hpp"
 #include "wpi/system/RobotController.hpp"
+#include "wpi/util/UsageReporting.hpp"
 
 using namespace wpi;
 
 void TimedRobot::StartCompetition() {
   if constexpr (IsSimulation()) {
-    SimulationInit();
+    SimulationStart();
   }
 
   // Tell the DS that the robot is ready to be enabled
   std::puts("\n********** Robot program startup complete **********");
-  wpi::internal::DriverStationBackend::ObserveUserProgramStarting();
+  wpi::RobotState::ObserveUserProgramStarting();
 
   // Loop forever, calling the appropriate mode-dependent function
   while (true) {
@@ -42,7 +40,7 @@ void TimedRobot::EndCompetition() {
 
 TimedRobot::TimedRobot(wpi::units::second_t period)
     : IterativeRobotBase(period) {
-  m_startTime = std::chrono::microseconds{RobotController::GetMonotonicTime()};
+  m_startTime = std::chrono::nanoseconds{RobotController::GetMonotonicTime()};
   AddPeriodic([=, this] { LoopFunc(); }, period);
 
   int32_t status = 0;
@@ -50,7 +48,7 @@ TimedRobot::TimedRobot(wpi::units::second_t period)
   WPILIB_CheckErrorStatus(status, "InitializeNotifier");
   HAL_SetNotifierName(m_notifier, "TimedRobot", &status);
 
-  HAL_ReportUsage("Framework", "TimedRobot");
+  wpi::util::ReportUsage("Framework", "TimedRobot");
 }
 
 TimedRobot::TimedRobot(wpi::units::hertz_t frequency)

@@ -10,6 +10,7 @@
 #include <cassert>
 #include <concepts>
 #include <numeric>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -25,7 +26,7 @@
 
 namespace wpi::nt::net {
 
-static constexpr uint32_t kMinPeriodMs = 5;
+static constexpr uint32_t MIN_PERIOD_MS = 5;
 
 inline uint32_t UpdatePeriodCalc(uint32_t period, uint32_t aPeriod) {
   uint32_t newPeriod;
@@ -34,8 +35,8 @@ inline uint32_t UpdatePeriodCalc(uint32_t period, uint32_t aPeriod) {
   } else {
     newPeriod = std::gcd(period, aPeriod);
   }
-  if (newPeriod < kMinPeriodMs) {
-    return kMinPeriodMs;
+  if (newPeriod < MIN_PERIOD_MS) {
+    return MIN_PERIOD_MS;
   }
   return newPeriod;
 }
@@ -50,8 +51,8 @@ uint32_t CalculatePeriod(const T& container, F&& getPeriod) {
       period = std::gcd(period, getPeriod(item));
     }
   }
-  if (period < kMinPeriodMs) {
-    return kMinPeriodMs;
+  if (period < MIN_PERIOD_MS) {
+    return MIN_PERIOD_MS;
   }
   return period;
 }
@@ -61,7 +62,7 @@ concept NetworkMessage =
     std::same_as<typename MessageType::ValueMsg, ServerValueMsg> ||
     std::same_as<typename MessageType::ValueMsg, ClientValueMsg>;
 
-enum class ValueSendMode { kDisabled = 0, kAll, kNormal, kImm };
+enum class ValueSendMode { DISABLED = 0, ALL, NORMAL, IMM };
 
 template <NetworkMessage MessageType>
 class NetworkOutgoingQueue {
@@ -91,30 +92,24 @@ class NetworkOutgoingQueue {
       m_lastSetPeriod = periodMs;
     }
 
-    // map the handle to the queue
-    auto [infoIt, created] = m_idMap.try_emplace(id);
-    if (!created && infoIt->getSecond().queueIndex != queueIndex) {
-      // need to move any items from old queue to new queue
-      auto& oldMsgs = m_queues[infoIt->getSecond().queueIndex].msgs;
-      auto it =
-          std::stable_partition(oldMsgs.begin(), oldMsgs.end(),
-                                [&](const auto& e) { return e.id != id; });
-      auto& newMsgs = m_queues[queueIndex].msgs;
-      int valuePos = -1;
-      for (auto i = it, end = oldMsgs.end(); i != end; ++i) {
-        if (std::holds_alternative<ValueMsg>(i->msg.contents)) {
-          valuePos = newMsgs.size();
-        }
-        newMsgs.emplace_back(std::move(*i));
-      }
-      oldMsgs.erase(it, oldMsgs.end());
-      infoIt->getSecond().valuePos = valuePos;
-    }
-
-    infoIt->getSecond().queueIndex = queueIndex;
+    GetInfo(id, queueIndex);
   }
 
-  void EraseId(int id) { m_idMap.erase(id); }
+  void EraseId(int id) {
+    auto it = m_idMap.find(id);
+    if (it == m_idMap.end()) {
+      return;
+    }
+    auto& info = it->getSecond();
+    if (m_queues[info.queueIndex].msgs.empty()) {
+      m_idMap.erase(it);
+      return;
+    }
+    // Stop coalescing immediately, but keep the queue location until the
+    // unannounce/unpublish is sent. The ID may be reused before then.
+    info.valuePos = -1;
+    info.pendingErase = true;
+  }
 
   template <typename T>
   void SendMessage(int id, T&& msg) {
@@ -125,7 +120,7 @@ class NetworkOutgoingQueue {
         }
       });
     } else {
-      m_queues[m_idMap[id].queueIndex].Append(id, std::forward<T>(msg));
+      m_queues[GetInfo(id).queueIndex].Append(id, std::forward<T>(msg));
       m_totalSize += sizeof(Message);
     }
 
@@ -137,29 +132,29 @@ class NetworkOutgoingQueue {
 
   void SendValue(int id, const Value& value, ValueSendMode mode) {
     if (m_local) {
-      mode = ValueSendMode::kImm;  // always send local immediately
+      mode = ValueSendMode::IMM;  // always send local immediately
     }
     // backpressure by stopping sending all if the buffer is too full
-    if (mode == ValueSendMode::kAll && m_totalSize >= kOutgoingLimit) {
-      mode = ValueSendMode::kNormal;
+    if (mode == ValueSendMode::ALL && m_totalSize >= OUTGOING_LIMIT) {
+      mode = ValueSendMode::NORMAL;
     }
     switch (mode) {
-      case ValueSendMode::kDisabled:  // do nothing
+      case ValueSendMode::DISABLED:  // do nothing
         break;
-      case ValueSendMode::kImm:  // send immediately
+      case ValueSendMode::IMM:  // send immediately
         m_wire.SendBinary([&](auto& os) { EncodeValue(os, id, value); });
         break;
-      case ValueSendMode::kAll: {  // append to outgoing
-        auto& info = m_idMap[id];
+      case ValueSendMode::ALL: {  // append to outgoing
+        auto& info = GetInfo(id);
         auto& queue = m_queues[info.queueIndex];
         info.valuePos = queue.msgs.size();
         queue.Append(id, ValueMsg{id, value});
         m_totalSize += sizeof(Message) + value.size();
         break;
       }
-      case ValueSendMode::kNormal: {
+      case ValueSendMode::NORMAL: {
         // replace, or append if not present
-        auto& info = m_idMap[id];
+        auto& info = GetInfo(id);
         auto& queue = m_queues[info.queueIndex];
         if (info.valuePos != -1 &&
             static_cast<unsigned int>(info.valuePos) < queue.msgs.size()) {
@@ -168,9 +163,10 @@ class NetworkOutgoingQueue {
             // double-check handle, and only replace if timestamp newer
             if (elem.id == id) {
               if (m->value.time() == 0 || value.time() >= m->value.time()) {
+                size_t oldSize = m->value.size();
+                size_t newSize = value.size();
                 m->value = value;
-                m_totalSize += static_cast<int64_t>(value.size()) -
-                               static_cast<int64_t>(m->value.size());
+                AdjustValueSize(oldSize, newSize);
               }
               return;
             }
@@ -200,7 +196,7 @@ class NetworkOutgoingQueue {
     }
 
     // rate limit frequency of transmissions for remote connections
-    if (!m_local && curTimeMs < (m_lastSendMs + kMinPeriodMs)) {
+    if (!m_local && curTimeMs < (m_lastSendMs + MIN_PERIOD_MS)) {
       return;
     }
 
@@ -258,22 +254,23 @@ class NetworkOutgoingQueue {
       int delta = it - msgs.begin() - unsent;
       for (auto&& msg : std::span{msgs}.subspan(0, delta)) {
         if (auto m = std::get_if<ValueMsg>(&msg.msg.contents)) {
-          m_totalSize -= sizeof(Message) + m->value.size();
+          DecreaseTotalSize(sizeof(Message) + m->value.size());
         } else {
-          m_totalSize -= sizeof(Message);
+          DecreaseTotalSize(sizeof(Message));
         }
       }
       msgs.erase(msgs.begin(), it - unsent);
-      for (auto&& kv : m_idMap) {
+      m_idMap.remove_if([&](auto& kv) {
         auto& info = kv.getSecond();
-        if (info.queueIndex == queueIndex) {
-          if (info.valuePos < delta) {
-            info.valuePos = -1;
-          } else {
-            info.valuePos -= delta;
-          }
+        if (info.queueIndex != queueIndex) {
+          return false;
         }
-      }
+        if (info.pendingErase) {
+          return msgs.empty();
+        }
+        info.valuePos = info.valuePos < delta ? -1 : info.valuePos - delta;
+        return false;
+      });
 
       // try to stay on periodic timing, unless it's falling behind current time
       if (unsent == 0) {
@@ -287,8 +284,8 @@ class NetworkOutgoingQueue {
     m_lastSendMs = curTimeMs;
   }
 
-  void SetTimeOffset(int64_t offsetUs) { m_timeOffsetUs = offsetUs; }
-  int64_t GetTimeOffset() const { return m_timeOffsetUs; }
+  void SetTimeOffset(int64_t offsetNs) { m_timeOffsetNs = offsetNs; }
+  int64_t GetTimeOffset() const { return m_timeOffsetNs; }
 
  public:
   WireConnection& m_wire;
@@ -296,11 +293,27 @@ class NetworkOutgoingQueue {
  private:
   using ValueMsg = typename MessageType::ValueMsg;
 
+  void DecreaseTotalSize(size_t size) {
+    if (size >= m_totalSize) {
+      m_totalSize = 0;
+    } else {
+      m_totalSize -= size;
+    }
+  }
+
+  void AdjustValueSize(size_t oldSize, size_t newSize) {
+    if (newSize >= oldSize) {
+      m_totalSize += newSize - oldSize;
+    } else {
+      DecreaseTotalSize(oldSize - newSize);
+    }
+  }
+
   void EncodeValue(wpi::util::raw_ostream& os, int id, const Value& value) {
     int64_t time = value.time();
     if constexpr (std::same_as<ValueMsg, ClientValueMsg>) {
       if (time != 0) {
-        time += m_timeOffsetUs;
+        time += m_timeOffsetNs;
         // make sure resultant time isn't exactly 0
         if (time == 0) {
           time = 1;
@@ -335,17 +348,69 @@ class NetworkOutgoingQueue {
   struct HandleInfo {
     unsigned int queueIndex = 0;
     int valuePos = -1;  // -1 if not in queue
+    bool pendingErase = false;
   };
+
+  HandleInfo& GetInfo(int id, std::optional<unsigned int> queueIndex = {}) {
+    auto [it, created] = m_idMap.try_emplace(id);
+    auto& info = it->getSecond();
+    if (!queueIndex && !info.pendingErase) {
+      return info;
+    }
+
+    // Reused IDs without an explicit period start on the default queue.
+    // Move any unsent messages first so the new announce cannot pass them.
+    auto dest = queueIndex.value_or(0);
+    if (!created && info.queueIndex != dest) {
+      MoveMessages(id, info, dest);
+    }
+    info.queueIndex = dest;
+    info.pendingErase = false;
+    return info;
+  }
+
+  void MoveMessages(int id, HandleInfo& info, unsigned int queueIndex) {
+    auto& src = m_queues[info.queueIndex].msgs;
+    auto& dst = m_queues[queueIndex].msgs;
+    // Only the tracked value can be replaced. Earlier values may belong to
+    // a previous topic that used the same ID.
+    int valuePos = -1;
+    auto out = src.begin();
+    for (auto it = src.begin(); it != src.end(); ++it) {
+      if (it->id == id) {
+        if (info.valuePos == it - src.begin()) {
+          valuePos = dst.size();
+        }
+        dst.emplace_back(std::move(*it));
+        continue;
+      }
+
+      // Compact the source queue and update any shifted value positions.
+      if (out != it) {
+        auto other = m_idMap.find(it->id);
+        if (other != m_idMap.end() &&
+            other->getSecond().queueIndex == info.queueIndex &&
+            other->getSecond().valuePos == it - src.begin()) {
+          other->getSecond().valuePos = out - src.begin();
+        }
+        *out = std::move(*it);
+      }
+      ++out;
+    }
+    src.erase(out, src.end());
+    info.valuePos = valuePos;
+  }
+
   wpi::util::DenseMap<int, HandleInfo> m_idMap;
   size_t m_totalSize{0};
   uint64_t m_lastSendMs{0};
-  int64_t m_timeOffsetUs{0};
+  int64_t m_timeOffsetNs{0};
   unsigned int m_lastSetPeriodQueueIndex = 0;
   unsigned int m_lastSetPeriod = 100;
   bool m_local;
 
   // maximum total size of outgoing queues in bytes (approximate)
-  static constexpr size_t kOutgoingLimit = 1024 * 1024;
+  static constexpr size_t OUTGOING_LIMIT = 1024 * 1024;
 };
 
 }  // namespace wpi::nt::net

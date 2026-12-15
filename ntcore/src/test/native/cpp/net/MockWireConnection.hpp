@@ -137,11 +137,17 @@ class MockWireConnection : public WireConnection {
 
   void DoSendBinary(std::span<const uint8_t> contents) {
     sendBinaryCalls.emplace_back(contents.begin(), contents.end());
+    if (onSendBinary) {
+      onSendBinary();
+    }
   }
 
   int Flush() override {
     ++flushCalls;
     calls.emplace_back(FlushCall{});
+    if (onFlush) {
+      return onFlush();
+    }
     if (!flushReturns.empty()) {
       int rv = flushReturns.front();
       flushReturns.pop_front();
@@ -150,7 +156,7 @@ class MockWireConnection : public WireConnection {
     return defaultFlushReturn;
   }
 
-  uint64_t GetLastFlushTime() const override { return lastFlushTime; }
+  int64_t GetLastFlushTime() const override { return lastFlushTime; }
 
   uint64_t GetLastReceivedTime() const override {
     ++lastReceivedTimeCalls;
@@ -180,11 +186,13 @@ class MockWireConnection : public WireConnection {
   int defaultWriteBinaryReturn = 0;
   std::deque<int> flushReturns;
   int defaultFlushReturn = 0;
-  uint64_t lastFlushTime = 0;
+  int64_t lastFlushTime = 0;
   mutable std::deque<uint64_t> lastReceivedTimeReturns;
   uint64_t defaultLastReceivedTime = 0;
   std::function<int(std::string_view)> onWriteText;
   std::function<int(std::span<const uint8_t>)> onWriteBinary;
+  std::function<void()> onSendBinary;
+  std::function<int()> onFlush;
 
   std::vector<uint64_t> sendPingCalls;
   mutable int readyCalls = 0;

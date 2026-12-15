@@ -12,7 +12,7 @@ public class A301PeriodicStatus3 {
   /** HAL status associated with the read. */
   public final int status;
 
-  /** CAN frame timestamp in microseconds. */
+  /** CAN frame timestamp in nanoseconds. */
   public final long timestamp;
 
   /**
@@ -20,7 +20,7 @@ public class A301PeriodicStatus3 {
    *
    * @param absoluteEncoderPosition absolute encoder position in rotations
    * @param status HAL status associated with the read
-   * @param timestamp CAN frame timestamp in microseconds
+   * @param timestamp CAN frame timestamp in nanoseconds
    */
   public A301PeriodicStatus3(double absoluteEncoderPosition, int status, long timestamp) {
     this.absoluteEncoderPosition = absoluteEncoderPosition;

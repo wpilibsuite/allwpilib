@@ -26,13 +26,13 @@ public abstract class RobotDriveBase extends MotorSafety {
 
   /** The location of a motor on the robot for the purpose of driving. */
   public enum MotorType {
-    /** Front left motor. */
+    /** Front-left motor. */
     FRONT_LEFT(0),
-    /** Front right motor. */
+    /** Front-right motor. */
     FRONT_RIGHT(1),
-    /** Rear left motor. */
+    /** Rear-left motor. */
     REAR_LEFT(2),
-    /** Rear right motor. */
+    /** Rear-right motor. */
     REAR_RIGHT(3),
     /** Left motor. */
     LEFT(0),
@@ -50,9 +50,21 @@ public abstract class RobotDriveBase extends MotorSafety {
   }
 
   /** RobotDriveBase constructor. */
-  @SuppressWarnings("this-escape")
   public RobotDriveBase() {
-    setSafetyEnabled(true);
+    this(true);
+  }
+
+  /**
+   * Constructs a drive with optional motor safety.
+   *
+   * @param enableSafety Pass false to defer {@link #setSafetyEnabled(boolean)} until the motor
+   *     callbacks have been initialized.
+   */
+  @SuppressWarnings("this-escape")
+  protected RobotDriveBase(boolean enableSafety) {
+    if (enableSafety) {
+      setSafetyEnabled(true);
+    }
   }
 
   /**
@@ -90,13 +102,13 @@ public abstract class RobotDriveBase extends MotorSafety {
   }
 
   @Override
-  public abstract void stopMotor();
+  protected abstract void stopMotor();
 
   @Override
-  public abstract String getDescription();
+  protected abstract String getDescription();
 
   /**
-   * Normalize all wheel velocities if the magnitude of any wheel is greater than 1.0.
+   * Renormalize all wheel velocities if the magnitude of any wheel is greater than 1.0.
    *
    * @param wheelVelocities List of wheel velocities to normalize.
    */

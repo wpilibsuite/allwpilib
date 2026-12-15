@@ -16,8 +16,8 @@ class Intake {
   bool IsDeployed() const;
 
  private:
-  wpi::PWMSparkMax motor{IntakeConstants::kMotorPort};
-  wpi::DoubleSolenoid piston{0, wpi::PneumaticsModuleType::CTRE_PCM,
-                             IntakeConstants::kPistonFwdChannel,
-                             IntakeConstants::kPistonRevChannel};
+  wpi::PWMSparkMax motor{IntakeConstants::MOTOR_PORT};
+  wpi::DoubleSolenoid piston{
+      wpi::CANPort::CAN_S0, wpi::PneumaticsModuleType::CTRE_PCM,
+      IntakeConstants::PISTON_FWD_CHANNEL, IntakeConstants::PISTON_REV_CHANNEL};
 };

@@ -17,7 +17,6 @@
 #include "wpi/math/filter/LinearFilter.hpp"
 #include "wpi/math/filter/MedianFilter.hpp"
 #include "wpi/util/MathExtras.hpp"
-#include "wpi/util/StringExtras.hpp"
 
 using namespace sysid;
 
@@ -47,8 +46,7 @@ static void CheckSize(const std::vector<PreparedData>& data, size_t window,
  * @return True, if the key corresponds to a raw dataset.
  */
 static bool IsRaw(std::string_view key) {
-  return wpi::util::contains(key, "raw") &&
-         !wpi::util::contains(key, "original");
+  return key.contains("raw") && !key.contains("original");
 }
 
 /**
@@ -59,8 +57,7 @@ static bool IsRaw(std::string_view key) {
  * @return True, if the key corresponds to a filtered dataset.
  */
 static bool IsFiltered(std::string_view key) {
-  return !wpi::util::contains(key, "raw") &&
-         !wpi::util::contains(key, "original");
+  return !key.contains("raw") && !key.contains("original");
 }
 
 /**
@@ -72,9 +69,9 @@ static bool IsFiltered(std::string_view key) {
  */
 static void PrepareMechData(std::vector<PreparedData>* data,
                             std::string_view unit = "") {
-  constexpr size_t kWindow = 3;
+  constexpr size_t WINDOW = 3;
 
-  CheckSize(*data, kWindow, "Acceleration Calculation");
+  CheckSize(*data, WINDOW, "Acceleration Calculation");
 
   // Calculates the cosine of the position data for single jointed arm analysis
   for (size_t i = 0; i < data->size(); ++i) {
@@ -96,22 +93,21 @@ static void PrepareMechData(std::vector<PreparedData>* data,
     pt.sin = sin;
   }
 
-  auto derivative =
-      CentralFiniteDifference<1, kWindow>(GetMeanTimeDelta(*data));
+  auto derivative = CentralFiniteDifference<1, WINDOW>(GetMeanTimeDelta(*data));
 
   // Load the derivative filter with the first value for accurate initial
   // behavior
-  for (size_t i = 0; i < kWindow; ++i) {
+  for (size_t i = 0; i < WINDOW; ++i) {
     derivative.Calculate(data->at(0).velocity);
   }
 
-  for (size_t i = (kWindow - 1) / 2; i < data->size(); ++i) {
-    data->at(i - (kWindow - 1) / 2).acceleration =
+  for (size_t i = (WINDOW - 1) / 2; i < data->size(); ++i) {
+    data->at(i - (WINDOW - 1) / 2).acceleration =
         derivative.Calculate(data->at(i).velocity);
   }
 
   // Fill in accelerations past end of derivative filter
-  for (size_t i = data->size() - (kWindow - 1) / 2; i < data->size(); ++i) {
+  for (size_t i = data->size() - (WINDOW - 1) / 2; i < data->size(); ++i) {
     data->at(i).acceleration = 0.0;
   }
 }
@@ -328,7 +324,7 @@ static wpi::units::second_t GetMaxStepTime(
     auto& key = it.first;
     auto& dataset = it.second;
 
-    if (IsRaw(key) && wpi::util::contains(key, "dynamic")) {
+    if (IsRaw(key) && key.contains("dynamic")) {
       if (!dataset.empty()) {
         auto duration = dataset.back().timestamp - dataset.front().timestamp;
         if (duration > maxStepTime) {
@@ -357,10 +353,10 @@ void sysid::InitialTrimAndFilter(
     for (auto& it : preparedData) {
       auto& key = it.first;
       auto& dataset = it.second;
-      if (wpi::util::contains(key, "quasistatic")) {
+      if (key.contains("quasistatic")) {
         settings->velocityThreshold =
             std::min(settings->velocityThreshold,
-                     GetNoiseFloor(dataset, kNoiseMeanWindow,
+                     GetNoiseFloor(dataset, NOISE_MEAN_WINDOW,
                                    [](auto&& pt) { return pt.velocity; }));
       }
     }
@@ -372,7 +368,7 @@ void sysid::InitialTrimAndFilter(
 
     // Trim quasistatic test data to remove all points where voltage is zero or
     // velocity < velocity threshold.
-    if (wpi::util::contains(key, "quasistatic")) {
+    if (key.contains("quasistatic")) {
       dataset.erase(std::remove_if(dataset.begin(), dataset.end(),
                                    [&](const auto& pt) {
                                      return std::abs(pt.voltage) <= 0 ||
@@ -396,7 +392,7 @@ void sysid::InitialTrimAndFilter(
     PrepareMechData(&dataset, unit);
 
     // Trims filtered Dynamic Test Data
-    if (IsFiltered(key) && wpi::util::contains(key, "dynamic")) {
+    if (IsFiltered(key) && key.contains("dynamic")) {
       // Get the filtered dataset name
       auto filteredKey = RemoveStr(key, "raw-");
 

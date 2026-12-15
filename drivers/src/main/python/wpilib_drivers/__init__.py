@@ -4,6 +4,7 @@ from . import _init__drivers
 from ._drivers import (
     A301,
     A301Error,
+    GoBildaPinpoint,
     Koors40,
     PWMSparkFlex,
     PWMSparkMax,
@@ -13,13 +14,12 @@ from ._drivers import (
     PWMVictorSPX,
     Spark,
     SparkMini,
-    Talon,
-    VictorSP,
 )
 
 __all__ = [
     "A301",
     "A301Error",
+    "GoBildaPinpoint",
     "Koors40",
     "PWMSparkFlex",
     "PWMSparkMax",
@@ -29,8 +29,6 @@ __all__ = [
     "PWMVictorSPX",
     "Spark",
     "SparkMini",
-    "Talon",
-    "VictorSP",
 ]
 
 del _init__drivers

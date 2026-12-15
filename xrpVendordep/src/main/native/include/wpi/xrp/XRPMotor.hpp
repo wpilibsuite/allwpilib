@@ -23,6 +23,8 @@ namespace wpi::xrp {
  * XRPMotor.
  *
  * <p>A SimDevice based motor controller representing the motors on an XRP robot
+ *
+ * This class is provided by the XRP VendorDep
  */
 class XRPMotor : public wpi::MotorController, public wpi::MotorSafety {
  public:
@@ -32,6 +34,10 @@ class XRPMotor : public wpi::MotorController, public wpi::MotorSafety {
    * @param deviceNum the motor channel
    */
   explicit XRPMotor(int deviceNum);
+  ~XRPMotor() override;
+
+  XRPMotor(XRPMotor&&) = default;
+  XRPMotor& operator=(XRPMotor&&) = default;
 
   void SetThrottle(double throttle) override;
   double GetThrottle() const override;
@@ -39,8 +45,7 @@ class XRPMotor : public wpi::MotorController, public wpi::MotorSafety {
   void SetInverted(bool isInverted) override;
   bool GetInverted() const override;
 
-  void Disable() override;
-
+ protected:
   void StopMotor() override;
   std::string GetDescription() const override;
 

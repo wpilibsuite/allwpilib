@@ -80,9 +80,9 @@ A301::Warnings::Warnings(uint16_t warnings) : rawBits{warnings} {
   motorLoopSpeed = (warnings & BitMask(9)) != 0;
 }
 
-A301::A301(CANBusMap bus) : A301{bus, kDefaultDeviceId} {}
+A301::A301(CANPort bus) : A301{bus, kDefaultDeviceId} {}
 
-A301::A301(CANBusMap bus, int deviceId) {
+A301::A301(CANPort bus, int deviceId) {
   auto stack = wpi::util::GetStackTrace(1);
   int32_t status = 0;
   m_handle = HAL_InitializeA301(static_cast<int>(bus), deviceId, stack.c_str(),
@@ -336,10 +336,6 @@ bool A301::GetInverted() const {
   bool inverted = HAL_GetA301Inverted(m_handle, &status) != 0;
   WPILIB_ReportError(status, "A301 inversion");
   return inverted;
-}
-
-void A301::Disable() {
-  SetThrottle(0.0);
 }
 
 A301& A301::SetStatusFramePeriod(PeriodicFrame frame, int periodMs) {

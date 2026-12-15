@@ -18,8 +18,8 @@ import org.wpilib.math.kinematics.MecanumDriveWheelVelocities;
 
 /** Represents a mecanum drive style drivetrain. */
 public class Drivetrain {
-  public static final double kMaxVelocity = 3.0; // 3 meters per second
-  public static final double kMaxAngularVelocity = Math.PI; // 1/2 rotation per second
+  public static final double MAX_VELOCITY = 3.0; // 3 meters per second
+  public static final double MAX_ANGULAR_VELOCITY = Math.PI; // 1/2 rotation per second
 
   private final PWMSparkMax frontLeftMotor = new PWMSparkMax(1);
   private final PWMSparkMax frontRightMotor = new PWMSparkMax(2);
@@ -55,6 +55,7 @@ public class Drivetrain {
 
   /** Constructs a MecanumDrive and resets the gyro. */
   public Drivetrain() {
+    // Start facing the blue alliance wall so yaw zero aligns with field +X.
     imu.resetYaw();
     // We need to invert one side of the drivetrain so that positive voltages
     // result in both sides moving forward. Depending on how your robot's
@@ -132,7 +133,7 @@ public class Drivetrain {
     setVelocities(
         kinematics
             .toWheelVelocities(chassisVelocities.discretize(period))
-            .desaturate(kMaxVelocity));
+            .desaturate(MAX_VELOCITY));
   }
 
   /** Updates the field relative position of the robot. */

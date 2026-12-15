@@ -30,7 +30,7 @@ public class A301PeriodicStatus0 {
   /** HAL status associated with the read. */
   public final int status;
 
-  /** CAN frame timestamp in microseconds. */
+  /** CAN frame timestamp in nanoseconds. */
   public final long timestamp;
 
   /**
@@ -44,7 +44,7 @@ public class A301PeriodicStatus0 {
    * @param primaryHeartbeatLock whether the primary heartbeat is locked
    * @param gearboxRPM gearbox speed variant
    * @param status HAL status associated with the read
-   * @param timestamp CAN frame timestamp in microseconds
+   * @param timestamp CAN frame timestamp in nanoseconds
    */
   public A301PeriodicStatus0(
       double appliedOutput,

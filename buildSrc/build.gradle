@@ -10,6 +10,8 @@ repositories {
 }
 
 dependencies {
-    implementation libs.wpilib.native.utils
-    implementation libs.wpilib.gradle.vscode
+    // Plugin coordinates are specified here instead of the version catalog so
+    // Bazel doesn't pick them up when using maven.from_toml
+    implementation "org.wpilib:native-utils:${libs.versions.nativeUtils.get()}"
+    implementation "org.wpilib:gradle-cpp-vscode:${libs.versions.gradleCppVscode.get()}"
 }

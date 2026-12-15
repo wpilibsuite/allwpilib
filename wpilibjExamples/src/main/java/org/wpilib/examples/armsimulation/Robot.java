@@ -11,7 +11,7 @@ import org.wpilib.framework.TimedRobot;
 /** This is a sample program to demonstrate the use of arm simulation with existing code. */
 public class Robot extends TimedRobot {
   private final Arm arm = new Arm();
-  private final Joystick joystick = new Joystick(Constants.kJoystickPort);
+  private final Joystick joystick = new Joystick(Constants.JOYSTICK_PORT);
 
   public Robot() {}
 
@@ -21,7 +21,7 @@ public class Robot extends TimedRobot {
   }
 
   @Override
-  public void teleopInit() {
+  public void teleopStart() {
     arm.loadPreferences();
   }
 
@@ -43,7 +43,7 @@ public class Robot extends TimedRobot {
   }
 
   @Override
-  public void disabledInit() {
+  public void disabledStart() {
     // This just makes sure that our simulation code knows that the motor's off.
     arm.stop();
   }

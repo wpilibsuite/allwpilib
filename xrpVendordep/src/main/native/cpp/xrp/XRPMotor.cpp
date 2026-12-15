@@ -46,6 +46,10 @@ XRPMotor::XRPMotor(int deviceNum) {
   }
 }
 
+XRPMotor::~XRPMotor() {
+  UnregisterMotorSafety();
+}
+
 void XRPMotor::SetThrottle(double throttle) {
   if (m_simThrottle) {
     bool invert = false;
@@ -77,10 +81,6 @@ bool XRPMotor::GetInverted() const {
   }
 
   return false;
-}
-
-void XRPMotor::Disable() {
-  SetThrottle(0.0);
 }
 
 void XRPMotor::StopMotor() {

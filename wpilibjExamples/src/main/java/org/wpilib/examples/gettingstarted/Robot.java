@@ -9,7 +9,6 @@ import org.wpilib.drivers.motor.PWMSparkMax;
 import org.wpilib.driverstation.Gamepad;
 import org.wpilib.framework.TimedRobot;
 import org.wpilib.system.Timer;
-import org.wpilib.util.sendable.SendableRegistry;
 
 /**
  * The methods in this class are called automatically corresponding to each mode, as described in
@@ -26,18 +25,15 @@ public class Robot extends TimedRobot {
 
   /** Called once at the beginning of the robot program. */
   public Robot() {
-    SendableRegistry.addChild(robotDrive, leftDrive);
-    SendableRegistry.addChild(robotDrive, rightDrive);
-
     // We need to invert one side of the drivetrain so that positive voltages
     // result in both sides moving forward. Depending on how your robot's
     // gearbox is constructed, you might have to invert the left side instead.
     rightDrive.setInverted(true);
   }
 
-  /** This function is run once each time the robot enters autonomous mode. */
+  /** This function is called each time autonomous mode starts. */
   @Override
-  public void autonomousInit() {
+  public void autonomousStart() {
     timer.restart();
   }
 
@@ -53,9 +49,9 @@ public class Robot extends TimedRobot {
     }
   }
 
-  /** This function is called once each time the robot enters teleoperated mode. */
+  /** This function is called each time teleoperated mode starts. */
   @Override
-  public void teleopInit() {}
+  public void teleopStart() {}
 
   /** This function is called periodically during teleoperated mode. */
   @Override
@@ -63,9 +59,9 @@ public class Robot extends TimedRobot {
     robotDrive.arcadeDrive(-controller.getLeftY(), -controller.getRightX());
   }
 
-  /** This function is called once each time the robot enters utility mode. */
+  /** This function is called each time utility mode starts. */
   @Override
-  public void utilityInit() {}
+  public void utilityStart() {}
 
   /** This function is called periodically during utility mode. */
   @Override

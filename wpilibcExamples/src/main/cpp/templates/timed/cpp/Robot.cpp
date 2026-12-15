@@ -4,13 +4,13 @@
 
 #include "Robot.hpp"
 
-#include "wpi/smartdashboard/SmartDashboard.hpp"
+#include "wpi/tunables/Tunables.hpp"
 #include "wpi/util/print.hpp"
 
 Robot::Robot() {
-  chooser.SetDefaultOption(kAutoNameDefault, kAutoNameDefault);
-  chooser.AddOption(kAutoNameCustom, kAutoNameCustom);
-  wpi::SmartDashboard::PutData("Auto Modes", &chooser);
+  chooser.AddDefault(AUTO_NAME_DEFAULT, AUTO_NAME_DEFAULT);
+  chooser.Add(AUTO_NAME_CUSTOM, AUTO_NAME_CUSTOM);
+  wpi::tunables::Publish("Auto Modes", chooser);
 }
 
 /**
@@ -19,28 +19,27 @@ Robot::Robot() {
  * autonomous, teleoperated and utility.
  *
  * <p> This runs after the mode specific periodic functions, but before
- * LiveWindow and SmartDashboard integrated updating.
+ * Tunable integrated updating.
  */
 void Robot::RobotPeriodic() {}
 
 /**
  * This autonomous (along with the chooser code above) shows how to select
- * between different autonomous modes using the dashboard. The sendable chooser
- * code works with the Java SmartDashboard. If you prefer the LabVIEW Dashboard,
- * remove all of the chooser code and uncomment the GetString line to get the
- * auto name from the text box below the Gyro.
+ * between different autonomous modes using the dashboard. The Selectable code
+ * works with Elastic.
  *
  * You can add additional auto modes by adding additional comparisons to the
- * if-else structure below with additional strings. If using the SendableChooser
- * make sure to add them to the chooser code above as well.
+ * if-else structure below with additional strings. If using
+ * wpi::tunables::Selectable make sure to add them to the chooser code above as
+ * well.
  */
-void Robot::AutonomousInit() {
+void Robot::AutonomousStart() {
   autoSelected = chooser.GetSelected();
   // autoSelected = SmartDashboard::GetString("Auto Selector",
-  //     kAutoNameDefault);
+  //     AUTO_NAME_DEFAULT);
   wpi::util::print("Auto selected: {}\n", autoSelected);
 
-  if (autoSelected == kAutoNameCustom) {
+  if (autoSelected == AUTO_NAME_CUSTOM) {
     // Custom Auto goes here
   } else {
     // Default Auto goes here
@@ -48,26 +47,26 @@ void Robot::AutonomousInit() {
 }
 
 void Robot::AutonomousPeriodic() {
-  if (autoSelected == kAutoNameCustom) {
+  if (autoSelected == AUTO_NAME_CUSTOM) {
     // Custom Auto goes here
   } else {
     // Default Auto goes here
   }
 }
 
-void Robot::TeleopInit() {}
+void Robot::TeleopStart() {}
 
 void Robot::TeleopPeriodic() {}
 
-void Robot::DisabledInit() {}
+void Robot::DisabledStart() {}
 
 void Robot::DisabledPeriodic() {}
 
-void Robot::UtilityInit() {}
+void Robot::UtilityStart() {}
 
 void Robot::UtilityPeriodic() {}
 
-void Robot::SimulationInit() {}
+void Robot::SimulationStart() {}
 
 void Robot::SimulationPeriodic() {}
 

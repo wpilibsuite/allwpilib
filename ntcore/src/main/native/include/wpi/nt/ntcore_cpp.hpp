@@ -22,8 +22,6 @@
 
 namespace wpi::util {
 class json;
-template <typename T>
-class SmallVectorImpl;
 }  // namespace wpi::util
 
 namespace wpi::log {
@@ -128,6 +126,14 @@ struct ConnectionInfo {
   /** The port number of the remote node. */
   unsigned int remote_port{0};
 
+  /** The IP address we connected to the remote server using. Empty if this
+   * NetworkTable instance is a server */
+  std::string local_ip;
+
+  /** The port number we connected to the remote server using. Zero if this
+   * NetworkTable instance is a server */
+  unsigned int local_port{0};
+
   /**
    * The last time any update was received from the remote node (same scale as
    * returned by wpi::nt::Now()).
@@ -145,6 +151,8 @@ struct ConnectionInfo {
     swap(first.remote_id, second.remote_id);
     swap(first.remote_ip, second.remote_ip);
     swap(first.remote_port, second.remote_port);
+    swap(first.local_ip, second.local_ip);
+    swap(first.local_port, second.local_port);
     swap(first.last_update, second.last_update);
     swap(first.protocol_version, second.protocol_version);
   }
@@ -196,12 +204,12 @@ class TimeSyncEventData {
       : serverTimeOffset{serverTimeOffset}, rtt2{rtt2}, valid{valid} {}
 
   /**
-   * Offset between local time and server time, in microseconds. Add this value
+   * Offset between local time and server time, in nanoseconds. Add this value
    * to local time to get the estimated equivalent server time.
    */
   int64_t serverTimeOffset;
 
-  /** Measured round trip time divided by 2, in microseconds. */
+  /** Measured round trip time divided by 2, in nanoseconds. */
   int64_t rtt2;
 
   /**
@@ -416,13 +424,16 @@ NT_Inst CreateInstance();
 /**
  * Reset the internals of an instance. Every handle previously associated
  * with this instance will no longer be valid, except for the instance
- * handle.
+ * handle. This should not be called from a listener callback.
  */
 void ResetInstance(NT_Inst inst);
 
 /**
  * Destroy an instance.
  * The default instance cannot be destroyed.
+ * This should not be called from a listener callback.
+ * The behavior of concurrent calls of this function on the same instance is
+ * undefined.
  *
  * @param inst Instance handle
  */
@@ -474,7 +485,7 @@ NT_Type GetEntryType(NT_Entry entry);
  * Returns 0 if the handle is invalid.
  *
  * @param subentry   subscriber or entry handle
- * @return Entry last change time
+ * @return Entry last change time, in nanoseconds
  */
 int64_t GetEntryLastChange(NT_Handle subentry);
 
@@ -1304,7 +1315,7 @@ bool IsConnected(NT_Inst inst);
  * receive updates as events, add a listener to the "time sync" event.
  *
  * @param inst instance handle
- * @return Time offset in microseconds (optional)
+ * @return Time offset in nanoseconds (optional)
  */
 std::optional<int64_t> GetServerTimeOffset(NT_Inst inst);
 
@@ -1316,7 +1327,7 @@ std::optional<int64_t> GetServerTimeOffset(NT_Inst inst);
  */
 
 /**
- * Returns monotonic current time in 1 us increments.
+ * Returns monotonic current time in 1 ns increments.
  * This is the same time base used for value and connection timestamps.
  * This function by default simply wraps wpi::util::Now(), but if SetNow() is
  * called, this function instead returns the value passed to SetNow();
@@ -1333,7 +1344,7 @@ int64_t Now();
  * be used only if the overhead of calling wpi::util::Now() is a concern.
  * If used, it should be called periodically with the value of wpi::util::Now().
  *
- * @param timestamp timestamp (1 us increments)
+ * @param timestamp timestamp (1 ns increments)
  */
 void SetNow(int64_t timestamp);
 
@@ -1531,7 +1542,7 @@ struct SubscriberOptions {
  */
 struct TopicPublisher {
   std::string client;
-  uint64_t pubuid = 0;
+  int64_t pubuid = 0;
 };
 
 /**
@@ -1539,7 +1550,7 @@ struct TopicPublisher {
  */
 struct TopicSubscriber {
   std::string client;
-  uint64_t subuid = 0;
+  int64_t subuid = 0;
   SubscriberOptions options;
 };
 

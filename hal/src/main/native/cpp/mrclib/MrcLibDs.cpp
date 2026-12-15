@@ -17,8 +17,8 @@
 #include "mrclib/DsComms.h"
 #include "mrclib/DsComms.hpp"
 #include "mrclib/DsCommsControl.h"
+#include "mrclib/MrcLib.h"
 #include "mrclib/MrcString.hpp"
-#include "mrclib/Systemcore.h"
 #include "wpi/hal/DashboardOpMode.hpp"
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/cpp/MrcLibAlert.hpp"
@@ -309,46 +309,57 @@ MrcLibDsImpl::MrcLibDsImpl() {
     std::memset(&joystickOutputs[i], 0, sizeof(joystickOutputs[i]));
   }
 
-  if (!MRC_CHECK_API_VERSION()) {
+  MRC_Status apiStatus = MRC_CHECK_API_VERSION();
+
+  // Before initializing, we need to set up the fake system server
+  if (apiStatus == MRC_STATUS_API_VERSION_TOO_OLD) {
     wpi::util::print(
         stderr,
-        "Error: MRC API version mismatch. Restarting app and retrying...");
+        "Error: MRC API version ({}) too old. Restarting app and retrying...",
+        MRC_API_VERSION);
 
+    std::terminate();
+  } else if (apiStatus == MRC_STATUS_API_VERSION_TOO_NEW) {
+    wpi::util::print(
+        stderr,
+        "Error: MRC API version ({}) too new. Restarting app and retrying...",
+        MRC_API_VERSION);
+
+    std::terminate();
+  } else if (apiStatus != MRC_STATUS_SUCCESS) {
+    wpi::util::print(stderr,
+                     "Error: MRC API version check failed with status {}.\n",
+                     apiStatus);
     std::terminate();
   }
 
-  // Initialize control first, making sure its properly checked for errors
-  MRC_Status controlInitStatus = MRC_DsCommsControl_Initialize();
-  if (controlInitStatus == MRC_STATUS_MULTIPLE_USER_PROGRAMS) {
+  MRC_Status subscriberInitStatus = MRC_InitializeAllSubscribers();
+  if (subscriberInitStatus != MRC_STATUS_SUCCESS) {
+    wpi::util::print(
+        stderr,
+        "Error: MRC_InitializeAllSubscribers failed with status {}. "
+        "Restarting app and retrying...\n",
+        subscriberInitStatus);
+    std::terminate();
+  }
+
+  MRC_Status mainRobotAppInitStatus = MRC_InitializeMainRobotApp();
+  if (mainRobotAppInitStatus == MRC_STATUS_MULTIPLE_USER_PROGRAMS) {
     wpi::util::print(
         stderr,
         "Warning: Multiple user programs detected. Restarting app and "
         "retrying...\n");
     std::terminate();
   }
-  if (controlInitStatus != MRC_STATUS_SUCCESS) {
-    wpi::util::print(
-        stderr,
-        "Error: MRC_DsCommsControl_Initialize failed with status {}. "
-        "Restarting app and retrying...\n",
-        controlInitStatus);
-    std::terminate();
-  }
-  MRC_DsComms_Initialize();
-
-  MRC_Console_Initialize();
-  int32_t alertBackendStatus = wpi::hal::SetMrcLibAlertBackend();
-  if (alertBackendStatus != 0) {
-    wpi::util::print(
-        stderr,
-        "Error: MRC alert backend unavailable with status {}. Restarting app "
-        "and retrying...\n",
-        alertBackendStatus);
+  if (mainRobotAppInitStatus != MRC_STATUS_SUCCESS) {
+    wpi::util::print(stderr,
+                     "Error: MRC_InitializeMainRobotApp failed with status {}. "
+                     "Restarting app and retrying...\n",
+                     mainRobotAppInitStatus);
     std::terminate();
   }
 
-  // Used in Power.cpp to get battery voltage
-  MRC_Systemcore_Initialize();
+  wpi::hal::SetMrcLibAlertBackend();
 
   // Wait for 10 seconds for the system server to be ready.
   if (!MRC_DsComms_WaitForSystemServer(10000)) {
@@ -692,7 +703,7 @@ int32_t MrcLibDsImpl::getSystemTimeValid(bool* systemTimeValid) {
   } else {
     *systemTimeValid = false;
   }
-  return status;
+  return 0;
 }
 
 int32_t MrcLibDsImpl::writeDisplayAnsi(const struct WPI_String* line) {

@@ -15,6 +15,7 @@ import org.wpilib.math.autodiff.VariableMatrix;
 import org.wpilib.math.autodiff.VariablePool;
 import org.wpilib.math.controller.proto.ArmFeedforwardProto;
 import org.wpilib.math.controller.struct.ArmFeedforwardStruct;
+import org.wpilib.util.UsageReporting;
 import org.wpilib.util.protobuf.ProtobufSerializable;
 import org.wpilib.util.struct.StructSerializable;
 
@@ -23,6 +24,8 @@ import org.wpilib.util.struct.StructSerializable;
  * against the force of gravity on a beam suspended at an angle).
  */
 public class ArmFeedforward implements ProtobufSerializable, StructSerializable {
+  private static int instances;
+
   /** The static gain, in volts. */
   private double ks;
 
@@ -65,6 +68,9 @@ public class ArmFeedforward implements ProtobufSerializable, StructSerializable 
       throw new IllegalArgumentException("period must be a positive number, got " + dt + "!");
     }
     m_dt = dt;
+
+    instances++;
+    UsageReporting.reportUsage("ArmFeedforward", String.valueOf(instances));
   }
 
   /**
@@ -175,15 +181,6 @@ public class ArmFeedforward implements ProtobufSerializable, StructSerializable 
    */
   public double getKa() {
     return ka;
-  }
-
-  /**
-   * Returns the period in seconds.
-   *
-   * @return The period in seconds.
-   */
-  public double getDt() {
-    return m_dt;
   }
 
   /**

@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tyler Veness <calcmogul@gmail.com>
+Date: Tue, 18 Jun 2024 09:07:33 -0700
+Subject: [PATCH 28/32] SmallVector: add erase_if()
+
+---
+ llvm/include/llvm/ADT/SmallVector.h | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/llvm/include/llvm/ADT/SmallVector.h b/llvm/include/llvm/ADT/SmallVector.h
+index f283840a27a32bb83ff04a7177f3bc7a846ad39b..3ecdeb3b0572860a2390a13b64dfaa90495a5824 100644
+--- a/llvm/include/llvm/ADT/SmallVector.h
++++ b/llvm/include/llvm/ADT/SmallVector.h
+@@ -1369,6 +1369,14 @@ template <typename T, unsigned N> struct DenseMapInfo<llvm::SmallVector<T, N>> {
+   }
+ };
+ 
++template <typename T, typename Pred>
++typename SmallVectorImpl<T>::size_type erase_if(
++    SmallVectorImpl<T>& c, Pred pred) {
++  const auto original_size = c.size();
++  c.erase(std::remove_if(c.begin(), c.end(), pred), c.end());
++  return original_size - c.size();
++}
++
+ } // end namespace llvm
+ 
+ namespace std {

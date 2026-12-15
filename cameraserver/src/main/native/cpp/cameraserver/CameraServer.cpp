@@ -22,14 +22,14 @@
 #include "wpi/nt/StringTopic.hpp"
 #include "wpi/nt/ntcore_cpp.hpp"
 #include "wpi/util/DenseMap.hpp"
-#include "wpi/util/SmallString.hpp"
 #include "wpi/util/StringExtras.hpp"
 #include "wpi/util/StringMap.hpp"
+#include "wpi/util/UsageReporting.hpp"
 #include "wpi/util/mutex.hpp"
 
 using namespace wpi;
 
-static constexpr char const* kPublishName = "/CameraPublisher";
+static constexpr char const* PUBLISH_NAME = "/CameraPublisher";
 
 namespace {
 
@@ -80,10 +80,10 @@ struct Instance {
   wpi::util::DenseMap<CS_Sink, CS_Source> m_fixedSources;
   wpi::util::DenseMap<CS_Source, SourcePublisher> m_publishers;
   std::shared_ptr<nt::NetworkTable> m_publishTable{
-      nt::NetworkTableInstance::GetDefault().GetTable(kPublishName)};
+      nt::NetworkTableInstance::GetDefault().GetTable(PUBLISH_NAME)};
   cs::VideoListener m_videoListener;
   int m_tableListener;
-  int m_nextPort{CameraServer::kBasePort};
+  int m_nextPort{CameraServer::BASE_PORT};
   std::vector<std::string> m_addresses;
 };
 
@@ -94,26 +94,17 @@ static Instance& GetInstance() {
   return instance;
 }
 
-static std::string_view MakeSourceValue(CS_Source source,
-                                        wpi::util::SmallVectorImpl<char>& buf) {
+static std::string MakeSourceValue(CS_Source source) {
   CS_Status status = 0;
-  buf.clear();
   switch (cs::GetSourceKind(source, &status)) {
-    case CS_SOURCE_USB: {
-      std::string_view prefix{"usb:"};
-      buf.append(prefix.begin(), prefix.end());
-      auto path = cs::GetUsbCameraPath(source, &status);
-      buf.append(path.begin(), path.end());
-      break;
-    }
+    case CS_SOURCE_USB:
+      return "usb:" + cs::GetUsbCameraPath(source, &status);
     case CS_SOURCE_HTTP: {
-      std::string_view prefix{"ip:"};
-      buf.append(prefix.begin(), prefix.end());
       auto urls = cs::GetHttpCameraUrls(source, &status);
       if (!urls.empty()) {
-        buf.append(urls[0].begin(), urls[0].end());
+        return "ip:" + urls[0];
       }
-      break;
+      return "ip:";
     }
     case CS_SOURCE_CV:
       return "cv:";
@@ -122,8 +113,6 @@ static std::string_view MakeSourceValue(CS_Source source,
     default:
       return "unknown:";
   }
-
-  return {buf.begin(), buf.size()};
 }
 
 static std::string MakeStreamValue(std::string_view address, int port) {
@@ -362,10 +351,8 @@ SourcePublisher::SourcePublisher(Instance& inst,
       modeEntry{table->GetStringTopic("mode").GetEntry("")},
       modesPublisher{table->GetStringArrayTopic("modes").Publish()} {
   CS_Status status = 0;
-  wpi::util::SmallString<64> buf;
-  sourcePublisher.Set(MakeSourceValue(source, buf));
-  wpi::util::SmallString<64> descBuf;
-  descriptionPublisher.Set(cs::GetSourceDescription(source, descBuf, &status));
+  sourcePublisher.Set(MakeSourceValue(source));
+  descriptionPublisher.Set(cs::GetSourceDescription(source, &status));
   connectedPublisher.Set(cs::IsSourceConnected(source, &status));
   streamsPublisher.Set(inst.GetSourceStreamValues(source));
   auto mode = cs::GetSourceVideoMode(source, &status);
@@ -391,7 +378,7 @@ Instance::Instance() {
         std::scoped_lock lock(m_mutex);
         CS_Status status = 0;
         switch (event.kind) {
-          case cs::VideoEvent::kSourceCreated: {
+          case cs::VideoEvent::SOURCE_CREATED: {
             // Create subtable for the camera
             auto table = m_publishTable->GetSubTable(event.name);
             m_publishers.insert(
@@ -399,42 +386,41 @@ Instance::Instance() {
                  SourcePublisher{*this, table, event.sourceHandle}});
             break;
           }
-          case cs::VideoEvent::kSourceDestroyed:
+          case cs::VideoEvent::SOURCE_DESTROYED:
             m_publishers.erase(event.sourceHandle);
             break;
-          case cs::VideoEvent::kSourceConnected:
+          case cs::VideoEvent::SOURCE_CONNECTED:
             if (auto publisher = GetPublisher(event.sourceHandle)) {
               // update the description too (as it may have changed)
-              wpi::util::SmallString<64> descBuf;
-              publisher->descriptionPublisher.Set(cs::GetSourceDescription(
-                  event.sourceHandle, descBuf, &status));
+              publisher->descriptionPublisher.Set(
+                  cs::GetSourceDescription(event.sourceHandle, &status));
               publisher->connectedPublisher.Set(true);
             }
             break;
-          case cs::VideoEvent::kSourceDisconnected:
+          case cs::VideoEvent::SOURCE_DISCONNECTED:
             if (auto publisher = GetPublisher(event.sourceHandle)) {
               publisher->connectedPublisher.Set(false);
             }
             break;
-          case cs::VideoEvent::kSourceVideoModesUpdated:
+          case cs::VideoEvent::SOURCE_VIDEO_MODES_UPDATED:
             if (auto publisher = GetPublisher(event.sourceHandle)) {
               publisher->modesPublisher.Set(
                   GetSourceModeValues(event.sourceHandle));
             }
             break;
-          case cs::VideoEvent::kSourceVideoModeChanged:
+          case cs::VideoEvent::SOURCE_VIDEO_MODE_CHANGED:
             if (auto publisher = GetPublisher(event.sourceHandle)) {
               publisher->modeEntry.Set(VideoModeToString(event.mode));
             }
             break;
-          case cs::VideoEvent::kSourcePropertyCreated:
+          case cs::VideoEvent::SOURCE_PROPERTY_CREATED:
             if (auto publisher = GetPublisher(event.sourceHandle)) {
               publisher->properties.insert(
                   {event.propertyHandle,
                    PropertyPublisher{*publisher->table, event}});
             }
             break;
-          case cs::VideoEvent::kSourcePropertyValueUpdated:
+          case cs::VideoEvent::SOURCE_PROPERTY_VALUE_UPDATED:
             if (auto publisher = GetPublisher(event.sourceHandle)) {
               auto ppIt = publisher->properties.find(event.propertyHandle);
               if (ppIt != publisher->properties.end()) {
@@ -442,7 +428,7 @@ Instance::Instance() {
               }
             }
             break;
-          case cs::VideoEvent::kSourcePropertyChoicesUpdated:
+          case cs::VideoEvent::SOURCE_PROPERTY_CHOICES_UPDATED:
             if (auto publisher = GetPublisher(event.sourceHandle)) {
               auto ppIt = publisher->properties.find(event.propertyHandle);
               if (ppIt != publisher->properties.end() &&
@@ -457,10 +443,10 @@ Instance::Instance() {
               }
             }
             break;
-          case cs::VideoEvent::kSinkSourceChanged:
-          case cs::VideoEvent::kSinkCreated:
-          case cs::VideoEvent::kSinkDestroyed:
-          case cs::VideoEvent::kNetworkInterfacesChanged:
+          case cs::VideoEvent::SINK_SOURCE_CHANGED:
+          case cs::VideoEvent::SINK_CREATED:
+          case cs::VideoEvent::SINK_DESTROYED:
+          case cs::VideoEvent::NETWORK_INTERFACES_CHANGED:
             m_addresses = cs::GetNetworkInterfaces();
             UpdateStreamValues();
             break;
@@ -479,8 +465,7 @@ cs::UsbCamera CameraServer::StartAutomaticCapture(int dev) {
   ::GetInstance();
   cs::UsbCamera camera{std::format("USB Camera {}", dev), dev};
   StartAutomaticCapture(camera);
-  auto csShared = GetCameraServerShared();
-  csShared->ReportUsage(std::format("UsbCamera[{}]", dev), "auto");
+  wpi::util::ReportUsage("UsbCamera", dev, "auto");
   return camera;
 }
 
@@ -489,8 +474,7 @@ cs::UsbCamera CameraServer::StartAutomaticCapture(std::string_view name,
   ::GetInstance();
   cs::UsbCamera camera{name, dev};
   StartAutomaticCapture(camera);
-  auto csShared = GetCameraServerShared();
-  csShared->ReportUsage(std::format("UsbCamera[{}]", dev), "name");
+  wpi::util::ReportUsage("UsbCamera", dev, "name");
   return camera;
 }
 
@@ -499,8 +483,7 @@ cs::UsbCamera CameraServer::StartAutomaticCapture(std::string_view name,
   ::GetInstance();
   cs::UsbCamera camera{name, path};
   StartAutomaticCapture(camera);
-  auto csShared = GetCameraServerShared();
-  csShared->ReportUsage(std::format("UsbCamera[{}]", path), "path");
+  wpi::util::ReportUsage(std::format("UsbCamera[{}]", path), "path");
   return camera;
 }
 
@@ -544,15 +527,14 @@ cs::CvSink CameraServer::GetVideo() {
 
 cs::CvSink CameraServer::GetVideo(const cs::VideoSource& camera) {
   auto& inst = ::GetInstance();
-  wpi::util::SmallString<64> name{"opencv_"};
-  name += camera.GetName();
+  std::string name = "opencv_" + camera.GetName();
 
   {
     std::scoped_lock lock(inst.m_mutex);
     auto it = inst.m_sinks.find(name);
     if (it != inst.m_sinks.end()) {
       auto kind = it->second.GetKind();
-      if (kind != cs::VideoSink::kCv) {
+      if (kind != cs::VideoSink::CV) {
         auto csShared = GetCameraServerShared();
         csShared->SetCameraServerError("expected OpenCV sink, but got {}",
                                        static_cast<int>(kind));
@@ -562,7 +544,7 @@ cs::CvSink CameraServer::GetVideo(const cs::VideoSource& camera) {
     }
   }
 
-  cs::CvSink newsink{name.str()};
+  cs::CvSink newsink{name};
   newsink.SetSource(camera);
   AddServer(newsink);
   return newsink;
@@ -571,15 +553,14 @@ cs::CvSink CameraServer::GetVideo(const cs::VideoSource& camera) {
 cs::CvSink CameraServer::GetVideo(const cs::VideoSource& camera,
                                   wpi::util::PixelFormat pixelFormat) {
   auto& inst = ::GetInstance();
-  wpi::util::SmallString<64> name{"opencv_"};
-  name += camera.GetName();
+  std::string name = "opencv_" + camera.GetName();
 
   {
     std::scoped_lock lock(inst.m_mutex);
     auto it = inst.m_sinks.find(name);
     if (it != inst.m_sinks.end()) {
       auto kind = it->second.GetKind();
-      if (kind != cs::VideoSink::kCv) {
+      if (kind != cs::VideoSink::CV) {
         auto csShared = GetCameraServerShared();
         csShared->SetCameraServerError("expected OpenCV sink, but got {}",
                                        static_cast<int>(kind));
@@ -589,7 +570,7 @@ cs::CvSink CameraServer::GetVideo(const cs::VideoSource& camera,
     }
   }
 
-  cs::CvSink newsink{name.str(), pixelFormat};
+  cs::CvSink newsink{name, pixelFormat};
   newsink.SetSource(camera);
   AddServer(newsink);
   return newsink;

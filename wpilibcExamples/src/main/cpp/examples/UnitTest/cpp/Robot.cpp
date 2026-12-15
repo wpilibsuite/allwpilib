@@ -5,12 +5,12 @@
 #include "Robot.hpp"
 
 /**
- * This function is called periodically during operator control.
+ * This function is called periodically during teleoperated mode.
  */
 void Robot::TeleopPeriodic() {
   // Activate the intake while the trigger is held
   if (joystick.GetTrigger()) {
-    intake.Activate(IntakeConstants::kIntakeVelocity);
+    intake.Activate(IntakeConstants::INTAKE_VELOCITY);
   } else {
     intake.Activate(0);
   }

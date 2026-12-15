@@ -292,7 +292,7 @@ TEST_CASE("A301 configuration request and response frames", "[hal][a301]") {
              HAL_CANReceiveMessage* message, int32_t* status) {
             std::array<uint8_t, 8> data{};
             uint8_t dataSize = 0;
-            uint64_t timestamp = wpi::util::Now();
+            int64_t timestamp = wpi::util::Now();
             switch (messageId & ~0x3fu) {
               case 0x02032600:
                 data = {27, 1, 0x12, 0x34, 11, 2, 0, 0};
@@ -323,7 +323,7 @@ TEST_CASE("A301 configuration request and response frames", "[hal][a301]") {
                 break;
               case 0x0203b880:
                 dataSize = 8;
-                timestamp -= 600'000;
+                timestamp -= 600'000'000;
                 break;
               default:
                 return;
@@ -400,6 +400,10 @@ TEST_CASE("A301 configuration request and response frames", "[hal][a301]") {
   CHECK(sentFrames[0].messageId == (0x02036000u | 5));
   CHECK(sentFrames[0].message.dataSize == 1);
   CHECK(sentFrames[0].message.data[0] == HAL_A301_STATUS_2);
+
+  // The 600 ms old frame now exceeds the 500 ms minimum timeout.
+  HAL_GetA301PeriodicStatus2(a301.handle, &frame, &status);
+  CHECK(status == HAL_CAN_TIMEOUT);
 }
 
 TEST_CASE("A301 device ID detection", "[hal][a301]") {

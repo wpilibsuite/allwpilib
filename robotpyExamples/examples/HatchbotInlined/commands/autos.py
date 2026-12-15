@@ -33,6 +33,7 @@ class Autos:
             lambda: drive.get_average_encoder_distance()
             >= constants.AUTO_DRIVE_DISTANCE_INCHES,
             # Require the drive subsystem
+            drive,
         )
 
     @staticmethod
@@ -67,8 +68,8 @@ class Autos:
                 # Stop driving at the end of the command
                 lambda interrupt: drive_subsystem.arcade_drive(0, 0),
                 # End the command when the robot's driven distance exceeds the desired value
-                lambda: abs(drive_subsystem.get_average_encoder_distance())
-                >= constants.AUTO_BACKUP_DISTANCE_INCHES,
+                lambda: drive_subsystem.get_average_encoder_distance()
+                <= -constants.AUTO_BACKUP_DISTANCE_INCHES,
                 # Require the drive subsystem
                 drive_subsystem,
             ),

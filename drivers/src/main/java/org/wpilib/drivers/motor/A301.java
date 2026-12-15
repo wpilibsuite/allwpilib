@@ -6,7 +6,7 @@ package org.wpilib.drivers.motor;
 
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
-import org.wpilib.hardware.bus.CANBusMap;
+import org.wpilib.hardware.bus.CANPort;
 import org.wpilib.hardware.hal.A301FirmwareVersion;
 import org.wpilib.hardware.hal.A301JNI;
 import org.wpilib.hardware.hal.A301PeriodicStatus0;
@@ -232,7 +232,7 @@ public class A301 implements MotorController, AutoCloseable {
    *
    * @param bus the CAN bus
    */
-  public A301(CANBusMap bus) {
+  public A301(CANPort bus) {
     this(bus, kDefaultDeviceId);
   }
 
@@ -245,7 +245,7 @@ public class A301 implements MotorController, AutoCloseable {
    * @param bus the CAN bus
    * @param deviceId the requested device ID
    */
-  public A301(CANBusMap bus, int deviceId) {
+  public A301(CANPort bus, int deviceId) {
     m_handle = A301JNI.initialize(Objects.requireNonNull(bus, "bus").value, deviceId);
     m_busId = A301JNI.getBusId(m_handle);
     m_deviceId = A301JNI.getDeviceId(m_handle);
@@ -678,14 +678,6 @@ public class A301 implements MotorController, AutoCloseable {
   public boolean getInverted() {
     throwIfClosed();
     return A301JNI.getInverted(m_handle);
-  }
-
-  /** Stops the motor output. */
-  @Override
-  public void disable() {
-    throwIfClosed();
-    m_setpoint = 0.0;
-    setSetpoint(ControlType.DUTY_CYCLE, 0.0);
   }
 
   /**

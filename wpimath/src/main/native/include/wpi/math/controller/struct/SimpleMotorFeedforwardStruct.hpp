@@ -20,9 +20,9 @@ struct wpi::util::Struct<wpi::math::SimpleMotorFeedforward<Distance>> {
   static constexpr std::string_view GetTypeName() {
     return "SimpleMotorFeedforward";
   }
-  static constexpr size_t GetSize() { return 32; }
+  static constexpr size_t GetSize() { return 24; }
   static constexpr std::string_view GetSchema() {
-    return "double ks;double kv;double ka;double dt";
+    return "double ks;double kv;double ka";
   }
 
   static wpi::math::SimpleMotorFeedforward<Distance> Unpack(
@@ -31,17 +31,14 @@ struct wpi::util::Struct<wpi::math::SimpleMotorFeedforward<Distance>> {
         wpi::units::unit<std::ratio<1>,
                          wpi::units::traits::base_unit_of<Distance>>;
     using BaseFeedforward = wpi::math::SimpleMotorFeedforward<BaseUnit>;
-    constexpr size_t kKsOff = 0;
-    constexpr size_t kKvOff = kKsOff + 8;
-    constexpr size_t kKaOff = kKvOff + 8;
-    constexpr size_t kDtOff = kKaOff + 8;
-    return {
-        wpi::units::volt_t{wpi::util::UnpackStruct<double, kKsOff>(data)},
-        wpi::units::unit_t<typename BaseFeedforward::kv_unit>{
-            wpi::util::UnpackStruct<double, kKvOff>(data)},
-        wpi::units::unit_t<typename BaseFeedforward::ka_unit>{
-            wpi::util::UnpackStruct<double, kKaOff>(data)},
-        wpi::units::second_t{wpi::util::UnpackStruct<double, kDtOff>(data)}};
+    constexpr size_t KS_OFF = 0;
+    constexpr size_t KV_OFF = KS_OFF + 8;
+    constexpr size_t KA_OFF = KV_OFF + 8;
+    return {wpi::units::volt_t{wpi::util::UnpackStruct<double, KS_OFF>(data)},
+            wpi::units::unit_t<typename BaseFeedforward::kv_unit>{
+                wpi::util::UnpackStruct<double, KV_OFF>(data)},
+            wpi::units::unit_t<typename BaseFeedforward::ka_unit>{
+                wpi::util::UnpackStruct<double, KA_OFF>(data)}};
   }
 
   static void Pack(std::span<uint8_t> data,
@@ -50,21 +47,18 @@ struct wpi::util::Struct<wpi::math::SimpleMotorFeedforward<Distance>> {
         wpi::units::unit<std::ratio<1>,
                          wpi::units::traits::base_unit_of<Distance>>;
     using BaseFeedforward = wpi::math::SimpleMotorFeedforward<BaseUnit>;
-    constexpr size_t kKsOff = 0;
-    constexpr size_t kKvOff = kKsOff + 8;
-    constexpr size_t kKaOff = kKvOff + 8;
-    constexpr size_t kDtOff = kKaOff + 8;
-    wpi::util::PackStruct<kKsOff>(data, value.GetKs().value());
-    wpi::util::PackStruct<kKvOff>(
+    constexpr size_t KS_OFF = 0;
+    constexpr size_t KV_OFF = KS_OFF + 8;
+    constexpr size_t KA_OFF = KV_OFF + 8;
+    wpi::util::PackStruct<KS_OFF>(data, value.GetKs().value());
+    wpi::util::PackStruct<KV_OFF>(
         data,
         wpi::units::unit_t<typename BaseFeedforward::kv_unit>{value.GetKv()}
             .value());
-    wpi::util::PackStruct<kKaOff>(
+    wpi::util::PackStruct<KA_OFF>(
         data,
         wpi::units::unit_t<typename BaseFeedforward::ka_unit>{value.GetKa()}
             .value());
-    wpi::util::PackStruct<kDtOff>(data,
-                                  wpi::units::second_t{value.GetDt()}.value());
   }
 };
 

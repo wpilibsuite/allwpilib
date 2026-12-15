@@ -6,8 +6,11 @@
 
 #include <concepts>
 #include <functional>
+#include <map>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "wpi/framework/RobotBase.hpp"
@@ -15,6 +18,7 @@
 #include "wpi/internal/PeriodicPriorityQueue.hpp"
 #include "wpi/opmode/OpMode.hpp"
 #include "wpi/system/Watchdog.hpp"
+#include "wpi/units/frequency.hpp"
 #include "wpi/units/time.hpp"
 #include "wpi/util/Alert.hpp"
 #include "wpi/util/DenseMap.hpp"
@@ -27,6 +31,21 @@ class Color;
 namespace wpi {
 
 using RobotMode = wpi::hal::RobotMode;
+
+/**
+ * Handles a lifecycle event of an opmode run by an OpModeRobot.
+ *
+ * Handlers are registered with OpModeRobotBase::AddOpModeSelectListener(),
+ * AddOpModeStartListener(), AddOpModeStopListener(), and
+ * AddOpModeCloseListener().
+ *
+ * Handlers run synchronously on the robot loop thread, so they should return
+ * quickly.
+ *
+ * The first argument is the name the opmode was registered under, and the
+ * second is the opmode the event applies to.
+ */
+using OpModeEventHandler = std::function<void(std::string_view, OpMode&)>;
 
 namespace detail {
 template <typename T>
@@ -57,6 +76,27 @@ concept ConstructibleOpMode =
  * selected. When no opmode is selected, NonePeriodic() is called. The
  * DriverStationConnected() function is called the first time the driver station
  * connects to the robot.
+ *
+ * Every period, the robot's loop function runs first, calling these in order:
+ *
+ * 1. DisabledPeriodic(), only while disabled
+ * 2. DisabledPeriodic() of the selected opmode, only while disabled
+ * 3. EnabledPeriodic(), only while enabled with an active opmode
+ * 4. Periodic() of the active opmode, only while enabled
+ * 5. NonePeriodic(), only when no opmode is selected
+ * 6. RobotPeriodic()
+ * 7. SimulationPeriodic(), only in simulation
+ *
+ * The opmode's Start() runs before EnabledPeriodic() and the opmode's
+ * Periodic() in that same first enabled loop. Additional callbacks from
+ * AddPeriodic() or the opmode run on their own schedules and do not necessarily
+ * run before the first opmode Periodic(). The robot watchdog covers the
+ * combined robot and opmode workload in the main loop.
+ *
+ * One exception to the list above: if an opmode is selected while the robot is
+ * already enabled, its DisabledPeriodic() is called once, right after
+ * construction and before Start(), even though the robot is not disabled. That
+ * call happens before RobotPeriodic() in that loop.
  */
 class OpModeRobotBase : public RobotBase {
  public:
@@ -83,6 +123,13 @@ class OpModeRobotBase : public RobotBase {
   explicit OpModeRobotBase(wpi::units::second_t period);
 
   /**
+   * Constructor.
+   *
+   * @param frequency The frequency of the robot loop function.
+   */
+  explicit OpModeRobotBase(wpi::units::hertz_t frequency);
+
+  /**
    * Constructor for an OpModeRobot with a default loop time of 0.02 seconds.
    */
   explicit OpModeRobotBase();
@@ -101,62 +148,150 @@ class OpModeRobotBase : public RobotBase {
   /**
    * Function called periodically every loop, regardless of enabled state or
    * OpMode selection.
+   *
+   * Runs after DisabledPeriodic(), the opmode's DisabledPeriodic(),
+   * EnabledPeriodic(), the enabled opmode's Periodic(), and NonePeriodic(),
+   * and before SimulationPeriodic().
    */
   virtual void RobotPeriodic() {}
 
   /**
    * Function called once during robot initialization in simulation.
    */
-  virtual void SimulationInit() {}
+  virtual void SimulationStart() {}
 
   /**
    * Function called periodically in simulation.
+   *
+   * Runs after RobotPeriodic().
    */
   virtual void SimulationPeriodic() {}
 
   /**
-   * Function called once when the robot becomes disabled.
+   * Function called each time disabled mode starts.
    */
-  virtual void DisabledInit() {}
+  virtual void DisabledStart() {}
 
   /**
    * Function called periodically while the robot is disabled.
+   *
+   * Runs first in the loop, before the selected opmode's DisabledPeriodic(),
+   * NonePeriodic(), and RobotPeriodic(). Never runs while enabled.
    */
   virtual void DisabledPeriodic() {}
 
   /**
-   * Function called once when the robot exits disabled state.
+   * Function called each time disabled mode ends.
    */
-  virtual void DisabledExit() {}
+  virtual void DisabledEnd() {}
 
   /**
    * Function called periodically anytime when no opmode is selected, including
    * when the Driver Station is disconnected.
+   *
+   * Runs after DisabledPeriodic() and before RobotPeriodic().
    */
   virtual void NonePeriodic() {}
 
   /**
-   * Add a callback to run at a specific period.
+   * Function called periodically while the robot is enabled and there is a
+   * current opmode.
+   *
+   * Runs immediately before the active opmode's Periodic(), which runs before
+   * RobotPeriodic(). Never runs while disabled or without an active opmode.
+   */
+  virtual void EnabledPeriodic() {}
+
+  /**
+   * Add a callback to run at a specific period with a starting time offset.
    *
    * This callback will be registered with the framework immediately when this
    * method is called and will begin executing as soon as it is registered.
    *
    * @param callback The callback to run.
-   * @param period The period at which to run the callback.
+   * @param period   The period at which to run the callback.
+   * @param offset   The offset from the common starting time. This is useful
+   *                 for scheduling a callback in a different timeslot relative
+   *                 to OpModeRobot.
    */
-  void AddPeriodic(std::function<void()> callback, wpi::units::second_t period);
+  void AddPeriodic(std::function<void()> callback, wpi::units::second_t period,
+                   wpi::units::second_t offset = 0_s);
 
   /**
-   * Return the system clock time in microseconds for the start of the current
+   * Registers a handler that runs after an opmode has been selected on the
+   * Driver Station and constructed, before it is started. This runs once per
+   * selection, whether or not the robot is enabled.
+   *
+   * Handlers run in registration order.
+   *
+   * @param handler The handler to register.
+   * @return An ID that can be passed to RemoveListener().
+   */
+  int AddOpModeSelectListener(OpModeEventHandler handler);
+
+  /**
+   * Registers a handler that runs after the opmode's Start() has run, when the
+   * robot is enabled with the opmode selected.
+   *
+   * Handlers run in registration order.
+   *
+   * @param handler The handler to register.
+   * @return An ID that can be passed to RemoveListener().
+   */
+  int AddOpModeStartListener(OpModeEventHandler handler);
+
+  /**
+   * Registers a handler that runs before the opmode's End() runs. This is only
+   * called for opmodes that were started.
+   *
+   * Handlers run in reverse registration order.
+   *
+   * @param handler The handler to register.
+   * @return An ID that can be passed to RemoveListener().
+   */
+  int AddOpModeStopListener(OpModeEventHandler handler);
+
+  /**
+   * Registers a handler that runs before the opmode is destroyed. This is
+   * called for every opmode that was constructed, including ones that were
+   * selected but never started.
+   *
+   * Handlers run in reverse registration order.
+   *
+   * @param handler The handler to register.
+   * @return An ID that can be passed to RemoveListener().
+   */
+  int AddOpModeCloseListener(OpModeEventHandler handler);
+
+  /**
+   * Removes a handler registered with one of the Add*Listener methods. Does
+   * nothing if the ID is not registered.
+   *
+   * @param id The ID returned when the handler was registered.
+   */
+  void RemoveListener(int id);
+
+  /**
+   * Gets time period between calls to Periodic() functions.
+   */
+  wpi::units::second_t GetPeriod() const { return m_period; }
+
+  /**
+   * Prints list of epochs added so far and their times.
+   */
+  void PrintWatchdogEpochs();
+
+  /**
+   * Return the system clock time in nanoseconds for the start of the current
    * periodic loop. This is in the same time base as
    * Timer.getMonotonicTimeStamp(), but is stable through a loop. It is updated
    * at the beginning of every periodic callback (including the normal periodic
    * loop).
    *
-   * @return Robot running time in microseconds, as of the start of the current
+   * @return Robot running time in nanoseconds, as of the start of the current
    * periodic function.
    */
-  wpi::units::microsecond_t GetLoopStartTime() const {
+  wpi::units::nanosecond_t GetLoopStartTime() const {
     return m_callbacks.GetLoopStartTime();
   }
 
@@ -165,34 +300,46 @@ class OpModeRobotBase : public RobotBase {
    * opmode. It's necessary to call PublishOpModes() to make the added modes
    * visible to the driver station.
    *
-   * @param factory factory function
    * @param mode robot mode
    * @param name name of the operating mode
    * @param group group of the operating mode
    * @param description description of the operating mode
    * @param textColor text color
    * @param backgroundColor background color
+   * @param factory factory function
    */
-  void AddOpModeFactory(OpModeFactory factory, RobotMode mode,
-                        std::string_view name, std::string_view group,
-                        std::string_view description,
+  void AddOpModeFactory(RobotMode mode, std::string_view name,
+                        std::string_view group, std::string_view description,
                         const wpi::util::Color& textColor,
-                        const wpi::util::Color& backgroundColor);
+                        const wpi::util::Color& backgroundColor,
+                        OpModeFactory factory);
 
   /**
    * Adds an operating mode option using a factory function that creates the
    * opmode. It's necessary to call PublishOpModes() to make the added modes
    * visible to the driver station.
    *
-   * @param factory factory function
    * @param mode robot mode
    * @param name name of the operating mode
    * @param group group of the operating mode
    * @param description description of the operating mode
+   * @param factory factory function
    */
-  void AddOpModeFactory(OpModeFactory factory, RobotMode mode,
-                        std::string_view name, std::string_view group = {},
-                        std::string_view description = {});
+  void AddOpModeFactory(RobotMode mode, std::string_view name,
+                        std::string_view group, std::string_view description,
+                        OpModeFactory factory);
+
+  /**
+   * Adds an operating mode option using a factory function that creates the
+   * opmode. It's necessary to call PublishOpModes() to make the added modes
+   * visible to the driver station.
+   *
+   * @param mode robot mode
+   * @param name name of the operating mode
+   * @param factory factory function
+   */
+  void AddOpModeFactory(RobotMode mode, std::string_view name,
+                        OpModeFactory factory);
 
   /**
    * Removes an operating mode option. It's necessary to call PublishOpModes()
@@ -216,7 +363,7 @@ class OpModeRobotBase : public RobotBase {
 
  protected:
   /**
-   * Main robot loop function. Handles disabled state logic.
+   * Main robot loop function. Handles disabled mode logic.
    */
   void LoopFunc();
 
@@ -244,20 +391,30 @@ class OpModeRobotBase : public RobotBase {
   wpi::internal::PeriodicPriorityQueue m_callbacks;
   HAL_NotifierHandle m_notifier;
   wpi::units::second_t m_period;
-  std::chrono::microseconds m_startTime;
+  std::chrono::nanoseconds m_startTime;
   wpi::util::Alert m_loopOverrunAlert;
   Watchdog m_watchdog;
+  wpi::util::Alert m_opModePeriodicOverrunAlert;
+  Watchdog m_opModeWatchdog;
 
   // OpMode lifecycle state
   int64_t m_lastModeId = -1;
   bool m_calledDriverStationConnected = false;
-  bool m_lastEnabledState = false;
+  // Empty until the first loop, so that DisabledStart() runs on startup
+  std::optional<RobotMode> m_lastMode;
   std::shared_ptr<OpMode> m_currentOpMode;
   std::string m_currentOpModeName;
   std::vector<wpi::internal::PeriodicPriorityQueue::Callback>
       m_activeOpModeCallbacks;
-  std::optional<wpi::internal::PeriodicPriorityQueue::Callback>
-      m_opmodePeriodic;
+  bool m_opModeStarted = false;
+  // Keyed by listener ID. IDs only increase, so key order is registration
+  // order.
+  int m_nextListenerId = 1;
+
+  std::map<int, std::shared_ptr<OpModeEventHandler>> m_selectListeners;
+  std::map<int, std::shared_ptr<OpModeEventHandler>> m_startListeners;
+  std::map<int, std::shared_ptr<OpModeEventHandler>> m_stopListeners;
+  std::map<int, std::shared_ptr<OpModeEventHandler>> m_closeListeners;
 };
 
 /**
@@ -286,6 +443,14 @@ class OpModeRobot : public OpModeRobotBase {
   explicit OpModeRobot(wpi::units::second_t period) : OpModeRobotBase{period} {}
 
   /**
+   * Constructor.
+   *
+   * @param frequency The frequency of the robot loop function.
+   */
+  explicit OpModeRobot(wpi::units::hertz_t frequency)
+      : OpModeRobotBase{frequency} {}
+
+  /**
    * Constructor for an OpModeRobot with a default loop time of 0.02 seconds.
    */
   explicit OpModeRobot() : OpModeRobotBase{} {}
@@ -311,11 +476,11 @@ class OpModeRobot : public OpModeRobotBase {
                  const wpi::util::Color& backgroundColor) {
     if constexpr (detail::OneArgOpMode<T, Derived>) {
       AddOpModeFactory(
-          [this] { return std::make_unique<T>(*static_cast<Derived*>(this)); },
-          mode, name, group, description, textColor, backgroundColor);
+          mode, name, group, description, textColor, backgroundColor,
+          [this] { return std::make_unique<T>(*static_cast<Derived*>(this)); });
     } else if constexpr (detail::NoArgOpMode<T>) {
-      AddOpModeFactory([] { return std::make_unique<T>(); }, mode, name, group,
-                       description, textColor, backgroundColor);
+      AddOpModeFactory(mode, name, group, description, textColor,
+                       backgroundColor, [] { return std::make_unique<T>(); });
     }
   }
 
@@ -336,12 +501,12 @@ class OpModeRobot : public OpModeRobotBase {
                  std::string_view group = {},
                  std::string_view description = {}) {
     if constexpr (detail::OneArgOpMode<T, Derived>) {
-      AddOpModeFactory(
-          [this] { return std::make_unique<T>(*static_cast<Derived*>(this)); },
-          mode, name, group, description);
+      AddOpModeFactory(mode, name, group, description, [this] {
+        return std::make_unique<T>(*static_cast<Derived*>(this));
+      });
     } else if constexpr (detail::NoArgOpMode<T>) {
-      AddOpModeFactory([] { return std::make_unique<T>(); }, mode, name, group,
-                       description);
+      AddOpModeFactory(mode, name, group, description,
+                       [] { return std::make_unique<T>(); });
     }
   }
 };

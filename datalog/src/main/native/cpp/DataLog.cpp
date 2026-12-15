@@ -22,7 +22,7 @@
 
 using namespace wpi::log;
 
-static constexpr size_t kRecordMaxHeaderSize = 17;
+static constexpr size_t RECORD_MAX_HEADER_SIZE = 17;
 
 static void DefaultLog(unsigned int level, const char* file, unsigned int line,
                        const char* msg) {
@@ -46,18 +46,21 @@ static unsigned int WriteVarInt(uint8_t* buf, T val) {
   return len;
 }
 
+static int64_t ToFileTimestamp(int64_t timestamp) {
+  int64_t actualTimestamp = timestamp == 0 ? wpi::util::Now() : timestamp;
+  return (std::max)(actualTimestamp, int64_t{0}) / 1000;
+}
+
 // min size: 4, max size: 17
 static unsigned int WriteRecordHeader(uint8_t* buf, uint32_t entry,
-                                      uint64_t timestamp,
-                                      uint32_t payloadSize) {
+                                      int64_t timestamp, uint32_t payloadSize) {
   uint8_t* origbuf = buf++;
 
   unsigned int entryLen = WriteVarInt(buf, entry);
   buf += entryLen;
   unsigned int payloadLen = WriteVarInt(buf, payloadSize);
   buf += payloadLen;
-  unsigned int timestampLen =
-      WriteVarInt(buf, timestamp == 0 ? wpi::util::Now() : timestamp);
+  unsigned int timestampLen = WriteVarInt(buf, ToFileTimestamp(timestamp));
   buf += timestampLen;
   *origbuf =
       ((timestampLen - 1) << 4) | ((payloadLen - 1) << 2) | (entryLen - 1);
@@ -70,17 +73,23 @@ void DataLog::StartFile() {
     return;
   }
 
+  if (m_extraHeader.size() > UINT32_MAX) {
+    WPI_ERROR(m_msglog, "extra header is too large for the data log format");
+    return;
+  }
+
   // Grab previously pending writes
   std::vector<Buffer> bufs;
   bufs.swap(m_outgoing);
   m_outgoing.reserve(bufs.size() + 1);
 
   // File header (version 1.0)
-  uint8_t* buf = Reserve(m_extraHeader.size() + 12);
+  uint8_t* buf = Reserve(12);
   static const uint8_t header[] = {'W', 'P', 'I', 'L', 'O', 'G', 0, 1};
   std::memcpy(buf, header, 8);
   wpi::util::support::endian::write32le(buf + 8, m_extraHeader.size());
-  std::memcpy(buf + 12, m_extraHeader.data(), m_extraHeader.size());
+  AppendImpl({reinterpret_cast<const uint8_t*>(m_extraHeader.data()),
+              m_extraHeader.size()});
 
   // Existing start and schema data records
   for (auto&& entryInfo : m_entries) {
@@ -103,12 +112,14 @@ void DataLog::StartFile() {
   }
 
   m_active = true;
+  m_blocked = false;
 }
 
 void DataLog::FlushBufs(std::vector<Buffer>* writeBufs) {
   std::scoped_lock lock{m_mutex};
   writeBufs->swap(m_outgoing);
   DoReleaseBufs(&m_outgoing);
+  m_bufferFull = false;
 }
 
 void DataLog::ReleaseBufs(std::vector<Buffer>* bufs) {
@@ -129,6 +140,22 @@ void DataLog::Resume() {
 void DataLog::Stop() {
   std::scoped_lock lock{m_mutex};
   m_active = false;
+}
+
+void DataLog::SetBlocked(bool blocked) {
+  std::scoped_lock lock{m_mutex};
+  m_blocked = blocked;
+}
+
+size_t DataLog::GetBufferFreeSpace() const {
+  std::scoped_lock lock{m_mutex};
+  if (!m_active || m_paused || m_bufferFull || m_blocked ||
+      m_outgoing.size() > MAX_BUFFER_COUNT) {
+    return 0;
+  }
+  size_t freeBuffers = MAX_BUFFER_COUNT - m_outgoing.size();
+  return freeBuffers * BLOCK_SIZE +
+         (m_outgoing.empty() ? 0 : m_outgoing.back().GetRemaining());
 }
 
 void DataLog::BufferHalfFull() {}
@@ -206,7 +233,7 @@ void DataLog::AppendStartRecord(int id, std::string_view name,
                                 std::string_view metadata, int64_t timestamp) {
   size_t strsize = name.size() + type.size() + metadata.size();
   uint8_t* buf = StartRecord(0, timestamp, 5 + 12 + strsize, 5);
-  *buf++ = impl::kControlStart;
+  *buf++ = impl::CONTROL_START;
   wpi::util::support::endian::write32le(buf, id);
   AppendStringImpl(name);
   AppendStringImpl(type);
@@ -216,7 +243,7 @@ void DataLog::AppendStartRecord(int id, std::string_view name,
 void DataLog::DoReleaseBufs(std::vector<Buffer>* bufs) {
   for (auto&& buf : *bufs) {
     buf.Clear();
-    if (m_free.size() < kMaxFreeCount) {
+    if (m_free.size() < MAX_FREE_COUNT) {
       [[likely]] m_free.emplace_back(std::move(buf));
     }
   }
@@ -241,7 +268,7 @@ void DataLog::Finish(int entry, int64_t timestamp) {
     [[unlikely]] return;
   }
   uint8_t* buf = StartRecord(0, timestamp, 5, 5);
-  *buf++ = impl::kControlFinish;
+  *buf++ = impl::CONTROL_FINISH;
   wpi::util::support::endian::write32le(buf, entry);
 }
 
@@ -256,22 +283,22 @@ void DataLog::SetMetadata(int entry, std::string_view metadata,
     [[unlikely]] return;
   }
   uint8_t* buf = StartRecord(0, timestamp, 5 + 4 + metadata.size(), 5);
-  *buf++ = impl::kControlSetMetadata;
+  *buf++ = impl::CONTROL_SET_METADATA;
   wpi::util::support::endian::write32le(buf, entry);
   AppendStringImpl(metadata);
 }
 
 uint8_t* DataLog::Reserve(size_t size) {
-  assert(size <= kBlockSize);
+  assert(size <= BLOCK_SIZE);
   if (m_outgoing.empty() || size > m_outgoing.back().GetRemaining()) {
-    if (m_outgoing.size() == kMaxBufferCount / 2) {
+    if (m_outgoing.size() == MAX_BUFFER_COUNT / 2) {
       [[unlikely]] BufferHalfFull();
     }
     if (m_free.empty()) {
-      if (m_outgoing.size() >= kMaxBufferCount) {
+      if (m_outgoing.size() >= MAX_BUFFER_COUNT) {
         [[unlikely]]
-        if (BufferFull()) {
-          m_paused = true;
+        if (!m_bufferFull && BufferFull()) {
+          m_bufferFull = true;
         }
       }
       m_outgoing.emplace_back();
@@ -283,20 +310,20 @@ uint8_t* DataLog::Reserve(size_t size) {
   return m_outgoing.back().Reserve(size);
 }
 
-uint8_t* DataLog::StartRecord(uint32_t entry, uint64_t timestamp,
+uint8_t* DataLog::StartRecord(uint32_t entry, int64_t timestamp,
                               uint32_t payloadSize, size_t reserveSize) {
-  uint8_t* buf = Reserve(kRecordMaxHeaderSize + reserveSize);
+  uint8_t* buf = Reserve(RECORD_MAX_HEADER_SIZE + reserveSize);
   auto headerLen = WriteRecordHeader(buf, entry, timestamp, payloadSize);
-  m_outgoing.back().Unreserve(kRecordMaxHeaderSize - headerLen);
+  m_outgoing.back().Unreserve(RECORD_MAX_HEADER_SIZE - headerLen);
   buf += headerLen;
   return buf;
 }
 
 void DataLog::AppendImpl(std::span<const uint8_t> data) {
-  while (data.size() > kBlockSize) {
-    uint8_t* buf = Reserve(kBlockSize);
-    std::memcpy(buf, data.data(), kBlockSize);
-    data = data.subspan(kBlockSize);
+  while (data.size() > BLOCK_SIZE) {
+    uint8_t* buf = Reserve(BLOCK_SIZE);
+    std::memcpy(buf, data.data(), BLOCK_SIZE);
+    data = data.subspan(BLOCK_SIZE);
   }
   if (!data.empty()) {
     uint8_t* buf = Reserve(data.size());
@@ -316,7 +343,7 @@ void DataLog::AppendRaw(int entry, std::span<const uint8_t> data,
     return;
   }
   std::scoped_lock lock{m_mutex};
-  if (m_paused) {
+  if (m_paused || m_bufferFull || m_blocked) {
     [[unlikely]] return;
   }
   StartRecord(entry, timestamp, data.size(), 0);
@@ -330,7 +357,7 @@ void DataLog::AppendRaw2(int entry,
     return;
   }
   std::scoped_lock lock{m_mutex};
-  if (m_paused) {
+  if (m_paused || m_bufferFull || m_blocked) {
     [[unlikely]] return;
   }
   size_t size = 0;
@@ -348,7 +375,7 @@ void DataLog::AppendBoolean(int entry, bool value, int64_t timestamp) {
     return;
   }
   std::scoped_lock lock{m_mutex};
-  if (m_paused) {
+  if (m_paused || m_bufferFull || m_blocked) {
     [[unlikely]] return;
   }
   uint8_t* buf = StartRecord(entry, timestamp, 1, 1);
@@ -360,7 +387,7 @@ void DataLog::AppendInteger(int entry, int64_t value, int64_t timestamp) {
     return;
   }
   std::scoped_lock lock{m_mutex};
-  if (m_paused) {
+  if (m_paused || m_bufferFull || m_blocked) {
     [[unlikely]] return;
   }
   uint8_t* buf = StartRecord(entry, timestamp, 8, 8);
@@ -372,7 +399,7 @@ void DataLog::AppendFloat(int entry, float value, int64_t timestamp) {
     return;
   }
   std::scoped_lock lock{m_mutex};
-  if (m_paused) {
+  if (m_paused || m_bufferFull || m_blocked) {
     [[unlikely]] return;
   }
   uint8_t* buf = StartRecord(entry, timestamp, 4, 4);
@@ -388,7 +415,7 @@ void DataLog::AppendDouble(int entry, double value, int64_t timestamp) {
     return;
   }
   std::scoped_lock lock{m_mutex};
-  if (m_paused) {
+  if (m_paused || m_bufferFull || m_blocked) {
     [[unlikely]] return;
   }
   uint8_t* buf = StartRecord(entry, timestamp, 8, 8);
@@ -412,17 +439,17 @@ void DataLog::AppendBooleanArray(int entry, std::span<const bool> arr,
     return;
   }
   std::scoped_lock lock{m_mutex};
-  if (m_paused) {
+  if (m_paused || m_bufferFull || m_blocked) {
     [[unlikely]] return;
   }
   StartRecord(entry, timestamp, arr.size(), 0);
   uint8_t* buf;
-  while (arr.size() > kBlockSize) {
-    buf = Reserve(kBlockSize);
-    for (auto val : arr.subspan(0, kBlockSize)) {
+  while (arr.size() > BLOCK_SIZE) {
+    buf = Reserve(BLOCK_SIZE);
+    for (auto val : arr.subspan(0, BLOCK_SIZE)) {
       *buf++ = val ? 1 : 0;
     }
-    arr = arr.subspan(kBlockSize);
+    arr = arr.subspan(BLOCK_SIZE);
   }
   buf = Reserve(arr.size());
   for (auto val : arr) {
@@ -436,17 +463,17 @@ void DataLog::AppendBooleanArray(int entry, std::span<const int> arr,
     return;
   }
   std::scoped_lock lock{m_mutex};
-  if (m_paused) {
+  if (m_paused || m_bufferFull || m_blocked) {
     [[unlikely]] return;
   }
   StartRecord(entry, timestamp, arr.size(), 0);
   uint8_t* buf;
-  while (arr.size() > kBlockSize) {
-    buf = Reserve(kBlockSize);
-    for (auto val : arr.subspan(0, kBlockSize)) {
+  while (arr.size() > BLOCK_SIZE) {
+    buf = Reserve(BLOCK_SIZE);
+    for (auto val : arr.subspan(0, BLOCK_SIZE)) {
       *buf++ = val & 1;
     }
-    arr = arr.subspan(kBlockSize);
+    arr = arr.subspan(BLOCK_SIZE);
   }
   buf = Reserve(arr.size());
   for (auto val : arr) {
@@ -470,18 +497,18 @@ void DataLog::AppendIntegerArray(int entry, std::span<const int64_t> arr,
       return;
     }
     std::scoped_lock lock{m_mutex};
-    if (m_paused) {
+    if (m_paused || m_bufferFull || m_blocked) {
       [[unlikely]] return;
     }
     StartRecord(entry, timestamp, arr.size() * 8, 0);
     uint8_t* buf;
-    while ((arr.size() * 8) > kBlockSize) {
-      buf = Reserve(kBlockSize);
-      for (auto val : arr.subspan(0, kBlockSize / 8)) {
+    while ((arr.size() * 8) > BLOCK_SIZE) {
+      buf = Reserve(BLOCK_SIZE);
+      for (auto val : arr.subspan(0, BLOCK_SIZE / 8)) {
         wpi::util::support::endian::write64le(buf, val);
         buf += 8;
       }
-      arr = arr.subspan(kBlockSize / 8);
+      arr = arr.subspan(BLOCK_SIZE / 8);
     }
     buf = Reserve(arr.size() * 8);
     for (auto val : arr) {
@@ -502,19 +529,19 @@ void DataLog::AppendFloatArray(int entry, std::span<const float> arr,
       return;
     }
     std::scoped_lock lock{m_mutex};
-    if (m_paused) {
+    if (m_paused || m_bufferFull || m_blocked) {
       [[unlikely]] return;
     }
     StartRecord(entry, timestamp, arr.size() * 4, 0);
     uint8_t* buf;
-    while ((arr.size() * 4) > kBlockSize) {
-      buf = Reserve(kBlockSize);
-      for (auto val : arr.subspan(0, kBlockSize / 4)) {
+    while ((arr.size() * 4) > BLOCK_SIZE) {
+      buf = Reserve(BLOCK_SIZE);
+      for (auto val : arr.subspan(0, BLOCK_SIZE / 4)) {
         wpi::util::support::endian::write32le(buf,
                                               std::bit_cast<uint32_t>(val));
         buf += 4;
       }
-      arr = arr.subspan(kBlockSize / 4);
+      arr = arr.subspan(BLOCK_SIZE / 4);
     }
     buf = Reserve(arr.size() * 4);
     for (auto val : arr) {
@@ -535,19 +562,19 @@ void DataLog::AppendDoubleArray(int entry, std::span<const double> arr,
       return;
     }
     std::scoped_lock lock{m_mutex};
-    if (m_paused) {
+    if (m_paused || m_bufferFull || m_blocked) {
       [[unlikely]] return;
     }
     StartRecord(entry, timestamp, arr.size() * 8, 0);
     uint8_t* buf;
-    while ((arr.size() * 8) > kBlockSize) {
-      buf = Reserve(kBlockSize);
-      for (auto val : arr.subspan(0, kBlockSize / 8)) {
+    while ((arr.size() * 8) > BLOCK_SIZE) {
+      buf = Reserve(BLOCK_SIZE);
+      for (auto val : arr.subspan(0, BLOCK_SIZE / 8)) {
         wpi::util::support::endian::write64le(buf,
                                               std::bit_cast<uint64_t>(val));
         buf += 8;
       }
-      arr = arr.subspan(kBlockSize / 8);
+      arr = arr.subspan(BLOCK_SIZE / 8);
     }
     buf = Reserve(arr.size() * 8);
     for (auto val : arr) {
@@ -569,7 +596,7 @@ void DataLog::AppendStringArray(int entry, std::span<const std::string> arr,
     size += 4 + str.size();
   }
   std::scoped_lock lock{m_mutex};
-  if (m_paused) {
+  if (m_paused || m_bufferFull || m_blocked) {
     [[unlikely]] return;
   }
   uint8_t* buf = StartRecord(entry, timestamp, size, 4);
@@ -592,7 +619,7 @@ void DataLog::AppendStringArray(int entry,
     size += 4 + str.size();
   }
   std::scoped_lock lock{m_mutex};
-  if (m_paused) {
+  if (m_paused || m_bufferFull || m_blocked) {
     [[unlikely]] return;
   }
   uint8_t* buf = StartRecord(entry, timestamp, size, 4);
@@ -615,7 +642,7 @@ void DataLog::AppendStringArray(int entry,
     size += 4 + str.len;
   }
   std::scoped_lock lock{m_mutex};
-  if (m_paused) {
+  if (m_paused || m_bufferFull || m_blocked) {
     [[unlikely]] return;
   }
   uint8_t* buf = StartRecord(entry, timestamp, size, 4);
@@ -746,6 +773,10 @@ void WPI_DataLog_Resume(struct WPI_DataLog* datalog) {
 
 void WPI_DataLog_Stop(struct WPI_DataLog* datalog) {
   reinterpret_cast<DataLog*>(datalog)->Stop();
+}
+
+size_t WPI_DataLog_GetBufferFreeSpace(struct WPI_DataLog* datalog) {
+  return reinterpret_cast<DataLog*>(datalog)->GetBufferFreeSpace();
 }
 
 int WPI_DataLog_Start(struct WPI_DataLog* datalog,
