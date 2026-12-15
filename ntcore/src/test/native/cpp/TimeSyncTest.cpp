@@ -124,3 +124,23 @@ TEST_CASE_METHOD(TimeSyncTest, "NT falls back to 4.1 if UDP is unavailable",
   REQUIRE(connections.size() == 1u);
   CHECK(connections[0].protocol_version == wpi::nt::NT_4_1);
 }
+
+TEST_CASE_METHOD(TimeSyncTest,
+                 "Stopping a client retires its time sync session",
+                 "[ntcore][time-sync]") {
+  m_inst.StartServer("", "127.0.0.1", "", 10038);
+  m_inst2.SetServer("127.0.0.1", 10038);
+  for (int i = 0; i < 3; ++i) {
+    wpi::nt::NetworkTableListenerPoller poller{m_inst2};
+    poller.AddTimeSyncListener(false);
+    m_inst2.StartClient("reconnecting");
+    REQUIRE(wpi::util::WaitForObject(poller.GetHandle(), 5.0, nullptr));
+    REQUIRE(m_inst2.GetServerTimeOffset());
+    m_inst2.StopClient();
+    CHECK_FALSE(m_inst2.GetServerTimeOffset());
+    auto events = poller.ReadQueue();
+    REQUIRE_FALSE(events.empty());
+    REQUIRE(events.back().GetTimeSyncEventData());
+    CHECK_FALSE(events.back().GetTimeSyncEventData()->valid);
+  }
+}

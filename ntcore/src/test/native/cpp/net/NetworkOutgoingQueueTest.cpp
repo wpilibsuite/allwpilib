@@ -7,13 +7,11 @@
 #include <stdint.h>
 
 #include <deque>
-#include <future>
 #include <limits>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -21,7 +19,6 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "../MockLogger.hpp"
-#include "../TimeSyncTestPeer.hpp"
 #include "MockMessageHandler.hpp"
 #include "ProtocolVersions.hpp"
 #include "net/ClientImpl.hpp"
@@ -146,12 +143,9 @@ TEST_CASE("NetworkOutgoingQueueTest UpdatePeriodCalcUsesGcdAndMinimum",
 TEST_CASE("ClientImpl rejects overflowing RTT timestamps", "[ntcore][client]") {
   RecordingWireConnection wire;
   wpi::MockLogger logger;
-  wpi::net::EventLoopRunner loopRunner;
   int timeSyncUpdates = 0;
   ClientImpl client{0,
-                    *loopRunner.GetLoop(),
                     wire,
-                    {},
                     false,
                     logger,
                     [&](int64_t, int64_t, bool) { ++timeSyncUpdates; },
@@ -172,12 +166,9 @@ TEST_CASE("NT 4.0 uses subsequent RTT replies for keepalive",
   RecordingWireConnection wire;
   wire.version = NT_4_0;
   wpi::util::Logger logger;
-  wpi::net::EventLoopRunner loop;
   int updates = 0;
   ClientImpl client{0,
-                    *loop.GetLoop(),
                     wire,
-                    {},
                     false,
                     logger,
                     [&](int64_t, int64_t, bool) { ++updates; },
@@ -747,93 +738,28 @@ TEST_CASE("NetworkOutgoingQueueTest ReusedPublisherIdKeepsUnpublishFirst",
   CHECK(wire.textWrites[2].contains("\"new\""));
 }
 
-TEST_CASE("ClientImpl destroys pending time sync on network loop",
+TEST_CASE("ClientImpl waits for the connection's clock estimate",
           "[ntcore][client]") {
-  using namespace std::chrono_literals;
-  TimeSyncTestPeer peer;
   RecordingWireConnection wire;
   wire.version = NT_4_2;
   wpi::util::Logger logger;
-  wpi::net::EventLoopRunner loop;
-  std::unique_ptr<ClientImpl> client;
   int updates = 0;
-  loop.ExecSync([&](auto& ntLoop) {
-    client = std::make_unique<ClientImpl>(
-        0, ntLoop, wire,
-        ConnectionInfo{"", "127.0.0.1", peer.GetPort(), "127.0.0.1"}, false,
-        logger, [&](int64_t, int64_t, bool) { ++updates; }, [](uint32_t) {});
-  });
-
-  std::promise<void> blocked;
-  std::promise<void> release;
-  auto resume = release.get_future();
-  std::promise<void> destroyed;
-  auto done = destroyed.get_future();
-  loop.ExecAsync([&](auto&) {
-    blocked.set_value();
-    resume.wait();
-    client.reset();
-    destroyed.set_value();
-  });
-  blocked.get_future().wait();
-  auto packet = peer.Receive(3s);
-  if (packet) {
-    auto ping = wpi::util::UnpackStruct<wpi::tsp::TspPing>(packet->data);
-    wpi::tsp::TspPong pong{ping, ping.client_time, ping.client_time};
-    pong.message_id = 2;
-    std::array<uint8_t, 26> data;
-    wpi::util::PackStruct(data, pong);
-    peer.Send(data, reinterpret_cast<const sockaddr&>(packet->sender));
-    // Let the UDP loop process a reply while the NT loop is blocked.
-    std::this_thread::sleep_for(100ms);
-  }
-  release.set_value();
-  REQUIRE(packet);
-  REQUIRE(done.wait_for(3s) == std::future_status::ready);
-  loop.ExecSync([](auto&) {});
-  CHECK(updates == 0);
-}
-
-TEST_CASE("ClientImpl reports half the UDP round-trip time in nanoseconds",
-          "[ntcore][client]") {
-  using namespace std::chrono_literals;
-  TimeSyncTestPeer peer;
-  RecordingWireConnection wire;
-  wire.version = NT_4_2;
-  wpi::util::Logger logger;
-  wpi::net::EventLoopRunner loop;
-  std::unique_ptr<ClientImpl> client;
-  std::promise<std::pair<int64_t, int64_t>> update;
-  auto result = update.get_future();
-  loop.ExecSync([&](auto& ntLoop) {
-    client = std::make_unique<ClientImpl>(
-        0, ntLoop, wire,
-        ConnectionInfo{"", "127.0.0.1", peer.GetPort(), "127.0.0.1"}, false,
-        logger,
-        [&](int64_t offset, int64_t rtt2, bool) {
-          update.set_value({offset, rtt2});
-        },
-        [](uint32_t) {});
-  });
-  auto packet = peer.Receive(3s);
-  if (packet) {
-    auto ping = wpi::util::UnpackStruct<wpi::tsp::TspPing>(packet->data);
-    wpi::tsp::TspPong pong{ping, ping.client_time + 1'000'000'123,
-                           ping.client_time + 1'000'000'123};
-    pong.message_id = 2;
-    std::array<uint8_t, 26> data;
-    wpi::util::PackStruct(data, pong);
-    std::this_thread::sleep_for(10ms);
-    peer.Send(data, reinterpret_cast<const sockaddr&>(packet->sender));
-  }
-  auto ready = result.wait_for(3s);
-  loop.ExecSync([&](auto&) { client.reset(); });
-  REQUIRE(packet);
-  REQUIRE(ready == std::future_status::ready);
-  auto [offset, rtt2] = result.get();
-  CHECK(rtt2 > 0);
-  // Preserve the sub-microsecond part of the server's nanosecond timestamp.
-  CHECK(offset + rtt2 == 1'000'000'123);
+  ClientImpl client{0,
+                    wire,
+                    false,
+                    logger,
+                    [&](int64_t offset, int64_t rtt2, bool valid) {
+                      ++updates;
+                      CHECK(valid);
+                      CHECK(offset == 1'000'000'123);
+                      CHECK(rtt2 == 456);
+                    },
+                    [](uint32_t) {}};
+  CHECK_FALSE(client.HasTimeOffset());
+  CHECK(wire.binarySends.empty());
+  client.SetTimeOffset(1'000'000'123, 456);
+  CHECK(client.HasTimeOffset());
+  CHECK(updates == 1);
 }
 
 TEST_CASE("Outgoing values use each connection's timestamp units",
@@ -867,29 +793,20 @@ TEST_CASE("Outgoing values use each connection's timestamp units",
 TEST_CASE("Client receives values using negotiated timestamp units",
           "[ntcore][client]") {
   auto version = GENERATE(NT_4_0, NT_4_1, NT_4_2);
-  TimeSyncTestPeer peer;
   RecordingWireConnection wire;
   wire.version = version;
   wpi::util::Logger logger;
   MockServerMessageHandler local;
-  wpi::net::EventLoopRunner loop;
-  loop.ExecSync([&](auto& ntLoop) {
+  {
     ClientImpl client{
-        0,
-        ntLoop,
-        wire,
-        ConnectionInfo{"", "127.0.0.1", peer.GetPort(), "127.0.0.1"},
-        false,
-        logger,
-        [](int64_t, int64_t, bool) {},
-        [](uint32_t) {}};
+        0, wire, false, logger, [](int64_t, int64_t, bool) {}, [](uint32_t) {}};
     client.SetLocal(&local);
     client.ProcessIncomingText(
         R"([{"method":"announce","params":{"name":"topic","id":1,"type":"int","properties":{}}}])");
     // Raw MessagePack: [1, 6, 2, 7].
     constexpr uint8_t DATA[] = {0x94, 1, 6, 2, 7};
     client.ProcessIncomingBinary(0, DATA);
-  });
+  }
   REQUIRE(local.setValueCalls.size() == 1u);
   CHECK(local.setValueCalls[0].value.server_time() ==
         (version == NT_4_2 ? 6 : 6000));
