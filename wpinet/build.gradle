@@ -328,6 +328,24 @@ model {
 }
 
 model {
+    testSuites {
+        withType(GoogleTestTestSuiteSpec) {
+            binaries.all { binary ->
+                if (binary.targetPlatform.operatingSystem.isMacOsX()) {
+                    binary.objcppCompiler.args << "-fobjc-arc"
+                    addWpinetPlatformLinkerArgs(binary)
+                    binary.sources {
+                        bluetoothTests(ObjectiveCppSourceSet) {
+                            source {
+                                srcDirs 'src/test/native/macOS'
+                                include '*.mm'
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     binaries {
         all {
             if (it.component.name == nativeName) {
@@ -370,7 +388,9 @@ model {
             binaries.all { binary ->
                 lib project: ':wpinet', library: 'wpinet', linkage: 'static'
                 lib project: ':wpiutil', library: 'wpiutil', linkage: 'static'
-                if (binary.targetPlatform.operatingSystem.isLinux()) {
+                // Systemcore provides openpty() in libc and may omit libutil.
+                if (binary.targetPlatform.operatingSystem.isLinux() &&
+                        binary.targetPlatform.name != nativeUtils.wpi.platforms.systemcore) {
                     linker.args "-lutil"
                 }
             }

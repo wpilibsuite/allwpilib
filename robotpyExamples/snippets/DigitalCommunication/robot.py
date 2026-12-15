@@ -13,7 +13,7 @@ import wpilib
 class MyRobot(wpilib.TimedRobot):
     """
     This is a sample program demonstrating how to communicate to a light controller from the robot
-    code using the roboRIO's DIO ports.
+    code using the Systemcore's Smart I/O ports with DigitalOutput.
     """
 
     # define ports for digitalcommunication with light controller

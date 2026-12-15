@@ -399,21 +399,8 @@ void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
 
   m_wire = std::make_shared<net::WebSocketConnection>(
       ws, connInfo.protocol_version, m_logger);
-  m_clientImpl = std::make_unique<net::ClientImpl>(
-      m_loop.Now().count(), *m_wire, local, m_logger, m_timeSyncUpdated,
-      [this](uint32_t repeatMs) {
-        DEBUG4("Setting periodic timer to {}", repeatMs);
-        if (m_sendOutgoingTimer &&
-            (!m_sendOutgoingTimer->IsActive() ||
-             uv::Timer::Time{repeatMs} != m_sendOutgoingTimer->GetRepeat())) {
-          m_sendOutgoingTimer->Start(uv::Timer::Time{repeatMs},
-                                     uv::Timer::Time{repeatMs});
-        }
-      });
-  m_clientImpl->SetLocal(&m_localStorage);
-  m_localStorage.StartNetwork(&m_localQueue);
-  HandleLocal();
-  m_clientImpl->SendInitial();
+  // ClientImpl sends an RTT ping in its constructor. Install the close
+  // handler before that write can synchronously fail.
   ws.closed.connect([this, &ws](uint16_t, std::string_view reason) {
     if (!ws.GetStream().IsLoopClosing()) {
       // we could be in the middle of sending data, so defer disconnect
@@ -433,6 +420,25 @@ void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
           });
     }
   });
+
+  m_clientImpl = std::make_unique<net::ClientImpl>(
+      m_loop.Now().count(), *m_wire, local, m_logger, m_timeSyncUpdated,
+      [this](uint32_t repeatMs) {
+        DEBUG4("Setting periodic timer to {}", repeatMs);
+        if (m_sendOutgoingTimer &&
+            (!m_sendOutgoingTimer->IsActive() ||
+             uv::Timer::Time{repeatMs} != m_sendOutgoingTimer->GetRepeat())) {
+          m_sendOutgoingTimer->Start(uv::Timer::Time{repeatMs},
+                                     uv::Timer::Time{repeatMs});
+        }
+      });
+  if (!ws.IsOpen()) {
+    return;
+  }
+  m_clientImpl->SetLocal(&m_localStorage);
+  m_localStorage.StartNetwork(&m_localQueue);
+  HandleLocal();
+  m_clientImpl->SendInitial();
   ws.text.connect([this](std::string_view data, bool) {
     if (m_clientImpl) {
       m_clientImpl->ProcessIncomingText(data);

@@ -17,7 +17,7 @@
 
 using namespace std::string_view_literals;
 
-namespace std {  // NOLINT (clang-tidy.cert-dcl58-cpp)
+namespace std {  // NOLINT(clang-tidy.cert-dcl58-cpp)
 template <typename T, typename U>
 inline bool operator==(std::span<T> lhs, std::span<U> rhs) {
   if (lhs.size() != rhs.size()) {
@@ -308,6 +308,29 @@ TEST_CASE("ValueTest StringComparison", "[ntcore][value]") {
   REQUIRE(v1 != v2);
   v2 = Value::MakeString("goodbye");  // different size
   REQUIRE(v1 != v2);
+}
+
+TEST_CASE("ValueTest RawComparison", "[ntcore][value]") {
+  std::vector<uint8_t> vec{1, 2, 3};
+  auto v1 = Value::MakeRaw(vec);
+  auto v2 = Value::MakeRaw(vec);
+  REQUIRE(v1 == v2);
+
+  // different contents
+  vec = {1, 4, 3};
+  v2 = Value::MakeRaw(vec);
+  REQUIRE(v1 != v2);
+
+  // different size
+  vec = {1, 2};
+  v2 = Value::MakeRaw(vec);
+  REQUIRE(v1 != v2);
+
+  // empty
+  vec = {};
+  v1 = Value::MakeRaw(vec);
+  v2 = Value::MakeRaw(vec);
+  REQUIRE(v1 == v2);
 }
 
 TEST_CASE("ValueTest BooleanArrayComparison", "[ntcore][value]") {

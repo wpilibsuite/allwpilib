@@ -28,6 +28,8 @@ def test_halsim_gui():
     assert INIT_MODULE not in sys.modules
     assert ext.is_file()
     assert ext.suffix in (".dll", ".dylib", ".so")
+    sdl = ("SDL3" if sys.platform == "win32" else "libSDL3") + ext.suffix
+    assert ctypes.CDLL(str(ext.with_name(sdl))).SDL_GetVersion() >= 3000000
     ctypes.CDLL(str(ext))
 
     assert base.load_extension

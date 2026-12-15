@@ -62,6 +62,7 @@ cc_binary(
     deps = [
         "//datalog",
         "//glass",
+        "//shared/bazel/thirdparty/libsdlgpu",
         "//shared/bazel/thirdparty/libssh",
     ],
 )

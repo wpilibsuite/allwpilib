@@ -309,6 +309,12 @@ TEST_CASE_METHOD(WireEncoderBinaryTest, "WireEncoderBinaryTest Raw",
   REQUIRE(SpanEquals(out, "\x94\x05\x06\x05\xc4\x05hello"_us));
 }
 
+TEST_CASE_METHOD(WireEncoderBinaryTest, "WireEncoderBinaryTest EmptyRaw",
+                 "[ntcore][wire][encoder]") {
+  REQUIRE(net::WireEncodeBinary(os, 5, 6000, Value::MakeRaw({})));
+  REQUIRE(SpanEquals(out, "\x94\x05\x06\x05\xc4\x00"_us));
+}
+
 TEST_CASE_METHOD(WireEncoderBinaryTest, "WireEncoderBinaryTest BooleanArray",
                  "[ntcore][wire][encoder]") {
   net::WireEncodeBinary(os, 5, 6000,

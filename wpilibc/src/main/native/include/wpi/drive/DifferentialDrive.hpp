@@ -92,7 +92,7 @@ class DifferentialDrive : public RobotDriveBase,
   DifferentialDrive(std::function<void(double)> leftMotor,
                     std::function<void(double)> rightMotor);
 
-  ~DifferentialDrive() override = default;
+  ~DifferentialDrive() override;
 
   DifferentialDrive(DifferentialDrive&&) = default;
   DifferentialDrive& operator=(DifferentialDrive&&) = default;

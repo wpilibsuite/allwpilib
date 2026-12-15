@@ -4,7 +4,7 @@ if (project.hasProperty('onlylinuxsystemcore')) {
     return;
 }
 
-description = "A tool to download datalogs from a roborio"
+description = "A tool to download datalogs from a Systemcore"
 
 apply plugin: 'cpp'
 apply plugin: 'google-test-test-suite'

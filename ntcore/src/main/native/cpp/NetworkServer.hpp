@@ -10,7 +10,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "net/ClientMessageQueue.hpp"
 #include "net/Message.hpp"
@@ -54,8 +53,6 @@ class NetworkServer {
   void LoadPersistent();
   void SavePersistent(std::string_view filename, std::string_view data);
   void Init();
-  void AddConnection(ServerConnection* conn, const ConnectionInfo& info);
-  void RemoveConnection(ServerConnection* conn);
 
   net::ILocalStorage& m_localStorage;
   IConnectionList& m_connList;
@@ -84,12 +81,6 @@ class NetworkServer {
   // shared with user (must be atomic or mutex-protected)
   std::atomic<wpi::net::uv::Async<>*> m_flushLocalAtomic{nullptr};
   std::atomic<wpi::net::uv::Async<>*> m_flushAtomic{nullptr};
-  mutable wpi::util::mutex m_mutex;
-  struct Connection {
-    ServerConnection* conn;
-    int connHandle;
-  };
-  std::vector<Connection> m_connections;
 
   Queue m_localQueue;
 
