@@ -150,7 +150,7 @@ Version 1 implementations have used different timestamp units and a single serve
 
 The following design describes the ntcore reference implementation. Other implementations can interoperate using the exchange and packet formats above while choosing their own estimator, timers and quality policy.
 
-The target deployment has a robot controller serving NetworkTables, vision coprocessors on wired Ethernet and dashboards on Wi-Fi. The controller's clock is the common time base. Neither endpoint needs UTC or a shared epoch. The controller needs an accurate capture time for the first vision measurement as well as subsequent ones. Publishing early values with a rough WebSocket offset and then switching to UDP could introduce a jump relative to the robot's odometry.
+The target deployment has a robot controller serving NetworkTables, vision coprocessors on wired Ethernet and dashboards on Wi-Fi. The controller's clock is the common time base. Neither endpoint needs UTC or a shared epoch. See <<trades>> for the rationale behind initial synchronization and clock estimation.
 
 When a client negotiates TSP, ntcore holds outgoing updates while it collects a burst of UDP samples. It then converts queued capture times with the acquired clock and tracks drift with less frequent probes. The startup policy determines what happens if UDP never provides a usable estimate.
 
@@ -205,7 +205,7 @@ On fallback, disconnect or shutdown, the client stops and joins the UDP worker b
 [#ntcore-acquisition]
 === Acquiring the first estimate
 
-The client sends the first ping immediately. During acquisition, it schedules the next ping 10 ms after a matching, measurable reply or replaces an unanswered ping after 100 ms. Each new ping supersedes the previous one. With prompt replies and a consistent first window, the eight exchanges take seven 10 ms waits plus the exchange times. Both endpoints reject truncated datagrams. The client consumes each matching measurement once and ignores duplicates and late replies.
+The client sends the first ping immediately. During acquisition, it schedules the next ping 10 ms after a matching, measurable reply or replaces an unanswered ping after 100 ms. Each new ping supersedes the previous one. Both endpoints reject truncated datagrams. The client consumes each matching measurement once and ignores duplicates and late replies.
 
 link:../src/main/native/cpp/net/ClockEstimator.cpp[ClockSample::Measure] assigns the sample to local time T4. It computes the offset with the signed integer midpoint of `T2 - T1` and `T3 - T4` to avoid overflowing their sum. The estimator rejects network RTTs above 100 ms throughout acquisition and tracking.
 
@@ -300,6 +300,45 @@ Java uses `ClientOptions.timeSyncMode` and `ServerOptions.disableUdpTimeSync`. R
 link:../src/test/native/cpp/TimeSyncProtocolTest.cpp[Protocol tests] check the wire format. link:../src/test/native/cpp/ClockEstimatorTest.cpp[Estimator tests] exercise synthetic timestamps, outliers, drift, clock steps and recovery. link:../src/test/native/cpp/net/NetworkOutgoingQueueTest.cpp[Queue tests] check capture-time conversion.
 The link:../src/test/native/cpp/TimeSyncTest.cpp[native], link:../src/test/java/org/wpilib/networktables/TimeSyncTest.java[Java] and link:../src/test/python/test_time_sync.py[RobotPy] integration tests cover negotiation, initial fallback and quality events. A UDP outage with a live WebSocket exercises the sequence `TRACKING → HOLDOVER → STALE → TRACKING` before disconnect returns the instance to `UNSYNCHRONIZED`.
 
-Software timestamps include scheduling delays before receive callbacks and after send timestamps. An imbalance between forward and reverse path delays biases the estimate by half their difference. Filtering can remove transient delays while a persistent asymmetry can remain. Nanosecond units describe wire resolution. The reported uncertainty is a diagnostic estimate, and actual errors can exceed it.
+Software timestamps include scheduling delays before receive callbacks and after send timestamps. See <<trade-clock-samples>> for the effect of path asymmetry. Nanosecond units describe wire resolution. The reported uncertainty is a diagnostic estimate, and actual errors can exceed it.
 
 To measure accuracy on a robot, compare capture timestamps with an independent reference shared by the controller and coprocessor. Record time to first lock, first-value error and steady-state error including tail percentiles under normal load and with active Wi-Fi dashboards. Interrupt UDP while keeping the WebSocket connected and check the holdover error, the publication pause and the first timestamp after reacquisition.
+
+[[trades]]
+== Trades
+
+The examples below illustrate the design choices in ntcore. Actual errors and acquisition times depend on the clocks, network and scheduling delays.
+
+[[trade-initial-sync]]
+=== When to release the first vision measurement
+
+The controller uses a frame's capture time to look up the robot pose in its odometry history. Delaying delivery still allows that lookup if the history covers the delay. Changing the offset after delivery cannot repair measurements the controller has already fused.
+
+Suppose a camera captures two frames 20 ms apart. If the initial WebSocket estimate timestamps the first frame 4 ms too late and a subsequent UDP estimate timestamps the second correctly, the controller sees a 16 ms interval. A backward correction larger than the frame interval could even reverse their order. Gradually removing a 4 ms error at 250 µs/s would take at least 16 seconds, leaving many early frames misaligned.
+
+To avoid that transition, ntcore collects an <<ntcore-acquisition,initial burst>> before releasing queued measurements on a TSP connection. With prompt, consistent replies, the eight exchanges add 70 ms of deliberate waiting (seven 10 ms intervals) plus exchange and scheduling time. Using the 250 ms tracking interval from the start would spread those same probes over 1.75 seconds. The client can then map the <<ntcore-values,original capture times>> of all queued frames using the same estimate. The cost is startup latency, and a long wait can cause coalescing or loss in bounded queues.
+
+The <<ntcore-policy,startup policy>> lets a wired vision producer wait for UDP even if that means withholding data indefinitely. A dashboard can accept WebSocket accuracy immediately. Automatic fallback limits the initial wait for UDP. Keeping the chosen source for the connection prevents a late UDP reply from reintroducing the same jump.
+
+[[trade-clock-samples]]
+=== Which measurements to trust
+
+A single server timestamp leaves the client guessing how long the server spent preparing its reply. On a symmetric path, using the server's send time and half the total RTT overestimates the offset by half that processing time. The <<tsp-exchange,four-timestamp exchange>> removes this term at the cost of one extra 64-bit timestamp per pong.
+
+Let `f` and `r` be the forward and reverse delays. Assuming equal clock rates during the exchange, the remaining offset error is `(f - r) / 2`. Delays of 90 µs outbound and 10 µs inbound bias the estimate by +40 µs. Delays of 50 µs each way give the same RTT and zero bias. Under these assumptions the magnitude of the bias is at most half the network RTT. Favoring short exchanges reduces that bound, but even repeated agreement cannot detect persistent asymmetry.
+
+Taking only the fastest reply gives one measurement complete control of the initial offset. Averaging all replies lets a few queued packets skew the result. Selecting the fastest five of eight discards three slow exchanges. The median stays within the range of three good offsets even if the other two are outliers. The agreement check withholds the estimate when the five offsets are too widely scattered. On a noisy link this can extend acquisition.
+
+[[trade-clock-tracking]]
+=== Estimating drift without delaying startup
+
+At 100 ppm of relative clock drift, the offset changes by only 7 µs in 70 ms, but by 1 ms in 10 seconds. Estimating frequency from the burst itself would amplify timing noise. A 20 µs difference in measurement error between two samples looks like about 286 ppm over 70 ms and 10 ppm over two seconds. Starting with zero drift lets the client publish before it has enough history for a useful slope.
+
+A moving average of offsets would lag a drifting clock. The <<ntcore-tracking,least-squares fit>> estimates both the current offset and the rate needed to predict it between replies. Filtering high-delay samples first limits the influence of queueing spikes on the fitted slope. A shorter history responds faster to rate changes but is more sensitive to jitter. A longer history gives old measurements more influence after the oscillator rate changes. At four exchanges per second, the eight-second window holds up to 32 samples. Each client exchanges 144 bytes of TSP payload per second at this rate, excluding headers and assuming every ping gets a reply.
+
+[[trade-clock-correction]]
+=== Clock continuity and recovery
+
+Applying each fitted offset immediately would turn timing noise into jumps between frames. Anchoring each update to the previous prediction and limiting the correction keeps the estimate continuous during tracking, at the cost of slower convergence. Requiring several low-delay samples to confirm a large discrepancy avoids resetting on a single outlier. If the discrepancy persists, ntcore invalidates the estimate and starts a fresh burst so that applications can see the break in continuity.
+
+Extrapolating through brief packet loss keeps measurements flowing. The 200 ppm age allowance adds 200 µs to the reported uncertainty after one second and 600 µs after three seconds. At expiry ntcore pauses publication because the old rate estimate may no longer be reliable. A new lock can move the offset. The <<ntcore-quality,synchronization events>> expose the intervening loss of validity.
