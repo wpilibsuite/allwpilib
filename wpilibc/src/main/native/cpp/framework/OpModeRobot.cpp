@@ -67,18 +67,26 @@ void OpModeRobotBase::AddPeriodic(std::function<void()> callback,
   m_callbacks.Add(std::move(callback), m_startTime, period, offset);
 }
 
-int OpModeRobotBase::AddOpModeSelectListener(OpModeEventHandler handler) {
-  m_selectListeners.emplace(
-      m_nextListenerId,
-      std::make_shared<OpModeEventHandler>(std::move(handler)));
-  return m_nextListenerId++;
+int OpModeRobotBase::AddOpModeSelectListener(OpModeEventHandler handler,
+                                             bool notifyImmediately) {
+  auto ptr = std::make_shared<OpModeEventHandler>(std::move(handler));
+  m_selectListeners.emplace(m_nextListenerId, ptr);
+  int id = m_nextListenerId++;
+  if (notifyImmediately && m_currentOpMode) {
+    (*ptr)(m_currentOpModeName, *m_currentOpMode);
+  }
+  return id;
 }
 
-int OpModeRobotBase::AddOpModeStartListener(OpModeEventHandler handler) {
-  m_startListeners.emplace(
-      m_nextListenerId,
-      std::make_shared<OpModeEventHandler>(std::move(handler)));
-  return m_nextListenerId++;
+int OpModeRobotBase::AddOpModeStartListener(OpModeEventHandler handler,
+                                            bool notifyImmediately) {
+  auto ptr = std::make_shared<OpModeEventHandler>(std::move(handler));
+  m_startListeners.emplace(m_nextListenerId, ptr);
+  int id = m_nextListenerId++;
+  if (notifyImmediately && m_currentOpMode && m_opModeStarted) {
+    (*ptr)(m_currentOpModeName, *m_currentOpMode);
+  }
+  return id;
 }
 
 int OpModeRobotBase::AddOpModeStopListener(OpModeEventHandler handler) {
