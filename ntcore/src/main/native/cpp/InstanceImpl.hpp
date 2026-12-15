@@ -57,7 +57,7 @@ class InstanceImpl {
   std::shared_ptr<NetworkServer> GetServer();
   std::shared_ptr<INetworkClient> GetClient();
 
-  std::optional<int64_t> GetServerTimeOffset();
+  TimeSyncEventData GetTimeSyncStatus();
   void AddTimeSyncListener(NT_Listener listener, unsigned int eventMask);
 
   void Reset();

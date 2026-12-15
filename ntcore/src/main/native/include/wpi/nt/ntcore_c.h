@@ -246,22 +246,39 @@ struct NT_LogMessage {
   struct WPI_String message;
 };
 
+/** Source and freshness of a NetworkTables time estimate. */
+enum NT_TimeSyncState {
+  /** No estimate is available yet. */
+  NT_TIME_SYNC_UNSYNCHRONIZED = 0,
+  /** This instance provides the reference clock. */
+  NT_TIME_SYNC_SERVER = 1,
+  /** A legacy WebSocket exchange established the offset. */
+  NT_TIME_SYNC_COARSE = 2,
+  /** Recent UDP exchanges are tracking the server clock. */
+  NT_TIME_SYNC_TRACKING = 3,
+  /** The last model is being extrapolated after missed replies. */
+  NT_TIME_SYNC_HOLDOVER = 4,
+  /** The previous estimate is unusable pending reacquisition. */
+  NT_TIME_SYNC_STALE = 5,
+};
+
 /** NetworkTables time sync event data. */
 struct NT_TimeSyncEventData {
-  /**
-   * Offset between local time and server time, in nanoseconds. Add this value
-   * to local time to get the estimated equivalent server time.
+  /** Server time minus local time, in nanoseconds at the time of the snapshot.
    */
   int64_t serverTimeOffset;
-
-  /** Measured round trip time divided by 2, in nanoseconds. */
+  /** Half the measured network round trip, in nanoseconds. */
   int64_t rtt2;
-
-  /**
-   * If serverTimeOffset and RTT are valid. An event with this set to false is
-   * sent when the client disconnects.
-   */
+  /** Whether the offset is usable, including during brief holdover. */
   NT_Bool valid;
+  /** Source and freshness of the estimate. */
+  enum NT_TimeSyncState state;
+  /** Age of the last accepted measurement in nanoseconds, or zero if none. */
+  int64_t sampleAge;
+  /** Estimated change in server time relative to local time, in ppm. */
+  double driftPpm;
+  /** Estimated timing uncertainty in nanoseconds, not a guaranteed bound. */
+  int64_t uncertainty;
 };
 
 /** NetworkTables event */
@@ -1383,6 +1400,14 @@ NT_Bool NT_IsConnected(NT_Inst inst);
  * @return Time offset in nanoseconds (if valid is set to true)
  */
 int64_t NT_GetServerTimeOffset(NT_Inst inst, NT_Bool* valid);
+
+/**
+ * Gets a snapshot of the clock estimate and synchronization quality.
+ *
+ * @param inst Instance handle.
+ * @param status Destination for the snapshot.
+ */
+void NT_GetTimeSyncStatus(NT_Inst inst, struct NT_TimeSyncEventData* status);
 
 /** @} */
 

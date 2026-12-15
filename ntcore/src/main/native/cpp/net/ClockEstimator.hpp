@@ -9,6 +9,8 @@
 #include <deque>
 #include <optional>
 
+#include "wpi/nt/ntcore_cpp.hpp"
+
 namespace wpi::tsp {
 
 /** One four-timestamp measurement. All times are in nanoseconds. */
@@ -32,15 +34,7 @@ struct ClockSample {
 
 /** Snapshot passed from the time-sync loop to the NT loop. */
 struct ClockModel {
-  enum class State {
-    UNSYNCHRONIZED,
-    SERVER,
-    COARSE,
-    TRACKING,
-    HOLDOVER,
-    STALE
-  };
-
+  using State = nt::TimeSyncEventData::State;
   State state = State::UNSYNCHRONIZED;
   int64_t referenceTime = 0;
   int64_t offset = 0;
@@ -48,6 +42,14 @@ struct ClockModel {
   double driftPpm = 0;
   int64_t correction = 0;
   int64_t uncertainty = 0;
+
+  /**
+   * Takes a snapshot at the requested instant.
+   *
+   * @param now Current local time in nanoseconds.
+   * @return Current estimate and its quality.
+   */
+  nt::TimeSyncEventData StatusAt(int64_t now) const;
 
   /** @return Whether this model can translate timestamps. */
   bool IsValid() const {

@@ -302,11 +302,13 @@ static jobject MakeJObject(JNIEnv* env, jobject inst,
 static jobject MakeJObject(JNIEnv* env,
                            const wpi::nt::TimeSyncEventData& data) {
   static jmethodID constructor =
-      env->GetMethodID(timeSyncEventDataCls, "<init>", "(JJZ)V");
-  return env->NewObject(timeSyncEventDataCls, constructor,
-                        static_cast<jlong>(data.serverTimeOffset),
-                        static_cast<jlong>(data.rtt2),
-                        static_cast<jboolean>(data.valid));
+      env->GetMethodID(timeSyncEventDataCls, "<init>", "(JJZIJDJ)V");
+  return env->NewObject(
+      timeSyncEventDataCls, constructor,
+      static_cast<jlong>(data.serverTimeOffset), static_cast<jlong>(data.rtt2),
+      static_cast<jboolean>(data.valid), static_cast<jint>(data.state),
+      static_cast<jlong>(data.sampleAge), static_cast<jdouble>(data.driftPpm),
+      static_cast<jlong>(data.uncertainty));
 }
 
 static jobject MakeJObject(JNIEnv* env, jobject inst,
@@ -1564,6 +1566,18 @@ Java_org_wpilib_networktables_NetworkTablesJNI_isConnected
   (JNIEnv*, jclass, jint inst)
 {
   return wpi::nt::IsConnected(inst);
+}
+
+/*
+ * Class:     org_wpilib_networktables_NetworkTablesJNI
+ * Method:    getTimeSyncStatus
+ * Signature: (I)Ljava/lang/Object;
+ */
+JNIEXPORT jobject JNICALL
+Java_org_wpilib_networktables_NetworkTablesJNI_getTimeSyncStatus
+  (JNIEnv* env, jclass, jint inst)
+{
+  return MakeJObject(env, wpi::nt::GetTimeSyncStatus(inst));
 }
 
 /*

@@ -60,6 +60,10 @@ static void ConvertToC(const TimeSyncEventData& in, NT_TimeSyncEventData* out) {
   out->serverTimeOffset = in.serverTimeOffset;
   out->rtt2 = in.rtt2;
   out->valid = in.valid;
+  out->state = static_cast<NT_TimeSyncState>(in.state);
+  out->sampleAge = in.sampleAge;
+  out->driftPpm = in.driftPpm;
+  out->uncertainty = in.uncertainty;
 }
 
 static void ConvertToC(const Event& in, NT_Event* out) {
@@ -643,6 +647,10 @@ NT_Bool NT_IsConnected(NT_Inst inst) {
 struct NT_ConnectionInfo* NT_GetConnections(NT_Inst inst, size_t* count) {
   auto conn_v = wpi::nt::GetConnections(inst);
   return ConvertToC<NT_ConnectionInfo>(conn_v, count);
+}
+
+void NT_GetTimeSyncStatus(NT_Inst inst, NT_TimeSyncEventData* status) {
+  ConvertToC(wpi::nt::GetTimeSyncStatus(inst), status);
 }
 
 int64_t NT_GetServerTimeOffset(NT_Inst inst, NT_Bool* valid) {

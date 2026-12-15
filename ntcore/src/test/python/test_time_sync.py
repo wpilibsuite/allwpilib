@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from ntcore import NetworkTableInstance, _now
+from ntcore import NetworkTableInstance, TimeSyncEventData, _now
 
 
 @pytest.mark.parametrize("udp_available", [True, False])
@@ -37,6 +37,14 @@ def test_server_client_protocol_version_and_value_timestamps(tmp_path, udp_avail
         while client.get_server_time_offset() is None and time.monotonic() < deadline:
             time.sleep(0.05)
         assert client.get_server_time_offset() is not None
+        state = TimeSyncEventData.State
+        assert server.get_time_sync_status().state == state.SERVER
+        status = client.get_time_sync_status()
+        assert status.valid
+        assert status.state == (state.TRACKING if udp_available else state.COARSE)
+        assert status.sample_age >= 0
+        assert status.uncertainty >= status.rtt2
+        assert abs(status.drift_ppm) <= 200
         publisher = server.get_integer_topic("timestamp-test").publish()
         subscriber = client.get_integer_topic("timestamp-test").subscribe(0)
         publisher.set(7, 123_456_789)
@@ -117,4 +125,96 @@ def test_server_wire_timestamps_nanoseconds(tmp_path):
             assert (version, message_id, echoed_time) == (2, 2, client_time_ns)
             assert before <= received <= sent <= after
     finally:
+        NetworkTableInstance.destroy(server)
+
+
+def test_capture_time_survives_acquisition_and_udp_outage(tmp_path):
+    """Forward the WebSocket throughout, but control each UDP reply."""
+    state = TimeSyncEventData.State
+    server = NetworkTableInstance.create()
+    client = NetworkTableInstance.create()
+    try:
+        server.start_server(str(tmp_path / "nt.json"), "127.0.0.1", "", 10039)
+        deadline = time.monotonic() + 15
+        while server.get_network_mode() & int(
+            NetworkTableInstance.NetworkMode.STARTING
+        ):
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        subscriber = server.get_integer_topic("capture").subscribe(0)
+        publisher = client.get_integer_topic("capture").publish()
+        with (
+            socket.create_server(("127.0.0.1", 0)) as proxy,
+            socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp,
+        ):
+            proxy.settimeout(5)
+            udp.bind(proxy.getsockname())
+            client.set_server(*proxy.getsockname())
+            client.start_client("vision")
+            downstream, _ = proxy.accept()
+            with (
+                downstream,
+                socket.create_connection(("127.0.0.1", 10039)) as upstream,
+            ):
+                peers = {downstream: upstream, upstream: downstream}
+
+                def pump_until(done, *, reply):
+                    while not done():
+                        assert time.monotonic() < deadline
+                        ready, _, _ = select.select([*peers, udp], [], [], 0.01)
+                        for sock in ready:
+                            if sock is not udp:
+                                data = sock.recv(4096)
+                                assert data, "unexpected WebSocket disconnect"
+                                peers[sock].sendall(data)
+                            else:
+                                ping, addr = udp.recvfrom(100)
+                                version, kind, sent = struct.unpack("<BBQ", ping)
+                                assert (version, kind) == (2, 1)
+                                if reply:
+                                    # Give the server a distinct one-second epoch.
+                                    now = _now() + 1_000_000_000
+                                    udp.sendto(
+                                        struct.pack("<BBQQQ", 2, 2, sent, now, now),
+                                        addr,
+                                    )
+
+                pump_until(client.is_connected, reply=False)
+                assert client.get_time_sync_status().state == state.UNSYNCHRONIZED
+                for frame in (1, 2):
+                    captured = _now() - 100_000_000
+                    publisher.set(frame, captured)
+                    client.flush()
+                    # Exercise the loopback immediate-send path before lock.
+                    until = time.monotonic() + 0.15
+                    pump_until(lambda: time.monotonic() >= until, reply=False)
+                    assert subscriber.get() == frame - 1
+                    assert client.get_server_time_offset() is None
+                    pump_until(lambda: subscriber.get() == frame, reply=True)
+                    status = client.get_time_sync_status()
+                    assert status.state == state.TRACKING
+                    assert abs(status.server_time_offset - 1_000_000_000) < 10_000_000
+                    # First sample is translated at capture, not at release.
+                    assert (
+                        subscriber.get_atomic().time
+                        == captured + status.server_time_offset
+                    )
+                    if frame == 1:
+                        pump_until(
+                            lambda: client.get_time_sync_status().state
+                            == state.HOLDOVER,
+                            reply=False,
+                        )
+                        held = client.get_time_sync_status()
+                        assert held.valid
+                        assert held.sample_age >= 1_000_000_000
+                        assert held.uncertainty > status.uncertainty
+                        pump_until(
+                            lambda: client.get_time_sync_status().state == state.STALE,
+                            reply=False,
+                        )
+                        assert not client.get_time_sync_status().valid
+                        assert client.is_connected()
+    finally:
+        NetworkTableInstance.destroy(client)
         NetworkTableInstance.destroy(server)

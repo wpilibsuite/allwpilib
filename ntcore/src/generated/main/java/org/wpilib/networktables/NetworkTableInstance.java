@@ -1538,6 +1538,15 @@ public final class NetworkTableInstance implements AutoCloseable {
   }
 
   /**
+   * Gets a snapshot of the clock estimate and synchronization quality.
+   *
+   * @return Current synchronization status, including sample age.
+   */
+  public TimeSyncEventData getTimeSyncStatus() {
+    return NetworkTablesJNI.getTimeSyncStatus(m_handle);
+  }
+
+  /**
    * Get the time offset between server time and local time. Add this value to local time to get
    * the estimated equivalent server time. In server mode, this always returns 0. In client mode,
    * this returns the time offset only if the client and server are connected and have exchanged

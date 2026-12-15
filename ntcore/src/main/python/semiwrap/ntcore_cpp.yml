@@ -116,10 +116,16 @@ classes:
           unsigned int, std::string_view, unsigned int, std::string_view:
             ignore: true
   wpi::nt::TimeSyncEventData:
+    enums:
+      State:
     attributes:
       serverTimeOffset:
       rtt2:
       valid:
+      state:
+      sampleAge:
+      driftPpm:
+      uncertainty:
     methods:
       TimeSyncEventData:
         overloads:
@@ -148,6 +154,8 @@ classes:
           NT_Listener, unsigned int, NT_Topic, NT_Handle, Value:
             ignore: true
           NT_Listener, unsigned int, unsigned int, std::string_view, unsigned int, std::string_view:
+            ignore: true
+          NT_Listener, unsigned int, TimeSyncEventData:
             ignore: true
           NT_Listener, unsigned int, int64_t, int64_t, bool:
             ignore: true

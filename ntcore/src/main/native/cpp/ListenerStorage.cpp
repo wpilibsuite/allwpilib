@@ -229,8 +229,7 @@ void ListenerStorage::Notify(unsigned int flags, unsigned int level,
 
 void ListenerStorage::NotifyTimeSync(std::span<const NT_Listener> handles,
                                      unsigned int flags,
-                                     int64_t serverTimeOffset, int64_t rtt2,
-                                     bool valid) {
+                                     const TimeSyncEventData& status) {
   if (flags == 0) {
     return;
   }
@@ -240,8 +239,7 @@ void ListenerStorage::NotifyTimeSync(std::span<const NT_Listener> handles,
     if ((flags & listener.eventMask) != 0) {
       for (auto&& [finishEvent, mask] : listener.sources) {
         if ((flags & mask) != 0) {
-          listener.poller->queue.emplace_back(listener.handle, flags,
-                                              serverTimeOffset, rtt2, valid);
+          listener.poller->queue.emplace_back(listener.handle, flags, status);
           // finishEvent is never set (see InstanceImpl)
         }
       }

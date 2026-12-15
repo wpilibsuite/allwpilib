@@ -853,6 +853,15 @@ class NetworkTableInstance final {
     return ::wpi::nt::GetServerTimeOffset(m_handle);
   }
 
+  /**
+   * Gets a snapshot of the clock estimate and synchronization quality.
+   *
+   * @return Current synchronization status, including sample age.
+   */
+  TimeSyncEventData GetTimeSyncStatus() const {
+    return ::wpi::nt::GetTimeSyncStatus(m_handle);
+  }
+
   /** @} */
 
   /**

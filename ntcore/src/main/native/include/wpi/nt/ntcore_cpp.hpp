@@ -199,24 +199,53 @@ class LogMessage {
 /** NetworkTables time sync event data. */
 class TimeSyncEventData {
  public:
+  /** Source and freshness of the clock estimate. */
+  enum class State {
+    /** No estimate is available yet. */
+    UNSYNCHRONIZED = NT_TIME_SYNC_UNSYNCHRONIZED,
+    /** This instance provides the reference clock. */
+    SERVER = NT_TIME_SYNC_SERVER,
+    /** A legacy WebSocket exchange established the offset. */
+    COARSE = NT_TIME_SYNC_COARSE,
+    /** Recent UDP exchanges are tracking the server clock. */
+    TRACKING = NT_TIME_SYNC_TRACKING,
+    /** The last model is being extrapolated after missed replies. */
+    HOLDOVER = NT_TIME_SYNC_HOLDOVER,
+    /** The previous estimate is unusable pending reacquisition. */
+    STALE = NT_TIME_SYNC_STALE,
+  };
+
+  /** Constructs an unsynchronized snapshot. */
   TimeSyncEventData() = default;
+
+  /**
+   * Constructs an offset-only snapshot.
+   *
+   * @param serverTimeOffset Offset in nanoseconds.
+   * @param rtt2 Half the network round trip in nanoseconds.
+   * @param valid Whether the offset is usable.
+   */
   TimeSyncEventData(int64_t serverTimeOffset, int64_t rtt2, bool valid)
-      : serverTimeOffset{serverTimeOffset}, rtt2{rtt2}, valid{valid} {}
+      : serverTimeOffset{serverTimeOffset},
+        rtt2{rtt2},
+        valid{valid},
+        state{valid ? State::COARSE : State::UNSYNCHRONIZED},
+        uncertainty{rtt2} {}
 
-  /**
-   * Offset between local time and server time, in nanoseconds. Add this value
-   * to local time to get the estimated equivalent server time.
-   */
-  int64_t serverTimeOffset;
-
-  /** Measured round trip time divided by 2, in nanoseconds. */
-  int64_t rtt2;
-
-  /**
-   * If serverTimeOffset and RTT are valid. An event with this set to false is
-   * sent when the client disconnects.
-   */
-  bool valid;
+  /** Server time minus local time, in nanoseconds at snapshot time. */
+  int64_t serverTimeOffset = 0;
+  /** Half the measured network round trip, in nanoseconds. */
+  int64_t rtt2 = 0;
+  /** Whether the offset is usable, including during brief holdover. */
+  bool valid = false;
+  /** Source and freshness of the estimate. */
+  State state = State::UNSYNCHRONIZED;
+  /** Age of the last accepted measurement in nanoseconds, or zero if none. */
+  int64_t sampleAge = 0;
+  /** Change in server time relative to local time, in parts per million. */
+  double driftPpm = 0;
+  /** Estimated timing uncertainty in nanoseconds, not a guaranteed bound. */
+  int64_t uncertainty = 0;
 };
 
 /** NetworkTables event */
@@ -241,6 +270,15 @@ class Event {
       : listener{listener},
         flags{flags},
         data{LogMessage{level, filename, line, message}} {}
+  /**
+   * Constructs a clock synchronization event.
+   *
+   * @param listener Listener handle.
+   * @param flags Event flags.
+   * @param status Synchronization snapshot.
+   */
+  Event(NT_Listener listener, unsigned int flags, TimeSyncEventData status)
+      : listener{listener}, flags{flags}, data{status} {}
   Event(NT_Listener listener, unsigned int flags, int64_t serverTimeOffset,
         int64_t rtt2, bool valid)
       : listener{listener},
@@ -1318,6 +1356,14 @@ bool IsConnected(NT_Inst inst);
  * @return Time offset in nanoseconds (optional)
  */
 std::optional<int64_t> GetServerTimeOffset(NT_Inst inst);
+
+/**
+ * Gets a snapshot of the clock estimate and synchronization quality.
+ *
+ * @param inst Instance handle.
+ * @return Current synchronization status, including sample age.
+ */
+TimeSyncEventData GetTimeSyncStatus(NT_Inst inst);
 
 /** @} */
 

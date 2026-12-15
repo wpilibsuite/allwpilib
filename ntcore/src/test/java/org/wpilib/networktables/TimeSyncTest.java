@@ -38,6 +38,7 @@ class TimeSyncTest {
   void testLocal() {
     var offset = m_inst.getServerTimeOffset();
     assertFalse(offset.isPresent());
+    assertEquals(TimeSyncEventData.State.UNSYNCHRONIZED, m_inst.getTimeSyncStatus().state);
   }
 
   @Test
@@ -54,6 +55,9 @@ class TimeSyncTest {
       assertEquals(1, events.length);
       assertNotNull(events[0].timeSyncData);
       assertTrue(events[0].timeSyncData.valid);
+      assertEquals(TimeSyncEventData.State.SERVER, events[0].timeSyncData.state);
+      assertEquals(0L, events[0].timeSyncData.sampleAge);
+      assertEquals(0L, events[0].timeSyncData.uncertainty);
       assertEquals(0L, events[0].timeSyncData.serverTimeOffset);
       assertEquals(0L, events[0].timeSyncData.rtt2);
 
@@ -106,6 +110,14 @@ class TimeSyncTest {
         Thread.sleep(50);
       }
       assertTrue(client.getServerTimeOffset().isPresent());
+      var status = client.getTimeSyncStatus();
+      assertTrue(status.valid);
+      assertEquals(
+          udpAvailable ? TimeSyncEventData.State.TRACKING : TimeSyncEventData.State.COARSE,
+          status.state);
+      assertTrue(status.sampleAge >= 0);
+      assertTrue(status.uncertainty >= status.rtt2);
+      assertTrue(Double.isFinite(status.driftPpm));
       try (var publisher = m_inst.getIntegerTopic("timestamp-test").publish();
           var subscriber = client.getIntegerTopic("timestamp-test").subscribe(0)) {
         publisher.set(7, 123_456_789);

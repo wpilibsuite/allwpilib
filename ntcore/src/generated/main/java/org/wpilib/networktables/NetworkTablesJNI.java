@@ -1602,6 +1602,14 @@ public final class NetworkTablesJNI {
   public static native boolean isConnected(int inst);
 
   /**
+   * Gets a snapshot of the clock estimate and synchronization quality.
+   *
+   * @param inst NT instance handle.
+   * @return Current synchronization status, including sample age.
+   */
+  public static native TimeSyncEventData getTimeSyncStatus(int inst);
+
+  /**
    * Get the time offset between server time and local time. Add this value to local time to get
    * the estimated equivalent server time. In server mode, this always returns 0. In client mode,
    * this returns the time offset only if the client and server are connected and have exchanged

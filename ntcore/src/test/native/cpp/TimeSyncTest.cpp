@@ -31,6 +31,8 @@ TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TestLocal",
                  "[ntcore][time-sync]") {
   auto offset = m_inst.GetServerTimeOffset();
   REQUIRE_FALSE(offset);
+  CHECK(m_inst.GetTimeSyncStatus().state ==
+        wpi::nt::TimeSyncEventData::State::UNSYNCHRONIZED);
 }
 
 TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TestServer",
@@ -50,6 +52,13 @@ TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TestServer",
   REQUIRE(data->valid);
   REQUIRE(0 == data->serverTimeOffset);
   REQUIRE(0 == data->rtt2);
+  CHECK(data->state == wpi::nt::TimeSyncEventData::State::SERVER);
+  NT_TimeSyncEventData status;
+  NT_GetTimeSyncStatus(m_inst.GetHandle(), &status);
+  CHECK(status.state == NT_TIME_SYNC_SERVER);
+  CHECK(status.valid);
+  CHECK(status.sampleAge == 0);
+  CHECK(status.uncertainty == 0);
 
   m_inst.StopServer();
   offset = m_inst.GetServerTimeOffset();
@@ -93,6 +102,9 @@ TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TestServerClientTimeSync",
       REQUIRE(data);
       REQUIRE(data->valid);
       CHECK(data->rtt2 >= 0);
+      CHECK(data->state == wpi::nt::TimeSyncEventData::State::TRACKING);
+      CHECK(data->uncertainty >= data->rtt2);
+      CHECK(data->sampleAge >= 0);
     }
     REQUIRE(m_inst2.GetServerTimeOffset());
   }
@@ -123,6 +135,8 @@ TEST_CASE_METHOD(TimeSyncTest, "NT falls back to 4.1 if UDP is unavailable",
   auto connections = m_inst2.GetConnections();
   REQUIRE(connections.size() == 1u);
   CHECK(connections[0].protocol_version == wpi::nt::NT_4_1);
+  CHECK(m_inst2.GetTimeSyncStatus().state ==
+        wpi::nt::TimeSyncEventData::State::COARSE);
 }
 
 TEST_CASE_METHOD(TimeSyncTest,
