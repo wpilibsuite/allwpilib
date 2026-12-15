@@ -25,5 +25,5 @@ public final class ServerOptions {
    * Disable the UDP time server. NT 4.2 still uses nanosecond timestamps with WebSocket time
    * synchronization.
    */
-  public boolean disableUdpTimeSync;
+  public boolean disableUdpTimeSync = false;
 }
