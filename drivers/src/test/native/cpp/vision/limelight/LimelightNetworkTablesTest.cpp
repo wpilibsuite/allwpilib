@@ -421,3 +421,44 @@ TEST_CASE(
   CHECK("OK" == customTable->GetEntry("status").GetString(""));
   CHECK_FALSE(defaultTable->GetTopic("status").Exists());
 }
+
+TEST_CASE(
+    "LimelightNetworkTablesTest.LogTelemetryRefreshesHealthAndClearsStale",
+    "[LimelightNetworkTablesTest]") {
+  std::string name = CameraName();
+  wpi::nt::NetworkTableInstance nt =
+      wpi::nt::NetworkTableInstance::GetDefault();
+  ScopedTelemetryBackend backend{nt};
+  std::shared_ptr<wpi::nt::NetworkTable> telemetryTable =
+      nt.GetTable("/Telemetry/limelight/" + name);
+  std::shared_ptr<wpi::nt::NetworkTable> poseTable =
+      telemetryTable->GetSubTable("MT2_WPIBLUE");
+  wpi::nt::StructArraySubscriber<wpi::math::Pose2d> acceptedSub =
+      poseTable->GetStructArrayTopic<wpi::math::Pose2d>("accepted")
+          .Subscribe({});
+
+  Limelight camera{name};
+  camera.WithStaleFrameThreshold(0.01_s);
+  wpi::nt::RawPublisher publisher = Publisher(nt, name);
+  publisher.Set(Frame(1, true, 0.1), wpi::nt::Now());
+  nt.FlushLocal();
+
+  camera.LogTelemetry();
+  nt.FlushLocal();
+  CHECK("OK" == telemetryTable->GetEntry("status").GetString(""));
+  CHECK(telemetryTable->GetEntry("connected").GetBoolean(false));
+
+  std::vector<PoseEstimate> estimates =
+      camera.ReadAcceptedPoseEstimates(PoseEstimateType::MT2_WPIBLUE);
+  camera.LogTelemetry();
+  nt.FlushLocal();
+  CHECK(1u == estimates.size());
+  CHECK(1u == acceptedSub.Get().size());
+
+  std::this_thread::sleep_for(std::chrono::milliseconds(25));
+  camera.LogTelemetry();
+  nt.FlushLocal();
+  CHECK("STALE" == telemetryTable->GetEntry("status").GetString(""));
+  CHECK_FALSE(telemetryTable->GetEntry("connected").GetBoolean(true));
+  CHECK(acceptedSub.Get().empty());
+}

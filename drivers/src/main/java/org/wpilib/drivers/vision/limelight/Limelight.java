@@ -168,12 +168,14 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
   }
 
   private static final class PoseTelemetrySlot {
+    boolean fromLive;
     Pose2d[] accepted = new Pose2d[0];
     Pose2d[] rejected = new Pose2d[0];
     Pose3d[] cameraPoses = new Pose3d[0];
     String rejectionReasons = "";
 
     void clear() {
+      fromLive = false;
       accepted = new Pose2d[0];
       rejected = new Pose2d[0];
       cameraPoses = new Pose3d[0];
@@ -340,7 +342,7 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
 
   @Override
   public void logTo(TelemetryTable table) {
-    Status status = computeStatus();
+    Status status = getLatestResults().status;
     boolean connected = status == Status.OK || status == Status.DECODE_ERROR;
     table.log("connected", connected);
     table.log("customCalibration", latestResults.intrinsics.customCalibration);
@@ -783,6 +785,7 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
             && Double.isFinite(estimate.pose.getX())
             && Double.isFinite(estimate.pose.getY())
             && Double.isFinite(estimate.pose.getRotation().getRadians());
+    slot.fromLive = results.fromLiveSubscriber;
     slot.accepted = estimate.isValid() ? new Pose2d[] {estimate.pose} : new Pose2d[0];
     slot.rejected = drawRejected ? new Pose2d[] {estimate.pose} : new Pose2d[0];
     if (estimate.isValid() && isFinitePose3d(results.cameraPoseRobotSpace)) {
@@ -817,7 +820,7 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
   private void publishHealthTelemetry() {
     if (computeStatus() != Status.OK) {
       for (PoseTelemetrySlot slot : poseSlots) {
-        if (slot != null) {
+        if (slot != null && slot.fromLive) {
           slot.clear();
         }
       }

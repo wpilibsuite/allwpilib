@@ -346,6 +346,40 @@ class LimelightNetworkTablesTest {
     }
   }
 
+  @Test
+  void logTelemetryRefreshesHealthAndClearsStaleLivePoses() throws InterruptedException {
+    String name = cameraName();
+    NetworkTableInstance nt = NetworkTableInstance.getDefault();
+    NetworkTable telemetryTable = nt.getTable("/Telemetry/limelight/" + name);
+    NetworkTable poseTable = telemetryTable.getSubTable("MT2_WPIBLUE");
+
+    try (Limelight limelight = new Limelight(name).withStaleFrameThreshold(0.01);
+        RawPublisher publisher = publisher(nt, name);
+        StructArraySubscriber<Pose2d> acceptedSub =
+            poseTable.getStructArrayTopic("accepted", Pose2d.struct).subscribe(new Pose2d[0])) {
+      publisher.set(frame(1, true, 0.1), NetworkTablesJNI.now());
+      nt.flushLocal();
+
+      limelight.logTelemetry();
+      nt.flushLocal();
+      assertEquals("OK", telemetryTable.getEntry("status").getString(""));
+      assertTrue(telemetryTable.getEntry("connected").getBoolean(false));
+
+      PoseEstimate[] estimates = limelight.readAcceptedPoseEstimates(PoseEstimateType.MT2_WPIBLUE);
+      limelight.logTelemetry();
+      nt.flushLocal();
+      assertEquals(1, estimates.length);
+      assertEquals(1, acceptedSub.get().length);
+
+      Thread.sleep(25);
+      limelight.logTelemetry();
+      nt.flushLocal();
+      assertEquals("STALE", telemetryTable.getEntry("status").getString(""));
+      assertFalse(telemetryTable.getEntry("connected").getBoolean(true));
+      assertEquals(0, acceptedSub.get().length);
+    }
+  }
+
   private static RawPublisher publisher(NetworkTableInstance nt, String name) {
     return nt.getTable(name).getRawTopic("results_msgpack").publish("msgpack");
   }

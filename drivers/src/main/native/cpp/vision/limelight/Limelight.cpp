@@ -152,12 +152,14 @@ bool IsFinitePose3d(const wpi::math::Pose3d& pose) {
 
 struct Limelight::Impl {
   struct PoseTelemetrySlot {
+    bool fromLive = false;
     std::vector<wpi::math::Pose2d> accepted;
     std::vector<wpi::math::Pose2d> rejected;
     std::vector<wpi::math::Pose3d> cameraPoses;
     std::string rejectionReasons;
 
     void Clear() {
+      fromLive = false;
       accepted.clear();
       rejected.clear();
       cameraPoses.clear();
@@ -262,8 +264,8 @@ struct Limelight::Impl {
     return detail::UsesMT2(type) ? megaTag2Config : megaTag1Config;
   }
 
-  void LogTo(wpi::telemetry::TelemetryTable& table) const {
-    Status status = ComputeStatus();
+  void LogTo(wpi::telemetry::TelemetryTable& table) {
+    Status status = LatestResults().status;
     bool connected = status == Status::OK || status == Status::DECODE_ERROR;
     table.Log("connected", connected);
     table.Log("customCalibration", latestResults.intrinsics.customCalibration);
@@ -315,7 +317,7 @@ struct Limelight::Impl {
     }
   }
 
-  void LogTelemetry() const { LogTo(wpi::telemetry::GetTable(telemetryPath)); }
+  void LogTelemetry() { LogTo(wpi::telemetry::GetTable(telemetryPath)); }
 
   void PublishPoseTelemetry(const PoseEstimate& estimate,
                             const LimelightResults& results) {
@@ -341,6 +343,7 @@ struct Limelight::Impl {
         std::isfinite(estimate.pose.X().value()) &&
         std::isfinite(estimate.pose.Y().value()) &&
         std::isfinite(estimate.pose.Rotation().Radians().value());
+    slot.fromLive = results.fromLiveSubscriber;
     slot.accepted.clear();
     if (estimate.IsValid()) {
       slot.accepted.push_back(estimate.pose);
@@ -377,7 +380,7 @@ struct Limelight::Impl {
   void PublishHealthTelemetry() {
     if (ComputeStatus() != Status::OK) {
       for (std::optional<PoseTelemetrySlot>& slot : poseSlots) {
-        if (slot.has_value()) {
+        if (slot.has_value() && slot->fromLive) {
           slot->Clear();
         }
       }
