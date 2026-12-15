@@ -22,7 +22,8 @@ extern "C" {
  * Initializes a serial port.
  *
  * The port name is platform-specific. For example, it may be "COM3" on Windows
- * or "/dev/ttyUSB0" on Linux.
+ * or "/dev/ttyUSB0" on Linux. On SystemCore, only one HAL handle can own a
+ * device at a time, even if it has multiple names.
  *
  * @param[in] portName the operating system port name
  * @param[out] status the error code, or 0 for success
@@ -207,6 +208,10 @@ int32_t HAL_ReadSerial(HAL_SerialPortHandle handle, char* buffer, int32_t count,
 
 /**
  * Writes data to the serial port.
+ *
+ * On SystemCore, if sending a full buffer times out, status is set to
+ * HAL_SERIAL_PORT_ERROR. Accepted bytes that have not yet been sent remain
+ * buffered. Call HAL_FlushSerial() to retry sending them.
  *
  * @param[in] handle  the serial port handle
  * @param[in] buffer  the buffer to write

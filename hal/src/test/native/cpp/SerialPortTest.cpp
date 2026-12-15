@@ -130,6 +130,30 @@ TEST_CASE_METHOD(SerialPty, "Serial resets stop bits and flow control on open",
   CHECK(settings.c_cc[VSTOP] == 0x13);
 }
 
+TEST_CASE_METHOD(SerialPty,
+                 "Serial rejects duplicate opens before configuration",
+                 "[serial]") {
+  OpenSerial();
+  int32_t status = 0;
+  HAL_SetSerialStopBits(m_serial, 20, &status);
+  int fd = HAL_GetSerialFD(m_serial, &status);
+  REQUIRE(status == 0);
+  REQUIRE((GetSerialSettings().c_cflag & CSTOPB) != 0);
+
+  auto alias = "/dev/fd/" + std::to_string(fd);
+  for (const char* name : {m_slaveName.data(), alias.data()}) {
+    status = 0;
+    wpi::util::Handle<HAL_SerialPortHandle, HAL_CloseSerial> duplicate{
+        HAL_InitializeSerialPort(name, &status)};
+    CHECK(duplicate == HAL_INVALID_HANDLE);
+    CHECK(status == HAL_RESOURCE_IS_ALLOCATED);
+    CHECK((GetSerialSettings().c_cflag & CSTOPB) != 0);
+  }
+
+  m_serial = HAL_INVALID_HANDLE;
+  OpenSerial();
+}
+
 TEST_CASE_METHOD(SerialPty, "Serial rejects incompatible stop and data bits",
                  "[serial]") {
   OpenSerial();
@@ -209,6 +233,45 @@ TEST_CASE_METHOD(SerialPty, "Serial retains custom baud through configuration",
   CHECK(settings.c_ospeed == 115200);
 }
 
+TEST_CASE_METHOD(SerialPty,
+                 "Serial can write while a read waits for a response",
+                 "[serial]") {
+  OpenSerial();
+  int32_t status = 0;
+  HAL_SetSerialTimeout(m_serial, 1.0, &status);
+  int fd = HAL_GetSerialFD(m_serial, &status);
+  REQUIRE(status == 0);
+
+  QueueInput("a");
+  pollfd descriptor{fd, POLLIN, 0};
+  REQUIRE(poll(&descriptor, 1, 1000) == 1);
+  std::array<char, 2> response{};
+  int32_t count = 0;
+  std::jthread reader{[&] {
+    count = HAL_ReadSerial(m_serial, response.data(), response.size(), &status);
+  }};
+
+  // Wait until the reader has consumed the first byte and needs the second.
+  auto deadline = Clock::now() + 500ms;
+  int available;
+  do {
+    REQUIRE(ioctl(fd, FIONREAD, &available) == 0);
+    if (available == 0) {
+      break;
+    }
+    std::this_thread::sleep_for(1ms);
+  } while (Clock::now() < deadline);
+  REQUIRE(available == 0);
+
+  Write("?");
+  CheckOutput("?");
+  QueueInput("b");
+  reader.join();
+  CHECK(status == 0);
+  CHECK(count == 2);
+  CHECK(std::string_view(response.data(), response.size()) == "ab");
+}
+
 TEST_CASE_METHOD(SerialPty, "Serial writes only full buffers until flushed",
                  "[serial]") {
   OpenSerial();
@@ -286,7 +349,7 @@ TEST_CASE_METHOD(SerialPty, "Serial buffered write times out on a writable tty",
   auto elapsed = Clock::now() - start;
   receiver.request_stop();
 
-  CHECK(status == 0);
+  CHECK(status == HAL_SERIAL_PORT_ERROR);
   CHECK(count > 0);
   CHECK(count < size);
   CHECK(elapsed < 400ms);
@@ -483,6 +546,29 @@ TEST_CASE_METHOD(SerialPty, "Serial read times out while data keeps arriving",
   CHECK(count > 0);
   CHECK(count < size);
   CHECK(elapsed < 400ms);
+}
+
+TEST_CASE_METHOD(SerialPty,
+                 "Serial reports a stalled full buffer and retries on flush",
+                 "[serial]") {
+  OpenSerial();
+  int32_t status = 0;
+  HAL_SetSerialTimeout(m_serial, 0.05, &status);
+  HAL_SetSerialWriteBufferSize(m_serial, 4, &status);
+  HAL_SetSerialWriteMode(m_serial, 2, &status);
+  int fd = HAL_GetSerialFD(m_serial, &status);
+  REQUIRE(status == 0);
+  REQUIRE(ioctl(fd, TCXONC, TCOOFF) == 0);
+
+  CHECK(HAL_WriteSerial(m_serial, "abcd", 4, &status) == 4);
+  CHECK(status == HAL_SERIAL_PORT_ERROR);
+  CheckNoOutput();
+
+  REQUIRE(ioctl(fd, TCXONC, TCOON) == 0);
+  status = 0;
+  HAL_FlushSerial(m_serial, &status);
+  REQUIRE(status == 0);
+  CheckOutput("abcd");
 }
 
 TEST_CASE_METHOD(SerialPty, "Serial flush times out on stalled output",

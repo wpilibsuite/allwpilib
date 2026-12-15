@@ -10,8 +10,10 @@ import org.wpilib.util.UsageReporting;
 
 /** Driver for serial ports. */
 public class SerialPort implements AutoCloseable {
-  // The HAL can reuse a handle immediately after close. Hold the same lock through each JNI call.
-  private int m_portHandle;
+  // Read operations hold m_readLock. Writes and shared configuration hold this object's monitor.
+  // Close takes both locks because the HAL can immediately reuse a freed handle.
+  private final Object m_readLock = new Object();
+  private volatile int m_portHandle;
 
   /** Represents the parity to use for serial communications. */
   public enum Parity {
@@ -152,7 +154,9 @@ public class SerialPort implements AutoCloseable {
 
   @Override
   public synchronized void close() {
-    closePort();
+    synchronized (m_readLock) {
+      closePort();
+    }
   }
 
   private void closePort() {
@@ -181,8 +185,10 @@ public class SerialPort implements AutoCloseable {
    *
    * @param terminator The character to use for termination.
    */
-  public synchronized void enableTermination(char terminator) {
-    SerialPortJNI.serialEnableTermination(m_portHandle, terminator);
+  public void enableTermination(char terminator) {
+    synchronized (m_readLock) {
+      SerialPortJNI.serialEnableTermination(m_portHandle, terminator);
+    }
   }
 
   /**
@@ -198,8 +204,10 @@ public class SerialPort implements AutoCloseable {
   }
 
   /** Disable termination behavior. */
-  public final synchronized void disableTermination() {
-    SerialPortJNI.serialDisableTermination(m_portHandle);
+  public final void disableTermination() {
+    synchronized (m_readLock) {
+      SerialPortJNI.serialDisableTermination(m_portHandle);
+    }
   }
 
   /**
@@ -207,8 +215,10 @@ public class SerialPort implements AutoCloseable {
    *
    * @return The number of bytes available to read.
    */
-  public synchronized int getBytesReceived() {
-    return SerialPortJNI.serialGetBytesReceived(m_portHandle);
+  public int getBytesReceived() {
+    synchronized (m_readLock) {
+      return SerialPortJNI.serialGetBytesReceived(m_portHandle);
+    }
   }
 
   /**
@@ -237,9 +247,12 @@ public class SerialPort implements AutoCloseable {
    * @param count The maximum number of bytes to read.
    * @return An array of the read bytes
    */
-  public synchronized byte[] read(final int count) {
+  public byte[] read(final int count) {
     byte[] dataReceivedBuffer = new byte[count];
-    int gotten = SerialPortJNI.serialRead(m_portHandle, dataReceivedBuffer, count);
+    int gotten;
+    synchronized (m_readLock) {
+      gotten = SerialPortJNI.serialRead(m_portHandle, dataReceivedBuffer, count);
+    }
     if (gotten == count) {
       return dataReceivedBuffer;
     }
@@ -295,8 +308,10 @@ public class SerialPort implements AutoCloseable {
    *
    * @param size The read buffer size.
    */
-  public final synchronized void setReadBufferSize(int size) {
-    SerialPortJNI.serialSetReadBufferSize(m_portHandle, size);
+  public final void setReadBufferSize(int size) {
+    synchronized (m_readLock) {
+      SerialPortJNI.serialSetReadBufferSize(m_portHandle, size);
+    }
   }
 
   /**

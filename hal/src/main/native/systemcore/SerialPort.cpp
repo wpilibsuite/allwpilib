@@ -18,8 +18,10 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 #include <asm/termbits.h>
@@ -34,29 +36,48 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
+struct SerialPortStorage;
+
+struct SerialPorts {
+  // Device reservations must outlive the handles that release them.
+  std::mutex mutex;
+  std::unordered_set<unsigned int> devices;
+  UnlimitedHandleResource<HAL_SerialPortHandle, SerialPortStorage,
+                          HAL_HandleEnum::SERIAL_PORT>
+      handles;
+};
+
+SerialPorts* serialPorts;
+
 struct SerialPortStorage {
   explicit SerialPortStorage(int fd) : fd{fd} {}
 
-  ~SerialPortStorage() { close(fd); }
+  ~SerialPortStorage() {
+    close(fd);
+    if (device) {
+      std::scoped_lock lock{serialPorts->mutex};
+      serialPorts->devices.erase(*device);
+    }
+  }
 
   int fd;
+  std::optional<unsigned int> device;
+  // Either lock protects reads of the timeout. Changing it requires both.
   double timeout = 5.0;
+  std::mutex readMutex;
   bool terminationEnabled = false;
   char terminator = '\n';
   // Without a configured threshold, reads wait for the requested count.
   int32_t readBufferSize = std::numeric_limits<int32_t>::max();
+  std::mutex writeMutex;
   bool flushOnAccess = true;
   size_t writeBufferSize = 1024;
   std::vector<char> writeBuffer;
-  std::mutex mutex;
 };
-
-UnlimitedHandleResource<HAL_SerialPortHandle, SerialPortStorage,
-                        HAL_HandleEnum::SERIAL_PORT>* serialPortHandles;
 
 std::shared_ptr<SerialPortStorage> GetSerialPort(HAL_SerialPortHandle handle,
                                                  int32_t* status) {
-  auto port = serialPortHandles->Get(handle);
+  auto port = serialPorts->handles.Get(handle);
   if (!port) {
     *status = HAL_HANDLE_ERROR;
   }
@@ -172,7 +193,11 @@ bool WritePending(SerialPortStorage& port, Clock::time_point deadline,
   auto& buffer = port.writeBuffer;
   size_t written = WriteBytes(port, buffer, deadline, status);
   buffer.erase(buffer.begin(), buffer.begin() + written);
-  return buffer.empty();
+  if (!buffer.empty()) {
+    *status = HAL_SERIAL_PORT_ERROR;
+    return false;
+  }
+  return true;
 }
 
 bool DrainOutput(int fd, Clock::time_point deadline, int32_t* status) {
@@ -202,7 +227,6 @@ bool DrainOutput(int fd, Clock::time_point deadline, int32_t* status) {
 bool FlushOutput(SerialPortStorage& port, int32_t* status) {
   auto deadline = GetDeadline(port);
   if (!WritePending(port, deadline, status)) {
-    *status = HAL_SERIAL_PORT_ERROR;
     return false;
   }
   return DrainOutput(port.fd, deadline, status);
@@ -212,10 +236,8 @@ bool FlushOutput(SerialPortStorage& port, int32_t* status) {
 
 namespace wpi::hal::init {
 void InitializeSerialPort() {
-  static UnlimitedHandleResource<HAL_SerialPortHandle, SerialPortStorage,
-                                 HAL_HandleEnum::SERIAL_PORT>
-      handles;
-  serialPortHandles = &handles;
+  static SerialPorts ports;
+  serialPorts = &ports;
 }
 }  // namespace wpi::hal::init
 
@@ -237,6 +259,22 @@ HAL_SerialPortHandle HAL_InitializeSerialPort(const char* portName,
   }
 
   auto port = std::make_shared<SerialPortStorage>(fd);
+  // Reserve the underlying tty before changing settings shared by all aliases.
+  // Keep it reserved until the last in-flight operation releases the port.
+  unsigned int device;
+  if (ioctl(fd, TIOCGDEV, &device) != 0) {
+    *status = HAL_SERIAL_PORT_ERROR;
+    return HAL_INVALID_HANDLE;
+  }
+  {
+    std::scoped_lock lock{serialPorts->mutex};
+    if (!serialPorts->devices.insert(device).second) {
+      *status = HAL_RESOURCE_IS_ALLOCATED;
+      return HAL_INVALID_HANDLE;
+    }
+    port->device = device;
+  }
+
   termios2 settings;
   if (!GetTermios(*port, &settings, status)) {
     return HAL_INVALID_HANDLE;
@@ -259,7 +297,7 @@ HAL_SerialPortHandle HAL_InitializeSerialPort(const char* portName,
     return HAL_INVALID_HANDLE;
   }
 
-  auto handle = serialPortHandles->Allocate(port);
+  auto handle = serialPorts->handles.Allocate(port);
   if (handle == HAL_INVALID_HANDLE) {
     *status = HAL_NO_AVAILABLE_RESOURCES;
   }
@@ -267,7 +305,7 @@ HAL_SerialPortHandle HAL_InitializeSerialPort(const char* portName,
 }
 
 void HAL_CloseSerial(HAL_SerialPortHandle handle) {
-  serialPortHandles->Free(handle);
+  serialPorts->handles.Free(handle);
 }
 
 int HAL_GetSerialFD(HAL_SerialPortHandle handle, int32_t* status) {
@@ -287,7 +325,7 @@ void HAL_SetSerialBaudRate(HAL_SerialPortHandle handle, int32_t baud,
     return;
   }
 
-  std::scoped_lock lock{port->mutex};
+  std::scoped_lock lock{port->readMutex, port->writeMutex};
   termios2 settings;
   if (!GetTermios(*port, &settings, status)) {
     return;
@@ -326,7 +364,7 @@ void HAL_SetSerialDataBits(HAL_SerialPortHandle handle, int32_t bits,
       return;
   }
 
-  std::scoped_lock lock{port->mutex};
+  std::scoped_lock lock{port->readMutex, port->writeMutex};
   termios2 settings;
   if (!GetTermios(*port, &settings, status)) {
     return;
@@ -359,7 +397,7 @@ void HAL_SetSerialParity(HAL_SerialPortHandle handle, int32_t parity,
   }
 #endif
 
-  std::scoped_lock lock{port->mutex};
+  std::scoped_lock lock{port->readMutex, port->writeMutex};
   termios2 settings;
   if (!GetTermios(*port, &settings, status)) {
     return;
@@ -394,7 +432,7 @@ void HAL_SetSerialStopBits(HAL_SerialPortHandle handle, int32_t stopBits,
   if (!port) {
     return;
   }
-  std::scoped_lock lock{port->mutex};
+  std::scoped_lock lock{port->readMutex, port->writeMutex};
   termios2 settings;
   if (!GetTermios(*port, &settings, status)) {
     return;
@@ -422,7 +460,7 @@ void HAL_SetSerialWriteMode(HAL_SerialPortHandle handle, int32_t mode,
     return;
   }
 
-  std::scoped_lock lock{port->mutex};
+  std::scoped_lock lock{port->writeMutex};
   bool flushOnAccess = mode == 1;
   if (flushOnAccess && !port->flushOnAccess && !FlushOutput(*port, status)) {
     return;
@@ -441,7 +479,7 @@ void HAL_SetSerialFlowControl(HAL_SerialPortHandle handle, int32_t flow,
     return;
   }
 
-  std::scoped_lock lock{port->mutex};
+  std::scoped_lock lock{port->readMutex, port->writeMutex};
   termios2 settings;
   if (!GetTermios(*port, &settings, status)) {
     return;
@@ -467,7 +505,7 @@ void HAL_SetSerialTimeout(HAL_SerialPortHandle handle, double timeout,
     return;
   }
 
-  std::scoped_lock lock{port->mutex};
+  std::scoped_lock lock{port->readMutex, port->writeMutex};
   port->timeout = timeout;
 }
 
@@ -478,7 +516,7 @@ void HAL_EnableSerialTermination(HAL_SerialPortHandle handle, char terminator,
     return;
   }
 
-  std::scoped_lock lock{port->mutex};
+  std::scoped_lock lock{port->readMutex};
   port->terminator = terminator;
   port->terminationEnabled = true;
 }
@@ -490,7 +528,7 @@ void HAL_DisableSerialTermination(HAL_SerialPortHandle handle,
     return;
   }
 
-  std::scoped_lock lock{port->mutex};
+  std::scoped_lock lock{port->readMutex};
   port->terminationEnabled = false;
 }
 
@@ -505,7 +543,7 @@ void HAL_SetSerialReadBufferSize(HAL_SerialPortHandle handle, int32_t size,
     return;
   }
 
-  std::scoped_lock lock{port->mutex};
+  std::scoped_lock lock{port->readMutex};
   port->readBufferSize = size;
 }
 
@@ -520,7 +558,7 @@ void HAL_SetSerialWriteBufferSize(HAL_SerialPortHandle handle, int32_t size,
     return;
   }
 
-  std::scoped_lock lock{port->mutex};
+  std::scoped_lock lock{port->writeMutex};
   auto newSize = static_cast<size_t>(size);
   if (port->writeBuffer.size() >= newSize && !FlushOutput(*port, status)) {
     return;
@@ -535,7 +573,7 @@ int32_t HAL_GetSerialBytesReceived(HAL_SerialPortHandle handle,
     return -1;
   }
 
-  std::scoped_lock lock{port->mutex};
+  std::scoped_lock lock{port->readMutex};
   int count;
   if (ioctl(port->fd, FIONREAD, &count) != 0) {
     *status = HAL_SERIAL_PORT_ERROR;
@@ -559,7 +597,7 @@ int32_t HAL_ReadSerial(HAL_SerialPortHandle handle, char* buffer, int32_t count,
     return -1;
   }
 
-  std::scoped_lock lock{port->mutex};
+  std::scoped_lock lock{port->readMutex};
   auto deadline = GetDeadline(*port);
   // Terminated reads still wait for a delimiter, the count, or the timeout.
   int32_t minCount =
@@ -618,7 +656,7 @@ int32_t HAL_WriteSerial(HAL_SerialPortHandle handle, const char* buffer,
     return 0;
   }
 
-  std::scoped_lock lock{port->mutex};
+  std::scoped_lock lock{port->writeMutex};
   auto deadline = GetDeadline(*port);
   auto data = std::span{buffer, static_cast<size_t>(count)};
   size_t accepted = 0;
@@ -630,14 +668,16 @@ int32_t HAL_WriteSerial(HAL_SerialPortHandle handle, const char* buffer,
     }
   } else {
     auto& pending = port->writeBuffer;
-    while (!DeadlineExpired(*port, deadline)) {
-      if (pending.size() == port->writeBufferSize) {
-        if (!WritePending(*port, deadline, &writeStatus)) {
-          break;
-        }
-        continue;
+    while (true) {
+      if (pending.size() == port->writeBufferSize &&
+          !WritePending(*port, deadline, &writeStatus)) {
+        break;
       }
       if (accepted == data.size()) {
+        break;
+      }
+      if (DeadlineExpired(*port, deadline)) {
+        writeStatus = HAL_SERIAL_PORT_ERROR;
         break;
       }
       size_t chunk = std::min(data.size() - accepted,
@@ -662,7 +702,7 @@ void HAL_FlushSerial(HAL_SerialPortHandle handle, int32_t* status) {
     return;
   }
 
-  std::scoped_lock lock{port->mutex};
+  std::scoped_lock lock{port->writeMutex};
   FlushOutput(*port, status);
 }
 
@@ -672,7 +712,7 @@ void HAL_ClearSerial(HAL_SerialPortHandle handle, int32_t* status) {
     return;
   }
 
-  std::scoped_lock lock{port->mutex};
+  std::scoped_lock lock{port->readMutex, port->writeMutex};
   port->writeBuffer.clear();
   if (ioctl(port->fd, TCFLSH, TCIOFLUSH) != 0) {
     *status = HAL_SERIAL_PORT_ERROR;
