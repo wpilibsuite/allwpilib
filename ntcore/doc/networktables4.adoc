@@ -89,6 +89,7 @@ Implementations should expose the actual timestamps for messages as well as prov
 
 Due to the fact there can be multiple publishers for a single topic and unpredictable network delays / clock drift, there is no global total order for timestamps either globally or on a per-topic basis.  While single publishers for real-time data will be the norm, and in that case the timestamps will usually be in order, applications that use timestamps need to be able to handle out-of-order timestamps.
 
+[[websocket-time-sync]]
 ==== WebSocket Time Synchronization
 
 Topic ID -1 is reserved for timestamp exchanges. To synchronize over WebSockets, the client shall send a MessagePack message with ID -1, a timestamp of zero and a value containing its current local time. The client chooses the value type (typically integer or float64) and units. Clients using versions 4.0 and 4.1 shall repeat this exchange periodically, for example every few seconds. Version 4.2 clients using WebSocket time may use a single initial exchange.
@@ -99,21 +100,9 @@ The client shall compute the round trip time (RTT) by subtracting the echoed sen
 
 ==== Optional UDP Time Synchronization for version 4.2
 
-Both version 4.2 subprotocols use nanosecond timestamps and support the WebSocket RTT exchange above. Only +v4.2.tsp2.networktables.first.wpi.edu+ also supports the link:time-sync-protocol.adoc[Time Synchronization Protocol] (TSP version 2) over UDP on the same port number as the WebSocket connection. See <<websockets-config>> for negotiation.
+Clients and servers that <<websockets-config,negotiate>> +v4.2.tsp2.networktables.first.wpi.edu+ can synchronize over UDP using link:time-sync-protocol.adoc[Time Synchronization Protocol (TSP) version 2]. The link:time-sync-protocol.adoc#tsp-transport[UDP port] matches the WebSocket port.
 
-The ntcore server enables UDP by default. Setting +ServerOptions.disableUdpTimeSync+ to true leaves the UDP port free. If UDP is disabled or the server cannot bind the UDP port, clients can immediately synchronize over WebSockets using baseline version 4.2.
-
-When TSP is negotiated, the ntcore client starts with a burst of UDP pings. By default, if the client cannot open the UDP socket or establish an initial estimate within three seconds, it stops UDP and uses the WebSocket RTT exchange on the same connection. This choice lasts for the rest of the connection. Timestamp units do not change.
-
-The ntcore client selects its synchronization policy through +ClientOptions.timeSyncMode+ when calling +StartClient+.
-
-* +AUTO+ (default) prefers TSP and allows the initial fallback described above.
-* +REQUIRE_UDP+ offers only the TSP subprotocol. A coprocessor using this mode waits for UDP synchronization even if the initial exchange takes longer than three seconds.
-* +WEBSOCKET+ omits the TSP subprotocol and starts the WebSocket RTT exchange immediately. This mode still prefers version 4.2.
-
-The client waits for a usable clock before releasing queued values. Once it has acquired a UDP estimate, it never switches to WebSocket time on that connection. If the estimate becomes stale, the client pauses outgoing updates until it reacquires UDP synchronization. WebSocket keepalives continue during acquisition. A connected WebSocket alone does not indicate clock readiness. The time synchronization status and events report +COARSE+ for a WebSocket estimate and +TRACKING+ for an actively synchronized UDP clock. Existing queue limits and coalescing options still apply while waiting for the clock.
-
-See the link:time-sync-protocol.adoc#ntcore-design[ntcore clock synchronization design] for the estimator, capture-time conversion and synchronization quality events.
+For ntcore's startup options, fallback policy, clock estimator and synchronization quality events, see the link:time-sync-protocol.adoc#ntcore-design[ntcore clock synchronization design].
 
 [[aliveness]]
 === Connection Aliveness Checking
