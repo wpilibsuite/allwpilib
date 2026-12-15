@@ -309,6 +309,19 @@ To measure accuracy on a robot, compare capture timestamps with an independent r
 
 The examples below illustrate the design choices in ntcore. Actual errors and acquisition times depend on the clocks, network and scheduling delays.
 
+[[trade-ptp]]
+=== TSP and Precision Time Protocol (IEEE 1588)
+
+For a wired vision coprocessor, the NetworkTables connection already identifies the reference clock the application needs. The robot controller timestamps odometry in its own time base. TSP maps the coprocessor's clock to that time base without adjusting either host's clock or requiring a separate time service. Wi-Fi dashboards can choose their own synchronization policy.
+
+Precision Time Protocol (PTP) is useful when multiple devices need a common clock at capture time. For example, https://docs.baslerweb.com/precision-time-protocol[PTP-capable cameras] can timestamp frames against the same reference before the images reach a coprocessor. TSP alone cannot synchronize clocks inside the cameras.
+
+https://www.linuxptp.org/documentation/ptp4l/[PTP supports both software and hardware timestamping]. With suitable adapters and drivers, https://docs.kernel.org/networking/timestamping.html[hardware timestamps] can remove host scheduling delays from packet timing. For example, a 300 µs delay in the client's receive callback alone lowers the <<tsp-exchange,estimated TSP offset>> by 150 µs. The delay filter may discard the sample. Taking the receive timestamp at the adapter avoids that error.
+
+Deploying PTP requires configuring the participating devices to share a reference and mapping PTP time to the clocks used for capture and odometry. Synchronizing the https://www.linuxptp.org/documentation/phc2sys/[network adapter and system clock] alone leaves that mapping unspecified. By default, `wpi::nt::Now()` reads a steady clock whose epoch can differ from either one.
+
+A coprocessor can use PTP to align camera frames, convert their timestamps to its local NetworkTables clock and let ntcore use its TSP estimate for the <<ntcore-values,conversion to controller time>>. If that last conversion dominates the timing error, improving camera synchronization alone will have little effect. In that case, consider extending PTP to the controller and measuring the mapping to its odometry clock.
+
 [[trade-initial-sync]]
 === When to release the first vision measurement
 
