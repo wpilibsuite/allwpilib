@@ -1,17 +1,17 @@
 import struct
 
-import pytest
-
 from wpiutil import Color, Color8Bit, wpistruct
 
 
-@pytest.mark.parametrize(
-    "color, data",
-    [
-        (Color(0.125, 0.5, 0.875), struct.pack("<ddd", 0.125, 0.5, 0.875)),
-        (Color8Bit(0, 128, 255), b"\x00\x80\xff"),
-    ],
-)
-def test_color_struct(color, data):
+def test_color_struct():
+    color = Color(0.125, 0.5, 0.875)
+    data = struct.pack("<ddd", 0.125, 0.5, 0.875)
     assert wpistruct.pack(color) == data
-    assert wpistruct.unpack(type(color), data) == color
+    assert wpistruct.unpack(Color, data) == color
+
+
+def test_color8bit_struct():
+    color = Color8Bit(0, 128, 255)
+    data = b"\x00\x80\xff"
+    assert wpistruct.pack(color) == data
+    assert wpistruct.unpack(Color8Bit, data) == color
