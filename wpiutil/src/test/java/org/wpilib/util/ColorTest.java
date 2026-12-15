@@ -19,15 +19,16 @@ import org.junit.jupiter.params.provider.MethodSource;
 class ColorTest {
   @Test
   void testStruct() {
-    var color = new Color(0.125, 0.5, 0.875);
     var buffer = ByteBuffer.allocate(Color.struct.getSize());
-    Color.struct.pack(buffer, color);
+    buffer.putDouble(0.3333).putDouble(0.5555).putDouble(0.7777);
 
-    buffer.flip();
-    assertEquals(color.red, buffer.getDouble());
-    assertEquals(color.green, buffer.getDouble());
-    assertEquals(color.blue, buffer.getDouble());
-    assertEquals(color, Color.struct.unpack(buffer.rewind()));
+    var color = Color.struct.unpack(buffer.flip());
+    assertEquals(0.3333, color.red);
+    assertEquals(0.5555, color.green);
+    assertEquals(0.7777, color.blue);
+
+    Color.struct.pack(buffer.clear(), color);
+    assertEquals(color, Color.struct.unpack(buffer.flip()));
   }
 
   @Test

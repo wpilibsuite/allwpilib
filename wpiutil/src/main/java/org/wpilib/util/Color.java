@@ -4,14 +4,15 @@
 
 package org.wpilib.util;
 
+import java.nio.ByteBuffer;
 import java.util.Objects;
-import org.wpilib.util.struct.ColorStruct;
 import org.wpilib.util.struct.StructSerializable;
 
 /**
  * Represents colors.
  *
- * <p>Limited to 12 bits of precision.
+ * <p>Public constructors round channels to 12 bits of precision. Struct deserialization preserves
+ * the stored doubles.
  */
 public class Color implements StructSerializable {
   /** Color struct for serialization. */
@@ -33,6 +34,12 @@ public class Color implements StructSerializable {
     red = 0.0;
     green = 0.0;
     blue = 0.0;
+  }
+
+  Color(ByteBuffer bb) {
+    red = bb.getDouble();
+    green = bb.getDouble();
+    blue = bb.getDouble();
   }
 
   /**

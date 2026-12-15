@@ -2,10 +2,10 @@
 // Open Source Software; you can modify and/or share it under the terms of
 // the WPILib BSD license file in the root directory of this project.
 
-package org.wpilib.util.struct;
+package org.wpilib.util;
 
 import java.nio.ByteBuffer;
-import org.wpilib.util.Color;
+import org.wpilib.util.struct.Struct;
 
 /** Serializes a {@link Color} as three doubles in red, green, blue order. */
 public final class ColorStruct implements Struct<Color> {
@@ -34,10 +34,7 @@ public final class ColorStruct implements Struct<Color> {
 
   @Override
   public Color unpack(ByteBuffer bb) {
-    double red = bb.getDouble();
-    double green = bb.getDouble();
-    double blue = bb.getDouble();
-    return new Color(red, green, blue);
+    return new Color(bb);
   }
 
   @Override
