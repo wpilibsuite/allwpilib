@@ -40,7 +40,7 @@ RTT = (T4 - T1) - (T3 - T2)
 offset = ((T2 - T1) + (T3 - T4)) / 2
 ....
 
-Adding the offset to a local timestamp converts it to the server time base. The estimate assumes equal network delays in both directions. Queueing before a receive callback can still contribute to the measured delay.
+Adding the offset to a local timestamp converts it to the server time base. The estimate assumes equal network delays in both directions. If an endpoint timestamps packets in its receive callback, time spent waiting for that callback counts toward the measured delay.
 
 For example, let T1 = 1,000,000, T2 = 6,040,000, T3 = 6,060,000 and T4 = 1,100,000 ns.
 The exchange takes 100 µs on the client's clock, including 20 µs on the server. The network RTT is 80 µs and the estimated offset is +5 ms.
@@ -195,12 +195,23 @@ When using link:networktables4.adoc#websocket-time-sync[WebSocket RTT], ntcore t
 
 === Ownership and data flow
 
-. *Server UDP loop.* `NetworkServer` owns one link:../src/main/native/cpp/net/TimeSyncServer.cpp[TimeSyncServer] for all peers. A dedicated libuv loop isolates UDP processing from NetworkTables traffic. It records T2 on entry to the receive callback and T3 just before packing the reply. It sends the pong directly to the sender and keeps no per-client clock state.
-. *Client UDP loop.* For a TSP connection, `NetworkClient` creates a link:../src/main/native/cpp/net/TimeSyncClient.cpp[TimeSyncClient] with its own libuv loop. This loop owns the connected IPv4 UDP socket, timer, outstanding ping and `ClockEstimator`. It uses the address and port of the connected WebSocket peer. It records T1 just before packing the ping and T4 on entry to the receive callback. Both endpoints use `wpi::nt::Now()` and nonblocking `TrySend`.
+. *Server UDP loop.* `NetworkServer` owns one link:../src/main/native/cpp/net/TimeSyncServer.cpp[TimeSyncServer] for all peers. A dedicated libuv loop isolates UDP processing from NetworkTables traffic. It records T2 at ping reception and reads `wpi::nt::Now()` for T3 just before packing the reply. It sends the pong directly to the sender and keeps no per-client clock state.
+. *Client UDP loop.* For a TSP connection, `NetworkClient` creates a link:../src/main/native/cpp/net/TimeSyncClient.cpp[TimeSyncClient] with its own libuv loop. This loop owns the connected IPv4 UDP socket, timer, outstanding ping and `ClockEstimator`. It uses the address and port of the connected WebSocket peer. It reads `wpi::nt::Now()` for T1 just before packing the ping and records T4 at pong reception. Both endpoints use nonblocking `TrySend`.
 . *Client NetworkTables loop.* The UDP loop posts `ClockModel` snapshots by value through `uv::Async<ClockModel>`. link:../src/main/native/cpp/NetworkClient.cpp[NetworkClient] applies them in order on the NetworkTables loop. `ClientImpl::SetClock` updates the model used for value conversion and records whether the connection has ever synchronized. Only the NetworkTables loop handles the client's WebSocket and outgoing network queue.
 . *Application threads.* link:../src/main/native/cpp/InstanceImpl.cpp[InstanceImpl] protects its copy of the model with a mutex and queues time synchronization events. Applications can query the current estimate or receive snapshots through a listener or poller. The UDP loop neither waits for the NetworkTables loop nor dispatches time synchronization events to applications.
 
 On fallback, disconnect or shutdown, the client stops and joins the UDP worker before detaching and closing the asynchronous handoff. The fallback timer checks the connection it belongs to. A disconnect clears the pending local queue and resets clock status, so delayed work from the previous connection cannot install a model on the next one.
+
+[#ntcore-receive]
+=== Receive timestamps on Linux
+
+On Linux, the link:../src/main/native/cpp/net/TimeSyncReceiver.cpp[UDP receiver] requests `SO_TIMESTAMPNS_NEW` on each TSP socket. The kernel attaches a software receive timestamp to each datagram. Both endpoints can use this feature independently, with no change to the wire format.
+
+The existing libuv loop waits for readability through `uv::Poll`. It sleeps between events and timer deadlines. On a wakeup, the receiver uses nonblocking `recvmsg()` to read up to 32 datagrams and their timestamps before yielding to other work. The UDP handle still owns sends. If the kernel or build headers lack timestamp support, ntcore uses the usual `uv::Udp` receive callback and reads `wpi::nt::Now()` there.
+
+Linux reports receive times in `CLOCK_REALTIME`. To express T2 or T4 in the same clock as T3 or T1, link:../src/main/native/cpp/net/ReceiveClock.hpp[ReceiveClock] subtracts the packet's age on the realtime clock from the corresponding steady time. It brackets the realtime read with the NT clock and the default steady clock and uses their midpoint. A separate steady reading just before the NT read checks that the NT clock is on the same time base.
+
+The receiver uses callback time if the timestamp is missing, predates the current clock mapping, appears to be in the future or is over 100 ms old. It also falls back if the NT clock is outside the steady readings, the clock reads still span more than 10 µs after one retry or the observed realtime-to-steady offset changes by more than 10 µs. After losing the mapping, the receiver establishes a new one before trusting subsequent timestamps. A wall clock adjustment never sets the NT clock.
 
 [#ntcore-acquisition]
 === Acquiring the first estimate
@@ -297,10 +308,10 @@ Java uses `ClientOptions.timeSyncMode` and `ServerOptions.disableUdpTimeSync`. R
 
 === Verification and accuracy limits
 
-link:../src/test/native/cpp/TimeSyncProtocolTest.cpp[Protocol tests] check the wire format. link:../src/test/native/cpp/ClockEstimatorTest.cpp[Estimator tests] exercise synthetic timestamps, outliers, drift, clock steps and recovery. link:../src/test/native/cpp/net/NetworkOutgoingQueueTest.cpp[Queue tests] check capture-time conversion.
+link:../src/test/native/cpp/TimeSyncProtocolTest.cpp[Protocol tests] check the wire format. link:../src/test/native/cpp/TimeSyncReceiverTest.cpp[Receiver tests] cover clock conversion, delayed packet processing on Linux and recovery from a closed UDP port. link:../src/test/native/cpp/ClockEstimatorTest.cpp[Estimator tests] exercise synthetic timestamps, outliers, drift, clock steps and recovery. link:../src/test/native/cpp/net/NetworkOutgoingQueueTest.cpp[Queue tests] check capture-time conversion.
 The link:../src/test/native/cpp/TimeSyncTest.cpp[native], link:../src/test/java/org/wpilib/networktables/TimeSyncTest.java[Java] and link:../src/test/python/test_time_sync.py[RobotPy] integration tests cover negotiation, initial fallback and quality events. A UDP outage with a live WebSocket exercises the sequence `TRACKING → HOLDOVER → STALE → TRACKING` before disconnect returns the instance to `UNSYNCHRONIZED`.
 
-Software timestamps include scheduling delays before receive callbacks and after send timestamps. See <<trade-clock-samples>> for the effect of path asymmetry. Nanosecond units describe wire resolution. The reported uncertainty is a diagnostic estimate, and actual errors can exceed it.
+Scheduling after T1 or T3 and queueing before the kernel timestamps an incoming packet can still affect the estimate. See <<trade-clock-samples>> for the effect of path asymmetry. Nanosecond units describe wire resolution. The reported uncertainty is a diagnostic estimate, and actual errors can exceed it.
 
 To measure accuracy on a robot, compare capture timestamps with an independent reference shared by the controller and coprocessor. Record time to first lock, first-value error and steady-state error including tail percentiles under normal load and with active Wi-Fi dashboards. Interrupt UDP while keeping the WebSocket connected and check the holdover error, the publication pause and the first timestamp after reacquisition.
 
@@ -316,7 +327,7 @@ For a wired vision coprocessor, the NetworkTables connection already identifies 
 
 Precision Time Protocol (PTP) is useful when multiple devices need a common clock at capture time. For example, https://docs.baslerweb.com/precision-time-protocol[PTP-capable cameras] can timestamp frames against the same reference before the images reach a coprocessor. TSP alone cannot synchronize clocks inside the cameras.
 
-https://www.linuxptp.org/documentation/ptp4l/[PTP supports both software and hardware timestamping]. With suitable adapters and drivers, https://docs.kernel.org/networking/timestamping.html[hardware timestamps] can remove host scheduling delays from packet timing. For example, a 300 µs delay in the client's receive callback alone lowers the <<tsp-exchange,estimated TSP offset>> by 150 µs. The delay filter may discard the sample. Taking the receive timestamp at the adapter avoids that error.
+https://www.linuxptp.org/documentation/ptp4l/[PTP supports both software and hardware timestamping]. With suitable adapters and drivers, https://docs.kernel.org/networking/timestamping.html[hardware timestamps] can remove host scheduling delays from packet timing. The <<ntcore-receive,Linux receive path>> removes the wait for the receiving thread from the TSP measurement. Hardware timestamps can also exclude delays between the network adapter and the kernel and between a send call and transmission.
 
 Deploying PTP requires configuring the participating devices to share a reference and mapping PTP time to the clocks used for capture and odometry. Synchronizing the https://www.linuxptp.org/documentation/phc2sys/[network adapter and system clock] alone leaves that mapping unspecified. By default, `wpi::nt::Now()` reads a steady clock whose epoch can differ from either one.
 
@@ -337,6 +348,8 @@ The <<ntcore-policy,startup policy>> lets a wired vision producer wait for UDP e
 === Which measurements to trust
 
 A single server timestamp leaves the client guessing how long the server spent preparing its reply. On a symmetric path, using the server's send time and half the total RTT overestimates the offset by half that processing time. The <<tsp-exchange,four-timestamp exchange>> removes this term at the cost of one extra 64-bit timestamp per pong.
+
+For example, if a higher-priority task delays the server thread by 300 µs after a ping arrives, taking T2 in the callback adds 150 µs to the estimated offset. With a kernel timestamp for T2, the 300 µs is part of `T3 - T2` and cancels out. The same delay on the client would lower the estimate by 150 µs with callback timing. A kernel timestamp for T4 ends the measurement before that wait.
 
 Let `f` and `r` be the forward and reverse delays. Assuming equal clock rates during the exchange, the remaining offset error is `(f - r) / 2`. Delays of 90 µs outbound and 10 µs inbound bias the estimate by +40 µs. Delays of 50 µs each way give the same RTT and zero bias. Under these assumptions the magnitude of the bias is at most half the network RTT. Favoring short exchanges reduces that bound, but even repeated agreement cannot detect persistent asymmetry.
 
