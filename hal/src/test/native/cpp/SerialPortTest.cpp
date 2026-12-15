@@ -103,20 +103,46 @@ class SerialPty {
   wpi::util::Handle<HAL_SerialPortHandle, HAL_CloseSerial> m_serial;
 };
 
-TEST_CASE_METHOD(SerialPty, "Serial opens without inherited flow control",
+TEST_CASE_METHOD(SerialPty, "Serial resets stop bits and flow control on open",
                  "[serial]") {
   Fd slave{open(m_slaveName.data(), O_RDWR | O_NOCTTY | O_CLOEXEC)};
   REQUIRE(slave >= 0);
   auto settings = GetSettings(slave);
   constexpr tcflag_t softwareFlow = IXON | IXOFF | IXANY;
   settings.c_iflag |= softwareFlow;
-  settings.c_cflag |= CRTSCTS;
+  settings.c_cflag |= CSTOPB | CRTSCTS;
   REQUIRE(ioctl(slave, TCSETS2, &settings) == 0);
   settings = GetSettings(slave);
   REQUIRE((settings.c_iflag & softwareFlow) == softwareFlow);
+  REQUIRE((settings.c_cflag & CSTOPB) != 0);
   REQUIRE((settings.c_cflag & CRTSCTS) != 0);
 
   OpenSerial();
+  settings = GetSerialSettings();
+  CHECK((settings.c_iflag & softwareFlow) == 0);
+  CHECK((settings.c_cflag & CSTOPB) == 0);
+  CHECK((settings.c_cflag & CRTSCTS) == 0);
+}
+
+TEST_CASE_METHOD(SerialPty, "Serial flow control modes are mutually exclusive",
+                 "[serial]") {
+  OpenSerial();
+  int32_t status = 0;
+  constexpr tcflag_t softwareFlow = IXON | IXOFF;
+  HAL_SetSerialFlowControl(m_serial, 1, &status);
+  REQUIRE(status == 0);
+  auto settings = GetSerialSettings();
+  CHECK((settings.c_iflag & softwareFlow) == softwareFlow);
+  CHECK((settings.c_cflag & CRTSCTS) == 0);
+
+  HAL_SetSerialFlowControl(m_serial, 2, &status);
+  REQUIRE(status == 0);
+  settings = GetSerialSettings();
+  CHECK((settings.c_iflag & softwareFlow) == 0);
+  CHECK((settings.c_cflag & CRTSCTS) != 0);
+
+  HAL_SetSerialFlowControl(m_serial, 0, &status);
+  REQUIRE(status == 0);
   settings = GetSerialSettings();
   CHECK((settings.c_iflag & softwareFlow) == 0);
   CHECK((settings.c_cflag & CRTSCTS) == 0);

@@ -233,12 +233,12 @@ HAL_SerialPortHandle HAL_InitializeSerialPort(const char* portName,
     return HAL_INVALID_HANDLE;
   }
 
-  // Raw mode with flow control explicitly disabled, even on a reused tty.
+  // Start in 8N1 raw mode without flow control, even on a reused tty.
   settings.c_iflag &= ~(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR |
                         ICRNL | IXON | IXOFF | IXANY);
   settings.c_oflag &= ~OPOST;
   settings.c_lflag &= ~(ECHO | ECHONL | ICANON | ISIG | IEXTEN);
-  settings.c_cflag &= ~(CSIZE | PARENB | CRTSCTS | CBAUD | CIBAUD);
+  settings.c_cflag &= ~(CSIZE | PARENB | CSTOPB | CRTSCTS | CBAUD | CIBAUD);
   settings.c_cflag |= CLOCAL | CREAD | CS8 | B9600;
   settings.c_ispeed = 9600;
   settings.c_ospeed = 9600;

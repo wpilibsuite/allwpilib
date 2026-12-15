@@ -117,7 +117,6 @@ void HAL_SetSerialWriteMode(HAL_SerialPortHandle handle, int32_t mode,
  *   0: None (default)
  *   1: XON-XOFF
  *   2: RTS-CTS
- *   3: DTR-DSR
  *
  * @param[in] handle  the serial port handle
  * @param[in] flow    the mode to set (see remarks for valid values)

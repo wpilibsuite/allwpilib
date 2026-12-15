@@ -37,8 +37,9 @@ class MyRobot(wpilib.TimedRobot):
             try:
                 available = self._serial.get_bytes_received()
                 if available > 0:
-                    data = self._serial.read(min(available, 256))
-                    sys.stdout.buffer.write(data)
+                    buffer = bytearray(min(available, 256))
+                    received = self._serial.read(buffer)
+                    sys.stdout.buffer.write(buffer[:received])
                     sys.stdout.buffer.flush()
             except RuntimeError as error:
                 print(f"Serial read failed: {error}", file=sys.stderr)

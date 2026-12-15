@@ -10,6 +10,7 @@ import org.wpilib.util.UsageReporting;
 
 /** Driver for serial ports. */
 public class SerialPort implements AutoCloseable {
+  // The HAL can reuse a handle immediately after close. Hold the same lock through each JNI call.
   private int m_portHandle;
 
   /** Represents the parity to use for serial communications. */
@@ -57,9 +58,7 @@ public class SerialPort implements AutoCloseable {
     /** XON/XOFF flow control. */
     XON_XOFF(1),
     /** RTS/CTS flow control. */
-    RTS_CTS(2),
-    /** DTS/DSR flow control. */
-    DTS_DSR(4);
+    RTS_CTS(2);
 
     /** FlowControl value. */
     public final int value;
@@ -96,23 +95,26 @@ public class SerialPort implements AutoCloseable {
   public SerialPort(
       final int baudRate, String portName, final int dataBits, Parity parity, StopBits stopBits) {
     m_portHandle = SerialPortJNI.serialInitializePort(portName);
-    SerialPortJNI.serialSetBaudRate(m_portHandle, baudRate);
-    SerialPortJNI.serialSetDataBits(m_portHandle, (byte) dataBits);
-    SerialPortJNI.serialSetParity(m_portHandle, (byte) parity.value);
-    SerialPortJNI.serialSetStopBits(m_portHandle, (byte) stopBits.value);
+    boolean initialized = false;
+    try {
+      SerialPortJNI.serialSetBaudRate(m_portHandle, baudRate);
+      SerialPortJNI.serialSetDataBits(m_portHandle, (byte) dataBits);
+      SerialPortJNI.serialSetParity(m_portHandle, (byte) parity.value);
+      SerialPortJNI.serialSetStopBits(m_portHandle, (byte) stopBits.value);
 
-    // Set the default read buffer size to 1 to return bytes immediately
-    setReadBufferSize(1);
+      // Return as soon as data is available.
+      setReadBufferSize(1);
+      setTimeout(5.0);
+      setWriteBufferMode(WriteBufferMode.FLUSH_ON_ACCESS);
+      disableTermination();
 
-    // Set the default timeout to 5 seconds.
-    setTimeout(5.0);
-
-    // Don't wait until the buffer is full to transmit.
-    setWriteBufferMode(WriteBufferMode.FLUSH_ON_ACCESS);
-
-    disableTermination();
-
-    UsageReporting.reportUsage("SerialPort[" + portName + "]", "");
+      UsageReporting.reportUsage("SerialPort[" + portName + "]", "");
+      initialized = true;
+    } finally {
+      if (!initialized) {
+        closePort();
+      }
+    }
   }
 
   /**
@@ -149,8 +151,15 @@ public class SerialPort implements AutoCloseable {
   }
 
   @Override
-  public void close() {
-    SerialPortJNI.serialClose(m_portHandle);
+  public synchronized void close() {
+    closePort();
+  }
+
+  private void closePort() {
+    if (m_portHandle != 0) {
+      SerialPortJNI.serialClose(m_portHandle);
+      m_portHandle = 0;
+    }
   }
 
   /**
@@ -158,9 +167,9 @@ public class SerialPort implements AutoCloseable {
    *
    * <p>By default, flow control is disabled.
    *
-   * @param flowControl the FlowControl m_value to use
+   * @param flowControl the flow control mode to use
    */
-  public void setFlowControl(FlowControl flowControl) {
+  public synchronized void setFlowControl(FlowControl flowControl) {
     SerialPortJNI.serialSetFlowControl(m_portHandle, (byte) flowControl.value);
   }
 
@@ -172,7 +181,7 @@ public class SerialPort implements AutoCloseable {
    *
    * @param terminator The character to use for termination.
    */
-  public void enableTermination(char terminator) {
+  public synchronized void enableTermination(char terminator) {
     SerialPortJNI.serialEnableTermination(m_portHandle, terminator);
   }
 
@@ -189,7 +198,7 @@ public class SerialPort implements AutoCloseable {
   }
 
   /** Disable termination behavior. */
-  public final void disableTermination() {
+  public final synchronized void disableTermination() {
     SerialPortJNI.serialDisableTermination(m_portHandle);
   }
 
@@ -198,7 +207,7 @@ public class SerialPort implements AutoCloseable {
    *
    * @return The number of bytes available to read.
    */
-  public int getBytesReceived() {
+  public synchronized int getBytesReceived() {
     return SerialPortJNI.serialGetBytesReceived(m_portHandle);
   }
 
@@ -228,7 +237,7 @@ public class SerialPort implements AutoCloseable {
    * @param count The maximum number of bytes to read.
    * @return An array of the read bytes
    */
-  public byte[] read(final int count) {
+  public synchronized byte[] read(final int count) {
     byte[] dataReceivedBuffer = new byte[count];
     int gotten = SerialPortJNI.serialRead(m_portHandle, dataReceivedBuffer, count);
     if (gotten == count) {
@@ -246,7 +255,7 @@ public class SerialPort implements AutoCloseable {
    * @param count The maximum number of bytes to write.
    * @return The number of bytes accepted for transmission.
    */
-  public int write(byte[] buffer, int count) {
+  public synchronized int write(byte[] buffer, int count) {
     if (buffer.length < count) {
       throw new IllegalArgumentException("buffer is too small, must be at least " + count);
     }
@@ -264,14 +273,14 @@ public class SerialPort implements AutoCloseable {
   }
 
   /**
-   * Configure the timeout of the serial m_port.
+   * Configure the timeout of the serial port.
    *
    * <p>This defines the timeout for transactions with the hardware. It will affect reads if less
    * bytes are available than the read buffer size (defaults to 1) and very large writes.
    *
    * @param timeout The number of seconds to wait for I/O.
    */
-  public final void setTimeout(double timeout) {
+  public final synchronized void setTimeout(double timeout) {
     SerialPortJNI.serialSetTimeout(m_portHandle, timeout);
   }
 
@@ -286,7 +295,7 @@ public class SerialPort implements AutoCloseable {
    *
    * @param size The read buffer size.
    */
-  public final void setReadBufferSize(int size) {
+  public final synchronized void setReadBufferSize(int size) {
     SerialPortJNI.serialSetReadBufferSize(m_portHandle, size);
   }
 
@@ -297,7 +306,7 @@ public class SerialPort implements AutoCloseable {
    *
    * @param size The write buffer size.
    */
-  public void setWriteBufferSize(int size) {
+  public synchronized void setWriteBufferSize(int size) {
     SerialPortJNI.serialSetWriteBufferSize(m_portHandle, size);
   }
 
@@ -312,7 +321,7 @@ public class SerialPort implements AutoCloseable {
    *
    * @param mode The write buffer mode.
    */
-  public final void setWriteBufferMode(WriteBufferMode mode) {
+  public final synchronized void setWriteBufferMode(WriteBufferMode mode) {
     SerialPortJNI.serialSetWriteMode(m_portHandle, (byte) mode.value);
   }
 
@@ -322,7 +331,7 @@ public class SerialPort implements AutoCloseable {
    * <p>This is used when setWriteBufferMode() is set to FLUSH_WHEN_FULL to force a flush before the
    * buffer is full.
    */
-  public void flush() {
+  public synchronized void flush() {
     SerialPortJNI.serialFlush(m_portHandle);
   }
 
@@ -331,7 +340,7 @@ public class SerialPort implements AutoCloseable {
    *
    * <p>Empty the transmit and receive buffers in the device and formatted I/O.
    */
-  public void reset() {
+  public synchronized void reset() {
     SerialPortJNI.serialClear(m_portHandle);
   }
 }

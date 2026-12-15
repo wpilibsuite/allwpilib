@@ -54,9 +54,7 @@ class SerialPort {
     /// XON/XOFF flow control.
     XON_XOFF = 1,
     /// RTS/CTS flow control.
-    RTS_CTS = 2,
-    /// DTS/DSR flow control.
-    DTR_DSR = 4
+    RTS_CTS = 2
   };
 
   /**

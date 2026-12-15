@@ -25,7 +25,7 @@ public class SerialPortJNI extends JNIWrapper {
   /**
    * Sets the baud rate of a serial port.
    *
-   * <p>Any value between 0 and 0xFFFFFFFF may be used. Default is 9600.
+   * <p>The default is 9600. Supported rates depend on the platform and device.
    *
    * @param handle the serial port handle
    * @param baud the baud rate to set
@@ -70,7 +70,7 @@ public class SerialPortJNI extends JNIWrapper {
   /**
    * Sets the write mode on a serial port.
    *
-   * <p>Valid values are: 1: Flush on access 2: Flush when full (default)
+   * <p>Use 1 to flush on access (default) or 2 to flush when full.
    *
    * @param handle the serial port handle
    * @param mode the mode to set (see remarks for valid values)
@@ -81,7 +81,7 @@ public class SerialPortJNI extends JNIWrapper {
   /**
    * Sets the flow control mode of a serial port.
    *
-   * <p>Valid values are: 0: None (default) 1: XON-XOFF 2: RTS-CTS 3: DTR-DSR
+   * <p>Use 0 for no flow control (default), 1 for XON/XOFF, or 2 for RTS/CTS.
    *
    * @param handle the serial port handle
    * @param flow the mode to set (see remarks for valid values)
@@ -90,10 +90,10 @@ public class SerialPortJNI extends JNIWrapper {
   public static native void serialSetFlowControl(int handle, byte flow);
 
   /**
-   * Sets the minimum serial read timeout of a port.
+   * Sets the timeout for serial I/O transactions.
    *
    * @param handle the serial port handle
-   * @param timeout the timeout in milliseconds
+   * @param timeout the timeout in seconds
    * @see "HAL_SetSerialTimeout"
    */
   public static native void serialSetTimeout(int handle, double timeout);
@@ -147,8 +147,9 @@ public class SerialPortJNI extends JNIWrapper {
   /**
    * Reads data from the serial port.
    *
-   * <p>Will wait for either timeout (if set), the termination char (if set), or the count to be
-   * full. Whichever one comes first.
+   * <p>Returns when the timeout expires, the termination character is read, or the requested count
+   * is reached. With termination disabled, the configured read buffer size can cause an earlier
+   * return.
    *
    * @param handle the serial port handle
    * @param buffer the buffer in which to store bytes read
@@ -164,7 +165,7 @@ public class SerialPortJNI extends JNIWrapper {
    * @param handle the serial port handle
    * @param buffer the buffer to write
    * @param count the number of bytes to write from the buffer
-   * @return the number of bytes actually written
+   * @return the number of bytes accepted for transmission
    * @see "HAL_WriteSerial"
    */
   public static native int serialWrite(int handle, byte[] buffer, int count);
@@ -178,7 +179,7 @@ public class SerialPortJNI extends JNIWrapper {
   public static native void serialFlush(int handle);
 
   /**
-   * Clears the receive buffer of the serial port.
+   * Clears the receive and transmit buffers of the serial port.
    *
    * @param handle the serial port handle
    * @see "HAL_ClearSerial"
