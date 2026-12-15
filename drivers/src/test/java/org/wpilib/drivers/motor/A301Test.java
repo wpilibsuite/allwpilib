@@ -11,6 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.wpilib.hardware.bus.CANPort;
+import org.wpilib.hardware.hal.A301FirmwareVersion;
+import org.wpilib.hardware.hal.A301JNI;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.hardware.hal.util.AllocationException;
 
@@ -18,6 +20,22 @@ class A301Test {
   @BeforeAll
   static void initializeHal() {
     HAL.initialize();
+  }
+
+  @Test
+  void mapsUnrecognizedGearboxesToUnknown() {
+    assertEquals(A301.GearboxRPM.RPM_215, A301.GearboxRPM.fromId(A301JNI.GEARBOX_RPM_215));
+    assertEquals(A301.GearboxRPM.RPM_500, A301.GearboxRPM.fromId(A301JNI.GEARBOX_RPM_500));
+    assertEquals(A301.GearboxRPM.UNKNOWN, A301.GearboxRPM.fromId(A301JNI.GEARBOX_RPM_UNKNOWN));
+    assertEquals(A301.GearboxRPM.UNKNOWN, A301.GearboxRPM.fromId(15));
+  }
+
+  @Test
+  void formatsReleaseAndPrereleaseFirmware() {
+    var release = new A301FirmwareVersion(27, 1, 42, 0, 2, 0x1b01002a);
+    var prerelease = new A301FirmwareVersion(27, 1, 42, 11, 2, 0x1b01002a);
+    assertEquals("v27.1.42", A301.formatFirmwareVersion(release));
+    assertEquals("v27.1.42 11 Debug Build", A301.formatFirmwareVersion(prerelease));
   }
 
   @Test

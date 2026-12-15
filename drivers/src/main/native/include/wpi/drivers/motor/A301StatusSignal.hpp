@@ -83,9 +83,9 @@ class A301StatusSignal {
    * @return mapped signal with the same status and timestamp
    */
   template <typename F>
-  auto Map(F&& mapper) const
-      -> A301StatusSignal<std::invoke_result_t<F, const T&>> {
-    using U = std::invoke_result_t<F, const T&>;
+  auto Map(F&& mapper) const {
+    // A member projection can return a reference into a temporary frame.
+    using U = std::remove_cvref_t<std::invoke_result_t<F, const T&>>;
     return A301StatusSignal<U>{std::invoke(std::forward<F>(mapper), m_value),
                                m_status, m_timestamp};
   }

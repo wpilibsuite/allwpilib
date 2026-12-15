@@ -129,47 +129,43 @@ std::string A301::GetFirmwareString() const {
 }
 
 A301::BooleanStatusSignal A301::HasActiveFault() const {
-  auto signal = GetFaults();
-  return {signal.Get().rawBits != 0, signal.GetStatus(), signal.GetTimestamp()};
+  return GetFaults().Map(
+      [](const Faults& faults) { return faults.rawBits != 0; });
 }
 
 A301::BooleanStatusSignal A301::HasStickyFault() const {
-  auto signal = GetStickyFaults();
-  return {signal.Get().rawBits != 0, signal.GetStatus(), signal.GetTimestamp()};
+  return GetStickyFaults().Map(
+      [](const Faults& faults) { return faults.rawBits != 0; });
 }
 
 A301::BooleanStatusSignal A301::HasActiveWarning() const {
-  auto signal = GetWarnings();
-  return {signal.Get().rawBits != 0, signal.GetStatus(), signal.GetTimestamp()};
+  return GetWarnings().Map(
+      [](const Warnings& warnings) { return warnings.rawBits != 0; });
 }
 
 A301::BooleanStatusSignal A301::HasStickyWarning() const {
-  auto signal = GetStickyWarnings();
-  return {signal.Get().rawBits != 0, signal.GetStatus(), signal.GetTimestamp()};
+  return GetStickyWarnings().Map(
+      [](const Warnings& warnings) { return warnings.rawBits != 0; });
 }
 
 A301::FaultsStatusSignal A301::GetFaults() const {
-  auto signal = GetPeriodicStatus1();
-  return {Faults{PackFaults(signal.Get(), false)}, signal.GetStatus(),
-          signal.GetTimestamp()};
+  return GetPeriodicStatus1().Map(
+      [](const auto& frame) { return Faults{PackFaults(frame, false)}; });
 }
 
 A301::FaultsStatusSignal A301::GetStickyFaults() const {
-  auto signal = GetPeriodicStatus1();
-  return {Faults{PackFaults(signal.Get(), true)}, signal.GetStatus(),
-          signal.GetTimestamp()};
+  return GetPeriodicStatus1().Map(
+      [](const auto& frame) { return Faults{PackFaults(frame, true)}; });
 }
 
 A301::WarningsStatusSignal A301::GetWarnings() const {
-  auto signal = GetPeriodicStatus1();
-  return {Warnings{PackWarnings(signal.Get(), false)}, signal.GetStatus(),
-          signal.GetTimestamp()};
+  return GetPeriodicStatus1().Map(
+      [](const auto& frame) { return Warnings{PackWarnings(frame, false)}; });
 }
 
 A301::WarningsStatusSignal A301::GetStickyWarnings() const {
-  auto signal = GetPeriodicStatus1();
-  return {Warnings{PackWarnings(signal.Get(), true)}, signal.GetStatus(),
-          signal.GetTimestamp()};
+  return GetPeriodicStatus1().Map(
+      [](const auto& frame) { return Warnings{PackWarnings(frame, true)}; });
 }
 
 A301Error A301::ClearFaults() {
@@ -179,54 +175,47 @@ A301Error A301::ClearFaults() {
 }
 
 A301::DoubleStatusSignal A301::GetBusVoltage() const {
-  auto signal = GetPeriodicStatus0();
-  return {signal.Get().voltage, signal.GetStatus(), signal.GetTimestamp()};
+  return GetPeriodicStatus0().Map(&HAL_A301PeriodicStatus0::voltage);
 }
 
 A301::DoubleStatusSignal A301::GetAppliedOutput() const {
-  auto signal = GetPeriodicStatus0();
-  return {signal.Get().appliedOutput, signal.GetStatus(),
-          signal.GetTimestamp()};
+  return GetPeriodicStatus0().Map(&HAL_A301PeriodicStatus0::appliedOutput);
 }
 
 A301::DoubleStatusSignal A301::GetMotorCurrent() const {
-  auto signal = GetPeriodicStatus0();
-  return {signal.Get().current, signal.GetStatus(), signal.GetTimestamp()};
+  return GetPeriodicStatus0().Map(&HAL_A301PeriodicStatus0::current);
 }
 
 A301::DoubleStatusSignal A301::GetMotorTemperature() const {
-  auto signal = GetPeriodicStatus0();
-  return {static_cast<double>(signal.Get().motorTemperature),
-          signal.GetStatus(), signal.GetTimestamp()};
+  return GetPeriodicStatus0().Map(
+      [](const auto& frame) -> double { return frame.motorTemperature; });
 }
 
 A301::GearboxRPMStatusSignal A301::GetGearboxRPM() const {
-  auto signal = GetPeriodicStatus0();
-  GearboxRPM rpm = GearboxRPM::kUnknown;
-  if (signal.Get().gearboxRPM == HAL_A301_GEARBOX_RPM_215) {
-    rpm = GearboxRPM::kRPM215;
-  } else if (signal.Get().gearboxRPM == HAL_A301_GEARBOX_RPM_500) {
-    rpm = GearboxRPM::kRPM500;
-  }
-  return {rpm, signal.GetStatus(), signal.GetTimestamp()};
+  return GetPeriodicStatus0().Map([](const auto& frame) {
+    switch (frame.gearboxRPM) {
+      case HAL_A301_GEARBOX_RPM_215:
+        return GearboxRPM::kRPM215;
+      case HAL_A301_GEARBOX_RPM_500:
+        return GearboxRPM::kRPM500;
+      default:
+        return GearboxRPM::kUnknown;
+    }
+  });
 }
 
 A301::DoubleStatusSignal A301::GetRelativeEncoderPosition() const {
-  auto signal = GetPeriodicStatus2();
-  return {signal.Get().relativeEncoderPosition, signal.GetStatus(),
-          signal.GetTimestamp()};
+  return GetPeriodicStatus2().Map(
+      &HAL_A301PeriodicStatus2::relativeEncoderPosition);
 }
 
 A301::DoubleStatusSignal A301::GetEncoderVelocity() const {
-  auto signal = GetPeriodicStatus2();
-  return {signal.Get().encoderVelocity, signal.GetStatus(),
-          signal.GetTimestamp()};
+  return GetPeriodicStatus2().Map(&HAL_A301PeriodicStatus2::encoderVelocity);
 }
 
 A301::DoubleStatusSignal A301::GetAbsoluteEncoderPosition() const {
-  auto signal = GetPeriodicStatus3();
-  return {signal.Get().absoluteEncoderPosition, signal.GetStatus(),
-          signal.GetTimestamp()};
+  return GetPeriodicStatus3().Map(
+      &HAL_A301PeriodicStatus3::absoluteEncoderPosition);
 }
 
 A301Error A301::SetRelativeEncoderPosition(double position) {

@@ -83,6 +83,22 @@ def drivers_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
             trampolines = [],
         ),
         struct(
+            class_name = "A301StatusSignal",
+            yml_file = "semiwrap/A301StatusSignal.yml",
+            header_root = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)",
+            header_file = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)/wpi/drivers/motor/A301StatusSignal.hpp",
+            tmpl_class_names = [
+                ("A301StatusSignal_tmpl1", "A301BooleanStatusSignal"),
+                ("A301StatusSignal_tmpl2", "A301DoubleStatusSignal"),
+                ("A301StatusSignal_tmpl3", "A301FaultsStatusSignal"),
+                ("A301StatusSignal_tmpl4", "A301WarningsStatusSignal"),
+                ("A301StatusSignal_tmpl5", "A301GearboxRPMStatusSignal"),
+            ],
+            trampolines = [
+                ("wpi::A301StatusSignal", "wpi__A301StatusSignal.hpp"),
+            ],
+        ),
+        struct(
             class_name = "A301",
             yml_file = "semiwrap/A301.yml",
             header_root = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)",
@@ -93,11 +109,6 @@ def drivers_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
                 ("wpi::A301::FirmwareVersion", "wpi__A301__FirmwareVersion.hpp"),
                 ("wpi::A301::Faults", "wpi__A301__Faults.hpp"),
                 ("wpi::A301::Warnings", "wpi__A301__Warnings.hpp"),
-                ("wpi::A301::BooleanStatusSignal", "wpi__A301__BooleanStatusSignal.hpp"),
-                ("wpi::A301::DoubleStatusSignal", "wpi__A301__DoubleStatusSignal.hpp"),
-                ("wpi::A301::FaultsStatusSignal", "wpi__A301__FaultsStatusSignal.hpp"),
-                ("wpi::A301::WarningsStatusSignal", "wpi__A301__WarningsStatusSignal.hpp"),
-                ("wpi::A301::GearboxRPMStatusSignal", "wpi__A301__GearboxRPMStatusSignal.hpp"),
             ],
         ),
         struct(

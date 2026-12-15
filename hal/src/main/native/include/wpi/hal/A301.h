@@ -59,7 +59,7 @@ HAL_ENUM(HAL_A301ControlType) {
   HAL_A301_CONTROL_TYPE_DUTY_CYCLE = 0,
   /** Velocity control. */
   HAL_A301_CONTROL_TYPE_VELOCITY = 1,
-  /** Voltage control. */
+  /** Voltage in volts, encoded on the duty-cycle frame relative to 12 V. */
   HAL_A301_CONTROL_TYPE_VOLTAGE = 2,
   /** Relative-position control. */
   HAL_A301_CONTROL_TYPE_RELATIVE_POSITION = 3,
@@ -172,11 +172,15 @@ int32_t HAL_DetectA301DeviceId(int32_t busId, int32_t* status);
  * On Motioncore CAN buses (IDs 5 and above), device ID detection is attempted
  * and the detected ID is used when available.
  *
+ * Starts a repeating zero-output command and queries the controller's status
+ * periods. Frames that do not respond use their default periods until the
+ * next successful period read or write.
+ *
  * @param busId the CAN bus ID
  * @param deviceId the requested device ID
  * @param allocationLocation allocation stack trace
  * @param status error status variable; 0 on success
- * @return the created A301 handle
+ * @return the created A301 handle, or HAL_INVALID_HANDLE on failure
  */
 HAL_A301Handle HAL_InitializeA301(int32_t busId, int32_t deviceId,
                                   const char* allocationLocation,

@@ -177,7 +177,11 @@ Java_org_wpilib_hardware_hal_A301JNI_initialize
   auto stack = wpi::util::java::GetJavaStackTrace(env, "org.wpilib");
   HAL_A301Handle handle =
       HAL_InitializeA301(busId, deviceId, stack.c_str(), &status);
-  CheckStatusForceThrow(env, status);
+  if (handle == HAL_INVALID_HANDLE) {
+    CheckStatusForceThrow(env, status);
+  } else {
+    CheckStatus(env, status, false);
+  }
   return handle;
 }
 

@@ -16,7 +16,12 @@ import org.wpilib.hardware.hal.A301PeriodicStatus3;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.hardware.motor.MotorController;
 
-/** High-level interface to a FIRST A301 motor controller. */
+/**
+ * High-level interface to a FIRST A301 motor controller.
+ *
+ * <p>Velocity, position, and current control use the controller's built-in closed-loop gains. This
+ * API does not expose gain adjustment.
+ */
 public class A301 implements MotorController, AutoCloseable {
   /** The factory-default A301 device ID. */
   public static final int kDefaultDeviceId = A301JNI.DEFAULT_DEVICE_ID;
@@ -69,15 +74,13 @@ public class A301 implements MotorController, AutoCloseable {
      * Returns the gearbox variant corresponding to a HAL value.
      *
      * @param id HAL gearbox value
-     * @return the gearbox variant
-     * @throws IllegalArgumentException if the value is unknown
+     * @return the gearbox variant, or {@link #UNKNOWN} for an unrecognized value
      */
     public static GearboxRPM fromId(int id) {
       return switch (id) {
-        case A301JNI.GEARBOX_RPM_UNKNOWN -> UNKNOWN;
         case A301JNI.GEARBOX_RPM_215 -> RPM_215;
         case A301JNI.GEARBOX_RPM_500 -> RPM_500;
-        default -> throw new IllegalArgumentException("Unknown A301 gearbox RPM ID: " + id);
+        default -> UNKNOWN;
       };
     }
   }
@@ -215,7 +218,7 @@ public class A301 implements MotorController, AutoCloseable {
     }
   }
 
-  private static final double kDefaultPositionSpeed = 0.0;
+  private static final double DEFAULT_POSITION_SPEED = 0.0;
 
   private final int m_handle;
   private final int m_busId;
@@ -294,20 +297,26 @@ public class A301 implements MotorController, AutoCloseable {
   /**
    * Returns the firmware version as a human-readable string.
    *
-   * @return firmware version in {@code vMajor.Minor.Patch} form
+   * @return firmware version in {@code vMajor.Minor.Patch} form, with the prerelease identifier and
+   *     {@code Debug Build} appended for prerelease firmware
    */
   public String getFirmwareString() {
     throwIfClosed();
     String result = m_firmwareString;
     if (result == null) {
       A301FirmwareVersion version = A301JNI.getFirmwareVersion(m_handle);
-      result = "v" + version.major + "." + version.minor + "." + version.patch;
+      result = formatFirmwareVersion(version);
       // A failed read returns an empty version. Retry after the device connects.
       if (version.raw != 0) {
         m_firmwareString = result;
       }
     }
     return result;
+  }
+
+  static String formatFirmwareVersion(A301FirmwareVersion version) {
+    String release = "v" + version.major + "." + version.minor + "." + version.patch;
+    return version.prerelease == 0 ? release : release + " " + version.prerelease + " Debug Build";
   }
 
   /**
@@ -647,8 +656,8 @@ public class A301 implements MotorController, AutoCloseable {
   }
 
   /**
-   * Sets the duty cycle using a nominal bus voltage of 12 volts. The actual output voltage varies
-   * with the bus voltage.
+   * Sets the requested motor voltage. The A301 protocol encodes the command as a fraction of 12
+   * volts on the duty-cycle frame. The controller handles voltage regulation internally.
    *
    * @param outputVolts voltage setpoint in volts
    */
@@ -915,7 +924,7 @@ public class A301 implements MotorController, AutoCloseable {
   }
 
   private A301Error setSetpoint(ControlType controlType, double setpoint) {
-    return setSetpoint(controlType, setpoint, kDefaultPositionSpeed);
+    return setSetpoint(controlType, setpoint, DEFAULT_POSITION_SPEED);
   }
 
   private A301Error setSetpoint(ControlType controlType, double setpoint, double positionSpeed) {

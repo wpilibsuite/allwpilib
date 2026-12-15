@@ -3,6 +3,44 @@ import wpilib
 import wpilib_drivers
 
 
+def test_a301_data_repr():
+    version = wpilib_drivers.A301.FirmwareVersion()
+    version.major, version.minor, version.patch, version.prerelease = 27, 1, 42, 3
+    assert repr(version) == (
+        "A301.FirmwareVersion(major=27, minor=1, patch=42, prerelease=3)"
+    )
+
+    faults = wpilib_drivers.A301.Faults(0x101)
+    assert repr(faults) == (
+        "A301.Faults(other=True, motor_type=False, sensor=False, can=False, "
+        "temperature=False, gate_driver=False, esc_eeprom=False, firmware=False, "
+        "motor_startup=True, raw_bits=257)"
+    )
+    warnings = wpilib_drivers.A301.Warnings(0x201)
+    assert repr(warnings) == (
+        "A301.Warnings(brownout=True, overcurrent=False, esc_eeprom=False, "
+        "ext_eeprom=False, sensor=False, stall=False, has_reset=False, other=False, "
+        "overvoltage=False, motor_loop_speed=True, raw_bits=513)"
+    )
+
+
+def test_a301_signal_repr():
+    motor = wpilib_drivers.A301(wpilib.CANPort.CAN_S0, 30)
+    for signal, kind in [
+        (motor.has_active_fault(), "BooleanStatusSignal"),
+        (motor.get_bus_voltage(), "DoubleStatusSignal"),
+        (motor.get_faults(), "FaultsStatusSignal"),
+        (motor.get_warnings(), "WarningsStatusSignal"),
+        (motor.get_gearbox_rpm(), "GearboxRPMStatusSignal"),
+    ]:
+        assert type(signal) is getattr(wpilib_drivers.A301, kind)
+        assert type(signal) is getattr(wpilib_drivers, f"A301{kind}")
+        assert repr(signal) == (
+            f"A301{kind}(value={signal.get()!r}, error={signal.get_error()!r}, "
+            f"timestamp={signal.get_timestamp()!r})"
+        )
+
+
 def test_a301_motioncore_fallback():
     motor = wpilib_drivers.A301(wpilib.CANPort.CAN_D19, 42)
     assert motor.get_bus_id() == 24

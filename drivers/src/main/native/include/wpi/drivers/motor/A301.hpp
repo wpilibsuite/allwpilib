@@ -19,7 +19,12 @@
 
 namespace wpi {
 
-/** High-level interface to a FIRST A301 motor controller. */
+/**
+ * High-level interface to a FIRST A301 motor controller.
+ *
+ * Velocity, position, and current control use the controller's built-in
+ * closed-loop gains. This API does not expose gain adjustment.
+ */
 class A301 final : public MotorController {
  public:
   /** The factory-default A301 device ID. */
@@ -114,173 +119,16 @@ class A301 final : public MotorController {
     explicit Warnings(uint16_t warnings);
   };
 
-  /** A boolean value read from an A301 periodic status frame. */
-  class BooleanStatusSignal : public A301StatusSignal<bool> {
-   public:
-    /** Inherits the A301 status signal constructors. */
-    using A301StatusSignal<bool>::A301StatusSignal;
-
-    /** @return the most recently received value */
-    bool Get() const { return A301StatusSignal<bool>::Get(); }
-
-    /**
-     * @param defaultValue value to return when this signal is invalid
-     * @return the received value or @p defaultValue
-     */
-    bool Get(bool defaultValue) const {
-      return A301StatusSignal<bool>::Get(defaultValue);
-    }
-
-    /** @return true when the value is valid */
-    bool IsValid() const { return A301StatusSignal<bool>::IsValid(); }
-
-    /** @return the error associated with the read */
-    A301Error GetError() const { return A301StatusSignal<bool>::GetError(); }
-
-    /** @return zero on success, or a HAL error code */
-    int32_t GetStatus() const { return A301StatusSignal<bool>::GetStatus(); }
-
-    /** @return the CAN frame timestamp in nanoseconds */
-    int64_t GetTimestamp() const {
-      return A301StatusSignal<bool>::GetTimestamp();
-    }
-  };
-
-  /** A floating-point value read from an A301 periodic status frame. */
-  class DoubleStatusSignal : public A301StatusSignal<double> {
-   public:
-    /** Inherits the A301 status signal constructors. */
-    using A301StatusSignal<double>::A301StatusSignal;
-
-    /** @return the most recently received value */
-    double Get() const { return A301StatusSignal<double>::Get(); }
-
-    /**
-     * @param defaultValue value to return when this signal is invalid
-     * @return the received value or @p defaultValue
-     */
-    double Get(double defaultValue) const {
-      return A301StatusSignal<double>::Get(defaultValue);
-    }
-
-    /** @return true when the value is valid */
-    bool IsValid() const { return A301StatusSignal<double>::IsValid(); }
-
-    /** @return the error associated with the read */
-    A301Error GetError() const { return A301StatusSignal<double>::GetError(); }
-
-    /** @return zero on success, or a HAL error code */
-    int32_t GetStatus() const { return A301StatusSignal<double>::GetStatus(); }
-
-    /** @return the CAN frame timestamp in nanoseconds */
-    int64_t GetTimestamp() const {
-      return A301StatusSignal<double>::GetTimestamp();
-    }
-  };
-
-  /** A fault value read from an A301 periodic status frame. */
-  class FaultsStatusSignal : public A301StatusSignal<Faults> {
-   public:
-    /** Inherits the A301 status signal constructors. */
-    using A301StatusSignal<Faults>::A301StatusSignal;
-
-    /** @return the most recently received fault set */
-    Faults Get() const { return A301StatusSignal<Faults>::Get(); }
-
-    /**
-     * @param defaultValue value to return when this signal is invalid
-     * @return the received value or @p defaultValue
-     */
-    Faults Get(Faults defaultValue) const {
-      return A301StatusSignal<Faults>::Get(defaultValue);
-    }
-
-    /** @return true when the value is valid */
-    bool IsValid() const { return A301StatusSignal<Faults>::IsValid(); }
-
-    /** @return the error associated with the read */
-    A301Error GetError() const { return A301StatusSignal<Faults>::GetError(); }
-
-    /** @return zero on success, or a HAL error code */
-    int32_t GetStatus() const { return A301StatusSignal<Faults>::GetStatus(); }
-
-    /** @return the CAN frame timestamp in nanoseconds */
-    int64_t GetTimestamp() const {
-      return A301StatusSignal<Faults>::GetTimestamp();
-    }
-  };
-
-  /** A warning value read from an A301 periodic status frame. */
-  class WarningsStatusSignal : public A301StatusSignal<Warnings> {
-   public:
-    /** Inherits the A301 status signal constructors. */
-    using A301StatusSignal<Warnings>::A301StatusSignal;
-
-    /** @return the most recently received warning set */
-    Warnings Get() const { return A301StatusSignal<Warnings>::Get(); }
-
-    /**
-     * @param defaultValue value to return when this signal is invalid
-     * @return the received value or @p defaultValue
-     */
-    Warnings Get(Warnings defaultValue) const {
-      return A301StatusSignal<Warnings>::Get(defaultValue);
-    }
-
-    /** @return true when the value is valid */
-    bool IsValid() const { return A301StatusSignal<Warnings>::IsValid(); }
-
-    /** @return the error associated with the read */
-    A301Error GetError() const {
-      return A301StatusSignal<Warnings>::GetError();
-    }
-
-    /** @return zero on success, or a HAL error code */
-    int32_t GetStatus() const {
-      return A301StatusSignal<Warnings>::GetStatus();
-    }
-
-    /** @return the CAN frame timestamp in nanoseconds */
-    int64_t GetTimestamp() const {
-      return A301StatusSignal<Warnings>::GetTimestamp();
-    }
-  };
-
-  /** A gearbox value read from an A301 periodic status frame. */
-  class GearboxRPMStatusSignal : public A301StatusSignal<GearboxRPM> {
-   public:
-    /** Inherits the A301 status signal constructors. */
-    using A301StatusSignal<GearboxRPM>::A301StatusSignal;
-
-    /** @return the most recently received gearbox speed variant */
-    GearboxRPM Get() const { return A301StatusSignal<GearboxRPM>::Get(); }
-
-    /**
-     * @param defaultValue value to return when this signal is invalid
-     * @return the received value or @p defaultValue
-     */
-    GearboxRPM Get(GearboxRPM defaultValue) const {
-      return A301StatusSignal<GearboxRPM>::Get(defaultValue);
-    }
-
-    /** @return true when the value is valid */
-    bool IsValid() const { return A301StatusSignal<GearboxRPM>::IsValid(); }
-
-    /** @return the error associated with the read */
-    A301Error GetError() const {
-      return A301StatusSignal<GearboxRPM>::GetError();
-    }
-
-    /** @return zero on success, or a HAL error code */
-    int32_t GetStatus() const {
-      return A301StatusSignal<GearboxRPM>::GetStatus();
-    }
-
-    /** @return the CAN frame timestamp in nanoseconds */
-    int64_t GetTimestamp() const {
-      return A301StatusSignal<GearboxRPM>::GetTimestamp();
-    }
-  };
+  /** Boolean status signal. */
+  using BooleanStatusSignal = A301StatusSignal<bool>;
+  /** Floating-point status signal. */
+  using DoubleStatusSignal = A301StatusSignal<double>;
+  /** Fault status signal. */
+  using FaultsStatusSignal = A301StatusSignal<Faults>;
+  /** Warning status signal. */
+  using WarningsStatusSignal = A301StatusSignal<Warnings>;
+  /** Gearbox speed status signal. */
+  using GearboxRPMStatusSignal = A301StatusSignal<GearboxRPM>;
 
   /**
    * Constructs an A301 using its factory-default device ID.
@@ -520,8 +368,9 @@ class A301 final : public MotorController {
   double GetThrottle() const override;
 
   /**
-   * Sets the duty cycle using a nominal bus voltage of 12 volts. The actual
-   * output voltage varies with the bus voltage.
+   * Sets the requested motor voltage. The A301 protocol encodes the command
+   * as a fraction of 12 volts on the duty-cycle frame. The controller handles
+   * voltage regulation internally.
    *
    * @param outputVolts voltage setpoint
    */

@@ -38,9 +38,6 @@ packages = ["wpilib_drivers"]
 
 [tool.semiwrap]
 update_init = ["wpilib_drivers wpilib_drivers._drivers"]
-scan_headers_ignore = [
-    "wpi/drivers/motor/A301StatusSignal.hpp",
-]
 
 [tool.semiwrap.name_transform]
 default = "snake_case"
@@ -54,6 +51,7 @@ depends = ["wpilib"]
 
 [tool.semiwrap.extension_modules."wpilib_drivers._drivers".headers]
 A301Error = "wpi/drivers/motor/A301Error.hpp"
+A301StatusSignal = "wpi/drivers/motor/A301StatusSignal.hpp"
 A301 = "wpi/drivers/motor/A301.hpp"
 GoBildaPinpoint = "wpi/drivers/odometry/GoBildaPinpoint.hpp"
 Koors40 = "wpi/drivers/motor/Koors40.hpp"

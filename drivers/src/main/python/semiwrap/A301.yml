@@ -74,6 +74,11 @@ classes:
       GearboxRPM:
       IdleMode:
   wpi::A301::FirmwareVersion:
+    inline_code: |
+      .def("__repr__", [](const wpi::A301::FirmwareVersion& v) {
+        return py::str("A301.FirmwareVersion(major={!r}, minor={!r}, patch={!r}, prerelease={!r})")
+            .format(v.major, v.minor, v.patch, v.prerelease);
+      })
     attributes:
       major:
       minor:
@@ -82,6 +87,14 @@ classes:
       hardwareRevision:
       raw:
   wpi::A301::Faults:
+    inline_code: |
+      .def("__repr__", [](const wpi::A301::Faults& f) {
+        return py::str("A301.Faults(other={!r}, motor_type={!r}, sensor={!r}, can={!r}, "
+                       "temperature={!r}, gate_driver={!r}, esc_eeprom={!r}, firmware={!r}, "
+                       "motor_startup={!r}, raw_bits={!r})")
+            .format(f.other, f.motorType, f.sensor, f.can, f.temperature, f.gateDriver,
+                    f.escEeprom, f.firmware, f.motorStartup, f.rawBits);
+      })
     attributes:
       other:
       motorType:
@@ -99,6 +112,14 @@ classes:
           "":
           uint16_t:
   wpi::A301::Warnings:
+    inline_code: |
+      .def("__repr__", [](const wpi::A301::Warnings& w) {
+        return py::str("A301.Warnings(brownout={!r}, overcurrent={!r}, esc_eeprom={!r}, "
+                       "ext_eeprom={!r}, sensor={!r}, stall={!r}, has_reset={!r}, other={!r}, "
+                       "overvoltage={!r}, motor_loop_speed={!r}, raw_bits={!r})")
+            .format(w.brownout, w.overcurrent, w.escEeprom, w.extEeprom, w.sensor, w.stall,
+                    w.hasReset, w.other, w.overvoltage, w.motorLoopSpeed, w.rawBits);
+      })
     attributes:
       brownout:
       overcurrent:
@@ -116,83 +137,10 @@ classes:
         overloads:
           "":
           uint16_t:
-  wpi::A301::BooleanStatusSignal:
-    force_no_default_constructor: true
-    force_no_trampoline: true
-    ignored_bases:
-    - A301StatusSignal<bool>
-    methods:
-      A301StatusSignal:
-        ignore: true
-      Get:
-        overloads:
-          '[const]':
-          bool [const]:
-      IsValid:
-      GetError:
-      GetStatus:
-      GetTimestamp:
-  wpi::A301::DoubleStatusSignal:
-    force_no_default_constructor: true
-    force_no_trampoline: true
-    ignored_bases:
-    - A301StatusSignal<double>
-    methods:
-      A301StatusSignal:
-        ignore: true
-      Get:
-        overloads:
-          '[const]':
-          double [const]:
-      IsValid:
-      GetError:
-      GetStatus:
-      GetTimestamp:
-  wpi::A301::FaultsStatusSignal:
-    force_no_default_constructor: true
-    force_no_trampoline: true
-    ignored_bases:
-    - A301StatusSignal<Faults>
-    methods:
-      A301StatusSignal:
-        ignore: true
-      Get:
-        overloads:
-          '[const]':
-          Faults [const]:
-      IsValid:
-      GetError:
-      GetStatus:
-      GetTimestamp:
-  wpi::A301::WarningsStatusSignal:
-    force_no_default_constructor: true
-    force_no_trampoline: true
-    ignored_bases:
-    - A301StatusSignal<Warnings>
-    methods:
-      A301StatusSignal:
-        ignore: true
-      Get:
-        overloads:
-          '[const]':
-          Warnings [const]:
-      IsValid:
-      GetError:
-      GetStatus:
-      GetTimestamp:
-  wpi::A301::GearboxRPMStatusSignal:
-    force_no_default_constructor: true
-    force_no_trampoline: true
-    ignored_bases:
-    - A301StatusSignal<GearboxRPM>
-    methods:
-      A301StatusSignal:
-        ignore: true
-      Get:
-        overloads:
-          '[const]':
-          GearboxRPM [const]:
-      IsValid:
-      GetError:
-      GetStatus:
-      GetTimestamp:
+
+inline_code: |
+  cls_A301.attr("BooleanStatusSignal") = py::type::of<wpi::A301::BooleanStatusSignal>();
+  cls_A301.attr("DoubleStatusSignal") = py::type::of<wpi::A301::DoubleStatusSignal>();
+  cls_A301.attr("FaultsStatusSignal") = py::type::of<wpi::A301::FaultsStatusSignal>();
+  cls_A301.attr("WarningsStatusSignal") = py::type::of<wpi::A301::WarningsStatusSignal>();
+  cls_A301.attr("GearboxRPMStatusSignal") = py::type::of<wpi::A301::GearboxRPMStatusSignal>();

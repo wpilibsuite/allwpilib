@@ -6,9 +6,11 @@
 
 #include <algorithm>
 #include <array>
+#include <barrier>
 #include <bit>
 #include <cstdint>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 #include <catch2/catch_approx.hpp>
@@ -71,6 +73,55 @@ float LoadFloatLE(const uint8_t* data) {
                    (static_cast<uint32_t>(data[2]) << 16) |
                    (static_cast<uint32_t>(data[3]) << 24);
   return std::bit_cast<float>(value);
+}
+
+TEST_CASE("A301 initialization handles control frame errors", "[hal][a301]") {
+  HAL_Initialize();
+  struct SendData {
+    int failedStops = 0;
+    int32_t startStatus = 0;
+    int starts = 0;
+  } data;
+  CallbackHandle sendCallback{
+      HALSIM_RegisterCanSendMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t, const HAL_CANMessage*,
+             int32_t periodMs, int32_t* status) {
+            auto& data = *static_cast<SendData*>(param);
+            if (periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING &&
+                data.failedStops > 0) {
+              --data.failedStops;
+              *status = HAL_CAN_BUFFER_OVERRUN;
+            } else if (periodMs > 0) {
+              ++data.starts;
+              *status = data.startStatus;
+            }
+          },
+          &data),
+      HALSIM_CancelCanSendMessageCallback};
+
+  int32_t status = 0;
+  data.failedStops = 2;
+  CHECK(HAL_InitializeA301(0, 5, "A301Test", &status) == HAL_INVALID_HANDLE);
+  CHECK(status == HAL_CAN_BUFFER_OVERRUN);
+  CHECK(data.starts == 0);
+
+  data.startStatus = HAL_ERR_CANSessionMux_NotInitialized;
+  CHECK(HAL_InitializeA301(0, 5, "A301Test", &status) == HAL_INVALID_HANDLE);
+  CHECK(status == HAL_ERR_CANSessionMux_NotInitialized);
+  CHECK(data.starts == 1);
+
+  // Both failures release the allocation. A transient stop error is retried.
+  data.startStatus = 0;
+  data.failedStops = 1;
+  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  REQUIRE(status == 0);
+  REQUIRE(motor.handle != HAL_INVALID_HANDLE);
+  CHECK(data.starts == 2);
+
+  data.startStatus = HAL_WARN_CANSessionMux_TxQueueFull;
+  A301Handle queued{HAL_InitializeA301(0, 6, "A301Test", &status)};
+  CHECK(status == HAL_WARN_CANSessionMux_TxQueueFull);
+  CHECK(queued.handle != HAL_INVALID_HANDLE);
 }
 
 TEST_CASE("A301 setpoint frames", "[hal][a301]") {
@@ -158,6 +209,7 @@ TEST_CASE("A301 setpoint frames", "[hal][a301]") {
                       &status);
   REQUIRE(status == 0);
   REQUIRE_FALSE(sentFrames.empty());
+  CHECK(sentFrames.back().messageId == (0x02030080u | 3));
   CHECK(LoadFloatLE(sentFrames.back().message.data) == 0.5f);
 
   sentFrames.clear();
@@ -526,6 +578,87 @@ TEST_CASE("A301 status frame periods", "[hal][a301]") {
   CHECK(status == HAL_CAN_TIMEOUT);
 }
 
+TEST_CASE("A301 status period cache follows the controller", "[hal][a301]") {
+  HAL_Initialize();
+  uint32_t period = 20;
+  CallbackHandle sendCallback{
+      HALSIM_RegisterCanSendMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t id,
+             const HAL_CANMessage* message, int32_t periodMs, int32_t*) {
+            if (id == (0x02034c80u | 5) && periodMs == 0) {
+              *static_cast<uint32_t*>(param) =
+                  message->data[0] | (message->data[1] << 8);
+            }
+          },
+          &period),
+      HALSIM_CancelCanSendMessageCallback};
+  CallbackHandle receiveCallback{
+      HALSIM_RegisterCanReceiveMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t id,
+             HAL_CANReceiveMessage* message, int32_t* status) {
+            auto& period = *static_cast<uint32_t*>(param);
+            if (id == (0x02034080u | 5)) {
+              message->message.dataSize = 4;
+              StoreU32LE(message->message.data, period);
+            } else if (id == (0x02034880u | 5)) {
+              message->message.dataSize = 5;
+              message->message.data[0] = 0;
+              StoreU32LE(message->message.data + 1, period);
+            } else if (id == (0x0203b880u | 5)) {
+              message->timeStamp = wpi::util::Now() - 600'000'000;
+              message->message.dataSize = 8;
+            } else {
+              return;
+            }
+            *status = 0;
+          },
+          &period),
+      HALSIM_CancelCanReceiveMessageCallback};
+
+  int32_t status = 0;
+  A301Handle first{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  REQUIRE(status == 0);
+  HAL_A301PeriodicStatus2 frame{};
+  SECTION("reopening a controller with a retained period") {
+    HAL_GetA301PeriodicStatus2(first.handle, &frame, &status);
+    CHECK(status == HAL_CAN_TIMEOUT);
+    HAL_SetA301StatusFramePeriod(first.handle, HAL_A301_STATUS_2, 1000,
+                                 &status);
+    REQUIRE(status == 0);
+    HAL_FreeA301(first.handle);
+    first.handle = HAL_INVALID_HANDLE;
+    A301Handle reopened{HAL_InitializeA301(0, 5, "A301Test", &status)};
+    REQUIRE(status == 0);
+    HAL_GetA301PeriodicStatus2(reopened.handle, &frame, &status);
+    CHECK(status == 0);
+  }
+  SECTION("concurrent setters agree with the last accepted period") {
+    // After both writes complete, a 600 ms old frame should only be valid
+    // when the 1000 ms period won. Check before allowing the next pair.
+    std::array<int32_t, 2> results{};
+    int mismatches = 0;
+    auto checkPeriod = [&]() noexcept {
+      HAL_GetA301PeriodicStatus2(first.handle, &frame, &status);
+      if (results[0] != 0 || results[1] != 0 ||
+          status != (period == 1000 ? 0 : HAL_CAN_TIMEOUT)) {
+        ++mismatches;
+      }
+    };
+    std::barrier sync{2, checkPeriod};
+    auto setPeriod = [&](int index, int periodMs) {
+      for (int i = 0; i < 1000; ++i) {
+        HAL_SetA301StatusFramePeriod(first.handle, HAL_A301_STATUS_2, periodMs,
+                                     &results[index]);
+        sync.arrive_and_wait();
+      }
+    };
+    std::thread other{setPeriod, 0, 100};
+    setPeriod(1, 1000);
+    other.join();
+    CHECK(mismatches == 0);
+  }
+}
+
 TEST_CASE("A301 device ID detection", "[hal][a301]") {
   HAL_Initialize();
   struct DetectionData {
@@ -608,6 +741,10 @@ TEST_CASE("A301 bus and device allocation", "[hal][a301]") {
 
   A301Handle first{HAL_InitializeA301(0, 3, "A301Test", &status)};
   REQUIRE(status == 0);
+  CHECK(HAL_GetA301DeviceId(HAL_INVALID_HANDLE, &status) == -1);
+  CHECK(status == HAL_HANDLE_ERROR);
+  CHECK(HAL_GetA301DeviceId(first.handle, &status) == 3);
+  CHECK(status == 0);
   A301Handle second{HAL_InitializeA301(1, 3, "A301Test", &status)};
   REQUIRE(status == 0);
   CHECK(first.handle != second.handle);
@@ -629,7 +766,11 @@ TEST_CASE("A301 allocation is released by a global handle reset",
   constexpr std::array<uint32_t, 5> expectedStopIds{
       0x02030080u | 6, 0x02030000u | 6, 0x02030100u | 6, 0x02030180u | 6,
       0x02030200u | 6};
-  REQUIRE(sentFrames.size() == expectedStopIds.size());
+  // CAN cleanup also stops the one-shot period queries from initialization.
+  CHECK(
+      std::all_of(sentFrames.begin(), sentFrames.end(), [](const auto& frame) {
+        return frame.periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING;
+      }));
   for (uint32_t expectedId : expectedStopIds) {
     CHECK(std::count_if(sentFrames.begin(), sentFrames.end(),
                         [expectedId](const SentFrame& frame) {
