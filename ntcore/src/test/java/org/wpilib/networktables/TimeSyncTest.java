@@ -127,20 +127,22 @@ class TimeSyncTest {
       socket.setSoTimeout(2000);
       long clientTimeNs = 123_456_789;
       var ping = ByteBuffer.allocate(10).order(ByteOrder.LITTLE_ENDIAN);
-      ping.put((byte) 1).put((byte) 1).putLong(clientTimeNs);
+      ping.put((byte) 2).put((byte) 1).putLong(clientTimeNs);
       final long before = NetworkTablesJNI.now();
       socket.send(new DatagramPacket(ping.array(), 10, InetAddress.getByName("127.0.0.1"), 10035));
-      var response = new DatagramPacket(new byte[18], 18);
+      var response = new DatagramPacket(new byte[27], 27);
       socket.receive(response);
       final long after = NetworkTablesJNI.now();
-      assertEquals(18, response.getLength());
+      assertEquals(26, response.getLength());
       var pong = ByteBuffer.wrap(response.getData()).order(ByteOrder.LITTLE_ENDIAN);
-      assertEquals(1, pong.get());
+      assertEquals(2, pong.get());
       assertEquals(2, pong.get());
       assertEquals(clientTimeNs, pong.getLong());
-      long serverTimeNs = pong.getLong();
-      assertTrue(serverTimeNs >= before);
-      assertTrue(serverTimeNs <= after);
+      long received = pong.getLong();
+      long sent = pong.getLong();
+      assertTrue(received >= before);
+      assertTrue(sent >= received);
+      assertTrue(sent <= after);
     }
   }
 }

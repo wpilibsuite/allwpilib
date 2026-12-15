@@ -108,13 +108,13 @@ def test_server_wire_timestamps_nanoseconds(tmp_path):
             peer.settimeout(2)
             client_time_ns = 123_456_789
             before = _now()
-            peer.sendto(struct.pack("<BBQ", 1, 1, client_time_ns), ("127.0.0.1", 10036))
-            response = peer.recv(19)
+            peer.sendto(struct.pack("<BBQ", 2, 1, client_time_ns), ("127.0.0.1", 10036))
+            response = peer.recv(27)
             after = _now()
-            version, message_id, echoed_time, server_time_ns = struct.unpack(
-                "<BBQQ", response
+            version, message_id, echoed_time, received, sent = struct.unpack(
+                "<BBQQQ", response
             )
-            assert (version, message_id, echoed_time) == (1, 2, client_time_ns)
-            assert before <= server_time_ns <= after
+            assert (version, message_id, echoed_time) == (2, 2, client_time_ns)
+            assert before <= received <= sent <= after
     finally:
         NetworkTableInstance.destroy(server)

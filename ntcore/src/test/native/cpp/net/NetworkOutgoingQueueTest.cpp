@@ -779,9 +779,9 @@ TEST_CASE("ClientImpl destroys pending time sync on network loop",
   auto packet = peer.Receive(3s);
   if (packet) {
     auto ping = wpi::util::UnpackStruct<wpi::tsp::TspPing>(packet->data);
-    wpi::tsp::TspPong pong{ping, ping.client_time};
+    wpi::tsp::TspPong pong{ping, ping.client_time, ping.client_time};
     pong.message_id = 2;
-    std::array<uint8_t, 18> data;
+    std::array<uint8_t, 26> data;
     wpi::util::PackStruct(data, pong);
     peer.Send(data, reinterpret_cast<const sockaddr&>(packet->sender));
     // Let the UDP loop process a reply while the NT loop is blocked.
@@ -818,9 +818,10 @@ TEST_CASE("ClientImpl reports half the UDP round-trip time in nanoseconds",
   auto packet = peer.Receive(3s);
   if (packet) {
     auto ping = wpi::util::UnpackStruct<wpi::tsp::TspPing>(packet->data);
-    wpi::tsp::TspPong pong{ping, ping.client_time + 1'000'000'123};
+    wpi::tsp::TspPong pong{ping, ping.client_time + 1'000'000'123,
+                           ping.client_time + 1'000'000'123};
     pong.message_id = 2;
-    std::array<uint8_t, 18> data;
+    std::array<uint8_t, 26> data;
     wpi::util::PackStruct(data, pong);
     std::this_thread::sleep_for(10ms);
     peer.Send(data, reinterpret_cast<const sockaddr&>(packet->sender));
