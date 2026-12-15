@@ -117,6 +117,40 @@ TEST_CASE("LimelightNetworkTablesTest.StatusTracksFreshFramesAndDecodeErrors",
   CHECK(camera.IsConnected());
 }
 
+TEST_CASE("LimelightNetworkTablesTest.EmptyPayloadClearsTargetAndCountsError",
+          "[LimelightNetworkTablesTest]") {
+  std::string name = CameraName();
+  wpi::nt::NetworkTableInstance nt =
+      wpi::nt::NetworkTableInstance::GetDefault();
+  ScopedTelemetryBackend backend{nt};
+  std::shared_ptr<wpi::nt::NetworkTable> counts =
+      nt.GetTable("/Telemetry/limelight/" + name + "/counts");
+  Limelight camera{name};
+  wpi::nt::RawPublisher publisher = Publisher(nt, name);
+
+  int64_t now = wpi::nt::Now();
+  publisher.Set(Frame(1, true, 0.1), now - 2'000);
+  nt.FlushLocal();
+  CHECK(camera.GetLatestResults().HasTarget());
+
+  publisher.Set(std::span<const uint8_t>{}, now - 1'000);
+  nt.FlushLocal();
+  LimelightResults empty = camera.GetLatestResults();
+  std::vector<PoseEstimate> estimates =
+      camera.ReadPoseEstimateQueue(PoseEstimateType::MT2_WPIBLUE);
+  camera.LogTelemetry();
+  nt.FlushLocal();
+
+  CHECK(Status::DECODE_ERROR == empty.status);
+  CHECK_FALSE(empty.HasTarget());
+  REQUIRE(2u == estimates.size());
+  CHECK(estimates[0].IsValid());
+  CHECK_FALSE(estimates[1].IsValid());
+  CHECK((estimates[1].rejectionFlags &
+         PoseEstimateConfig::REJECT_DECODE_ERROR) != 0);
+  CHECK(1 == counts->GetEntry("DECODE_ERROR").GetInteger(-1));
+}
+
 TEST_CASE("LimelightNetworkTablesTest.StaleFrameMarksTheCameraUnhealthy",
           "[LimelightNetworkTablesTest]") {
   std::string name = CameraName();

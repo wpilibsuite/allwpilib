@@ -415,7 +415,7 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
   public LimelightResults getLatestResults() {
     warnIfProtocolNewer();
     TimestampedRaw raw = resultsSubscriber.getAtomic();
-    if (raw.timestamp != lastDecodedTimestamp && raw.value.length > 0) {
+    if (raw.timestamp != 0 && raw.timestamp != lastDecodedTimestamp) {
       latestResults = decodeFrame(raw.value, raw.timestamp);
       lastDecodedTimestamp = raw.timestamp;
     }
@@ -655,19 +655,13 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
     warnIfProtocolNewer();
     TimestampedRaw[] frames = resultsSubscriber.readQueue();
     LimelightResults[] out = new LimelightResults[frames.length];
-    int count = 0;
-    for (TimestampedRaw frame : frames) {
-      if (frame.value.length == 0) {
-        continue;
-      }
+    for (int i = 0; i < frames.length; i++) {
+      TimestampedRaw frame = frames[i];
       LimelightResults results = decodeFrame(frame.value, frame.timestamp);
       results.status = computeStatus(results);
-      out[count++] = results;
+      out[i] = results;
       latestResults = results;
       lastDecodedTimestamp = frame.timestamp;
-    }
-    if (count != out.length) {
-      out = Arrays.copyOf(out, count);
     }
     publishHealthTelemetry();
     return out;

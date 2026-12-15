@@ -7,6 +7,7 @@ package org.wpilib.drivers.vision.limelight;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -73,6 +74,38 @@ class LimelightNetworkTablesTest {
           () -> assertEquals(Status.DECODE_ERROR, bad.status),
           () -> assertFalse(bad.hasTarget()),
           () -> assertTrue(limelight.isConnected()));
+    }
+  }
+
+  @Test
+  void emptyPayloadClearsTargetAndCountsAsDecodeError() {
+    String name = cameraName();
+    NetworkTableInstance nt = NetworkTableInstance.getDefault();
+    NetworkTable counts = nt.getTable("/Telemetry/limelight/" + name + "/counts");
+    try (Limelight limelight = new Limelight(name);
+        RawPublisher publisher = publisher(nt, name)) {
+      long now = NetworkTablesJNI.now();
+      publisher.set(frame(1, true, 0.1), now - 2_000);
+      nt.flushLocal();
+      assertTrue(limelight.getLatestResults().hasTarget());
+
+      publisher.set(new byte[0], now - 1_000);
+      nt.flushLocal();
+      LimelightResults empty = limelight.getLatestResults();
+      PoseEstimate[] estimates = limelight.readPoseEstimateQueue(PoseEstimateType.MT2_WPIBLUE);
+      limelight.logTelemetry();
+      nt.flushLocal();
+
+      assertAll(
+          () -> assertEquals(Status.DECODE_ERROR, empty.status),
+          () -> assertFalse(empty.hasTarget()),
+          () -> assertEquals(2, estimates.length),
+          () -> assertTrue(estimates[0].isValid()),
+          () -> assertFalse(estimates[1].isValid()),
+          () ->
+              assertNotEquals(
+                  0, estimates[1].rejectionFlags & PoseEstimateConfig.REJECT_DECODE_ERROR),
+          () -> assertEquals(1, counts.getEntry("DECODE_ERROR").getInteger(-1)));
     }
   }
 

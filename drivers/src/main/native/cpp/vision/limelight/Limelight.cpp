@@ -236,7 +236,7 @@ struct Limelight::Impl {
   const LimelightResults& LatestResults() {
     WarnIfProtocolNewer();
     wpi::nt::TimestampedRaw raw = resultsSubscriber.GetAtomic();
-    if (raw.time != lastDecodedTimestamp && !raw.value.empty()) {
+    if (raw.time != 0 && raw.time != lastDecodedTimestamp) {
       latestResults = DecodeFrame(raw.value, raw.time);
       lastDecodedTimestamp = raw.time;
     }
@@ -538,9 +538,6 @@ std::vector<LimelightResults> Limelight::ReadResultsQueue() {
   std::vector<LimelightResults> out;
   out.reserve(frames.size());
   for (const wpi::nt::TimestampedRaw& frame : frames) {
-    if (frame.value.empty()) {
-      continue;
-    }
     LimelightResults decoded = Impl::DecodeFrame(frame.value, frame.time);
     decoded.status = m_impl->ComputeStatus(decoded);
     out.push_back(std::move(decoded));
