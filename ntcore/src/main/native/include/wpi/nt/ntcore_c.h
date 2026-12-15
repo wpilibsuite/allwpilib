@@ -307,6 +307,18 @@ struct NT_Event {
   } data;
 };
 
+/** Options for starting a NetworkTables client. */
+struct NT_ClientOptions {
+  /** Structure size. Set to sizeof(struct NT_ClientOptions). */
+  unsigned int structSize;
+
+  /** Require NT 4.2 and UDP synchronization before sending values. */
+  NT_Bool requireUdpTimeSync;
+};
+
+/** Default initializer for NT_ClientOptions. */
+#define NT_CLIENT_OPTIONS_INIT {sizeof(struct NT_ClientOptions), 0}
+
 /** NetworkTables publish/subscribe options. */
 struct NT_PubSubOptions {
   /**
@@ -1196,16 +1208,14 @@ void NT_StopServer(NT_Inst inst);
 void NT_StartClient(NT_Inst inst, const struct WPI_String* identity);
 
 /**
- * Starts a client with a time synchronization requirement.
+ * Starts a client with the specified options.
  *
  * @param inst Instance handle.
  * @param identity Network identity to advertise (must not be empty).
- * @param requireUdpTimeSync If true, only negotiate NT 4.2 and wait for
- *     UDP clock acquisition before sending values. If false, allow legacy
- *     WebSocket synchronization on NT 4.0 and 4.1.
+ * @param options Client startup options, or NULL for defaults.
  */
 void NT_StartClientWithOptions(NT_Inst inst, const struct WPI_String* identity,
-                               NT_Bool requireUdpTimeSync);
+                               const struct NT_ClientOptions* options);
 
 /**
  * Stops the client if it is running.

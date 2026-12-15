@@ -47,7 +47,7 @@ class InstanceImpl {
                    std::string_view listenAddress, std::string_view mdnsService,
                    unsigned int port);
   void StopServer();
-  void StartClient(std::string_view identity, bool requireUdpTimeSync);
+  void StartClient(std::string_view identity, const ClientOptions& options);
   void StopClient();
   void SetServers(
       std::span<const std::pair<std::string, unsigned int>> servers);

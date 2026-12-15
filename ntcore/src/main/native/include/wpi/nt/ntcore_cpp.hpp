@@ -345,6 +345,16 @@ class Event {
   }
 };
 
+/** Options for starting a NetworkTables client. */
+struct ClientOptions {
+  /**
+   * Require NT 4.2 and wait for UDP clock synchronization before sending
+   * values. By default, the client can fall back to WebSocket synchronization
+   * on NT 4.0 or 4.1.
+   */
+  bool requireUdpTimeSync = false;
+};
+
 /** NetworkTables publish/subscribe options. */
 struct PubSubOptions {
   /**
@@ -1155,20 +1165,10 @@ void StopServer(NT_Inst inst);
  *
  * @param inst      instance handle
  * @param identity  network identity to advertise (cannot be empty string)
- */
-void StartClient(NT_Inst inst, std::string_view identity);
-
-/**
- * Starts a client with a time synchronization requirement.
- *
- * @param inst Instance handle.
- * @param identity Network identity to advertise (must not be empty).
- * @param requireUdpTimeSync If true, only negotiate NT 4.2 and wait for
- *     UDP clock acquisition before sending values. If false, allow legacy
- *     WebSocket synchronization on NT 4.0 and 4.1.
+ * @param options Client startup options.
  */
 void StartClient(NT_Inst inst, std::string_view identity,
-                 bool requireUdpTimeSync);
+                 const ClientOptions& options = {});
 
 /**
  * Stops the client if it is running.

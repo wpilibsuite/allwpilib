@@ -28,6 +28,7 @@
 #include "wpi/net/WebSocket.hpp"
 #include "wpi/net/uv/Async.hpp"
 #include "wpi/net/uv/Timer.hpp"
+#include "wpi/nt/ntcore_cpp.hpp"
 
 namespace wpi::util {
 class Logger;
@@ -119,7 +120,7 @@ class NetworkClient final : public NetworkClientBase {
   NetworkClient(
       int inst, std::string_view id, net::ILocalStorage& localStorage,
       IConnectionList& connList, wpi::util::Logger& logger,
-      bool requireUdpTimeSync,
+      const ClientOptions& options,
       std::function<void(const wpi::tsp::ClockModel&)> timeSyncUpdated);
   ~NetworkClient() final;
 
@@ -143,7 +144,7 @@ class NetworkClient final : public NetworkClientBase {
   void ForceDisconnect(std::string_view reason) override;
   void DoDisconnect(std::string_view reason) override;
 
-  const bool m_requireUdpTimeSync;
+  const ClientOptions m_options;
   std::function<void(const wpi::tsp::ClockModel&)> m_timeSyncUpdated;
   std::shared_ptr<net::WebSocketConnection> m_wire;
   std::unique_ptr<net::ClientImpl> m_clientImpl;

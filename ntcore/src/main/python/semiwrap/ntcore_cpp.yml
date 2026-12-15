@@ -199,6 +199,14 @@ classes:
         return py::str("<Event listener={} flags={} data={}>")
           .format(self.listener, self.flags, self.data);
       })
+  wpi::nt::ClientOptions:
+    force_no_default_constructor: true
+    attributes:
+      requireUdpTimeSync:
+    inline_code: |
+      .def(py::init([](bool requireUdpTimeSync) {
+        return wpi::nt::ClientOptions{.requireUdpTimeSync = requireUdpTimeSync};
+      }), py::kw_only(), py::arg("require_udp_time_sync") = false)
   wpi::nt::PubSubOptions:
     force_no_default_constructor: true
     auto_repr: false

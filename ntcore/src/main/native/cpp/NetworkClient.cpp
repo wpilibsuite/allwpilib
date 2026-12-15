@@ -281,10 +281,10 @@ void NetworkClientBase::DoDisconnect(std::string_view reason) {
 NetworkClient::NetworkClient(
     int inst, std::string_view id, net::ILocalStorage& localStorage,
     IConnectionList& connList, wpi::util::Logger& logger,
-    bool requireUdpTimeSync,
+    const ClientOptions& options,
     std::function<void(const wpi::tsp::ClockModel&)> timeSyncUpdated)
     : NetworkClientBase{inst, id, localStorage, connList, logger},
-      m_requireUdpTimeSync{requireUdpTimeSync},
+      m_options{options},
       m_timeSyncUpdated{std::move(timeSyncUpdated)} {
   m_loopRunner.ExecAsync([this](uv::Loop& loop) {
     m_parallelConnect = wpi::net::ParallelTcpConnector::Create(
@@ -370,7 +370,7 @@ void NetworkClient::TcpConnected(uv::Tcp& tcp) {
   wpi::net::WebSocket::ClientOptions options;
   options.handshakeTimeout = WEBSOCKET_HANDSHAKE_TIMEOUT;
   auto protocols = GetProtocols(false, peer != m_retryWithoutUdp);
-  if (m_requireUdpTimeSync) {
+  if (m_options.requireUdpTimeSync) {
     protocols = protocols.first(1);  // Only NT 4.2 supports TSP.
   }
   auto ws = wpi::net::WebSocket::CreateClient(
@@ -389,7 +389,7 @@ void NetworkClient::TcpConnected(uv::Tcp& tcp) {
 void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
                                 std::string_view protocol) {
   auto version = ProtocolStringToVersion(protocol);
-  if (version == 0 || (m_requireUdpTimeSync && version < NT_4_2)) {
+  if (version == 0 || (m_options.requireUdpTimeSync && version < NT_4_2)) {
     ws.Terminate(1002, "unsupported NetworkTables subprotocol");
     return;
   }
@@ -491,7 +491,7 @@ void NetworkClient::StartTimeSync(const ConnectionInfo& connInfo) {
 
   // Keep probing on this connection if UDP is required. Reconnect only
   // if the local socket could not be started.
-  if (m_requireUdpTimeSync) {
+  if (m_options.requireUdpTimeSync) {
     if (!m_tspClient || !m_tspClient->IsRunning()) {
       ForceDisconnect("could not initialize required UDP time sync");
     }

@@ -101,6 +101,7 @@ NT_GetServerTimeOffset
 NT_GetString
 NT_GetStringArray
 NT_GetStringForTesting
+NT_GetTimeSyncStatus
 NT_GetTopic
 NT_GetTopicCached
 NT_GetTopicExists
@@ -213,6 +214,7 @@ NT_SetTopicProperties
 NT_SetTopicProperty
 NT_SetTopicRetained
 NT_StartClient
+NT_StartClientWithOptions
 NT_StartConnectionDataLog
 NT_StartDSClient
 NT_StartEntryDataLog

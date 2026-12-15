@@ -634,21 +634,11 @@ class NetworkTableInstance final {
    * SetServerMdns to set the server name and port.
    *
    * @param identity  network identity to advertise (cannot be empty string)
+   * @param options Client startup options.
    */
-  void StartClient(std::string_view identity) {
-    ::wpi::nt::StartClient(m_handle, identity);
-  }
-
-  /**
-   * Starts a client with a time synchronization requirement.
-   *
-   * @param identity Network identity to advertise (must not be empty).
-   * @param requireUdpTimeSync If true, only negotiate NT 4.2 and wait for
-   *     UDP clock acquisition before sending values. If false, allow legacy
-   *     WebSocket synchronization on NT 4.0 and 4.1.
-   */
-  void StartClient(std::string_view identity, bool requireUdpTimeSync) {
-    ::wpi::nt::StartClient(m_handle, identity, requireUdpTimeSync);
+  void StartClient(std::string_view identity,
+                   const ClientOptions& options = {}) {
+    ::wpi::nt::StartClient(m_handle, identity, options);
   }
 
   /**

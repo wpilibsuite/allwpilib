@@ -89,7 +89,7 @@ TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TestServerClientTimeSync",
 
   m_inst.StartServer("timesynctest.json", "127.0.0.1", "", 10031);
   m_inst2.SetServer("127.0.0.1", 10031);
-  m_inst2.StartClient("client", true);
+  m_inst2.StartClient("client", {.requireUdpTimeSync = true});
 
   // A second update distinguishes periodic synchronization from the initial
   // measurement made on a legacy connection.

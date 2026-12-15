@@ -93,7 +93,9 @@ class TimeSyncTest {
       int port = occupied == null ? 10032 : occupied.getLocalPort();
       m_inst.startServer("", " 127.0.0.1 ", "", port);
       client.setServer("127.0.0.1", port);
-      client.startClient("timesync-test", udpAvailable);
+      var clientOptions = new ClientOptions();
+      clientOptions.requireUdpTimeSync = udpAvailable;
+      client.startClient("timesync-test", clientOptions);
       for (int i = 0;
           i < 100 && (m_inst.getConnections().length == 0 || !client.isConnected());
           i++) {

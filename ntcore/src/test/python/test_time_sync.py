@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from ntcore import NetworkTableInstance, TimeSyncEventData, _now
+from ntcore import ClientOptions, NetworkTableInstance, TimeSyncEventData, _now
 
 
 @pytest.mark.parametrize("udp_available", [True, False])
@@ -150,7 +150,7 @@ def test_capture_time_survives_acquisition_and_udp_outage(tmp_path):
             proxy.settimeout(5)
             udp.bind(proxy.getsockname())
             client.set_server(*proxy.getsockname())
-            client.start_client("vision", require_udp_time_sync=True)
+            client.start_client("vision", ClientOptions(require_udp_time_sync=True))
             downstream, _ = proxy.accept()
             with (
                 downstream,
@@ -228,7 +228,7 @@ def test_required_udp_excludes_legacy_websocket_protocols():
         with socket.create_server(("127.0.0.1", 0)) as server:
             server.settimeout(5)
             client.set_server(*server.getsockname())
-            client.start_client("vision", require_udp_time_sync=True)
+            client.start_client("vision", ClientOptions(require_udp_time_sync=True))
             peer, _ = server.accept()
             with peer:
                 peer.settimeout(2)

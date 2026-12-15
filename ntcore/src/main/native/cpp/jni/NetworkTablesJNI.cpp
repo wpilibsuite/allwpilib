@@ -30,6 +30,7 @@ void JNI_UnloadTypes(JNIEnv* env);
 
 // Used for callback.
 static JClass booleanCls;
+static JClass clientOptionsCls;
 static JClass connectionInfoCls;
 static JClass doubleCls;
 static JClass eventCls;
@@ -48,6 +49,7 @@ static JException nullPointerEx;
 
 static const JClassInit classes[] = {
     {"java/lang/Boolean", &booleanCls},
+    {"org/wpilib/networktables/ClientOptions", &clientOptionsCls},
     {"org/wpilib/networktables/ConnectionInfo", &connectionInfoCls},
     {"java/lang/Double", &doubleCls},
     {"org/wpilib/networktables/NetworkTableEvent", &eventCls},
@@ -1214,35 +1216,26 @@ Java_org_wpilib_networktables_NetworkTablesJNI_stopServer
 /*
  * Class:     org_wpilib_networktables_NetworkTablesJNI
  * Method:    startClient
- * Signature: (ILjava/lang/String;)V
+ * Signature: (ILjava/lang/String;Ljava/lang/Object;)V
  */
 JNIEXPORT void JNICALL
 Java_org_wpilib_networktables_NetworkTablesJNI_startClient
-  (JNIEnv* env, jclass, jint inst, jstring identity)
+  (JNIEnv* env, jclass, jint inst, jstring identity, jobject options)
 {
   if (!identity) {
     nullPointerEx.Throw(env, "identity cannot be null");
     return;
   }
-  wpi::nt::StartClient(inst, JStringRef{env, identity}.str());
-}
-
-/*
- * Class:     org_wpilib_networktables_NetworkTablesJNI
- * Method:    startClientWithOptions
- * Signature: (ILjava/lang/String;Z)V
- */
-JNIEXPORT void JNICALL
-Java_org_wpilib_networktables_NetworkTablesJNI_startClientWithOptions
-  (JNIEnv* env, jclass, jint inst, jstring identity,
-   jboolean requireUdpTimeSync)
-{
-  if (!identity) {
-    nullPointerEx.Throw(env, "identity cannot be null");
+  if (!options) {
+    nullPointerEx.Throw(env, "options cannot be null");
     return;
   }
-  wpi::nt::StartClient(inst, JStringRef{env, identity}.str(),
-                       requireUdpTimeSync);
+  static jfieldID requireUdpTimeSync =
+      env->GetFieldID(clientOptionsCls, "requireUdpTimeSync", "Z");
+  wpi::nt::StartClient(
+      inst, JStringRef{env, identity}.str(),
+      {.requireUdpTimeSync =
+           env->GetBooleanField(options, requireUdpTimeSync) != 0});
 }
 
 /*

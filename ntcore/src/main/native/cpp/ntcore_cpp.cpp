@@ -659,14 +659,10 @@ void StopServer(NT_Inst inst) {
   }
 }
 
-void StartClient(NT_Inst inst, std::string_view identity) {
-  StartClient(inst, identity, false);
-}
-
 void StartClient(NT_Inst inst, std::string_view identity,
-                 bool requireUdpTimeSync) {
+                 const ClientOptions& options) {
   if (auto ii = InstanceImpl::GetTyped(inst, Handle::INSTANCE)) {
-    ii->StartClient(identity, requireUdpTimeSync);
+    ii->StartClient(identity, options);
   }
 }
 
