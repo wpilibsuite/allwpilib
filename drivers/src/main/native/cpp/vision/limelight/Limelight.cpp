@@ -148,25 +148,25 @@ bool IsFinitePose3d(const wpi::math::Pose3d& pose) {
          std::isfinite(q.X()) && std::isfinite(q.Y()) && std::isfinite(q.Z());
 }
 
+struct PoseTelemetrySlot {
+  bool fromLive = false;
+  std::vector<wpi::math::Pose2d> accepted;
+  std::vector<wpi::math::Pose2d> rejected;
+  std::vector<wpi::math::Pose3d> cameraPoses;
+  std::string rejectionReasons;
+
+  void Clear() {
+    fromLive = false;
+    accepted.clear();
+    rejected.clear();
+    cameraPoses.clear();
+    rejectionReasons.clear();
+  }
+};
+
 }  // namespace detail
 
 struct Limelight::Impl {
-  struct PoseTelemetrySlot {
-    bool fromLive = false;
-    std::vector<wpi::math::Pose2d> accepted;
-    std::vector<wpi::math::Pose2d> rejected;
-    std::vector<wpi::math::Pose3d> cameraPoses;
-    std::string rejectionReasons;
-
-    void Clear() {
-      fromLive = false;
-      accepted.clear();
-      rejected.clear();
-      cameraPoses.clear();
-      rejectionReasons.clear();
-    }
-  };
-
   explicit Impl(std::string_view cameraName)
       : name(cameraName.empty() ? "limelight" : cameraName),
         telemetryPath("limelight/" + name) {
@@ -277,7 +277,7 @@ struct Limelight::Impl {
         continue;
       }
       anyPose = true;
-      const PoseTelemetrySlot& slot = *poseSlots[i];
+      const detail::PoseTelemetrySlot& slot = *poseSlots[i];
       std::string_view typeName =
           detail::PoseEstimateTypeName(static_cast<PoseEstimateType>(i));
       wpi::telemetry::TelemetryTable& typeTable = table.GetTable(typeName);
@@ -297,7 +297,7 @@ struct Limelight::Impl {
         if (!poseSlots[i].has_value()) {
           continue;
         }
-        const PoseTelemetrySlot& slot = *poseSlots[i];
+        const detail::PoseTelemetrySlot& slot = *poseSlots[i];
         std::string key = name + "-" +
                           std::string{detail::PoseEstimateTypeName(
                               static_cast<PoseEstimateType>(i))};
@@ -335,7 +335,7 @@ struct Limelight::Impl {
     if (!poseSlots[i].has_value()) {
       poseSlots[i].emplace();
     }
-    PoseTelemetrySlot& slot = *poseSlots[i];
+    detail::PoseTelemetrySlot& slot = *poseSlots[i];
     bool drawRejected =
         estimate.fieldedTagCount > 0 && estimate.rejectionFlags != 0 &&
         (estimate.rejectionFlags & PoseEstimateConfig::REJECT_MISSING_POSE) ==
@@ -379,7 +379,7 @@ struct Limelight::Impl {
 
   void PublishHealthTelemetry() {
     if (ComputeStatus() != Status::OK) {
-      for (std::optional<PoseTelemetrySlot>& slot : poseSlots) {
+      for (std::optional<detail::PoseTelemetrySlot>& slot : poseSlots) {
         if (slot.has_value() && slot->fromLive) {
           slot->Clear();
         }
@@ -422,7 +422,7 @@ struct Limelight::Impl {
   PoseEstimateConfig megaTag1Config = PoseEstimateConfig::DefaultMT1();
   PoseEstimateConfig megaTag2Config = PoseEstimateConfig::DefaultMT2();
   std::string telemetryPath;
-  std::array<std::optional<PoseTelemetrySlot>, kPoseEstimateTypeCount>
+  std::array<std::optional<detail::PoseTelemetrySlot>, kPoseEstimateTypeCount>
       poseSlots;
   std::array<int64_t, detail::kRejectionFlags.size()> rejectionTotals{};
   int64_t processedTotal = 0;
