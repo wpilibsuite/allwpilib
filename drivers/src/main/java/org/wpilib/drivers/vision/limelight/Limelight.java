@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.Locale;
 import java.util.Objects;
 import org.wpilib.driverstation.DriverStationErrors;
@@ -692,10 +693,11 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
   }
 
   /**
-   * Consumes the frame queue and returns only accepted pose estimates (oldest first).
+   * Consumes the frame queue and returns only accepted pose estimates sorted by capture timestamp
+   * (oldest first).
    *
    * @param type Pose estimate type.
-   * @return Accepted pose estimates in arrival order.
+   * @return Accepted pose estimates in capture-timestamp order.
    */
   public PoseEstimate[] readAcceptedPoseEstimates(PoseEstimateType type) {
     PoseEstimate[] all = readPoseEstimateQueue(type);
@@ -705,7 +707,9 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
         all[count++] = estimate;
       }
     }
-    return count == all.length ? all : Arrays.copyOf(all, count);
+    PoseEstimate[] accepted = count == all.length ? all : Arrays.copyOf(all, count);
+    Arrays.sort(accepted, Comparator.comparingDouble(e -> e.timestampSeconds));
+    return accepted;
   }
 
   /**

@@ -186,7 +186,7 @@ class WPILIB_DLLEXPORT Limelight : public wpi::telemetry::TelemetryLoggable {
 
   /**
    * Consumes the frame queue and returns only pose estimates that passed
-   * validation and filtering (oldest first).
+   * validation and filtering, sorted by capture timestamp (oldest first).
    */
   std::vector<PoseEstimate> ReadAcceptedPoseEstimates(PoseEstimateType type);
 

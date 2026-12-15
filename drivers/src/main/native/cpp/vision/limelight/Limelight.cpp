@@ -570,6 +570,10 @@ std::vector<PoseEstimate> Limelight::ReadAcceptedPoseEstimates(
   std::vector<PoseEstimate> out = ReadPoseEstimateQueue(type);
   std::erase_if(
       out, [](const PoseEstimate& estimate) { return !estimate.IsValid(); });
+  std::stable_sort(out.begin(), out.end(),
+                   [](const PoseEstimate& a, const PoseEstimate& b) {
+                     return a.timestamp < b.timestamp;
+                   });
   return out;
 }
 

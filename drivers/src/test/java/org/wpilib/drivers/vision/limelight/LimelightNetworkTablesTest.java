@@ -174,6 +174,27 @@ class LimelightNetworkTablesTest {
   }
 
   @Test
+  void acceptedQueueSortsByCaptureTimestamp() {
+    String name = cameraName();
+    NetworkTableInstance nt = NetworkTableInstance.getDefault();
+    try (Limelight limelight = new Limelight(name);
+        RawPublisher publisher = publisher(nt, name)) {
+      long now = NetworkTablesJNI.now();
+      publisher.set(frame(22, true, 0.1, 5.0, 5.0), now - 20_000_000L);
+      publisher.set(frame(23, true, 0.1, 45.0, 5.0), now);
+      nt.flushLocal();
+
+      PoseEstimate[] accepted = limelight.readAcceptedPoseEstimates(PoseEstimateType.MT2_WPIBLUE);
+
+      assertAll(
+          () -> assertEquals(2, accepted.length),
+          () -> assertEquals(23, accepted[0].frameIndex),
+          () -> assertEquals(22, accepted[1].frameIndex),
+          () -> assertTrue(accepted[0].timestampSeconds < accepted[1].timestampSeconds));
+    }
+  }
+
+  @Test
   void countersAggregateAcrossPoseTypesAndRejectionReasons() {
     String name = cameraName();
     NetworkTableInstance nt = NetworkTableInstance.getDefault();
@@ -386,6 +407,15 @@ class LimelightNetworkTablesTest {
   }
 
   private static byte[] frame(long frameIndex, boolean fielded, double ambiguity) {
+    return frame(frameIndex, fielded, ambiguity, 10.0, 5.0);
+  }
+
+  private static byte[] frame(
+      long frameIndex,
+      boolean fielded,
+      double ambiguity,
+      double targetingLatencyMs,
+      double captureLatencyMs) {
     Map<String, Object> fiducial =
         map(
             "fID", 7L,
@@ -398,9 +428,9 @@ class LimelightNetworkTablesTest {
             "fidx",
             frameIndex,
             "tl",
-            10.0,
+            targetingLatencyMs,
             "cl",
-            5.0,
+            captureLatencyMs,
             "botpose_wpiblue",
             new double[] {1, 2, 0, 0, 0, 15},
             "botpose_orb_wpiblue",

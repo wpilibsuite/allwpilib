@@ -64,15 +64,17 @@ wpi::nt::RawPublisher Publisher(wpi::nt::NetworkTableInstance nt,
   return nt.GetTable(name)->GetRawTopic("results_msgpack").Publish("msgpack");
 }
 
-std::vector<uint8_t> Frame(int64_t frameIndex, bool fielded, double ambiguity) {
+std::vector<uint8_t> Frame(int64_t frameIndex, bool fielded, double ambiguity,
+                           double targetingLatencyMs = 10.0,
+                           double captureLatencyMs = 5.0) {
   msgpack_fixture::Map fiducial = MakeMap({{"fID", static_cast<int64_t>(7)},
                                            {"fielded", fielded},
                                            {"ambig", ambiguity}});
   return Encode(MakeMap({
       {"v", true},
       {"fidx", frameIndex},
-      {"tl", 10.0},
-      {"cl", 5.0},
+      {"tl", targetingLatencyMs},
+      {"cl", captureLatencyMs},
       {"botpose_wpiblue", std::vector<double>{1, 2, 0, 0, 0, 15}},
       {"botpose_orb_wpiblue", std::vector<double>{1, 2, 0, 0, 0, 15}},
       {"botpose_tagcount", static_cast<int64_t>(1)},
@@ -212,6 +214,28 @@ TEST_CASE("LimelightNetworkTablesTest.AcceptedQueueDropsRejectedFrames",
   REQUIRE(1u == accepted.size());
   CHECK(20 == accepted[0].frameIndex);
   CHECK(accepted[0].IsValid());
+}
+
+TEST_CASE("LimelightNetworkTablesTest.AcceptedQueueSortsByCaptureTimestamp",
+          "[LimelightNetworkTablesTest]") {
+  std::string name = CameraName();
+  wpi::nt::NetworkTableInstance nt =
+      wpi::nt::NetworkTableInstance::GetDefault();
+  Limelight camera{name};
+  wpi::nt::RawPublisher publisher = Publisher(nt, name);
+
+  int64_t now = wpi::nt::Now();
+  publisher.Set(Frame(22, true, 0.1, 5.0, 5.0), now - 20'000'000);
+  publisher.Set(Frame(23, true, 0.1, 45.0, 5.0), now);
+  nt.FlushLocal();
+
+  std::vector<PoseEstimate> accepted =
+      camera.ReadAcceptedPoseEstimates(PoseEstimateType::MT2_WPIBLUE);
+
+  REQUIRE(2u == accepted.size());
+  CHECK(23 == accepted[0].frameIndex);
+  CHECK(22 == accepted[1].frameIndex);
+  CHECK(accepted[0].timestamp < accepted[1].timestamp);
 }
 
 TEST_CASE(
