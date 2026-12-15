@@ -28,6 +28,7 @@ import org.wpilib.networktables.IntegerPublisher;
 import org.wpilib.networktables.IntegerSubscriber;
 import org.wpilib.networktables.NetworkTable;
 import org.wpilib.networktables.NetworkTableInstance;
+import org.wpilib.networktables.NetworkTablesJNI;
 import org.wpilib.networktables.PubSubOption;
 import org.wpilib.networktables.RawSubscriber;
 import org.wpilib.networktables.StringPublisher;
@@ -170,6 +171,7 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
 
   private static final class PoseTelemetrySlot {
     boolean fromLive;
+    double receiveTimestampSeconds;
     Pose2d[] accepted = new Pose2d[0];
     Pose2d[] rejected = new Pose2d[0];
     Pose3d[] cameraPoses = new Pose3d[0];
@@ -177,6 +179,7 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
 
     void clear() {
       fromLive = false;
+      receiveTimestampSeconds = 0;
       accepted = new Pose2d[0];
       rejected = new Pose2d[0];
       cameraPoses = new Pose3d[0];
@@ -776,6 +779,8 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
       slot = new PoseTelemetrySlot();
       poseSlots[i] = slot;
     }
+    slot.fromLive = results.fromLiveSubscriber;
+    slot.receiveTimestampSeconds = results.receiveTimestampSeconds;
     boolean drawRejected =
         estimate.fieldedTagCount > 0
             && estimate.rejectionFlags != 0
@@ -783,7 +788,6 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
             && Double.isFinite(estimate.pose.getX())
             && Double.isFinite(estimate.pose.getY())
             && Double.isFinite(estimate.pose.getRotation().getRadians());
-    slot.fromLive = results.fromLiveSubscriber;
     slot.accepted = estimate.isValid() ? new Pose2d[] {estimate.pose} : new Pose2d[0];
     slot.rejected = drawRejected ? new Pose2d[] {estimate.pose} : new Pose2d[0];
     if (estimate.isValid() && isFinitePose3d(results.cameraPoseRobotSpace)) {
@@ -816,11 +820,15 @@ public class Limelight implements AutoCloseable, TelemetryLoggable {
   }
 
   private void publishHealthTelemetry() {
-    if (computeStatus() != Status.OK) {
-      for (PoseTelemetrySlot slot : poseSlots) {
-        if (slot != null && slot.fromLive) {
-          slot.clear();
-        }
+    boolean cameraHealthy = computeStatus() == Status.OK;
+    double nowSeconds = NetworkTablesJNI.now() / NT_TICKS_PER_SECOND;
+    for (PoseTelemetrySlot slot : poseSlots) {
+      if (slot != null
+          && slot.fromLive
+          && (!cameraHealthy
+              || slot.receiveTimestampSeconds == 0
+              || nowSeconds - slot.receiveTimestampSeconds > staleFrameSeconds)) {
+        slot.clear();
       }
     }
   }

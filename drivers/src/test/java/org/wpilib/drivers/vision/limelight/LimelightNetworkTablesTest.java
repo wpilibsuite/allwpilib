@@ -435,6 +435,42 @@ class LimelightNetworkTablesTest {
     }
   }
 
+  @Test
+  void livePoseSlotsExpireIndependentlyAcrossPoseTypes() {
+    String name = cameraName();
+    NetworkTableInstance nt = NetworkTableInstance.getDefault();
+    NetworkTable telemetryTable = nt.getTable("/Telemetry/limelight/" + name);
+    NetworkTable mt1Table = telemetryTable.getSubTable("MT1_WPIBLUE");
+    NetworkTable mt2Table = telemetryTable.getSubTable("MT2_WPIBLUE");
+
+    try (Limelight limelight = new Limelight(name).withStaleFrameThreshold(1.0);
+        RawPublisher publisher = publisher(nt, name);
+        StructArraySubscriber<Pose2d> mt1Sub =
+            mt1Table.getStructArrayTopic("accepted", Pose2d.struct).subscribe(new Pose2d[0]);
+        StructArraySubscriber<Pose2d> mt2Sub =
+            mt2Table.getStructArrayTopic("accepted", Pose2d.struct).subscribe(new Pose2d[0])) {
+      long now = NetworkTablesJNI.now();
+      publisher.set(frame(1, true, 0.1), now - 200_000_000L);
+      nt.flushLocal();
+
+      assertTrue(limelight.getPoseEstimate(PoseEstimateType.MT1_WPIBLUE).isValid());
+      limelight.logTelemetry();
+      nt.flushLocal();
+      assertEquals(1, mt1Sub.get().length);
+
+      limelight.withStaleFrameThreshold(0.1);
+      publisher.set(frame(2, true, 0.1), NetworkTablesJNI.now());
+      nt.flushLocal();
+
+      assertTrue(limelight.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE).isValid());
+      limelight.logTelemetry();
+      nt.flushLocal();
+      assertEquals("OK", telemetryTable.getEntry("status").getString(""));
+      assertEquals(0, mt1Sub.get().length);
+      assertEquals(1, mt2Sub.get().length);
+    }
+  }
+
   private static RawPublisher publisher(NetworkTableInstance nt, String name) {
     return nt.getTable(name).getRawTopic("results_msgpack").publish("msgpack");
   }

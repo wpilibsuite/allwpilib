@@ -150,6 +150,7 @@ bool IsFinitePose3d(const wpi::math::Pose3d& pose) {
 
 struct PoseTelemetrySlot {
   bool fromLive = false;
+  double receiveTimestampSeconds = 0.0;
   std::vector<wpi::math::Pose2d> accepted;
   std::vector<wpi::math::Pose2d> rejected;
   std::vector<wpi::math::Pose3d> cameraPoses;
@@ -157,6 +158,7 @@ struct PoseTelemetrySlot {
 
   void Clear() {
     fromLive = false;
+    receiveTimestampSeconds = 0.0;
     accepted.clear();
     rejected.clear();
     cameraPoses.clear();
@@ -344,6 +346,7 @@ struct Limelight::Impl {
         std::isfinite(estimate.pose.Y().value()) &&
         std::isfinite(estimate.pose.Rotation().Radians().value());
     slot.fromLive = results.fromLiveSubscriber;
+    slot.receiveTimestampSeconds = results.receiveTimestamp.value();
     slot.accepted.clear();
     if (estimate.IsValid()) {
       slot.accepted.push_back(estimate.pose);
@@ -378,11 +381,13 @@ struct Limelight::Impl {
   }
 
   void PublishHealthTelemetry() {
-    if (ComputeStatus() != Status::OK) {
-      for (std::optional<detail::PoseTelemetrySlot>& slot : poseSlots) {
-        if (slot.has_value() && slot->fromLive) {
-          slot->Clear();
-        }
+    bool cameraHealthy = ComputeStatus() == Status::OK;
+    double nowSeconds = wpi::nt::Now() / NT_TICKS_PER_SECOND;
+    for (std::optional<detail::PoseTelemetrySlot>& slot : poseSlots) {
+      if (slot.has_value() && slot->fromLive &&
+          (!cameraHealthy || slot->receiveTimestampSeconds == 0.0 ||
+           nowSeconds - slot->receiveTimestampSeconds > staleFrameSeconds)) {
+        slot->Clear();
       }
     }
   }

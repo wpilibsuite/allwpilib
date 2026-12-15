@@ -521,3 +521,43 @@ TEST_CASE(
   CHECK_FALSE(telemetryTable->GetEntry("connected").GetBoolean(true));
   CHECK(acceptedSub.Get().empty());
 }
+
+TEST_CASE("LimelightNetworkTablesTest.LivePoseSlotsExpireIndependently",
+          "[LimelightNetworkTablesTest]") {
+  std::string name = CameraName();
+  wpi::nt::NetworkTableInstance nt =
+      wpi::nt::NetworkTableInstance::GetDefault();
+  ScopedTelemetryBackend backend{nt};
+  std::shared_ptr<wpi::nt::NetworkTable> telemetryTable =
+      nt.GetTable("/Telemetry/limelight/" + name);
+  wpi::nt::StructArraySubscriber<wpi::math::Pose2d> mt1Sub =
+      telemetryTable->GetSubTable("MT1_WPIBLUE")
+          ->GetStructArrayTopic<wpi::math::Pose2d>("accepted")
+          .Subscribe({});
+  wpi::nt::StructArraySubscriber<wpi::math::Pose2d> mt2Sub =
+      telemetryTable->GetSubTable("MT2_WPIBLUE")
+          ->GetStructArrayTopic<wpi::math::Pose2d>("accepted")
+          .Subscribe({});
+
+  Limelight camera{name};
+  camera.WithStaleFrameThreshold(1.0_s);
+  wpi::nt::RawPublisher publisher = Publisher(nt, name);
+  publisher.Set(Frame(1, true, 0.1), wpi::nt::Now() - 200'000'000);
+  nt.FlushLocal();
+
+  CHECK(camera.GetPoseEstimate(PoseEstimateType::MT1_WPIBLUE).IsValid());
+  camera.LogTelemetry();
+  nt.FlushLocal();
+  CHECK(1u == mt1Sub.Get().size());
+
+  camera.WithStaleFrameThreshold(0.1_s);
+  publisher.Set(Frame(2, true, 0.1), wpi::nt::Now());
+  nt.FlushLocal();
+
+  CHECK(camera.GetPoseEstimate(PoseEstimateType::MT2_WPIBLUE).IsValid());
+  camera.LogTelemetry();
+  nt.FlushLocal();
+  CHECK("OK" == telemetryTable->GetEntry("status").GetString(""));
+  CHECK(mt1Sub.Get().empty());
+  CHECK(1u == mt2Sub.Get().size());
+}
