@@ -336,7 +336,7 @@ NetworkClient::~NetworkClient() {
   // must explicitly destroy these on loop
   m_loopRunner.ExecSync([&](auto&) {
     StopResolvers();
-    StopTimeSync();
+    StopUdpTimeSync();
     m_clientImpl.reset();
     m_wire.reset();
   });
@@ -369,9 +369,9 @@ void NetworkClient::TcpConnected(uv::Tcp& tcp) {
   DEBUG4("Starting WebSocket client on {} port {}", peer.first, peer.second);
   wpi::net::WebSocket::ClientOptions options;
   options.handshakeTimeout = WEBSOCKET_HANDSHAKE_TIMEOUT;
-  auto protocols = GetProtocols(false, peer != m_retryWithoutUdp);
+  auto protocols = GetProtocols(false, true);
   if (m_options.requireUdpTimeSync) {
-    protocols = protocols.first(1);  // Only NT 4.2 supports TSP.
+    protocols = protocols.first(1);  // Only offer the TSP v2 subprotocol.
   }
   auto ws = wpi::net::WebSocket::CreateClient(
       tcp, std::format("/nt/{}", wpi::net::EscapeURI(m_id)), "", protocols,
@@ -389,11 +389,11 @@ void NetworkClient::TcpConnected(uv::Tcp& tcp) {
 void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
                                 std::string_view protocol) {
   auto version = ProtocolStringToVersion(protocol);
-  if (version == 0 || (m_options.requireUdpTimeSync && version < NT_4_2)) {
+  bool useUdp = protocol == NT_TSP_PROTOCOL;
+  if (version == 0 || (m_options.requireUdpTimeSync && !useUdp)) {
     ws.Terminate(1002, "unsupported NetworkTables subprotocol");
     return;
   }
-  m_retryWithoutUdp = {};
   if (m_parallelConnect) {
     m_parallelConnect->Succeeded(tcp);
   }
@@ -412,8 +412,7 @@ void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
 
   m_wire = std::make_shared<net::WebSocketConnection>(
       ws, connInfo.protocol_version, m_logger);
-  // ClientImpl sends an RTT ping in its constructor. Install the close
-  // handler before that write can synchronously fail.
+  // Install the close handler before the initial RTT write can fail.
   ws.closed.connect([this, &ws](uint16_t, std::string_view reason) {
     if (!ws.GetStream().IsLoopClosing()) {
       // we could be in the middle of sending data, so defer disconnect
@@ -445,14 +444,13 @@ void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
                                      uv::Timer::Time{repeatMs});
         }
       });
+  if (useUdp) {
+    StartUdpTimeSync(connInfo);
+  } else {
+    m_clientImpl->StartWebSocketTimeSync();
+  }
   if (!ws.IsOpen()) {
     return;
-  }
-  if (version >= NT_4_2) {
-    StartTimeSync(connInfo);
-    if (!ws.IsOpen()) {
-      return;
-    }
   }
   m_clientImpl->SetLocal(&m_localStorage);
   m_localStorage.StartNetwork(&m_localQueue);
@@ -470,7 +468,7 @@ void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
   });
 }
 
-void NetworkClient::StartTimeSync(const ConnectionInfo& connInfo) {
+void NetworkClient::StartUdpTimeSync(const ConnectionInfo& connInfo) {
   m_timeSyncAsync = uv::Async<tsp::ClockModel>::Create(m_loop);
   if (m_timeSyncAsync) {
     m_timeSyncAsync->wakeup.connect([this](const tsp::ClockModel& model) {
@@ -489,30 +487,34 @@ void NetworkClient::StartTimeSync(const ConnectionInfo& connInfo) {
         });
   }
 
-  // Keep probing on this connection if UDP is required. Reconnect only
-  // if the local socket could not be started.
-  if (m_options.requireUdpTimeSync) {
-    if (!m_tspClient || !m_tspClient->IsRunning()) {
+  if (!m_tspClient || !m_tspClient->IsRunning()) {
+    if (m_options.requireUdpTimeSync) {
       ForceDisconnect("could not initialize required UDP time sync");
+    } else {
+      StopUdpTimeSync();
+      m_clientImpl->StartWebSocketTimeSync();
     }
     return;
   }
 
-  // A working WebSocket doesn't imply UDP can reach the server. Retry
-  // this endpoint with legacy time sync if initial acquisition times out.
+  if (m_options.requireUdpTimeSync) {
+    return;
+  }
+
+  // Only fall back during initial acquisition. Once locked, even a stale
+  // UDP clock must reacquire without stepping to a different time source.
   uv::Timer::SingleShot(
-      m_loop, INITIAL_SYNC_TIMEOUT,
-      [this, wire = std::weak_ptr{m_wire}, ip = connInfo.remote_ip,
-       port = connInfo.remote_port] {
+      m_loop, INITIAL_SYNC_TIMEOUT, [this, wire = std::weak_ptr{m_wire}] {
         if (m_clientImpl && wire.lock() == m_wire &&
             !m_clientImpl->HasSynced()) {
-          m_retryWithoutUdp = {ip, port};
-          ForceDisconnect("UDP time sync timed out, retrying without NT 4.2");
+          INFO("UDP time sync timed out, using WebSocket time sync");
+          StopUdpTimeSync();
+          m_clientImpl->StartWebSocketTimeSync();
         }
       });
 }
 
-void NetworkClient::StopTimeSync() {
+void NetworkClient::StopUdpTimeSync() {
   // Join the producer before dropping this connection's pending callbacks.
   m_tspClient.reset();
   if (m_timeSyncAsync) {
@@ -535,7 +537,7 @@ void NetworkClient::DoDisconnect(std::string_view reason) {
   }
   INFO("DISCONNECTED NT4 connection: {}",
        realReason.empty() ? reason : realReason);
-  StopTimeSync();
+  StopUdpTimeSync();
   m_clientImpl.reset();
   m_wire.reset();
   NetworkClientBase::DoDisconnect(reason);

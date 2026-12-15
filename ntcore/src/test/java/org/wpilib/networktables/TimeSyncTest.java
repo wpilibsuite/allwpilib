@@ -126,9 +126,8 @@ class TimeSyncTest {
           assertEquals(port, socket.getLocalPort());
         }
       }
-      int expectedVersion = udpAvailable ? 0x0402 : 0x0401;
-      assertEquals(expectedVersion, serverConnections[0].protocolVersion);
-      assertEquals(expectedVersion, clientConnections[0].protocolVersion);
+      assertEquals(0x0402, serverConnections[0].protocolVersion);
+      assertEquals(0x0402, clientConnections[0].protocolVersion);
       for (int i = 0; i < 100 && client.getServerTimeOffset().isEmpty(); i++) {
         Thread.sleep(50);
       }
@@ -150,7 +149,7 @@ class TimeSyncTest {
         }
         var value = subscriber.getAtomic();
         assertEquals(7, value.value);
-        assertEquals(udpAvailable ? 123_456_789 : 123_456_000, value.serverTime);
+        assertEquals(123_456_789, value.serverTime);
       }
     }
   }

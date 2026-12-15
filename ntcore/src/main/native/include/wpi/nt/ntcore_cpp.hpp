@@ -205,7 +205,7 @@ class TimeSyncEventData {
     UNSYNCHRONIZED = NT_TIME_SYNC_UNSYNCHRONIZED,
     /** This instance provides the reference clock. */
     SERVER = NT_TIME_SYNC_SERVER,
-    /** A legacy WebSocket exchange established the offset. */
+    /** A WebSocket RTT exchange established the offset. */
     COARSE = NT_TIME_SYNC_COARSE,
     /** Recent UDP exchanges are tracking the server clock. */
     TRACKING = NT_TIME_SYNC_TRACKING,
@@ -348,9 +348,8 @@ class Event {
 /** Options for starting a NetworkTables client. */
 struct ClientOptions {
   /**
-   * Require NT 4.2 and wait for UDP clock synchronization before sending
-   * values. By default, the client can fall back to WebSocket synchronization
-   * on NT 4.0 or 4.1.
+   * Require TSP v2 and wait for UDP clock synchronization before sending
+   * values. By default, the client can fall back to WebSocket synchronization.
    */
   bool requireUdpTimeSync = false;
 };
@@ -370,8 +369,8 @@ struct ServerOptions {
   unsigned int port = NT_DEFAULT_PORT;
 
   /**
-   * Disable the UDP time server and NT 4.2. Clients can still synchronize
-   * over WebSockets using NT 4.0 or 4.1.
+   * Disable the UDP time server. NT 4.2 still uses nanosecond timestamps
+   * with WebSocket time synchronization.
    */
   bool disableUdpTimeSync = false;
 };

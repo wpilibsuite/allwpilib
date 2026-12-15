@@ -272,7 +272,8 @@ NetworkServer::NetworkServer(const ServerOptions& options,
   if (m_port != 0 && !options.disableUdpTimeSync) {
     m_tspServer.emplace(logger, m_listenAddress, m_port);
     if (!m_tspServer->IsListening()) {
-      WARN("UDP time sync unavailable on port {}, disabling NT 4.2", m_port);
+      WARN("UDP time sync unavailable on port {}, using WebSocket time sync",
+           m_port);
       m_tspServer.reset();
     }
   }

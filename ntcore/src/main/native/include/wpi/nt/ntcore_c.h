@@ -252,7 +252,7 @@ enum NT_TimeSyncState {
   NT_TIME_SYNC_UNSYNCHRONIZED = 0,
   /** This instance provides the reference clock. */
   NT_TIME_SYNC_SERVER = 1,
-  /** A legacy WebSocket exchange established the offset. */
+  /** A WebSocket RTT exchange established the offset. */
   NT_TIME_SYNC_COARSE = 2,
   /** Recent UDP exchanges are tracking the server clock. */
   NT_TIME_SYNC_TRACKING = 3,
@@ -312,7 +312,7 @@ struct NT_ClientOptions {
   /** Structure size. Set to sizeof(struct NT_ClientOptions). */
   unsigned int structSize;
 
-  /** Require NT 4.2 and UDP synchronization before sending values. */
+  /** Require TSP v2 and UDP synchronization before sending values. */
   NT_Bool requireUdpTimeSync;
 };
 
@@ -336,8 +336,7 @@ struct NT_ServerOptions {
   /** Server port for TCP and UDP. Set to zero to disable both listeners. */
   unsigned int port;
 
-  /** Disable the UDP time server and NT 4.2, leaving NT 4.0 and 4.1 available.
-   */
+  /** Disable the UDP time server while retaining NT 4.2 over WebSockets. */
   NT_Bool disableUdpTimeSync;
 };
 

@@ -136,8 +136,8 @@ class NetworkClient final : public NetworkClientBase {
 
  private:
   void HandleLocal();
-  void StartTimeSync(const ConnectionInfo& connInfo);
-  void StopTimeSync();
+  void StartUdpTimeSync(const ConnectionInfo& connInfo);
+  void StopUdpTimeSync();
   void TcpConnected(wpi::net::uv::Tcp& tcp) final;
   void WsConnected(wpi::net::WebSocket& ws, wpi::net::uv::Tcp& tcp,
                    std::string_view protocol);
@@ -150,7 +150,6 @@ class NetworkClient final : public NetworkClientBase {
   std::unique_ptr<net::ClientImpl> m_clientImpl;
   std::unique_ptr<wpi::tsp::TimeSyncClient> m_tspClient;
   std::shared_ptr<wpi::net::uv::Async<wpi::tsp::ClockModel>> m_timeSyncAsync;
-  std::pair<std::string, unsigned int> m_retryWithoutUdp;
 };
 
 }  // namespace wpi::nt

@@ -10,8 +10,8 @@ public final class ClientOptions {
   public ClientOptions() {}
 
   /**
-   * Require NT 4.2 and wait for UDP clock synchronization before sending values. By default, the
-   * client can fall back to WebSocket synchronization on NT 4.0 or 4.1.
+   * Require TSP v2 and wait for UDP clock synchronization before sending values. By default, the
+   * client can fall back to WebSocket synchronization.
    */
   public boolean requireUdpTimeSync;
 }

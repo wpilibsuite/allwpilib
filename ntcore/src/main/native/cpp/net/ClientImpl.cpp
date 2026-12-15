@@ -39,16 +39,23 @@ ClientImpl::ClientImpl(
                                         ? NetworkPing::PING_INTERVAL_MS
                                         : RTT_INTERVAL_MS)},
       m_outgoing{wire, local} {
-  if (m_wire.GetVersion() < NT_4_2) {
-    // immediately send RTT ping
-    auto now = wpi::util::Now();
-    DEBUG4("Sending initial RTT ping {}", now);
-    m_wire.SendBinary([&](auto& os) {
-      WireEncodeBinary(os, -1, 0, Value::MakeInteger(now), m_wire.GetVersion());
-    });
-  }
-
   m_setPeriodic(m_periodMs);
+}
+
+void ClientImpl::StartWebSocketTimeSync() {
+  if (m_hasSynced || m_webSocketTimeSync) {
+    return;
+  }
+  m_webSocketTimeSync = true;
+  SendRttPing();
+}
+
+void ClientImpl::SendRttPing() {
+  auto now = wpi::util::Now();
+  DEBUG4("Sending RTT ping {}", now);
+  m_wire.SendBinary([&](auto& os) {
+    WireEncodeBinary(os, -1, 0, Value::MakeInteger(now), m_wire.GetVersion());
+  });
 }
 
 void ClientImpl::ProcessIncomingBinary(uint64_t curTimeMs,
@@ -70,7 +77,7 @@ void ClientImpl::ProcessIncomingBinary(uint64_t curTimeMs,
 
     // NT 4.0 uses every RTT reply for keepalive, even after initial sync.
     if (id == -1) {
-      if (m_wire.GetVersion() >= NT_4_2) {
+      if (!m_webSocketTimeSync) {
         WARN("Ignoring unexpected RTT response on a UDP time-sync connection");
         continue;
       }
@@ -159,13 +166,7 @@ void ClientImpl::SendOutgoing(uint64_t curTimeMs, bool flush) {
         return;
       }
 
-      auto now = wpi::util::Now();
-      DEBUG4("Sending RTT ping {}", now);
-      m_wire.SendBinary([&](auto& os) {
-        WireEncodeBinary(os, -1, 0, Value::MakeInteger(now),
-                         m_wire.GetVersion());
-      });
-      // drift isn't critical here, so just go from current time
+      SendRttPing();
       m_nextPingTimeMs = curTimeMs + RTT_INTERVAL_MS;
       m_pongTimeMs = 0;
     }

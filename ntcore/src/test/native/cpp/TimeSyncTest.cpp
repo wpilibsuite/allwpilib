@@ -128,7 +128,8 @@ TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TrimListenAddress",
   REQUIRE(m_inst2.GetServerTimeOffset());
 }
 
-TEST_CASE_METHOD(TimeSyncTest, "NT falls back to 4.1 if UDP is unavailable",
+TEST_CASE_METHOD(TimeSyncTest,
+                 "NT 4.2 uses WebSocket time if UDP is unavailable",
                  "[ntcore][time-sync]") {
   TimeSyncTestPeer occupied;
   wpi::nt::NetworkTableListenerPoller poller{m_inst2};
@@ -142,13 +143,13 @@ TEST_CASE_METHOD(TimeSyncTest, "NT falls back to 4.1 if UDP is unavailable",
   REQUIRE(m_inst2.GetServerTimeOffset());
   auto connections = m_inst2.GetConnections();
   REQUIRE(connections.size() == 1u);
-  CHECK(connections[0].protocol_version == wpi::nt::NT_4_1);
+  CHECK(connections[0].protocol_version == wpi::nt::NT_4_2);
   CHECK(m_inst2.GetTimeSyncStatus().state ==
         wpi::nt::TimeSyncEventData::State::COARSE);
 }
 
 TEST_CASE_METHOD(TimeSyncTest,
-                 "Disabling UDP leaves the port free and selects NT 4.1",
+                 "Disabling UDP leaves the port free and retains NT 4.2",
                  "[ntcore][time-sync]") {
   constexpr unsigned int PORT = 10044;
   wpi::nt::NetworkTableListenerPoller poller{m_inst2};
@@ -179,7 +180,7 @@ TEST_CASE_METHOD(TimeSyncTest,
   REQUIRE(wpi::util::WaitForObject(poller.GetHandle(), 5.0, nullptr));
   auto connections = m_inst2.GetConnections();
   REQUIRE(connections.size() == 1u);
-  CHECK(connections[0].protocol_version == wpi::nt::NT_4_1);
+  CHECK(connections[0].protocol_version == wpi::nt::NT_4_2);
   CHECK(m_inst2.GetTimeSyncStatus().state ==
         wpi::nt::TimeSyncEventData::State::COARSE);
   TimeSyncTestPeer udp{PORT};

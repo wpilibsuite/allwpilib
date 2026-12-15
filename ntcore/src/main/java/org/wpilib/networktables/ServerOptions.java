@@ -22,8 +22,8 @@ public final class ServerOptions {
   public int port = NetworkTableInstance.DEFAULT_PORT;
 
   /**
-   * Disable the UDP time server and NT 4.2. Clients can still synchronize over WebSockets using NT
-   * 4.0 or 4.1.
+   * Disable the UDP time server. NT 4.2 still uses nanosecond timestamps with WebSocket time
+   * synchronization.
    */
   public boolean disableUdpTimeSync;
 }

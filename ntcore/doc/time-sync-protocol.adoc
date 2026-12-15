@@ -5,10 +5,10 @@ Protocol Revision 2.0 (draft)
 == Background
 
 A robot controller needs to know when a coprocessor captured a sensor measurement.
-In link:networktables4.adoc#timestamps[NetworkTables 4.0 and 4.1], the client estimates the difference between its clock and the server's clock using MessagePack messages with ID `-1` over WebSockets.
+With link:networktables4.adoc#timestamps[NetworkTables WebSocket time synchronization], the client estimates the difference between its clock and the server's clock using MessagePack messages with ID `-1` over WebSockets.
 These messages can wait behind ordinary topic updates. Unequal delays in the two directions introduce errors in the clock estimate.
 
-NetworkTables 4.2 uses UDP for time synchronization. Each exchange is independent, so a client can send a fresh ping after a lost reply.
+NetworkTables 4.2 can negotiate TSP v2 for time synchronization over UDP. Each exchange is independent, so a client can send a fresh ping after a lost reply.
 The ntcore implementation uses a separate libuv event loop for UDP traffic to keep NetworkTables message processing from delaying pings and pongs.
 
 == Exchange
@@ -148,4 +148,4 @@ PhotonVision has chosen to publish to the sub-table `/photonvision/.timesync/{DE
 
 == Compatibility
 
-Version 1 implementations have used different timestamp units and a single server timestamp. Receivers must reject version 1 datagrams even when the length matches a version 2 ping. WebSocket subprotocol negotiation does not establish the format of independent UDP datagrams.
+Version 1 implementations have used different timestamp units and a single server timestamp. Receivers must reject version 1 datagrams even when the length matches a version 2 ping. Even after negotiating TSP v2 over WebSockets, receivers must check the version of each UDP datagram.

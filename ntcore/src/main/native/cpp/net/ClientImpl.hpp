@@ -52,6 +52,9 @@ class ClientImpl final : private ServerMessageHandler {
              std::function<void(const wpi::tsp::ClockModel&)> timeSyncUpdated,
              std::function<void(uint32_t repeatMs)> setPeriodic);
 
+  /** Starts an RTT exchange on the current WebSocket before initial lock. */
+  void StartWebSocketTimeSync();
+
   /**
    * Applies an estimate on the NetworkTables thread.
    *
@@ -82,6 +85,7 @@ class ClientImpl final : private ServerMessageHandler {
     uint32_t periodMs;
   };
 
+  void SendRttPing();
   void UpdatePeriodic();
 
   // ServerMessageHandler interface
@@ -119,6 +123,7 @@ class ClientImpl final : private ServerMessageHandler {
   uint64_t m_nextPingTimeMs{0};
   uint64_t m_pongTimeMs{0};
   int64_t m_rtt2Ns{(std::numeric_limits<int64_t>::max)()};
+  bool m_webSocketTimeSync{false};
   bool m_hasSynced{false};
 
   // periodic sweep handling

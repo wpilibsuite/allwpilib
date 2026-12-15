@@ -12,7 +12,7 @@ public final class TimeSyncEventData {
     UNSYNCHRONIZED,
     /** This instance provides the reference clock. */
     SERVER,
-    /** A legacy WebSocket exchange established the offset. */
+    /** A WebSocket RTT exchange established the offset. */
     COARSE,
     /** Recent UDP exchanges are tracking the server clock. */
     TRACKING,

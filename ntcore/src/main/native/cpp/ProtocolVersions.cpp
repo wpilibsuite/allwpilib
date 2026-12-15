@@ -15,7 +15,8 @@ static constexpr std::string_view PROTOCOL_4_0 = "networktables.first.wpi.edu";
 std::span<const std::string_view> wpi::nt::GetProtocols(bool server,
                                                         bool useUdp) {
   static constexpr std::string_view PROTOCOLS[] = {
-      PROTOCOL_4_2, PROTOCOL_4_1, PROTOCOL_4_0, NT_RTT_PROTOCOL};
+      NT_TSP_PROTOCOL, PROTOCOL_4_2, PROTOCOL_4_1, PROTOCOL_4_0,
+      NT_RTT_PROTOCOL};
   std::span<const std::string_view> protocols{PROTOCOLS};
   if (!server) {
     protocols = protocols.first(protocols.size() - 1);
@@ -24,7 +25,7 @@ std::span<const std::string_view> wpi::nt::GetProtocols(bool server,
 }
 
 unsigned int wpi::nt::ProtocolStringToVersion(std::string_view proto) {
-  if (proto == PROTOCOL_4_2) {
+  if (proto == PROTOCOL_4_2 || proto == NT_TSP_PROTOCOL) {
     return NT_4_2;
   }
   if (proto == PROTOCOL_4_1 || proto == NT_RTT_PROTOCOL) {
