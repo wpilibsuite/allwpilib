@@ -4,13 +4,13 @@
 
 package org.wpilib.examples.swervebot;
 
-import org.wpilib.driverstation.Gamepad;
+import org.wpilib.driverstation.XboxController;
 import org.wpilib.framework.TimedRobot;
 import org.wpilib.math.filter.SlewRateLimiter;
 import org.wpilib.math.util.MathUtil;
 
 public class Robot extends TimedRobot {
-  private final Gamepad controller = new Gamepad(0);
+  private final XboxController controller = new XboxController(0);
   private final Drivetrain swerve = new Drivetrain();
 
   // Slew rate limiters to make joystick inputs more gentle; 1/3 sec from 0 to 1.
@@ -30,7 +30,7 @@ public class Robot extends TimedRobot {
   }
 
   private void driveWithJoystick(boolean fieldRelative) {
-    // Get the x velocity. We are inverting this because gamepads return
+    // Get the x velocity. We are inverting this because Xbox controllers return
     // negative values when we push forward.
     final var xVelocity =
         -xVelocityLimiter.calculate(MathUtil.applyDeadband(controller.getLeftY(), 0.02))

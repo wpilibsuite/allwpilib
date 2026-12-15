@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include <imgui.h>
+#include <implot.h>
 
 #include "AddressableLEDGui.hpp"
 #include "AlertSimGui.hpp"
@@ -22,7 +23,7 @@
 #include "PHSimGui.hpp"
 #include "PWMSimGui.hpp"
 #include "PowerDistributionSimGui.hpp"
-#include "RoboRioSimGui.hpp"
+#include "SystemcoreSimGui.hpp"
 #include "TimingGui.hpp"
 #include "wpi/glass/Context.hpp"
 #include "wpi/glass/ContextInternal.hpp"
@@ -106,6 +107,10 @@ int HALSIM_InitExtension(void) {
 
   gui::AddInit([] { ImGui::GetIO().ConfigDockingWithShift = true; });
 
+  HAL_RegisterExtension(
+      HALSIMGUI_EXT_GETIMGUIALLOCATORFUNCTIONS,
+      reinterpret_cast<void*>(static_cast<GetImguiAllocatorFunctionsFn>(
+          &ImGui::GetAllocatorFunctions)));
   HAL_RegisterExtension(HALSIMGUI_EXT_ADDGUIINIT,
                         reinterpret_cast<void*>((AddGuiInitFn)&AddGuiInit));
   HAL_RegisterExtension(
@@ -114,6 +119,8 @@ int HALSIM_InitExtension(void) {
   HAL_RegisterExtension(
       HALSIMGUI_EXT_ADDGUIEARLYEXECUTE,
       reinterpret_cast<void*>((AddGuiEarlyExecuteFn)&AddGuiEarlyExecute));
+  HAL_RegisterExtension(HALSIMGUI_EXT_ADDMAINMENU,
+                        reinterpret_cast<void*>((AddMainMenuFn)&AddMainMenu));
   HAL_RegisterExtension(HALSIMGUI_EXT_GUIEXIT,
                         reinterpret_cast<void*>((GuiExitFn)&GuiExit));
   HAL_RegisterExtension(
@@ -142,7 +149,7 @@ int HALSIM_InitExtension(void) {
   PowerDistributionSimGui::Initialize();
   PWMSimGui::Initialize();
   PHSimGui::Initialize();
-  RoboRioSimGui::Initialize();
+  SystemcoreSimGui::Initialize();
   TimingGui::Initialize();
 
   HALSimGui::halProvider->RegisterModel(
@@ -247,6 +254,9 @@ int HALSIM_InitExtension(void) {
   HAL_RegisterExtension(
       HALSIMGUI_EXT_GETIMGUICONTEXT,
       reinterpret_cast<void*>((GetImguiContextFn)&ImGui::GetCurrentContext));
+  HAL_RegisterExtension(
+      HALSIMGUI_EXT_GETIMPLOTCONTEXT,
+      reinterpret_cast<void*>((GetImPlotContextFn)&ImPlot::GetCurrentContext));
   HAL_RegisterExtensionListener(
       nullptr, [](void*, const char* name, void* data) {
         if (std::string_view{name} == "ds_socket") {
@@ -257,6 +267,7 @@ int HALSIM_InitExtension(void) {
       nullptr,
       [](void*) {
         gui::Main();
+        gPlotProvider.reset();
         wpi::glass::DestroyContext();
         gui::DestroyContext();
       },

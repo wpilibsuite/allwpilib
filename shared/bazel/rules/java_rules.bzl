@@ -20,6 +20,10 @@ def wpilib_java_library(
         maven_artifact_name,
         tags = [],
         extra_source_pkgs = [],
+        java_srcs_root = "",
+        generated_java_srcs = None,
+        resource_srcs = None,
+        proto_srcs = None,
         **kwargs):
     tags = list(tags) if tags else []
 
@@ -32,7 +36,14 @@ def wpilib_java_library(
         **kwargs
     )
 
-    zip_java_srcs(name = name, extra_pkgs = extra_source_pkgs)
+    zip_java_srcs(
+        name = name,
+        extra_pkgs = extra_source_pkgs,
+        java_srcs_root = java_srcs_root,
+        generated_java_srcs = generated_java_srcs,
+        resource_srcs = resource_srcs,
+        proto_srcs = proto_srcs,
+    )
 
     wpilib_maven_export(
         name = "{}_publish".format(name),
@@ -48,7 +59,7 @@ def wpilib_java_junit5_test(
         runtime_deps = [],
         args = [],
         tags = [],
-        package = "edu",
+        package = "org.wpilib",
         **kwargs):
     """
     Convenience helper to make a junit5 test
@@ -68,7 +79,7 @@ def wpilib_java_junit5_test(
         name = name,
         deps = deps + junit_deps,
         runtime_deps = runtime_deps + junit_runtime_deps,
-        args = args + ["--select-package", package],
+        args = args + ["--fail-if-no-tests", "--select-package", package],
         main_class = "org.junit.platform.console.ConsoleLauncher",
         use_testrunner = False,
         testonly = True,

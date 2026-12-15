@@ -8,6 +8,7 @@
 
 namespace wpi::hal {
 constexpr int32_t NUM_CAN_BUSES = 5;
+constexpr int32_t NUM_SYSTEMCORE_CAN_BUSES = 5;
 constexpr int32_t ACCELEROMETERS = 1;
 constexpr int32_t NUM_SMART_IO = 6;
 constexpr int32_t NUM_ACCUMULATORS = 2;
@@ -18,7 +19,6 @@ constexpr int32_t NUM_DIGITAL_HEADERS = 10;
 constexpr int32_t NUM_PWM_HEADERS = 10;
 constexpr int32_t NUM_DIGITAL_CHANNELS = 31;
 constexpr int32_t NUM_PWM_CHANNELS = 20;
-constexpr int32_t NUM_DIGITAL_PWM_OUTPUTS = 6;
 constexpr int32_t NUM_ENCODERS = 8;
 constexpr int32_t I2C_PORTS = 2;
 constexpr int32_t NUM_INTERRUPTS = 8;

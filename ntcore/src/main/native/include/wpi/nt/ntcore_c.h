@@ -198,6 +198,14 @@ struct NT_ConnectionInfo {
   /** The port number of the remote node. */
   unsigned int remote_port;
 
+  /** The IP address we connected to the remote server using. Empty if this
+   * NetworkTable instance is a server */
+  struct WPI_String local_ip;
+
+  /** The port number we connected to the remote server using. Zero if this
+   * NetworkTable instance is a server */
+  unsigned int local_port;
+
   /**
    * The last time any update was received from the remote node (same scale as
    * returned by wpi::nt::Now()).
@@ -389,6 +397,8 @@ NT_Inst NT_CreateInstance(void);
 /**
  * Destroy an instance.
  * The default instance cannot be destroyed.
+ * The behavior of concurrent calls of this function on the same instance is
+ * undefined.
  *
  * @param inst Instance handle
  */
@@ -1930,7 +1940,7 @@ struct NT_Meta_SubscriberOptions {
  */
 struct NT_Meta_TopicPublisher {
   struct WPI_String client;
-  uint64_t pubuid;
+  int64_t pubuid;
 };
 
 /**
@@ -1938,7 +1948,7 @@ struct NT_Meta_TopicPublisher {
  */
 struct NT_Meta_TopicSubscriber {
   struct WPI_String client;
-  uint64_t subuid;
+  int64_t subuid;
   struct NT_Meta_SubscriberOptions options;
 };
 

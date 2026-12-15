@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstddef>
+#include <string>
 
 #include "wpi/math/estimator/PoseEstimator.hpp"
 #include "wpi/math/geometry/Pose2d.hpp"
@@ -15,6 +16,7 @@
 #include "wpi/math/kinematics/SwerveModulePosition.hpp"
 #include "wpi/math/kinematics/SwerveModuleVelocity.hpp"
 #include "wpi/util/SymbolExports.hpp"
+#include "wpi/util/UsageReporting.hpp"
 #include "wpi/util/array.hpp"
 
 namespace wpi::math {
@@ -33,7 +35,7 @@ namespace wpi::math {
 template <size_t NumModules>
 class SwerveDrivePoseEstimator
     : public PoseEstimator<
-          SwerveDriveKinematics<NumModules>,
+          SwerveDriveOdometry<NumModules>,
           wpi::util::array<SwerveModulePosition, NumModules>,
           wpi::util::array<SwerveModuleVelocity, NumModules>,
           wpi::util::array<SwerveModuleAcceleration, NumModules>> {
@@ -89,14 +91,14 @@ class SwerveDrivePoseEstimator
       const Pose2d& initialPose,
       const wpi::util::array<double, 3>& stateStdDevs,
       const wpi::util::array<double, 3>& visionMeasurementStdDevs)
-      : SwerveDrivePoseEstimator::PoseEstimator(m_odometryImpl, stateStdDevs,
-                                                visionMeasurementStdDevs),
-        m_odometryImpl{kinematics, gyroAngle, modulePositions, initialPose} {
+      : SwerveDrivePoseEstimator::PoseEstimator(
+            SwerveDriveOdometry<NumModules>{kinematics, gyroAngle,
+                                            modulePositions, initialPose},
+            stateStdDevs, visionMeasurementStdDevs) {
     this->ResetPose(initialPose);
-  }
 
- private:
-  SwerveDriveOdometry<NumModules> m_odometryImpl;
+    wpi::util::ReportUsage("PoseEstimator", "SwerveDrivePoseEstimator");
+  }
 };
 
 extern template class EXPORT_TEMPLATE_DECLARE(WPILIB_DLLEXPORT)

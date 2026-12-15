@@ -126,16 +126,16 @@ def update_ceres(version):
 def update_libsdlgpu(version):
     has_headers = True
     classifiers = [
-        "linuxarm64static",
-        "linuxarm64staticdebug",
-        "linuxx86-64static",
-        "linuxx86-64staticdebug",
-        "osxuniversalstatic",
-        "osxuniversalstaticdebug",
-        "windowsarm64static",
-        "windowsarm64staticdebug",
-        "windowsx86-64static",
-        "windowsx86-64staticdebug",
+        platform + linkage + build_type
+        for platform in (
+            "linuxarm64",
+            "linuxx86-64",
+            "osxuniversal",
+            "windowsarm64",
+            "windowsx86-64",
+        )
+        for linkage in ("shared", "static")
+        for build_type in ("", "debug")
     ]
     url_base = f"https://frcmaven.wpi.edu/release/org/wpilib/thirdparty/libsdl-gpu/{version}/libsdl-gpu-{version}-%s.zip"
 
@@ -195,7 +195,9 @@ def update_mrclib(version):
 
 
 def main():
-    versions_file = Path(__file__).resolve().parents[3] / "gradle" / "libs.versions.toml"
+    versions_file = (
+        Path(__file__).resolve().parents[3] / "gradle" / "libs.versions.toml"
+    )
     with versions_file.open("rb") as f:
         versions = tomllib.load(f)["versions"]
 

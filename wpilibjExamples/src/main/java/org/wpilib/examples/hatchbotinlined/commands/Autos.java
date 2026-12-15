@@ -60,7 +60,7 @@ public final class Autos {
             // End the command when the robot's driven distance exceeds the desired value
             () ->
                 driveSubsystem.getAverageEncoderDistance()
-                    <= AutoConstants.AUTO_BACKUP_DISTANCE_INCHES,
+                    <= -AutoConstants.AUTO_BACKUP_DISTANCE_INCHES,
             // Require the drive subsystem
             driveSubsystem));
   }

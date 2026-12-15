@@ -4,8 +4,8 @@ load("//shared/bazel/rules:packaging.bzl", "package_binary_cc_project")
 
 cc_library(
     name = "aosnt",
-    srcs = glob(["src/main/native/cpp/**"]),
-    hdrs = glob(["src/main/native/include/**"]),
+    srcs = glob(["src/main/native/cpp/*.cpp"]),
+    hdrs = glob(["src/main/native/include/**/*.hpp"]),
     strip_include_prefix = "src/main/native/include",
     visibility = ["//visibility:public"],
     deps = [
@@ -22,7 +22,7 @@ cc_binary(
     name = "aosnt-bridge",
     srcs = ["src/bridge/native/cpp/main.cpp"],
     # The Linux toolchains export every symbol (-rdynamic), which costs 1.3 MB
-    # of symbol tables on a SystemCore and keeps every function a
+    # of symbol tables on a Systemcore and keeps every function a
     # --gc-sections root. Nothing loads the bridge's symbols dynamically.
     linkopts = select({
         "@platforms//os:linux": [
@@ -79,7 +79,7 @@ aos_config(
 cc_test(
     name = "aosnt-cpp-test",
     size = "small",
-    srcs = glob(["src/test/native/**/*.cpp"]),
+    srcs = glob(["src/test/native/cpp/*.cpp"]),
     data = [
         ":aos_config",
         ":aos_duplicate_config",
@@ -109,7 +109,7 @@ cc_test(
         "//ntcore",
         "//thirdparty/catch2",
         "//wpiutil",
-        "//wpiutil:wpiutil-testlib",
+        "//wpiutil/src/test/native:wpiutil-testlib",
         "@aos//aos:configuration",
         "@aos//aos:flatbuffer_merge",
         "@aos//aos:init",

@@ -16,7 +16,7 @@ wpi::cmd::CommandPtr SysIdRoutine::Quasistatic(Direction direction) {
     state = wpi::sysid::State::QUASISTATIC_REVERSE;
   }
 
-  double outputSign = direction == Direction::FORWARD ? 1.0 : -1.0;
+  double outputSign = static_cast<double>(direction);
 
   return m_mechanism.subsystem->RunOnce([this] { timer.Restart(); })
       .AndThen(
@@ -46,7 +46,7 @@ wpi::cmd::CommandPtr SysIdRoutine::Dynamic(Direction direction) {
     state = wpi::sysid::State::DYNAMIC_REVERSE;
   }
 
-  double outputSign = direction == Direction::FORWARD ? 1.0 : -1.0;
+  double outputSign = static_cast<double>(direction);
 
   return m_mechanism.subsystem
       ->RunOnce([this] { m_outputVolts = m_config.stepVoltage; })

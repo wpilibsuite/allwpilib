@@ -27,6 +27,8 @@ class PWMMotorController : public MotorController,
                            public MotorSafety,
                            public wpi::telemetry::TelemetryLoggable {
  public:
+  ~PWMMotorController() override;
+
   PWMMotorController(PWMMotorController&&) = default;
   PWMMotorController& operator=(PWMMotorController&&) = default;
 
@@ -46,12 +48,6 @@ class PWMMotorController : public MotorController,
   void SetInverted(bool isInverted) override;
 
   bool GetInverted() const override;
-
-  void Disable() override;
-
-  // MotorSafety interface
-  void StopMotor() override;
-  std::string GetDescription() const override;
 
   int GetChannel() const;
 
@@ -88,6 +84,10 @@ class PWMMotorController : public MotorController,
   std::string_view GetTelemetryType() const override;
 
  protected:
+  // MotorSafety interface
+  void StopMotor() override;
+  std::string GetDescription() const override;
+
   /**
    * Constructor for a PWM Motor Controller connected via PWM.
    *

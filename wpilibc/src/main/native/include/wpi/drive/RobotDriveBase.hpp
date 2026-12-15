@@ -38,6 +38,7 @@ class RobotDriveBase : public MotorSafety {
     BACK = 2
   };
 
+  /** Constructs a drive with motor safety enabled. */
   RobotDriveBase();
   ~RobotDriveBase() override = default;
 
@@ -56,8 +57,10 @@ class RobotDriveBase : public MotorSafety {
   void SetDeadband(double deadband);
 
   /**
-   * Configure the scaling factor for using RobotDrive with motor controllers in
-   * a mode other than PercentVbus or to limit the maximum output.
+   * Configure the scaling factor for using drive methods with motor controllers
+   * in a mode other than PercentVbus or to limit the maximum output.
+   *
+   * The default value is 1.0.
    *
    * @param maxOutput Multiplied with the output percentage computed by the
    *     drive functions.
@@ -68,14 +71,22 @@ class RobotDriveBase : public MotorSafety {
    * Feed the motor safety object. Resets the timer that will stop the motors if
    * it completes.
    *
-   * @see MotorSafetyHelper::Feed()
+   * @see MotorSafety::Feed()
    */
   void FeedWatchdog();
+
+ protected:
+  /**
+   * Constructs a drive with optional motor safety.
+   *
+   * @param enableSafety Pass false to defer SetSafetyEnabled(true) until the
+   *     motor callbacks have been initialized.
+   */
+  explicit RobotDriveBase(bool enableSafety);
 
   void StopMotor() override = 0;
   std::string GetDescription() const override = 0;
 
- protected:
   /// Default input deadband.
   static constexpr double DEFAULT_DEADBAND = 0.02;
 

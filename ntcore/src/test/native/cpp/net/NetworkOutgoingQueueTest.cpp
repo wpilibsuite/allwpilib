@@ -184,7 +184,7 @@ TEST_CASE(
   RecordingWireConnection wire;
   NetworkOutgoingQueue<ClientMessage> queue{wire, false};
 
-  queue.SendMessageToServer(5, Publish(5, "test"));
+  queue.SendMessage(5, Publish(5, "test"));
 
   queue.SendOutgoing(4, false);
   CHECK(wire.textWrites.empty());
@@ -210,11 +210,11 @@ TEST_CASE("NetworkOutgoingQueueTest FlushWaitsForMinimumPeriod",
   RecordingWireConnection wire;
   NetworkOutgoingQueue<ClientMessage> queue{wire, false};
 
-  queue.SendMessageToServer(1, Publish(1, "first"));
+  queue.SendMessage(1, Publish(1, "first"));
   queue.SendOutgoing(5, false);
   REQUIRE(wire.textWrites.size() == 1u);
 
-  queue.SendMessageToServer(2, Publish(2, "second"));
+  queue.SendMessage(2, Publish(2, "second"));
   queue.SendOutgoing(6, true);
   REQUIRE(wire.textWrites.size() == 1u);
 
@@ -455,12 +455,12 @@ TEST_CASE(
   NetworkOutgoingQueue<ClientMessage> queue{wire, false};
 
   queue.SetPeriod(1, 100);
-  queue.SendMessageToServer(1, Publish(1, "first"));
+  queue.SendMessage(1, Publish(1, "first"));
   queue.SendValue(1, Value::MakeDouble(1.0, 10'000), ValueSendMode::ALL);
-  queue.SendMessageToServer(1, Publish(1, "second"));
+  queue.SendMessage(1, Publish(1, "second"));
 
   queue.SetPeriod(2, 50);
-  queue.SendMessageToServer(2, Publish(2, "dest"));
+  queue.SendMessage(2, Publish(2, "dest"));
 
   queue.SetPeriod(1, 50);
   queue.SendValue(1, Value::MakeDouble(2.0, 20'000), ValueSendMode::NORMAL);
@@ -589,7 +589,7 @@ TEST_CASE("NetworkOutgoingQueueTest LocalQueueSendsImmediately",
   RecordingWireConnection wire;
   NetworkOutgoingQueue<ClientMessage> queue{wire, true};
 
-  queue.SendMessageToServer(5, Publish(5, "local"));
+  queue.SendMessage(5, Publish(5, "local"));
   queue.SendValue(5, Value::MakeDouble(1.0, 10), ValueSendMode::NORMAL);
   queue.SendOutgoing(5, true);
 
@@ -600,6 +600,94 @@ TEST_CASE("NetworkOutgoingQueueTest LocalQueueSendsImmediately",
   REQUIRE(wire.binarySends.size() == 1u);
   CHECK(wire.textWrites.empty());
   CHECK(wire.binaryWrites.empty());
+}
+
+TEST_CASE("NetworkOutgoingQueueTest PeriodChangeDoesNotMergeReusedIdValues",
+          "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  NetworkOutgoingQueue<ServerMessage> queue{wire, false};
+
+  // The old topic has reverted to the default queue after unsubscribe.
+  queue.SendValue(1, Value::MakeDouble(1.0, 10'000), ValueSendMode::NORMAL);
+  queue.SendMessage(1, UnannounceMsg{"old", 1});
+  queue.EraseId(1);
+
+  // Publish the new topic, then subscribe before either topic has drained.
+  queue.SendMessage(
+      1, AnnounceMsg{"new", 1, "double", 2, wpi::util::json::object()});
+  queue.SetPeriod(1, 20);
+  queue.SendValue(1, Value::MakeDouble(2.0, 20'000), ValueSendMode::NORMAL);
+  queue.SendValue(1, Value::MakeDouble(3.0, 30'000), ValueSendMode::NORMAL);
+  queue.SendOutgoing(100, false);
+
+  REQUIRE(wire.binaryWrites.size() == 2);
+  CHECK(DecodeBinary(wire.binaryWrites[0]).second.GetDouble() == 1.0);
+  CHECK(DecodeBinary(wire.binaryWrites[1]).second.GetDouble() == 3.0);
+}
+
+TEST_CASE("NetworkOutgoingQueueTest PeriodChangePreservesOtherValuePositions",
+          "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  NetworkOutgoingQueue<ServerMessage> queue{wire, false};
+  queue.SendValue(1, Value::MakeDouble(1.0, 10'000), ValueSendMode::NORMAL);
+  queue.SendValue(2, Value::MakeDouble(2.0, 20'000), ValueSendMode::NORMAL);
+  queue.SetPeriod(1, 20);
+  queue.SendValue(2, Value::MakeDouble(3.0, 30'000), ValueSendMode::NORMAL);
+  queue.SendOutgoing(100, false);
+
+  REQUIRE(wire.binaryWrites.size() == 2);
+  for (auto&& data : wire.binaryWrites) {
+    auto [id, value] = DecodeBinary(data);
+    CHECK(value.GetDouble() == (id == 1 ? 1.0 : 3.0));
+  }
+}
+
+TEST_CASE("NetworkOutgoingQueueTest ReuseAfterPartialWriteUsesDefaultPeriod",
+          "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  NetworkOutgoingQueue<ServerMessage> queue{wire, false};
+  queue.SetPeriod(1, 1000);
+  queue.SendValue(1, Value::MakeDouble(1.0, 10'000), ValueSendMode::NORMAL);
+  queue.SendMessage(1, UnannounceMsg{"old", 1});
+  queue.EraseId(1);
+
+  // Accept the value but leave the unannounce queued.
+  wire.textWriteReturns = {1};
+  queue.SendOutgoing(5, false);
+  REQUIRE(wire.textWrites.size() == 1);
+  CHECK(wire.textWrites[0].contains("\"unannounce\""));
+
+  // A publish reply has no subscription to explicitly set its period.
+  queue.SendMessage(
+      1, AnnounceMsg{"new", 1, "double", 2, wpi::util::json::object()});
+  queue.SendOutgoing(10, false);
+  REQUIRE(wire.textWrites.size() == 3);
+  CHECK(wire.textWrites[1] == wire.textWrites[0]);
+  CHECK(wire.textWrites[2].contains("\"new\""));
+
+  queue.SendMessage(1, UnannounceMsg{"new", 1});
+  queue.EraseId(1);
+  queue.SendOutgoing(110, false);
+  REQUIRE(wire.textWrites.size() == 4);
+  CHECK(wire.textWrites.back().contains("\"unannounce\""));
+}
+
+TEST_CASE("NetworkOutgoingQueueTest ReusedPublisherIdKeepsUnpublishFirst",
+          "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  NetworkOutgoingQueue<ClientMessage> queue{wire, false};
+  queue.SetPeriod(1, 1000);
+  queue.SendMessage(1, Publish(1, "old"));
+  queue.SendOutgoing(5, false);
+
+  queue.SendMessage(1, UnpublishMsg{1});
+  queue.EraseId(1);
+  queue.SetPeriod(1, 20);
+  queue.SendMessage(1, Publish(1, "new"));
+  queue.SendOutgoing(25, false);
+  REQUIRE(wire.textWrites.size() == 3);
+  CHECK(wire.textWrites[1].contains("\"unpublish\""));
+  CHECK(wire.textWrites[2].contains("\"new\""));
 }
 
 }  // namespace wpi::nt::net

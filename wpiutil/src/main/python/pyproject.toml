@@ -12,13 +12,14 @@ requires = [
 name = "robotpy-wpiutil"
 version = "0.0.0"
 description = "Binary wrapper for WPILib utilities library"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 authors = [
     {name = "RobotPy Development Team", email = "robotpy@googlegroups.com"},
 ]
 license = "BSD-3-Clause"
 dependencies = [
     "robotpy-native-wpiutil==0.0.0",
+    "protobuf>=7.36.2,<8",
 ]
 
 [project.urls]

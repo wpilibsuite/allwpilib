@@ -28,10 +28,13 @@
 // clang-format on
 
 #include <atomic>
+#include <chrono>
 #include <functional>
+#include <future>
 #include <memory>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -41,7 +44,13 @@
 
 namespace wpi::net::uv {
 
-TEST_CASE("UvAsyncTest CallbackOnly", "[uv][async]") {
+#ifdef __clang__
+#define NO_THREAD_SAFETY_ANALYSIS [[clang::no_thread_safety_analysis]]
+#else
+#define NO_THREAD_SAFETY_ANALYSIS
+#endif
+
+NO_THREAD_SAFETY_ANALYSIS TEST_CASE("UvAsyncTest CallbackOnly", "[uv][async]") {
   std::atomic_int async_cb_called{0};
   int prepare_cb_called = 0;
   int close_cb_called = 0;
@@ -60,7 +69,7 @@ TEST_CASE("UvAsyncTest CallbackOnly", "[uv][async]") {
 
   prepare->error.connect([&](Error) { fail = true; });
   prepare->closed.connect([&] { close_cb_called++; });
-  prepare->prepare.connect([&] {
+  prepare->prepare.connect([&] NO_THREAD_SAFETY_ANALYSIS {
     if (prepare_cb_called++) {
       return;
     }
@@ -199,6 +208,46 @@ TEST_CASE("UvAsyncTest DataRef", "[uv][async]") {
   if (theThread.joinable()) {
     theThread.join();
   }
+}
+
+TEST_CASE("UvAsyncTest producer can enqueue during a callback", "[uv][async]") {
+  auto loop = Loop::Create();
+  auto async = Async<int>::Create(loop);
+  std::promise<void> start;
+  std::promise<void> posted;
+  auto postedFuture = posted.get_future();
+  std::vector<int> delivered;
+  std::thread worker{[&] {
+    start.get_future().wait();
+    async->Send(3);
+    posted.set_value();
+  }};
+  async->wakeup.connect([&](int value) {
+    delivered.push_back(value);
+    if (value == 1) {
+      start.set_value();
+      CHECK(postedFuture.wait_for(std::chrono::seconds{2}) ==
+            std::future_status::ready);
+    } else if (value == 3) {
+      async->Close();
+    }
+  });
+  async->Send(1);
+  async->Send(2);
+  loop->Run();
+  worker.join();
+  CHECK(delivered == std::vector<int>{1, 2, 3});
+}
+
+TEST_CASE("UvAsyncTest close discards undelivered callbacks", "[uv][async]") {
+  auto loop = Loop::Create();
+  auto async = Async<std::function<void()>>::Create(loop);
+  std::weak_ptr weak = async;
+  async->Send([async] {});
+  async->Close();
+  async.reset();
+  loop->Run();
+  CHECK(weak.expired());
 }
 
 TEST_CASE("UvAsyncTest SendAfterLoopDestroyed", "[uv][async]") {

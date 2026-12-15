@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -17,6 +18,7 @@
 #include "server/Functions.hpp"
 #include "server/ServerClient.hpp"
 #include "server/ServerStorage.hpp"
+#include "wpi/nt/ntcore_cpp.hpp"
 
 namespace wpi::util {
 class Logger;
@@ -57,31 +59,31 @@ class ServerImpl final {
   bool ProcessLocalMessages(size_t max);
 
   // Returns -1 if cannot add client (e.g. due to duplicate name).
-  // Caller must ensure WireConnection lifetime lasts until RemoveClient() call.
+  // The wire must live until the server call that triggered removal returns.
   std::pair<std::string, int> AddClient(std::string_view name,
                                         std::string_view connInfo, bool local,
                                         net::WireConnection& wire,
                                         SetPeriodicFunc setPeriodic);
-  std::shared_ptr<void> RemoveClient(int clientId);
+  void RemoveClient(int clientId);
 
-  void ConnectionsChanged(const std::vector<ConnectionInfo>& conns) {
-    UpdateMetaClients(conns);
-  }
+  void ConnectionsChanged(std::vector<ConnectionInfo> conns);
 
   // if any persistent values changed since the last call to this function
   bool PersistentChanged() { return m_storage.PersistentChanged(); }
 
   std::string DumpPersistent();
   // returns newline-separated errors
-  std::string LoadPersistent(std::string_view in) {
-    return m_storage.LoadPersistent(in);
-  }
+  std::string LoadPersistent(std::string_view in);
 
  private:
   wpi::util::Logger& m_logger;
 
   ServerClientLocal* m_localClient;
   std::vector<std::unique_ptr<ServerClient>> m_clients;
+
+  bool m_processing = false;
+  std::vector<std::unique_ptr<ServerClient>> m_removedClients;
+  std::optional<std::vector<ConnectionInfo>> m_pendingConnections;
 
   ServerStorage m_storage;
 
@@ -90,6 +92,7 @@ class ServerImpl final {
   ServerTopic* m_metaClients;
 
   size_t GetEmptyClientSlot();
+  auto DeferClientChanges();
   void SendAnnounce(ServerTopic* topic, ServerClient* client);
   void UpdateMetaClients(const std::vector<ConnectionInfo>& conns);
 };

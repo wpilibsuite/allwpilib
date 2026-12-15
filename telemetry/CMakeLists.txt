@@ -27,7 +27,7 @@ configure_file(telemetry-config.cmake.in ${WPILIB_BINARY_DIR}/telemetry-config.c
 install(FILES ${WPILIB_BINARY_DIR}/telemetry-config.cmake DESTINATION share/telemetry)
 install(EXPORT telemetry DESTINATION share/telemetry)
 
-if(WITH_TESTS)
+if(WPILIB_WITH_TESTS)
     file(GLOB_RECURSE telemetry_testlib_src src/test/native/include/*.h)
     add_library(telemetry_testlib INTERFACE ${telemetry_test_src})
     target_include_directories(telemetry_testlib INTERFACE src/test/native/include)

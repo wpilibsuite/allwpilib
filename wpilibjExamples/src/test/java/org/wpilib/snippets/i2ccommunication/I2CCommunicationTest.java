@@ -19,6 +19,7 @@ import org.wpilib.driverstation.MatchState;
 import org.wpilib.hardware.hal.AllianceStationID;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.hardware.hal.RobotMode;
+import org.wpilib.networktables.NetworkTableInstance;
 import org.wpilib.simulation.CallbackStore;
 import org.wpilib.simulation.DriverStationSim;
 import org.wpilib.simulation.I2CSim;
@@ -34,6 +35,7 @@ class I2CCommunicationTest {
 
   @BeforeEach
   void startThread() {
+    NetworkTableInstance.getDefault().startLocal();
     HAL.initialize();
     SimHooks.pauseTiming();
     SimHooks.setProgramStarted(false);

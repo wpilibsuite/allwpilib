@@ -5,13 +5,15 @@
 # the WPILib BSD license file in the root directory of this project.
 #
 
+from typing import override
+
 import wpilib
 
 
 class MyRobot(wpilib.TimedRobot):
     """
     This is a sample program demonstrating how to communicate to a light controller from the robot
-    code using the roboRIO's I2C port.
+    code using the Systemcore's I2C port.
     """
 
     PORT = wpilib.I2C.Port.PORT_0
@@ -30,6 +32,7 @@ class MyRobot(wpilib.TimedRobot):
         # Writes bytes over I2C
         self.arduino.write_bulk(chars)
 
+    @override
     def robot_periodic(self):
         # Creates a string to hold current robot state information, including
         # alliance, enabled state, operation mode, and match time. The message

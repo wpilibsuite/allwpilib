@@ -1,11 +1,11 @@
 import pytest
 
 from wpilib import AnalogInput, AnalogPotentiometer
-from wpilib.simulation import AnalogInputSim, RoboRioSim
+from wpilib.simulation import AnalogInputSim, SystemcoreSim
 
 
 def reset_analog_potentiometer_test_data(channel):
-    RoboRioSim.reset_data()
+    SystemcoreSim.reset_data()
     AnalogInputSim(channel).reset_data()
 
 
@@ -74,7 +74,7 @@ def test_with_modified_battery_voltage(wpilib_state):
     assert pot.get() == pytest.approx(90.0)
 
     # Simulate lower battery voltage
-    RoboRioSim.set_user_voltage_3v3(2.5)
+    SystemcoreSim.set_user_voltage_3v3(2.5)
 
     sim.set_voltage(2.5)
     assert pot.get() == pytest.approx(270.0)

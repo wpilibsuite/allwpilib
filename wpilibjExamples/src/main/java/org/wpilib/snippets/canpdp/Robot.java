@@ -11,7 +11,7 @@ import org.wpilib.telemetry.Telemetry;
 
 /**
  * This is a sample program showing how to retrieve information from the Power Distribution Panel
- * via CAN. The information will be displayed under variables through the SmartDashboard.
+ * via CAN. The information can be displayed through a dashboard.
  */
 public class Robot extends TimedRobot {
   private final PowerDistribution pdp = new PowerDistribution(CANPort.CAN_S0);

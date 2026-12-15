@@ -23,7 +23,6 @@
 #include "wpi/net/uv/Loop.hpp"
 #include "wpi/net/uv/Tcp.hpp"
 #include "wpi/net/uv/util.hpp"
-#include "wpi/util/SmallString.hpp"
 #include "wpi/util/StringExtras.hpp"
 
 using namespace wpi::nt;
@@ -162,16 +161,16 @@ void NetworkClientBase::StartResolvers() {
 
   if (m_serverResolver->kind == ServerResolver::Kind::SYSTEMCORE) {
     if (m_serverResolver->team) {
-      m_systemCoreResolver = wpi::net::SystemCoreResolverClient::Create(
+      m_systemCoreResolver = wpi::net::SystemcoreResolverClient::Create(
           m_loop, m_logger, *m_serverResolver->team, m_serverResolver->port);
     } else {
-      m_systemCoreResolver = wpi::net::SystemCoreResolverClient::Create(
+      m_systemCoreResolver = wpi::net::SystemcoreResolverClient::Create(
           m_loop, m_logger, m_serverResolver->port);
     }
     if (m_systemCoreResolver) {
       m_systemCoreResolver->serverResolved.connect(
-          [this](wpi::net::SystemCoreResolverClient::ServerData data) {
-            ProcessSystemCoreData(std::move(data));
+          [this](wpi::net::SystemcoreResolverClient::ServerData data) {
+            ProcessSystemcoreData(std::move(data));
           });
     }
   } else {
@@ -221,14 +220,14 @@ void NetworkClientBase::ProcessResolverData(
   UpdateConnectorServers();
 }
 
-void NetworkClientBase::ProcessSystemCoreData(
-    wpi::net::SystemCoreResolverClient::ServerData data) {
+void NetworkClientBase::ProcessSystemcoreData(
+    wpi::net::SystemcoreResolverClient::ServerData data) {
   std::pair<std::string, unsigned int> server{std::move(data.host), data.port};
   if (!AddResolvedServer(server)) {
     return;
   }
 
-  INFO("SystemCore resolved service '{}' to {} port {}", data.serviceName,
+  INFO("Systemcore resolved service '{}' to {} port {}", data.serviceName,
        server.first, server.second);
   UpdateConnectorServers();
 }
@@ -366,9 +365,8 @@ void NetworkClient::TcpConnected(uv::Tcp& tcp) {
   }
   wpi::net::WebSocket::ClientOptions options;
   options.handshakeTimeout = WEBSOCKET_HANDSHAKE_TIMEOUT;
-  wpi::util::SmallString<128> idBuf;
   auto ws = wpi::net::WebSocket::CreateClient(
-      tcp, std::format("/nt/{}", wpi::net::EscapeURI(m_id, idBuf)), "",
+      tcp, std::format("/nt/{}", wpi::net::EscapeURI(m_id)), "",
       {"v4.2.networktables.first.wpi.edu", "v4.1.networktables.first.wpi.edu",
        "networktables.first.wpi.edu"},
       options);
@@ -391,30 +389,19 @@ void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
 
   ConnectionInfo connInfo;
   uv::AddrToName(tcp.GetPeer(), &connInfo.remote_ip, &connInfo.remote_port);
+  uv::AddrToName(tcp.GetSock(), &connInfo.local_ip, &connInfo.local_port);
   connInfo.protocol_version = ProtocolStringToVersion(protocol);
 
-  INFO("CONNECTED NT4 to {} port {}", connInfo.remote_ip, connInfo.remote_port);
+  INFO("CONNECTED NT4 from {} port {} to {} port {}", connInfo.local_ip,
+       connInfo.local_port, connInfo.remote_ip, connInfo.remote_port);
   m_connHandle = m_connList.AddConnection(connInfo);
 
   bool local = wpi::util::starts_with(connInfo.remote_ip, "127.");
 
   m_wire = std::make_shared<net::WebSocketConnection>(
       ws, connInfo.protocol_version, m_logger);
-  m_clientImpl = std::make_unique<net::ClientImpl>(
-      m_loop.Now().count(), m_loopRunner, *m_wire, connInfo, local, m_logger,
-      m_timeSyncUpdated, [this](uint32_t repeatMs) {
-        DEBUG4("Setting periodic timer to {}", repeatMs);
-        if (m_sendOutgoingTimer &&
-            (!m_sendOutgoingTimer->IsActive() ||
-             uv::Timer::Time{repeatMs} != m_sendOutgoingTimer->GetRepeat())) {
-          m_sendOutgoingTimer->Start(uv::Timer::Time{repeatMs},
-                                     uv::Timer::Time{repeatMs});
-        }
-      });
-  m_clientImpl->SetLocal(&m_localStorage);
-  m_localStorage.StartNetwork(&m_localQueue);
-  HandleLocal();
-  m_clientImpl->SendInitial();
+  // ClientImpl sends an RTT ping in its constructor. Install the close
+  // handler before that write can synchronously fail.
   ws.closed.connect([this, &ws](uint16_t, std::string_view reason) {
     if (!ws.GetStream().IsLoopClosing()) {
       // we could be in the middle of sending data, so defer disconnect
@@ -434,6 +421,25 @@ void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
           });
     }
   });
+
+  m_clientImpl = std::make_unique<net::ClientImpl>(
+      m_loop.Now().count(), m_loopRunner, *m_wire, connInfo, local, m_logger,
+      m_timeSyncUpdated, [this](uint32_t repeatMs) {
+        DEBUG4("Setting periodic timer to {}", repeatMs);
+        if (m_sendOutgoingTimer &&
+            (!m_sendOutgoingTimer->IsActive() ||
+             uv::Timer::Time{repeatMs} != m_sendOutgoingTimer->GetRepeat())) {
+          m_sendOutgoingTimer->Start(uv::Timer::Time{repeatMs},
+                                     uv::Timer::Time{repeatMs});
+        }
+      });
+  if (!ws.IsOpen()) {
+    return;
+  }
+  m_clientImpl->SetLocal(&m_localStorage);
+  m_localStorage.StartNetwork(&m_localQueue);
+  HandleLocal();
+  m_clientImpl->SendInitial();
   ws.text.connect([this](std::string_view data, bool) {
     if (m_clientImpl) {
       m_clientImpl->ProcessIncomingText(data);
