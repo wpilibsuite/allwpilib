@@ -97,9 +97,9 @@ When the client receives an -1 ID message from the server, it shall compute the 
 
 ==== Time Synchronization for version 4.2
 
-Clients and servers use the link:time-sync-protocol.adoc[Time Synchronization Protocol] (TSP) over UDP on the same port number as the WebSocket connection. Both TSP and MessagePack value timestamps use nanoseconds on version 4.2 connections.
+Clients and servers use the link:time-sync-protocol.adoc[Time Synchronization Protocol] (TSP version 2) over UDP on the same port number as the WebSocket connection. Both TSP and MessagePack value timestamps use nanoseconds on version 4.2 connections.
 
-If the initial UDP exchange fails, a client can reconnect without offering version 4.2. For example, ntcore sends a ping immediately, repeats it every second, and retries the same endpoint with versions 4.1 and 4.0 if no valid pong arrives within three seconds. The timestamp units remain fixed for the lifetime of each WebSocket connection.
+If the initial UDP exchange fails, a client can reconnect without offering version 4.2. The ntcore client starts with a burst of pings and retries the same endpoint with versions 4.1 and 4.0 if it cannot establish an initial estimate within three seconds. It waits for a consistent estimate before releasing queued values. If the established estimate becomes stale, the client pauses outgoing updates until it reacquires synchronization on the same connection. WebSocket keepalives continue during acquisition. The timestamp units remain fixed for the lifetime of each WebSocket connection.
 
 [[aliveness]]
 === Connection Aliveness Checking

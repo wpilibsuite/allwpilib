@@ -62,6 +62,24 @@ int64_t ClockModel::OffsetAt(int64_t localTime) const {
   return result;
 }
 
+std::optional<int64_t> ClockModel::ToLocal(int64_t serverTime) const {
+  // Solve server = local + OffsetAt(local). The bounded clock rate error
+  // shrinks each iteration's error by more than three orders of magnitude.
+  int64_t estimate = offset;
+  int64_t local;
+  for (int i = 0; i < 7; ++i) {
+    if (wpi::util::SubOverflow(serverTime, estimate, local)) {
+      return std::nullopt;
+    }
+    auto next = OffsetAt(local);
+    if (next == estimate) {
+      break;
+    }
+    estimate = next;
+  }
+  return local;
+}
+
 int64_t ClockModel::UncertaintyAt(int64_t now) const {
   if (state == State::SERVER || state == State::UNSYNCHRONIZED) {
     return 0;

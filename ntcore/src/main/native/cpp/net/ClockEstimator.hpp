@@ -63,6 +63,14 @@ struct ClockModel {
   int64_t OffsetAt(int64_t localTime) const;
 
   /**
+   * Inverts the mapping for a received value.
+   *
+   * @param serverTime Server timestamp in nanoseconds.
+   * @return Local timestamp in nanoseconds or nullopt on overflow.
+   */
+  std::optional<int64_t> ToLocal(int64_t serverTime) const;
+
+  /**
    * Estimates error from path delay, residual error and age.
    *
    * @param now Local time in nanoseconds.

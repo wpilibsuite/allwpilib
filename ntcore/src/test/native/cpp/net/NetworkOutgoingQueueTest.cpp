@@ -148,7 +148,7 @@ TEST_CASE("ClientImpl rejects overflowing RTT timestamps", "[ntcore][client]") {
                     wire,
                     false,
                     logger,
-                    [&](int64_t, int64_t, bool) { ++timeSyncUpdates; },
+                    [&](const tsp::ClockModel& model) { ++timeSyncUpdates; },
                     [](uint32_t) {}};
   std::vector<uint8_t> encoded;
   wpi::util::raw_uvector_ostream os{encoded};
@@ -171,7 +171,7 @@ TEST_CASE("NT 4.0 uses subsequent RTT replies for keepalive",
                     wire,
                     false,
                     logger,
-                    [&](int64_t, int64_t, bool) { ++updates; },
+                    [&](const tsp::ClockModel& model) { ++updates; },
                     [](uint32_t) {}};
   for (int i = 0; i < 2; ++i) {
     REQUIRE(wire.binarySends.size() == static_cast<size_t>(i + 1));
@@ -594,7 +594,7 @@ TEST_CASE("NetworkOutgoingQueueTest ClientImmediateValueAppliesTimeOffset",
           "[ntcore][network-outgoing-queue]") {
   RecordingWireConnection wire;
   NetworkOutgoingQueue<ClientMessage> queue{wire, false};
-  queue.SetTimeOffset(5'000);
+  queue.SetClock({tsp::ClockModel::State::TRACKING, 0, 5'000});
 
   queue.SendValue(3, Value::MakeDouble(1.0, 10'000), ValueSendMode::IMM);
 
@@ -619,7 +619,7 @@ TEST_CASE("Client clock adjustments stay in the wire timestamp range",
   RecordingWireConnection wire;
   wire.version = NT_4_2;
   NetworkOutgoingQueue<ClientMessage> queue{wire, false};
-  queue.SetTimeOffset(offset);
+  queue.SetClock({tsp::ClockModel::State::TRACKING, 0, offset});
   auto value = Value::MakeInteger(7);
   value.SetTime(time);
   queue.SendValue(3, value, ValueSendMode::IMM);
@@ -748,18 +748,39 @@ TEST_CASE("ClientImpl waits for the connection's clock estimate",
                     wire,
                     false,
                     logger,
-                    [&](int64_t offset, int64_t rtt2, bool valid) {
+                    [&](const tsp::ClockModel& model) {
                       ++updates;
-                      CHECK(valid);
-                      CHECK(offset == 1'000'000'123);
-                      CHECK(rtt2 == 456);
+                      CHECK(model.IsValid());
+                      CHECK(model.offset == 1'000'000'123);
+                      CHECK(model.rtt2 == 456);
                     },
                     [](uint32_t) {}};
   CHECK_FALSE(client.HasTimeOffset());
   CHECK(wire.binarySends.empty());
-  client.SetTimeOffset(1'000'000'123, 456);
+  client.SetClock({tsp::ClockModel::State::TRACKING, 0, 1'000'000'123, 456});
   CHECK(client.HasTimeOffset());
   CHECK(updates == 1);
+}
+
+TEST_CASE("A queued capture uses the clock at capture time",
+          "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  wire.version = NT_4_2;
+  NetworkOutgoingQueue<ClientMessage> queue{wire, false};
+  constexpr int64_t CAPTURE = 1'000'000'000;
+  queue.SendValue(3, Value::MakeInteger(7, CAPTURE), ValueSendMode::ALL);
+  tsp::ClockModel model{tsp::ClockModel::State::TRACKING, 2 * CAPTURE, 123'456,
+                        456, 50};
+  queue.SetClock(model);
+  queue.SendOutgoing(5, true);
+  REQUIRE(wire.binaryWrites.size() == 1u);
+  std::span<const uint8_t> bytes{wire.binaryWrites[0]};
+  int id;
+  Value value;
+  std::string error;
+  REQUIRE(WireDecodeBinary(&bytes, &id, &value, &error, 0, NT_4_2));
+  CHECK(value.server_time() == CAPTURE + 123'456 - 50'000);
+  CHECK(model.ToLocal(value.server_time()) == CAPTURE);
 }
 
 TEST_CASE("Outgoing values use each connection's timestamp units",
@@ -771,7 +792,7 @@ TEST_CASE("Outgoing values use each connection's timestamp units",
     RecordingWireConnection wire;
     wire.version = version;
     NetworkOutgoingQueue<Message> queue{wire, false};
-    queue.SetTimeOffset(123);
+    queue.SetClock({tsp::ClockModel::State::TRACKING, 0, 123});
     queue.SendValue(3, Value::MakeInteger(7, 6001), mode);
     queue.SendOutgoing(5, true);
     auto& writes =
@@ -798,8 +819,12 @@ TEST_CASE("Client receives values using negotiated timestamp units",
   wpi::util::Logger logger;
   MockServerMessageHandler local;
   {
-    ClientImpl client{
-        0, wire, false, logger, [](int64_t, int64_t, bool) {}, [](uint32_t) {}};
+    ClientImpl client{0,
+                      wire,
+                      false,
+                      logger,
+                      [](const tsp::ClockModel& model) {},
+                      [](uint32_t) {}};
     client.SetLocal(&local);
     client.ProcessIncomingText(
         R"([{"method":"announce","params":{"name":"topic","id":1,"type":"int","properties":{}}}])");

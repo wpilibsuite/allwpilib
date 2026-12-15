@@ -39,7 +39,17 @@ RTT = (T4 - T1) - (T3 - T2)
 offset = ((T2 - T1) + (T3 - T4)) / 2
 ....
 
-Adding the offset to a local timestamp converts it to the server time base. The estimate assumes equal network delays in both directions. The ntcore client uses the median of the most recent 30 offset estimates, using all available estimates until the window fills.
+Adding the offset to a local timestamp converts it to the server time base. The estimate assumes equal network delays in both directions. Queueing before a receive callback can still contribute to the measured delay.
+
+== Clock estimation in ntcore
+
+The following describes the reference implementation. Interoperability requires the wire format above, independently of the choice of estimator.
+
+* Acquisition starts immediately. On each reply, the client requests another sample after 10 ms. An unanswered ping times out after 100 ms. The first estimate requires eight samples within one second. The client selects the median offset of the five fastest samples and requires at least three of those offsets to agree with it within the larger of 100 microseconds and half the fastest RTT.
+* Tracking sends a ping every 250 ms. The client rejects samples with an RTT over 100 ms or above the recent minimum by more than the larger of 250 microseconds and that minimum. It fits a line to up to 32 accepted samples covering at most eight seconds. Drift estimation begins after at least six samples spanning at least two seconds and is limited to 200 ppm in either direction.
+* Each update preserves the predicted offset at that instant. The client applies the remaining correction gradually at up to 250 microseconds per second. Values use the estimated offset at their capture time. Timestamps inside application payloads remain the responsibility of the application.
+* After one second without an accepted sample, the client enters holdover and extrapolates the last model. After three seconds it marks the estimate stale and requires a fresh acquisition burst. A local clock reversal or three successive low-delay offsets that disagree with the prediction by more than the larger of one millisecond and the RTT also trigger reacquisition.
+* Reported uncertainty combines half the network RTT, the absolute residual of the fitted offset, and an age allowance of 200 ppm. This is a diagnostic estimate. It cannot guarantee the accuracy of a measurement on an asymmetric path.
 
 == Transport
 

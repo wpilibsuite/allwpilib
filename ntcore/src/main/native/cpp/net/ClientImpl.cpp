@@ -28,8 +28,7 @@ using namespace wpi::nt::net;
 ClientImpl::ClientImpl(
     uint64_t curTimeMs, WireConnection& wire, bool local,
     wpi::util::Logger& logger,
-    std::function<void(int64_t serverTimeOffset, int64_t rtt2, bool valid)>
-        timeSyncUpdated,
+    std::function<void(const wpi::tsp::ClockModel&)> timeSyncUpdated,
     std::function<void(uint32_t repeatMs)> setPeriodic)
     : m_wire{wire},
       m_logger{logger},
@@ -63,14 +62,7 @@ void ClientImpl::ProcessIncomingBinary(uint64_t curTimeMs,
     int id;
     Value value;
     std::string error;
-    int64_t localTimeOffset;
-    if (wpi::util::SubOverflow(int64_t{0}, m_outgoing.GetTimeOffset(),
-                               localTimeOffset)) {
-      ERR("time offset is out of range");
-      break;
-    }
-    if (!WireDecodeBinary(&data, &id, &value, &error, localTimeOffset,
-                          m_wire.GetVersion())) {
+    if (!WireDecodeBinary(&data, &id, &value, &error, 0, m_wire.GetVersion())) {
       ERR("binary decode error: {}", error);
       break;  // FIXME
     }
@@ -91,7 +83,7 @@ void ClientImpl::ProcessIncomingBinary(uint64_t curTimeMs,
       if (m_wire.GetVersion() < NT_4_1) {
         m_pongTimeMs = curTimeMs;
       }
-      if (!m_haveTimeOffset) {
+      if (!HasTimeOffset()) {
         DEBUG4("RTT ping response time {} value {}", value.time(),
                value.GetInteger());
         int64_t now = wpi::util::Now();
@@ -112,17 +104,21 @@ void ClientImpl::ProcessIncomingBinary(uint64_t curTimeMs,
             WARN("RTT ping response has invalid timestamp values");
             continue;
           }
-          m_rtt2Ns = rtt2;
-          DEBUG3("Time offset: {}", serverTimeOffsetNs);
-          m_outgoing.SetTimeOffset(serverTimeOffsetNs);
-          m_haveTimeOffset = true;
-          m_timeSyncUpdated(serverTimeOffsetNs, m_rtt2Ns, true);
+          SetClock({tsp::ClockModel::State::COARSE, now, serverTimeOffsetNs,
+                    rtt2, 0, 0, rtt2});
         }
       }
       continue;
     }
 
-    // otherwise it's a value message
+    if (value.server_time() != 0) {
+      auto local = m_outgoing.GetClock().ToLocal(value.server_time());
+      if (!local) {
+        ERR("local timestamp is out of range");
+        continue;
+      }
+      value.SetTime(*local);
+    }
     ServerSetValue(id, value);
   }
 }
@@ -175,8 +171,8 @@ void ClientImpl::SendOutgoing(uint64_t curTimeMs, bool flush) {
     }
   }
 
-  // wait until we have a RTT measurement before sending messages
-  if (!m_haveTimeOffset) {
+  // Keep WebSocket keepalives running while acquiring or reacquiring time.
+  if (!HasTimeOffset()) {
     return;
   }
 
@@ -290,11 +286,11 @@ void ClientImpl::ServerSetValue(int topicId, const Value& value) {
   }
 }
 
-void ClientImpl::SetTimeOffset(int64_t offset, int64_t rtt2) {
-  m_rtt2Ns = rtt2;
-  m_outgoing.SetTimeOffset(offset);
-  m_haveTimeOffset = true;
-  m_timeSyncUpdated(offset, rtt2, true);
+void ClientImpl::SetClock(const tsp::ClockModel& model) {
+  m_rtt2Ns = model.rtt2;
+  m_outgoing.SetClock(model);
+  m_hasSynced |= model.IsValid();
+  m_timeSyncUpdated(model);
 }
 
 void ClientImpl::ProcessIncomingText(std::string_view data) {
