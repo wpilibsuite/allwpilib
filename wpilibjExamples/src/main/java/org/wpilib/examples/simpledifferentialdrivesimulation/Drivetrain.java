@@ -141,8 +141,8 @@ public class Drivetrain {
     // simulated encoder and gyro. We negate the right side so that positive
     // voltages make the right side move forward.
     drivetrainSimulator.setInputs(
-        leftLeader.getThrottle() * RobotController.getInputVoltage(),
-        rightLeader.getThrottle() * RobotController.getInputVoltage());
+        leftLeader.getThrottle() * RobotController.getBatteryVoltage(),
+        rightLeader.getThrottle() * RobotController.getBatteryVoltage());
     drivetrainSimulator.update(0.02);
 
     leftEncoderSim.setDistance(drivetrainSimulator.getLeftPosition());

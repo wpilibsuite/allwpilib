@@ -46,7 +46,7 @@ DifferentialDrivetrainSim::DifferentialDrivetrainSim(
 Eigen::Vector2d DifferentialDrivetrainSim::ClampInput(
     const Eigen::Vector2d& u) {
   return wpi::math::DesaturateInputVector<2>(
-      u, wpi::RobotController::GetInputVoltage());
+      u, wpi::RobotController::GetBatteryVoltage().value());
 }
 
 void DifferentialDrivetrainSim::SetInputs(wpi::units::volt_t leftVoltage,

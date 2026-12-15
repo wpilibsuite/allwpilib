@@ -12,6 +12,7 @@ import org.wpilib.math.numbers.N1;
 import org.wpilib.math.system.Discretization;
 import org.wpilib.math.system.LinearSystem;
 import org.wpilib.math.util.Num;
+import org.wpilib.util.UsageReporting;
 
 /**
  * Constructs a plant inversion model-based feedforward from a {@link LinearSystem}.
@@ -28,6 +29,8 @@ import org.wpilib.math.util.Num;
  */
 public class LinearPlantInversionFeedforward<
     States extends Num, Inputs extends Num, Outputs extends Num> {
+  private static int instances;
+
   /** The current reference state. */
   private Matrix<States, N1> m_r;
 
@@ -70,6 +73,9 @@ public class LinearPlantInversionFeedforward<
     m_uff = new Matrix<>(new SimpleMatrix(B.getNumCols(), 1));
 
     reset();
+
+    instances++;
+    UsageReporting.reportUsage("LinearPlantInversionFeedforward", String.valueOf(instances));
   }
 
   /**

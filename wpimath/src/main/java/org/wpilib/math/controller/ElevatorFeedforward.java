@@ -6,6 +6,7 @@ package org.wpilib.math.controller;
 
 import org.wpilib.math.controller.proto.ElevatorFeedforwardProto;
 import org.wpilib.math.controller.struct.ElevatorFeedforwardStruct;
+import org.wpilib.util.UsageReporting;
 import org.wpilib.util.protobuf.ProtobufSerializable;
 import org.wpilib.util.struct.StructSerializable;
 
@@ -14,6 +15,8 @@ import org.wpilib.util.struct.StructSerializable;
  * against the force of gravity).
  */
 public class ElevatorFeedforward implements ProtobufSerializable, StructSerializable {
+  private static int instances;
+
   /** The static gain, in volts. */
   private double ks;
 
@@ -56,6 +59,9 @@ public class ElevatorFeedforward implements ProtobufSerializable, StructSerializ
       throw new IllegalArgumentException("period must be a positive number, got " + dt + "!");
     }
     m_dt = dt;
+
+    instances++;
+    UsageReporting.reportUsage("ElevatorFeedforward", String.valueOf(instances));
   }
 
   /**

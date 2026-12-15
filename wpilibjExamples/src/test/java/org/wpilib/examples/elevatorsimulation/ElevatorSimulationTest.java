@@ -18,8 +18,8 @@ import org.wpilib.simulation.DriverStationSim;
 import org.wpilib.simulation.EncoderSim;
 import org.wpilib.simulation.JoystickSim;
 import org.wpilib.simulation.PWMMotorControllerSim;
-import org.wpilib.simulation.RoboRioSim;
 import org.wpilib.simulation.SimHooks;
+import org.wpilib.simulation.SystemcoreSim;
 
 @ResourceLock("timing")
 class ElevatorSimulationTest {
@@ -58,7 +58,7 @@ class ElevatorSimulationTest {
     }
     robot.close();
     encoderSim.resetData();
-    RoboRioSim.resetData();
+    SystemcoreSim.resetData();
     DriverStationSim.resetData();
     DriverStationSim.notifyNewData();
   }

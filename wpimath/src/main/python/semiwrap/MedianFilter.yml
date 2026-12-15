@@ -1,3 +1,7 @@
+functions:
+  IncrementAndGetMedianFilterInstances:
+    ignore: true
+
 classes:
   wpi::math::MedianFilter:
     template_params:

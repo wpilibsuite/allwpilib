@@ -68,6 +68,12 @@ void ServerStorage::DeleteTopic(ServerTopic* topic) {
     return;
   }
 
+  // An unannounce may synchronously disconnect a client and reenter
+  // DeleteTopic(). Remove this topic from storage first, but keep it alive
+  // until all unannounces are sent.
+  m_nameTopics.erase(topic->name);
+  auto ownedTopic = m_topics.erase(topic->id);
+
   // delete meta topics
   if (topic->metaPub) {
     DeleteTopic(topic->metaPub);
@@ -76,17 +82,12 @@ void ServerStorage::DeleteTopic(ServerTopic* topic) {
     DeleteTopic(topic->metaSub);
   }
 
-  // unannounce to all subscribers
+  // Publishers and former subscribers also know this topic ID.
   for (auto&& tcd : topic->clients) {
-    if (!tcd.second.subscribers.empty()) {
-      tcd.first->UpdatePeriod(tcd.second, topic);
+    if (tcd.second.announced) {
       tcd.first->SendUnannounce(topic);
     }
   }
-
-  // erase the topic
-  m_nameTopics.erase(topic->name);
-  m_topics.erase(topic->id);
 }
 
 void ServerStorage::SetProperties(ServerClient* client, ServerTopic* topic,
@@ -151,6 +152,9 @@ void ServerStorage::RemoveClient(ServerClient* client) {
   // remove all publishers and subscribers for this client
   wpi::util::SmallVector<ServerTopic*, 16> toDelete;
   for (auto&& topic : m_topics) {
+    if (topic->lastValueClient == client) {
+      topic->lastValueClient = nullptr;
+    }
     bool pubChanged = false;
     bool subChanged = false;
     auto tcdIt = topic->clients.find(client);
@@ -232,7 +236,9 @@ void ServerStorage::PropertiesChanged(ServerClient* client, ServerTopic* topic,
   } else {
     // send updated announcement to all subscribers
     for (auto&& tcd : topic->clients) {
-      tcd.first->SendPropertiesUpdate(topic, update, tcd.first == client);
+      if (tcd.second.announced) {
+        tcd.first->SendPropertiesUpdate(topic, update, tcd.first == client);
+      }
     }
   }
 }
@@ -406,6 +412,10 @@ std::string ServerStorage::LoadPersistent(std::string_view in) {
       // name
       auto name = ObjGetString(jitem, "name", &error);
       if (!name) {
+        goto err;
+      }
+      if (name->starts_with('$')) {
+        error = std::format("reserved topic '{}'", *name);
         goto err;
       }
 

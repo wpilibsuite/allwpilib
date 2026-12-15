@@ -15,9 +15,9 @@
 #include "wpi/halsim/ws_core/WSProvider_Joystick.hpp"
 #include "wpi/halsim/ws_core/WSProvider_PCM.hpp"
 #include "wpi/halsim/ws_core/WSProvider_PWM.hpp"
-#include "wpi/halsim/ws_core/WSProvider_RoboRIO.hpp"
 #include "wpi/halsim/ws_core/WSProvider_SimDevice.hpp"
 #include "wpi/halsim/ws_core/WSProvider_Solenoid.hpp"
+#include "wpi/halsim/ws_core/WSProvider_Systemcore.hpp"
 
 using namespace wpilibws;
 
@@ -43,7 +43,7 @@ bool HALSimWSServer::Initialize() {
     HALSimWSProviderJoystick::Initialize(registerFunc);
     HALSimWSProviderPCM::Initialize(registerFunc);
     HALSimWSProviderPWM::Initialize(registerFunc);
-    HALSimWSProviderRoboRIO::Initialize(registerFunc);
+    HALSimWSProviderSystemcore::Initialize(registerFunc);
     HALSimWSProviderSolenoid::Initialize(registerFunc);
 
     simDevices.Initialize(loop);

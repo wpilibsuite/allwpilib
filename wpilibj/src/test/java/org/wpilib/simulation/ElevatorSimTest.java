@@ -19,7 +19,7 @@ import org.wpilib.system.RobotController;
 class ElevatorSimTest {
   @Test
   void testStateSpaceSimWithElevator() {
-    RoboRioSim.resetData();
+    SystemcoreSim.resetData();
 
     @SuppressWarnings("resource")
     var controller = new PIDController(10, 0, 0);

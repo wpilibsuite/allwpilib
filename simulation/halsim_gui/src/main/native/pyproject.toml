@@ -35,11 +35,17 @@ use_headers = true
 extract_to = "src/native/halsim_gui"
 libs = ["halsim_gui"]
 
+[[tool.hatch.build.hooks.robotpy.download]]
+url = "https://frcmaven.wpi.edu/artifactory/api/download/release/org/wpilib/thirdparty/libsdl-gpu/3.4.12-6/libsdl-gpu-3.4.12-6-${OS}${ARCH}shared.zip"
+extract_to = "src/native/halsim_gui"
+libdir = "${OS}/${ARCH}/shared"
+libs = ["SDL3"]
+
 [[tool.hatch.build.hooks.nativelib.pcfile]]
 pcfile = "src/native/halsim_gui/robotpy-native-halsim-gui.pc"
 name = "halsim_gui"
 
 includedir = "src/native/halsim_gui/include"
 libdir = "src/native/halsim_gui/lib"
-shared_libraries = ["halsim_gui"]
+shared_libraries = ["SDL3", "halsim_gui"]
 requires = ["robotpy-native-wpihal", "robotpy-native-wpimath", "robotpy-native-ntcore"]

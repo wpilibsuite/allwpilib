@@ -76,6 +76,8 @@ struct WPI_AlertBackend {
    * allocation and the event array with malloc, for WPI_FreeAlertEvents.
    */
   int32_t (*readAlertEvents)(void* reader, struct WPI_AlertEvents* result);
+  /** Import an activation timestamp in the backend's local nanosecond clock. */
+  int32_t (*setAlertActiveTime)(WPI_AlertHandle alertHandle, int64_t timestamp);
 };
 
 /**
@@ -110,6 +112,21 @@ void WPI_DestroyAlert(WPI_AlertHandle alertHandle);
  * @return Error status. 0 on success.
  */
 int32_t WPI_SetAlertActive(WPI_AlertHandle alertHandle, int32_t active);
+
+/**
+ * Imports an alert activation time without sampling the current clock.
+ *
+ * Intended for bridges that have translated a remote activation time into the
+ * local WPI monotonic nanosecond clock. Zero deactivates the alert; a positive
+ * value replaces its activation time, including when already active. Ordinary
+ * application code should use WPI_SetAlertActive instead.
+ *
+ * @param alertHandle owned alert handle
+ * @param timestamp activation time in local nanoseconds, or zero
+ * @return 0 on success, WPI_ALERT_ERROR for invalid timestamps/handles or a
+ * backend without timestamp import support
+ */
+int32_t WPI_SetAlertActiveTime(WPI_AlertHandle alertHandle, int64_t timestamp);
 
 /**
  * Checks if an alert is active.

@@ -106,7 +106,7 @@ public class Robot extends TimedRobot {
   public void simulationPeriodic() {
     // To update our simulation, we set motor voltage inputs, update the
     // simulation, and write the simulated velocities to our simulated encoder
-    flywheelSim.setInputVoltage(flywheelMotor.getThrottle() * RobotController.getInputVoltage());
+    flywheelSim.setInputVoltage(flywheelMotor.getThrottle() * RobotController.getBatteryVoltage());
     flywheelSim.update(0.02);
     encoderSim.setRate(flywheelSim.getAngularVelocity());
   }

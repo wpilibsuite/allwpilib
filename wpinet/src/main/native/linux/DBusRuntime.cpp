@@ -56,9 +56,12 @@ void* DBusApi::LoadSymbol(const char* name, std::string* error) {
 }
 
 bool DBusApi::Load(std::string* error) {
-  m_handle = dlopen("libdbus-1.so.3", RTLD_NOW | RTLD_LOCAL);
+  // libdbus caches messages and locks for the lifetime of the process. Keep
+  // those caches reachable across dlclose and available to other D-Bus users.
+  constexpr int FLAGS = RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE;
+  m_handle = dlopen("libdbus-1.so.3", FLAGS);
   if (m_handle == nullptr) {
-    m_handle = dlopen("libdbus-1.so", RTLD_NOW | RTLD_LOCAL);
+    m_handle = dlopen("libdbus-1.so", FLAGS);
   }
   if (m_handle == nullptr) {
     *error = std::format("Failed to load libdbus-1: {}", dlerror());
@@ -76,6 +79,10 @@ bool DBusApi::Load(std::string* error) {
   LOAD_DBUS_SYMBOL(dbus_error_init);
   LOAD_DBUS_SYMBOL(dbus_error_free);
   LOAD_DBUS_SYMBOL(dbus_error_is_set);
+  LOAD_DBUS_SYMBOL(dbus_bus_add_match);
+  LOAD_DBUS_SYMBOL(dbus_connection_read_write);
+  LOAD_DBUS_SYMBOL(dbus_connection_pop_message);
+  LOAD_DBUS_SYMBOL(dbus_message_get_path);
   LOAD_DBUS_SYMBOL(dbus_bus_get_private);
   LOAD_DBUS_SYMBOL(dbus_connection_close);
   LOAD_DBUS_SYMBOL(dbus_connection_flush);
@@ -91,6 +98,7 @@ bool DBusApi::Load(std::string* error) {
   LOAD_DBUS_SYMBOL(dbus_message_get_interface);
   LOAD_DBUS_SYMBOL(dbus_message_get_member);
   LOAD_DBUS_SYMBOL(dbus_message_get_type);
+  LOAD_DBUS_SYMBOL(dbus_message_set_serial);
   LOAD_DBUS_SYMBOL(dbus_message_new_error);
   LOAD_DBUS_SYMBOL(dbus_message_new_method_call);
   LOAD_DBUS_SYMBOL(dbus_message_new_method_return);

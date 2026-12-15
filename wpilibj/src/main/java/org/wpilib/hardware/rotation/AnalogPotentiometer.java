@@ -8,6 +8,7 @@ import org.wpilib.hardware.discrete.AnalogInput;
 import org.wpilib.system.RobotController;
 import org.wpilib.telemetry.TelemetryLoggable;
 import org.wpilib.telemetry.TelemetryTable;
+import org.wpilib.util.UsageReporting;
 
 /**
  * Class for reading analog potentiometers. Analog potentiometers read in an analog voltage that
@@ -58,6 +59,8 @@ public class AnalogPotentiometer implements TelemetryLoggable, AutoCloseable {
 
     m_fullRange = fullRange;
     m_offset = offset;
+
+    UsageReporting.reportUsage("IO", input.getChannel(), "AnalogPotentiometer");
   }
 
   /**

@@ -18,6 +18,7 @@
 #include "server/ServerClient4.hpp"
 #include "server/ServerClientLocal.hpp"
 #include "wpi/util/MessagePack.hpp"
+#include "wpi/util/scope"
 
 using namespace wpi::nt;
 using namespace wpi::nt::server;
@@ -37,11 +38,35 @@ ServerImpl::ServerImpl(wpi::util::Logger& logger)
   m_metaClients = m_storage.CreateMetaTopic("$clients");
 }
 
+// A wire write can synchronously close a connection. Finish the outermost
+// operation before changing topic or subscriber lists. Cleanup can itself
+// disconnect more clients, so keep deferring until all changes are applied.
+auto ServerImpl::DeferClientChanges() {
+  bool nested = std::exchange(m_processing, true);
+  return wpi::util::scope_exit{[this, nested] {
+    if (nested) {
+      return;
+    }
+    while (!m_removedClients.empty() || m_pendingConnections) {
+      if (!m_removedClients.empty()) {
+        auto client = std::move(m_removedClients.back());
+        m_removedClients.pop_back();
+        m_storage.RemoveClient(client.get());
+      } else {
+        auto conns = std::exchange(m_pendingConnections, std::nullopt);
+        UpdateMetaClients(*conns);
+      }
+    }
+    m_processing = false;
+  }};
+}
+
 std::pair<std::string, int> ServerImpl::AddClient(std::string_view name,
                                                   std::string_view connInfo,
                                                   bool local,
                                                   net::WireConnection& wire,
                                                   SetPeriodicFunc setPeriodic) {
+  auto guard = DeferClientChanges();
   if (name.empty()) {
     name = "NT4";
   }
@@ -59,13 +84,19 @@ std::pair<std::string, int> ServerImpl::AddClient(std::string_view name,
   return {std::move(dedupName), index};
 }
 
-std::shared_ptr<void> ServerImpl::RemoveClient(int clientId) {
+void ServerImpl::RemoveClient(int clientId) {
+  auto guard = DeferClientChanges();
   DEBUG3("RemoveClient({})", clientId);
   auto& client = m_clients[clientId];
   if (client) {
-    m_storage.RemoveClient(client.get());
+    client->MarkDisconnected();
+    m_removedClients.emplace_back(std::move(client));
   }
-  return std::move(client);
+}
+
+void ServerImpl::ConnectionsChanged(std::vector<ConnectionInfo> conns) {
+  auto guard = DeferClientChanges();
+  m_pendingConnections = std::move(conns);
 }
 
 size_t ServerImpl::GetEmptyClientSlot() {
@@ -74,7 +105,16 @@ size_t ServerImpl::GetEmptyClientSlot() {
   // just do a linear search as number of clients is typically small (<10)
   for (size_t i = 0, end = size; i < end; ++i) {
     if (!m_clients[i]) {
-      return i;
+      bool pendingRemoval = false;
+      for (auto&& removed : m_removedClients) {
+        if (static_cast<size_t>(removed->GetId()) == i) {
+          pendingRemoval = true;
+          break;
+        }
+      }
+      if (!pendingRemoval) {
+        return i;
+      }
     }
   }
   m_clients.emplace_back();
@@ -82,7 +122,8 @@ size_t ServerImpl::GetEmptyClientSlot() {
 }
 
 void ServerImpl::SendAnnounce(ServerTopic* topic, ServerClient* client) {
-  for (auto&& aClient : m_clients) {
+  for (size_t i = 0, count = m_clients.size(); i < count; ++i) {
+    auto aClient = m_clients[i].get();
     if (!aClient) {
       continue;
     }
@@ -97,7 +138,7 @@ void ServerImpl::SendAnnounce(ServerTopic* topic, ServerClient* client) {
       continue;
     }
 
-    auto& tcd = topic->clients[aClient.get()];
+    auto& tcd = topic->clients[aClient];
     bool added = false;
     for (auto subscriber : subscribers) {
       if (tcd.AddSubscriber(subscriber)) {
@@ -108,7 +149,7 @@ void ServerImpl::SendAnnounce(ServerTopic* topic, ServerClient* client) {
       aClient->UpdatePeriod(tcd, topic);
     }
 
-    if (aClient.get() == client) {
+    if (aClient == client) {
       continue;  // don't announce to requesting client again
     }
 
@@ -141,7 +182,9 @@ void ServerImpl::UpdateMetaClients(const std::vector<ConnectionInfo>& conns) {
 }
 
 void ServerImpl::SendAllOutgoing(uint64_t curTimeMs, bool flush) {
-  for (auto&& client : m_clients) {
+  auto guard = DeferClientChanges();
+  for (size_t i = 0, count = m_clients.size(); i < count; ++i) {
+    auto client = m_clients[i].get();
     if (client) {
       client->SendOutgoing(curTimeMs, flush);
     }
@@ -149,6 +192,7 @@ void ServerImpl::SendAllOutgoing(uint64_t curTimeMs, bool flush) {
 }
 
 void ServerImpl::SendOutgoing(int clientId, uint64_t curTimeMs) {
+  auto guard = DeferClientChanges();
   if (auto client = m_clients[clientId].get()) {
     client->SendOutgoing(curTimeMs, false);
   }
@@ -161,6 +205,7 @@ void ServerImpl::SetLocal(net::ServerMessageHandler* local,
 }
 
 bool ServerImpl::ProcessIncomingText(int clientId, std::string_view data) {
+  auto guard = DeferClientChanges();
   if (auto client = m_clients[clientId].get()) {
     return client->ProcessIncomingText(data);
   } else {
@@ -170,6 +215,7 @@ bool ServerImpl::ProcessIncomingText(int clientId, std::string_view data) {
 
 bool ServerImpl::ProcessIncomingBinary(int clientId,
                                        std::span<const uint8_t> data) {
+  auto guard = DeferClientChanges();
   if (auto client = m_clients[clientId].get()) {
     return client->ProcessIncomingBinary(data);
   } else {
@@ -178,9 +224,11 @@ bool ServerImpl::ProcessIncomingBinary(int clientId,
 }
 
 bool ServerImpl::ProcessIncomingMessages(size_t max) {
+  auto guard = DeferClientChanges();
   DEBUG4("ProcessIncomingMessages({})", max);
   bool rv = false;
-  for (auto&& client : m_clients) {
+  for (size_t i = 0, count = m_clients.size(); i < count; ++i) {
+    auto client = m_clients[i].get();
     if (client && client->ProcessIncomingMessages(max)) {
       rv = true;
     }
@@ -189,8 +237,14 @@ bool ServerImpl::ProcessIncomingMessages(size_t max) {
 }
 
 bool ServerImpl::ProcessLocalMessages(size_t max) {
+  auto guard = DeferClientChanges();
   DEBUG4("ProcessLocalMessages({})", max);
   return m_localClient->ProcessIncomingMessages(max);
+}
+
+std::string ServerImpl::LoadPersistent(std::string_view in) {
+  auto guard = DeferClientChanges();
+  return m_storage.LoadPersistent(in);
 }
 
 std::string ServerImpl::DumpPersistent() {

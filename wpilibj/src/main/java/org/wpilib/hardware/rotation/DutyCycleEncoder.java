@@ -10,6 +10,7 @@ import org.wpilib.hardware.hal.SimDouble;
 import org.wpilib.math.util.MathUtil;
 import org.wpilib.telemetry.TelemetryLoggable;
 import org.wpilib.telemetry.TelemetryTable;
+import org.wpilib.util.UsageReporting;
 
 /**
  * Class for supporting duty cycle/PWM encoders, such as the US Digital MA3 with PWM Output, the
@@ -87,6 +88,8 @@ public class DutyCycleEncoder implements TelemetryLoggable, AutoCloseable {
 
     m_fullRange = fullRange;
     m_expectedZero = expectedZero;
+
+    UsageReporting.reportUsage("IO", m_dutyCycle.getSourceChannel(), "DutyCycleEncoder");
   }
 
   private double mapSensorRange(double pos) {
