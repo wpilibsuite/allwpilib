@@ -261,7 +261,7 @@ NetworkServer::NetworkServer(const ServerOptions& options,
       m_listenAddress{wpi::util::trim(options.listenAddress)},
       m_mdnsService{wpi::util::trim(options.mdnsService)},
       m_port{options.port},
-      m_serverImpl{logger, m_port},
+      m_serverImpl{logger},
       m_localQueue{logger},
       m_loop(*m_loopRunner.GetLoop()),
       m_tspServer{logger, m_listenAddress, m_port} {

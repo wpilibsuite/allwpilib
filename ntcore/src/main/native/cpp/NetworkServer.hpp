@@ -13,6 +13,7 @@
 
 #include "net/ClientMessageQueue.hpp"
 #include "net/Message.hpp"
+#include "net/TimeSyncServer.hpp"
 #include "server/ServerImpl.hpp"
 #include "wpi/net/EventLoopRunner.hpp"
 #include "wpi/net/MulticastServiceAnnouncer.hpp"

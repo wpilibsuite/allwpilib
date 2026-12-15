@@ -17,7 +17,7 @@
 #include "NetworkOutgoingQueue.hpp"
 #include "NetworkPing.hpp"
 #include "PubSubOptions.hpp"
-#include "TimeSyncClient.h"
+#include "TimeSyncClient.hpp"
 #include "WireConnection.hpp"
 #include "WireDecoder.hpp"
 #include "wpi/net/EventLoopRunner.hpp"
