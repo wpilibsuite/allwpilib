@@ -6,6 +6,7 @@
 
 #include <array>
 
+#include "net/TimeSyncReceiver.hpp"
 #include "net/TimeSyncStructs.hpp"
 #include "wpi/nt/ntcore_cpp.hpp"
 #include "wpi/util/Logger.hpp"
@@ -13,16 +14,14 @@
 
 using namespace wpi::net;
 
-void wpi::tsp::TimeSyncServer::UdpCallback(uv::Buffer& data, size_t n,
+void wpi::tsp::TimeSyncServer::UdpCallback(std::span<const uint8_t> data,
                                            const sockaddr& sender,
-                                           unsigned flags) {
-  uint64_t received = nt::Now();
-  if (n != wpi::util::Struct<TspPing>::GetSize() ||
-      (flags & UV_UDP_PARTIAL) != 0) {
-    WPI_WARNING(m_logger, "Invalid TSP ping size: {}", n);
+                                           int64_t received) {
+  if (data.size() != wpi::util::Struct<TspPing>::GetSize()) {
+    WPI_WARNING(m_logger, "Invalid TSP ping size: {}", data.size());
     return;
   }
-  TspPing ping{wpi::util::UnpackStruct<TspPing>(data.bytes().first(n))};
+  auto ping = wpi::util::UnpackStruct<TspPing>(data);
 
   if (ping.version != TSP_VERSION) {
     WPI_WARNING(m_logger, "Invalid TSP ping version: {}", ping.version);
@@ -35,8 +34,8 @@ void wpi::tsp::TimeSyncServer::UdpCallback(uv::Buffer& data, size_t n,
 
   ping.message_id = 2;
   std::array<uint8_t, wpi::util::Struct<TspPong>::GetSize()> pongData;
-  wpi::util::PackStruct(
-      pongData, TspPong{ping, received, static_cast<uint64_t>(nt::Now())});
+  wpi::util::PackStruct(pongData, TspPong{ping, static_cast<uint64_t>(received),
+                                          static_cast<uint64_t>(nt::Now())});
   uv::Buffer pongBuf{pongData};
   int sent = m_udp->TrySend(sender, {&pongBuf, 1});
   if (static_cast<size_t>(sent) != pongData.size()) {
@@ -64,8 +63,10 @@ wpi::tsp::TimeSyncServer::TimeSyncServer(wpi::util::Logger& logger,
     if (failed) {
       return;
     }
-    m_udp->received.connect(&wpi::tsp::TimeSyncServer::UdpCallback, this);
-    m_udp->StartRecv();
+    StartTimeSyncReceive(*m_udp,
+                         [this](auto data, const auto& sender, auto received) {
+                           UdpCallback(data, sender, received);
+                         });
     m_listening = !failed;
   });
 }

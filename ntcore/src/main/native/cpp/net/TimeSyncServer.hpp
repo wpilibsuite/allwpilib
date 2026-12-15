@@ -4,12 +4,13 @@
 
 #pragma once
 
-#include <cstddef>
+#include <stdint.h>
+
 #include <memory>
+#include <span>
 #include <string_view>
 
 #include "wpi/net/EventLoopRunner.hpp"
-#include "wpi/net/uv/Buffer.hpp"
 #include "wpi/net/uv/Udp.hpp"
 #include "wpi/nt/ntcore_c.h"
 #include "wpi/util/Logger.hpp"
@@ -41,8 +42,8 @@ class TimeSyncServer {
   bool IsListening() const { return m_listening; }
 
  private:
-  void UdpCallback(wpi::net::uv::Buffer& buf, size_t nbytes,
-                   const sockaddr& sender, unsigned flags);
+  void UdpCallback(std::span<const uint8_t> data, const sockaddr& sender,
+                   int64_t received);
 };
 
 }  // namespace wpi::tsp

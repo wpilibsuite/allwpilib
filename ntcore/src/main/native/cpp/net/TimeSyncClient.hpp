@@ -4,15 +4,17 @@
 
 #pragma once
 
+#include <stdint.h>
+
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 
 #include "net/ClockEstimator.hpp"
 #include "net/TimeSyncStructs.hpp"
 #include "wpi/net/EventLoopRunner.hpp"
-#include "wpi/net/uv/Buffer.hpp"
 #include "wpi/net/uv/Timer.hpp"
 #include "wpi/net/uv/Udp.hpp"
 #include "wpi/util/Logger.hpp"
@@ -39,8 +41,7 @@ class TimeSyncClient {
 
  private:
   void Tick();
-  void UdpCallback(wpi::net::uv::Buffer& buf, size_t nbytes,
-                   const sockaddr& sender, unsigned flags);
+  void UdpCallback(std::span<const uint8_t> data, int64_t received);
 
   wpi::util::Logger& m_logger;
   std::function<void(ClockModel)> m_callback;

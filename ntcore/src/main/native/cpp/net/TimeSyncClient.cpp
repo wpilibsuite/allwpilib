@@ -7,6 +7,7 @@
 #include <array>
 #include <utility>
 
+#include "net/TimeSyncReceiver.hpp"
 #include "wpi/net/uv/Timer.hpp"
 #include "wpi/nt/ntcore_cpp.hpp"
 #include "wpi/util/Logger.hpp"
@@ -44,18 +45,13 @@ void wpi::tsp::TimeSyncClient::Tick() {
   m_lastPing = ping;
 }
 
-void wpi::tsp::TimeSyncClient::UdpCallback(uv::Buffer& buf, size_t nbytes,
-                                           const sockaddr& sender,
-                                           unsigned flags) {
-  uint64_t received = nt::Now();
-
-  if (nbytes != wpi::util::Struct<TspPong>::GetSize() ||
-      (flags & UV_UDP_PARTIAL) != 0) {
-    WPI_WARNING(m_logger, "Invalid TSP pong size: {}", nbytes);
+void wpi::tsp::TimeSyncClient::UdpCallback(std::span<const uint8_t> data,
+                                           int64_t received) {
+  if (data.size() != wpi::util::Struct<TspPong>::GetSize()) {
+    WPI_WARNING(m_logger, "Invalid TSP pong size: {}", data.size());
     return;
   }
-
-  auto pong = wpi::util::UnpackStruct<TspPong>(buf.bytes().first(nbytes));
+  auto pong = wpi::util::UnpackStruct<TspPong>(data);
 
   if (pong.version != TSP_VERSION) {
     WPI_WARNING(m_logger, "Invalid TSP pong version: {}", pong.version);
@@ -108,8 +104,9 @@ wpi::tsp::TimeSyncClient::TimeSyncClient(
     if (failed) {
       return;
     }
-    m_udp->received.connect(&TimeSyncClient::UdpCallback, this);
-    m_udp->StartRecv();
+    StartTimeSyncReceive(*m_udp, [this](auto data, const auto&, auto received) {
+      UdpCallback(data, received);
+    });
     if (failed) {
       return;
     }
