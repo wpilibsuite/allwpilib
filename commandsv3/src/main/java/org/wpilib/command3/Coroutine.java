@@ -33,6 +33,9 @@ import org.wpilib.units.measure.Time;
  * it will result in an {@code IllegalStateException} being thrown.
  *
  * <p>This class is provided by the Commands v3 VendorDep
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/commandbased/commands-v3/creating-commands.html">Commands
+ * v3 documentation</a>.
  */
 public final class Coroutine {
   private final Scheduler m_scheduler;

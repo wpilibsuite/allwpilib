@@ -14,6 +14,10 @@ import org.wpilib.util.UsageReporting;
  * Class for reading analog potentiometers. Analog potentiometers read in an analog voltage that
  * corresponds to a position. The position is in whichever units you choose, by way of the scaling
  * and offset constants passed to the constructor.
+ *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/hardware-apis/sensors/analog-potentiometers-software.html">Analog
+ * Potentiometers - Software documentation</a>.
  */
 public class AnalogPotentiometer implements TelemetryLoggable, AutoCloseable {
   private AnalogInput m_analogInput;

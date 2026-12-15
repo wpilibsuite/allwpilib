@@ -16,6 +16,10 @@ import org.wpilib.math.filter.EdgeCounterFilter;
 /**
  * This class provides an easy way to link commands to conditions.
  *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/commandbased/commands-v2/binding-commands-to-triggers.html">binding
+ * commands to triggers documentation</a>.
+ *
  * <p>It is very easy to link a button to a command. For instance, you could link the trigger button
  * of a joystick to a "score" command.
  *

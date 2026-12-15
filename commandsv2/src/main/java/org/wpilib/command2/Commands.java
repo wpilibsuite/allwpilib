@@ -16,6 +16,10 @@ import org.wpilib.units.measure.Time;
  * Namespace for command factory methods.
  *
  * <p>For convenience, you might want to static import the members of this class.
+ *
+ * <p>For examples, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/commandbased/commands-v2/commands.html">Commands
+ * v2 documentation</a>.
  */
 public final class Commands {
   /**

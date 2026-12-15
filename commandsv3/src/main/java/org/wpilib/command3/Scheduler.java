@@ -39,10 +39,15 @@ import org.wpilib.util.protobuf.ProtobufSerializable;
 /**
  * Manages the lifecycles of {@link Coroutine}-based {@link Command Commands}. Commands may be
  * scheduled directly using {@link #schedule(Command)}, or be bound to {@link Trigger Triggers} to
- * automatically handle scheduling and cancellation based on internal or external events. User code
- * is responsible for calling {@link #run()} periodically to update trigger conditions and execute
- * scheduled commands. Most often, this is done by overriding {@link TimedRobot#robotPeriodic()} to
- * include a call to {@code Scheduler.getDefault().run()}:
+ * automatically handle scheduling and cancellation based on internal or external events.
+ *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/commandbased/commands-v3/how-it-works.html">Commands
+ * v3 scheduler documentation</a>.
+ *
+ * <p>User code is responsible for calling {@link #run()} periodically to update trigger conditions
+ * and execute scheduled commands. Most often, this is done by overriding {@link
+ * TimedRobot#robotPeriodic()} to include a call to {@code Scheduler.getDefault().run()}:
  *
  * <pre>{@code
  * public class Robot extends TimedRobot {

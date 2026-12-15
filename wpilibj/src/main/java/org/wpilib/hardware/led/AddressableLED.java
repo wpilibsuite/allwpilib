@@ -10,6 +10,10 @@ import org.wpilib.util.UsageReporting;
 /**
  * A class for driving addressable LEDs, such as WS2812B, WS2815, and NeoPixels.
  *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/hardware-apis/misc/addressable-leds.html">addressable
+ * LED documentation</a>.
+ *
  * <p>Some LEDs use a different color order than the default GRB. The color order is configurable
  * using {@link #setColorOrder(ColorOrder)}.
  *

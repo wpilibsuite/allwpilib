@@ -31,6 +31,10 @@ import org.wpilib.util.WPIUtilJNI;
  * WPIUtilJNI#now()} is recommended, since it can be mocked in simulation and unit tests), or on
  * some other dynamic input (see {@link #synchronizedBlink(BooleanSupplier)}, for example).
  *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/hardware-apis/misc/addressable-leds.html">addressable
+ * LED documentation</a>.
+ *
  * <p>Patterns should be updated periodically in order for animations to play smoothly. For example,
  * a hypothetical LED subsystem could create a {@code Command} that will continuously apply the
  * pattern to its LED data buffer as part of the main periodic loop.

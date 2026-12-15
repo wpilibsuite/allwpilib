@@ -11,6 +11,10 @@ import org.wpilib.telemetry.TelemetryTable;
  * A base for subsystems that handles registration in the constructor, and provides a more intuitive
  * method for setting the default command.
  *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/commandbased/commands-v2/subsystems.html">subsystems
+ * documentation</a>.
+ *
  * <p>This class is provided by the Commands v2 VendorDep
  */
 public abstract class SubsystemBase implements Subsystem, TelemetryLoggable {

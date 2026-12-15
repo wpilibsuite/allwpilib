@@ -14,6 +14,10 @@ import org.wpilib.util.Color8Bit;
  * backing buffer must be written instead. However, views provide an easy way to split a large LED
  * strip into smaller sections (which may be reversed from the orientation of the LED strip as a
  * whole) that can be animated individually without modifying LEDs outside those sections.
+ *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/hardware-apis/misc/addressable-leds.html">addressable
+ * LED documentation</a>.
  */
 public class AddressableLEDBufferView implements LEDReader, LEDWriter {
   private final LEDReader m_backingReader;

@@ -26,6 +26,10 @@ import org.wpilib.util.function.BooleanConsumer;
  * the {@link CommandScheduler}, and can be composed into CommandGroups to allow users to build
  * complicated multistep actions without the need to roll the state machine logic themselves.
  *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/commandbased/commands-v2/commands.html">Commands
+ * v2 documentation</a>.
+ *
  * <p>Commands are run synchronously from the main robot loop; no multithreading is used, unless
  * specified explicitly from the command implementation.
  *

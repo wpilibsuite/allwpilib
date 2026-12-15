@@ -15,6 +15,10 @@ import org.wpilib.util.UsageReporting;
  * on the channel. Other devices such as encoders, gear tooth sensors, etc. that are implemented
  * elsewhere will automatically allocate digital inputs and outputs as required. This class is only
  * for devices like switches etc. that aren't implemented anywhere else.
+ *
+ * <p>For more information, see the WPILib <a
+ * href="https://docs.wpilib.org/en/latest/docs/software/hardware-apis/sensors/digital-inputs-software.html">Digital
+ * Inputs - Software documentation</a>.
  */
 public class DigitalInput implements AutoCloseable, TelemetryLoggable {
   private final int m_channel;
