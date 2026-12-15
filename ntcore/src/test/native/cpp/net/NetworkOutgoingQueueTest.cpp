@@ -149,7 +149,7 @@ TEST_CASE("ClientImpl rejects overflowing RTT timestamps", "[ntcore][client]") {
   wpi::net::EventLoopRunner loopRunner;
   int timeSyncUpdates = 0;
   ClientImpl client{0,
-                    loopRunner,
+                    *loopRunner.GetLoop(),
                     wire,
                     {},
                     false,
@@ -690,22 +690,19 @@ TEST_CASE("NetworkOutgoingQueueTest ReusedPublisherIdKeepsUnpublishFirst",
   CHECK(wire.textWrites[2].contains("\"new\""));
 }
 
-}  // namespace wpi::nt::net
-
-namespace wpi::nt::net {
 TEST_CASE("ClientImpl destroys pending time sync on network loop",
           "[ntcore][client]") {
   using namespace std::chrono_literals;
   TimeSyncTestPeer peer;
   RecordingWireConnection wire;
-  wire.version = 0x0402;
+  wire.version = NT_4_2;
   wpi::util::Logger logger;
   wpi::net::EventLoopRunner loop;
   std::unique_ptr<ClientImpl> client;
   int updates = 0;
-  loop.ExecSync([&](auto&) {
+  loop.ExecSync([&](auto& ntLoop) {
     client = std::make_unique<ClientImpl>(
-        0, loop, wire,
+        0, ntLoop, wire,
         ConnectionInfo{"", "127.0.0.1", peer.GetPort(), "127.0.0.1"}, false,
         logger, [&](int64_t, int64_t, bool) { ++updates; }, [](uint32_t) {});
   });
@@ -739,23 +736,21 @@ TEST_CASE("ClientImpl destroys pending time sync on network loop",
   loop.ExecSync([](auto&) {});
   CHECK(updates == 0);
 }
-}  // namespace wpi::nt::net
 
-namespace wpi::nt::net {
 TEST_CASE("ClientImpl reports half the UDP round-trip time in nanoseconds",
           "[ntcore][client]") {
   using namespace std::chrono_literals;
   TimeSyncTestPeer peer;
   RecordingWireConnection wire;
-  wire.version = 0x0402;
+  wire.version = NT_4_2;
   wpi::util::Logger logger;
   wpi::net::EventLoopRunner loop;
   std::unique_ptr<ClientImpl> client;
   std::promise<std::pair<int64_t, int64_t>> update;
   auto result = update.get_future();
-  loop.ExecSync([&](auto&) {
+  loop.ExecSync([&](auto& ntLoop) {
     client = std::make_unique<ClientImpl>(
-        0, loop, wire,
+        0, ntLoop, wire,
         ConnectionInfo{"", "127.0.0.1", peer.GetPort(), "127.0.0.1"}, false,
         logger,
         [&](int64_t offset, int64_t rtt2, bool) {
@@ -820,10 +815,10 @@ TEST_CASE("Client receives values using negotiated timestamp units",
   wpi::util::Logger logger;
   MockServerMessageHandler local;
   wpi::net::EventLoopRunner loop;
-  loop.ExecSync([&](auto&) {
+  loop.ExecSync([&](auto& ntLoop) {
     ClientImpl client{
         0,
-        loop,
+        ntLoop,
         wire,
         ConnectionInfo{"", "127.0.0.1", peer.GetPort(), "127.0.0.1"},
         false,

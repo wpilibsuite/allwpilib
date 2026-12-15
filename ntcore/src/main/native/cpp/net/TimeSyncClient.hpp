@@ -7,18 +7,17 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <cstdlib>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <numeric>
 #include <optional>
-#include <string>
+#include <string_view>
 
 #include "net/TimeSyncStructs.hpp"
 #include "wpi/net/EventLoopRunner.hpp"
 #include "wpi/net/uv/Buffer.hpp"
-#include "wpi/net/uv/Timer.hpp"
 #include "wpi/net/uv/Udp.hpp"
 #include "wpi/util/Logger.hpp"
 #include "wpi/util/static_circular_buffer.hpp"
@@ -39,15 +38,7 @@ class TimeMedianFilter {
     m_buffer.push_back(measurement);
 
     size_t n = m_buffer.size();
-    // N is never 0, but be defensive
-    if (n == 0) {
-      return 0;
-    }
-
-    // Is there no better way to copy out of m_buffer?
-    std::copy(m_buffer.begin(), std::next(m_buffer.begin(), n),
-              m_sorted.begin());
-    // And sort
+    std::copy(m_buffer.begin(), m_buffer.end(), m_sorted.begin());
     std::sort(m_sorted.begin(), m_sorted.begin() + n);
 
     // Midpoint index. If odd, this is to the right of the midpoint
@@ -79,13 +70,22 @@ class TimeSyncClient {
     /** Offset added to local timestamps to get server time, in nanoseconds. */
     int64_t offset{0};
     /** Full round-trip time in nanoseconds. */
-    int64_t rtt2{0};
+    int64_t rtt{0};
     size_t pingsSent{0};
     size_t pongsReceived{0};
     /** Local receive timestamp of the last pong, in nanoseconds. */
     uint64_t lastPongTime{0};
   };
 
+  /**
+   * Starts a client and sends the first ping immediately.
+   *
+   * @param logger Logger for protocol errors.
+   * @param server IPv4 address of the connected NetworkTables server.
+   * @param remote_port UDP port of the server.
+   * @param ping_delay Time between pings.
+   * @param callback Called on the UDP loop for each valid reply.
+   */
   TimeSyncClient(wpi::util::Logger& logger, std::string_view server,
                  unsigned int remote_port, std::chrono::milliseconds ping_delay,
                  std::function<void(Metadata)> callback);
@@ -112,36 +112,26 @@ class TimeSyncClient {
    * @param pong_local_time Local receive time in nanoseconds.
    * @param ping Sent ping.
    * @param pong Received pong.
+   * @return True if the timestamps were valid.
    */
-  void UpdateStatistics(uint64_t pong_local_time, wpi::tsp::TspPing ping,
+  bool UpdateStatistics(uint64_t pong_local_time, wpi::tsp::TspPing ping,
                         wpi::tsp::TspPong pong);
 
  private:
-  using SharedUdpPtr = std::shared_ptr<wpi::net::uv::Udp>;
-  using SharedTimerPtr = std::shared_ptr<wpi::net::uv::Timer>;
-
-  std::function<uint64_t()> m_timeProvider;
   wpi::util::Logger& m_logger;
-
-  std::string m_serverIP;
-  unsigned int m_serverPort;
-
-  std::chrono::milliseconds m_loopDelay;
 
   std::function<void(Metadata)> m_callback;
 
   std::mutex m_metadataMutex;
   Metadata m_metadata;
 
-  // We only allow the most recent ping to stay alive, so only keep track of it
   std::optional<TspPing> m_lastPing;
 
-  // 30s is a reasonable guess
+  // The NT client sends one ping per second.
   TimeMedianFilter<30> m_lastOffsets{};
 
   wpi::net::EventLoopRunner m_loopRunner;
-  SharedUdpPtr m_udp;
-  SharedTimerPtr m_pingTimer;
+  std::shared_ptr<wpi::net::uv::Udp> m_udp;
 
   void Tick();
 

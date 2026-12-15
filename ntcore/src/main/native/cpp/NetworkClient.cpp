@@ -32,6 +32,7 @@ static constexpr std::string_view NETWORK_TABLES_SERVICE_TYPE =
     "_networktables._tcp";
 static constexpr uv::Timer::Time RECONNECT_RATE{1000};
 static constexpr uv::Timer::Time WEBSOCKET_HANDSHAKE_TIMEOUT{500};
+static constexpr uv::Timer::Time INITIAL_SYNC_TIMEOUT{3000};
 // use a larger max message size for websockets
 static constexpr size_t MAX_MESSAGE_SIZE = 2 * 1024 * 1024;
 
@@ -342,6 +343,10 @@ NetworkClient::~NetworkClient() {
 }
 
 void NetworkClient::HandleLocal() {
+  // Loopback sends bypass the outgoing queue, including its time-sync gate.
+  if (m_clientImpl && !m_clientImpl->HasTimeOffset()) {
+    return;
+  }
   for (;;) {
     auto msgs = m_localQueue.ReadQueue(m_localMsgs);
     if (msgs.empty()) {
@@ -357,19 +362,14 @@ void NetworkClient::TcpConnected(uv::Tcp& tcp) {
   tcp.SetLogger(&m_logger);
   tcp.SetNoDelay(true);
   // Start the WS client
-  if (m_logger.min_level() >= wpi::util::WPI_LOG_DEBUG4) {
-    std::string ip;
-    unsigned int port = 0;
-    uv::AddrToName(tcp.GetPeer(), &ip, &port);
-    DEBUG4("Starting WebSocket client on {} port {}", ip, port);
-  }
+  std::pair<std::string, unsigned int> peer;
+  uv::AddrToName(tcp.GetPeer(), &peer.first, &peer.second);
+  DEBUG4("Starting WebSocket client on {} port {}", peer.first, peer.second);
   wpi::net::WebSocket::ClientOptions options;
   options.handshakeTimeout = WEBSOCKET_HANDSHAKE_TIMEOUT;
   auto ws = wpi::net::WebSocket::CreateClient(
       tcp, std::format("/nt/{}", wpi::net::EscapeURI(m_id)), "",
-      {"v4.2.networktables.first.wpi.edu", "v4.1.networktables.first.wpi.edu",
-       "networktables.first.wpi.edu"},
-      options);
+      GetProtocols(false, peer != m_retryWithoutUdp), options);
   ws->SetMaxMessageSize(MAX_MESSAGE_SIZE);
   ws->open.connect([this, &tcp, ws = ws.get()](std::string_view protocol) {
     if (m_connList.IsConnected()) {
@@ -382,6 +382,12 @@ void NetworkClient::TcpConnected(uv::Tcp& tcp) {
 
 void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
                                 std::string_view protocol) {
+  auto version = ProtocolStringToVersion(protocol);
+  if (version == 0) {
+    ws.Terminate(1002, "unsupported NetworkTables subprotocol");
+    return;
+  }
+  m_retryWithoutUdp = {};
   if (m_parallelConnect) {
     m_parallelConnect->Succeeded(tcp);
   }
@@ -390,7 +396,7 @@ void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
   ConnectionInfo connInfo;
   uv::AddrToName(tcp.GetPeer(), &connInfo.remote_ip, &connInfo.remote_port);
   uv::AddrToName(tcp.GetSock(), &connInfo.local_ip, &connInfo.local_port);
-  connInfo.protocol_version = ProtocolStringToVersion(protocol);
+  connInfo.protocol_version = version;
 
   INFO("CONNECTED NT4 from {} port {} to {} port {}", connInfo.local_ip,
        connInfo.local_port, connInfo.remote_ip, connInfo.remote_port);
@@ -423,7 +429,7 @@ void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
   });
 
   m_clientImpl = std::make_unique<net::ClientImpl>(
-      m_loop.Now().count(), m_loopRunner, *m_wire, connInfo, local, m_logger,
+      m_loop.Now().count(), m_loop, *m_wire, connInfo, local, m_logger,
       m_timeSyncUpdated, [this](uint32_t repeatMs) {
         DEBUG4("Setting periodic timer to {}", repeatMs);
         if (m_sendOutgoingTimer &&
@@ -435,6 +441,20 @@ void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
       });
   if (!ws.IsOpen()) {
     return;
+  }
+  if (version >= NT_4_2) {
+    // A working WebSocket doesn't imply UDP can reach the server. Retry
+    // this endpoint with legacy time sync if the first few pings are lost.
+    uv::Timer::SingleShot(
+        m_loop, INITIAL_SYNC_TIMEOUT,
+        [this, wire = std::weak_ptr{m_wire}, ip = connInfo.remote_ip,
+         port = connInfo.remote_port] {
+          if (m_clientImpl && wire.lock() == m_wire &&
+              !m_clientImpl->HasTimeOffset()) {
+            m_retryWithoutUdp = {ip, port};
+            ForceDisconnect("UDP time sync timed out, retrying without NT 4.2");
+          }
+        });
   }
   m_clientImpl->SetLocal(&m_localStorage);
   m_localStorage.StartNetwork(&m_localQueue);

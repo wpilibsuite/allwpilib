@@ -20,8 +20,8 @@
 #include "TimeSyncClient.hpp"
 #include "WireConnection.hpp"
 #include "WireDecoder.hpp"
-#include "wpi/net/EventLoopRunner.hpp"
 #include "wpi/net/uv/Async.hpp"
+#include "wpi/net/uv/Loop.hpp"
 #include "wpi/util/DenseMap.hpp"
 
 namespace wpi::util {
@@ -40,10 +40,21 @@ class WireConnection;
 
 class ClientImpl final : private ServerMessageHandler {
  public:
+  /**
+   * Creates a client for an established WebSocket connection.
+   *
+   * @param curTimeMs Current event loop time in milliseconds.
+   * @param loop NetworkTables loop that receives clock updates.
+   * @param wire Connection used for NetworkTables traffic.
+   * @param connInfo Remote endpoint for UDP time synchronization.
+   * @param local True for a loopback connection.
+   * @param logger Logger for network events.
+   * @param timeSyncUpdated Receives the offset and half RTT in nanoseconds.
+   * @param setPeriodic Sets the outgoing message interval in milliseconds.
+   */
   ClientImpl(
-      uint64_t curTimeMs, wpi::net::EventLoopRunner& loopRunner,
-      WireConnection& wire, ConnectionInfo connInfo, bool local,
-      wpi::util::Logger& logger,
+      uint64_t curTimeMs, wpi::net::uv::Loop& loop, WireConnection& wire,
+      const ConnectionInfo& connInfo, bool local, wpi::util::Logger& logger,
       std::function<void(int64_t serverTimeOffset, int64_t rtt2, bool valid)>
           timeSyncUpdated,
       std::function<void(uint32_t repeatMs)> setPeriodic);
@@ -56,6 +67,9 @@ class ClientImpl final : private ServerMessageHandler {
   void HandleLocal(std::span<ClientMessage> msgs);
 
   void SendOutgoing(uint64_t curTimeMs, bool flush);
+
+  /** @return True once the server clock offset is available. */
+  bool HasTimeOffset() const { return m_haveTimeOffset; }
 
   void SetLocal(ServerMessageHandler* local) { m_local = local; }
   void SendInitial();

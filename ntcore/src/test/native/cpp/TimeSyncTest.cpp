@@ -2,16 +2,14 @@
 // Open Source Software; you can modify and/or share it under the terms of
 // the WPILib BSD license file in the root directory of this project.
 
-#include <chrono>
-#include <thread>
-
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "ProtocolVersions.hpp"
+#include "TimeSyncTestPeer.hpp"
 #include "wpi/nt/NetworkTableInstance.hpp"
 #include "wpi/nt/NetworkTableListener.hpp"
 #include "wpi/util/Synchronization.hpp"
-#include "wpi/util/print.hpp"
 
 class TimeSyncTest {
  public:
@@ -77,46 +75,27 @@ TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TestClient",
 
 TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TestServerClientTimeSync",
                  "[ntcore][time-sync]") {
-  wpi::nt::NetworkTableListenerPoller serverPoller{m_inst};
-  serverPoller.AddTimeSyncListener(false);
-  wpi::nt::NetworkTableListenerPoller clientPoller{m_inst2};
-  clientPoller.AddTimeSyncListener(false);
+  wpi::nt::NetworkTableListenerPoller poller{m_inst2};
+  poller.AddTimeSyncListener(false);
 
   m_inst.StartServer("timesynctest.json", "127.0.0.1", "", 10031);
-  m_inst2.StartClient("client");
   m_inst2.SetServer("127.0.0.1", 10031);
+  m_inst2.StartClient("client");
 
-  int syncCount{0};
-
-  for (int i = 0; i < 10; i++) {
-    auto serverEvents = serverPoller.ReadQueue();
-    auto clientEvents = clientPoller.ReadQueue();
-    wpi::util::print(stdout, "{} server, {} client\n", serverEvents.size(),
-                     clientEvents.size());
-
-    for (const auto& event : clientEvents) {
+  // A second update distinguishes periodic synchronization from the initial
+  // measurement made on a legacy connection.
+  for (int i = 0; i < 2; ++i) {
+    REQUIRE(wpi::util::WaitForObject(poller.GetHandle(), 5.0, nullptr));
+    auto events = poller.ReadQueue();
+    REQUIRE_FALSE(events.empty());
+    for (const auto& event : events) {
       auto data = event.GetTimeSyncEventData();
       REQUIRE(data);
       REQUIRE(data->valid);
       CHECK(data->rtt2 >= 0);
-      wpi::util::print(stdout, "Offset {} rtt2 {} ", data->serverTimeOffset,
-                       data->rtt2);
-
-      // now that time has been synced, should have offset
-      auto clientOff = m_inst2.GetServerTimeOffset();
-      REQUIRE(clientOff);
-      wpi::util::print(stdout, "instance offset {}\n", clientOff.value());
-
-      syncCount++;
     }
-
-    if (syncCount > 4) {
-      break;
-    }
-
-    std::this_thread::sleep_for(std::chrono::seconds(1));
+    REQUIRE(m_inst2.GetServerTimeOffset());
   }
-  CHECK(syncCount > 0);
 }
 
 TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TrimListenAddress",
@@ -129,4 +108,19 @@ TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TrimListenAddress",
   m_inst2.StartClient("client");
   REQUIRE(wpi::util::WaitForObject(poller.GetHandle(), 5.0, nullptr));
   REQUIRE(m_inst2.GetServerTimeOffset());
+}
+
+TEST_CASE_METHOD(TimeSyncTest, "NT falls back to 4.1 if UDP is unavailable",
+                 "[ntcore][time-sync]") {
+  TimeSyncTestPeer occupied;
+  wpi::nt::NetworkTableListenerPoller poller{m_inst2};
+  poller.AddTimeSyncListener(false);
+  m_inst.StartServer("", "127.0.0.1", "", occupied.GetPort());
+  m_inst2.SetServer("127.0.0.1", occupied.GetPort());
+  m_inst2.StartClient("client");
+  REQUIRE(wpi::util::WaitForObject(poller.GetHandle(), 5.0, nullptr));
+  REQUIRE(m_inst2.GetServerTimeOffset());
+  auto connections = m_inst2.GetConnections();
+  REQUIRE(connections.size() == 1u);
+  CHECK(connections[0].protocol_version == wpi::nt::NT_4_1);
 }

@@ -4,9 +4,9 @@
 
 #pragma once
 
-#include <cstdlib>
-#include <functional>
+#include <cstddef>
 #include <memory>
+#include <string_view>
 
 #include "wpi/net/EventLoopRunner.hpp"
 #include "wpi/net/uv/Buffer.hpp"
@@ -17,21 +17,28 @@
 namespace wpi::tsp {
 
 class TimeSyncServer {
-  using SharedUdpPtr = std::shared_ptr<wpi::net::uv::Udp>;
-
-  std::function<uint64_t()> m_timeProvider;
   wpi::util::Logger& m_logger;
   wpi::net::EventLoopRunner m_loopRunner;
-  SharedUdpPtr m_udp;
+  std::shared_ptr<wpi::net::uv::Udp> m_udp;
+  bool m_listening = false;
 
  public:
-  // Create, bind, and start listening for TSP pings
+  /**
+   * Starts a UDP listener for time-sync pings.
+   *
+   * @param logger Logger for protocol errors.
+   * @param listenAddress Local IPv4 address, or empty for all interfaces.
+   * @param port UDP port matching the NetworkTables server's TCP port.
+   */
   TimeSyncServer(wpi::util::Logger& logger, std::string_view listenAddress,
                  unsigned int port = NT_DEFAULT_PORT);
 
-  // Stop our internal loop runner and unbind
   /** Stops the UDP loop before destroying callback state. */
   ~TimeSyncServer();
+
+  /** @return True if the UDP socket successfully bound and started receiving.
+   */
+  bool IsListening() const { return m_listening; }
 
  private:
   void UdpCallback(wpi::net::uv::Buffer& buf, size_t nbytes,

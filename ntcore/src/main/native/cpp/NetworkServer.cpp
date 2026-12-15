@@ -77,15 +77,20 @@ class NetworkServer::ServerConnection4 final
                     wpi::util::Logger& logger)
       : ServerConnection{server, addr, port, logger},
         HttpWebSocketServerConnection(
-            stream,
-            {"v4.2.networktables.first.wpi.edu",
-             "v4.1.networktables.first.wpi.edu", "networktables.first.wpi.edu",
-             "rtt.networktables.first.wpi.edu"},
+            stream, GetProtocols(true, server.m_tspServer.has_value()),
             HANDSHAKE_TIMEOUT) {
     m_info.protocol_version = NT_4_0;
   }
 
  private:
+  bool IsValidWsUpgrade(std::string_view protocol) final {
+    if (protocol.empty()) {
+      SendError(400, "No supported NetworkTables subprotocol");
+      return false;
+    }
+    return true;
+  }
+
   void ProcessRequest() final;
   void ProcessWsUpgrade() final;
 
@@ -186,7 +191,7 @@ void NetworkServer::ServerConnection4::ProcessWsUpgrade() {
     m_wire = std::make_shared<net::WebSocketConnection>(
         *m_websocket, m_info.protocol_version, m_logger);
 
-    if (protocol == "rtt.networktables.first.wpi.edu") {
+    if (protocol == NT_RTT_PROTOCOL) {
       INFO("CONNECTED RTT client (from {})", m_connInfo);
       m_websocket->binary.connect([this](std::span<const uint8_t> data, bool) {
         while (!data.empty()) {
@@ -265,8 +270,14 @@ NetworkServer::NetworkServer(std::string_view persistentFilename,
       m_port{port},
       m_serverImpl{logger},
       m_localQueue{logger},
-      m_loop(*m_loopRunner.GetLoop()),
-      m_tspServer{logger, m_listenAddress, port} {
+      m_loop(*m_loopRunner.GetLoop()) {
+  if (port != 0) {
+    m_tspServer.emplace(logger, m_listenAddress, port);
+    if (!m_tspServer->IsListening()) {
+      WARN("UDP time sync unavailable on port {}, disabling NT 4.2", port);
+      m_tspServer.reset();
+    }
+  }
   m_loopRunner.ExecAsync([=, this](uv::Loop& loop) {
     // connect local storage to server
     m_serverImpl.SetLocal(&m_localStorage, &m_localQueue);
