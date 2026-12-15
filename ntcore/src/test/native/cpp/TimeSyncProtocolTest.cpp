@@ -2,17 +2,18 @@
 // Open Source Software; you can modify and/or share it under the terms of
 // the WPILib BSD license file in the root directory of this project.
 
-#include <net/TimeSyncClient.hpp>
-#include <net/TimeSyncServer.hpp>
-
+#include <array>
+#include <chrono>
+#include <cstdlib>
 #include <limits>
-#include <print>
 #include <string>
 #include <thread>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "TimeSyncTestPeer.hpp"
+#include "net/TimeSyncClient.hpp"
+#include "net/TimeSyncServer.hpp"
 #include "wpi/nt/ntcore_cpp.hpp"
 #include "wpi/util/struct/DynamicStruct.hpp"
 
@@ -26,16 +27,14 @@ TEST_CASE_METHOD(TimeSyncProtoTest, "TimeSyncProtoTest Smoketest",
   using namespace wpi::tsp;
   using namespace std::chrono_literals;
 
-  wpi::util::Logger msglog;
-
   auto startTimeNs = wpi::nt::Now();
   TimeSyncServer server{logger, "", 5812};
   TimeSyncClient client{logger, "127.0.0.1", 5812, 100ms, nullptr};
 
-  for (int i = 0; i < 10; i++) {
-    std::this_thread::sleep_for(100ms);
-    TimeSyncClient::Metadata m = client.GetMetadata();
-    std::println("Offset={} rtt={}", m.offset, m.rtt2);
+  auto deadline = std::chrono::steady_clock::now() + 2s;
+  while (client.GetMetadata().pongsReceived < 2 &&
+         std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(10ms);
   }
 
   auto metadata = client.GetMetadata();
@@ -70,7 +69,7 @@ TEST_CASE_METHOD(TimeSyncProtoTest, "TimeSyncProtoTest CalculateZero",
 
   // THEN the statistics will reflect no delay
   CHECK(0 == client.GetMetadata().offset);
-  CHECK(0 == client.GetMetadata().rtt2);
+  CHECK(0 == client.GetMetadata().rtt);
   CHECK(1u == client.GetMetadata().pongsReceived);
   CHECK(pong_client_time == client.GetMetadata().lastPongTime);
 }
@@ -96,10 +95,10 @@ TEST_CASE_METHOD(TimeSyncProtoTest, "TimeSyncProtoTest CalculateZeroOffset",
   // WHEN we update statistics
   client.UpdateStatistics(pong_client_time, ping, pong);
 
-  // THEN the statistics will reflect no offset, and the expected rtt2
+  // THEN the statistics will reflect no offset, and the expected RTT
   // (client-to-client) latency
   CHECK(0 == client.GetMetadata().offset);
-  CHECK(20 == client.GetMetadata().rtt2);
+  CHECK(20 == client.GetMetadata().rtt);
   CHECK(1u == client.GetMetadata().pongsReceived);
   CHECK(pong_client_time == client.GetMetadata().lastPongTime);
 }
@@ -127,7 +126,7 @@ TEST_CASE_METHOD(TimeSyncProtoTest, "TimeSyncProtoTest CalculateZeroRtt",
 
   // THEN the statistics will reflect the expected 23ns offset
   CHECK(23 == client.GetMetadata().offset);
-  CHECK(0 == client.GetMetadata().rtt2);
+  CHECK(0 == client.GetMetadata().rtt);
   CHECK(1u == client.GetMetadata().pongsReceived);
   CHECK(pong_client_time == client.GetMetadata().lastPongTime);
 }
@@ -158,7 +157,7 @@ TEST_CASE_METHOD(TimeSyncProtoTest, "TimeSyncProtoTest CalculateBoth",
 
   // THEN the statistics will reflect the expected latency and RTT
   CHECK(offset == client.GetMetadata().offset);
-  CHECK(network_latency * 2 == client.GetMetadata().rtt2);
+  CHECK(network_latency * 2 == client.GetMetadata().rtt);
   CHECK(1u == client.GetMetadata().pongsReceived);
   CHECK(pong_client_time == client.GetMetadata().lastPongTime);
 }
@@ -320,25 +319,36 @@ TEST_CASE_METHOD(TimeSyncProtoTest, "TimeSyncProtoTest RejectInvalidTimestamps",
   client.UpdateStatistics(120, ping, pong);
   CHECK(callbacks == 1u);
   CHECK(client.GetMetadata().offset == 0);
-  CHECK(client.GetMetadata().rtt2 == 20);
+  CHECK(client.GetMetadata().rtt == 20);
 }
 
-TEST_CASE_METHOD(TimeSyncProtoTest, "TimeSyncProtoTest IgnoresDuplicatePongs",
+TEST_CASE_METHOD(TimeSyncProtoTest, "TimeSyncProtoTest AcceptsOnlyOneValidPong",
                  "[ntcore][time-sync-protocol]") {
   using namespace wpi::tsp;
   using namespace std::chrono_literals;
   TimeSyncTestPeer peer;
-  TimeSyncClient client{logger, "127.0.0.1", peer.GetPort(), 1s, nullptr};
+  TimeSyncClient client{logger, "127.0.0.1", peer.GetPort(), 1h, nullptr};
   auto packet = peer.Receive(3s);
   REQUIRE(packet);
+  REQUIRE(packet->data.size() == 10u);
   auto ping = wpi::util::UnpackStruct<TspPing>(packet->data);
-  TspPong pong{ping, ping.client_time};
-  pong.message_id = 2;
-  std::array<uint8_t, 18> data;
-  wpi::util::PackStruct(data, pong);
   const auto& address = reinterpret_cast<const sockaddr&>(packet->sender);
-  REQUIRE(peer.Send(data, address) == 18);
-  REQUIRE(peer.Send(data, address) == 18);
+  std::array<uint8_t, 19> data;
+  auto send = [&](TspPong pong, size_t size = 18) {
+    wpi::util::PackStruct(data, pong);
+    REQUIRE(peer.Send(std::span{data}.first(size), address) ==
+            static_cast<int>(size));
+  };
+  TspPong valid{ping, ping.client_time};
+  valid.message_id = 2;
+  send(valid, 17);
+  send(valid, 19);
+  send({{2, 2, ping.client_time}, ping.client_time});
+  send({{1, 1, ping.client_time}, ping.client_time});
+  send({{1, 2, ping.client_time + 1}, ping.client_time});
+  send({{1, 2, ping.client_time}, UINT64_MAX});
+  send(valid);
+  send(valid);
   auto deadline = std::chrono::steady_clock::now() + 1s;
   while (client.GetMetadata().pongsReceived == 0 &&
          std::chrono::steady_clock::now() < deadline) {

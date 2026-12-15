@@ -4,10 +4,9 @@
 
 #include "TimeSyncServer.hpp"
 
-#include <cstdlib>
+#include <array>
 
 #include "net/TimeSyncStructs.hpp"
-#include "wpi/net/uv/util.hpp"
 #include "wpi/nt/ntcore_cpp.hpp"
 #include "wpi/util/Logger.hpp"
 #include "wpi/util/struct/Struct.hpp"
@@ -25,43 +24,51 @@ void wpi::tsp::TimeSyncServer::UdpCallback(uv::Buffer& data, size_t n,
   TspPing ping{wpi::util::UnpackStruct<TspPing>(data.bytes().first(n))};
 
   if (ping.version != 1) {
-    WPI_ERROR(m_logger, "Bad version from client?");
+    WPI_WARNING(m_logger, "Invalid TSP ping version: {}", ping.version);
     return;
   }
   if (ping.message_id != 1) {
-    WPI_ERROR(m_logger, "Bad message id from client?");
+    WPI_WARNING(m_logger, "Invalid TSP ping message ID: {}", ping.message_id);
     return;
   }
 
-  uint64_t current_time = m_timeProvider();
+  uint64_t current_time = nt::Now();
 
   TspPong pong{ping, current_time};
   pong.message_id = 2;
 
-  wpi::util::SmallVector<uint8_t, wpi::util::Struct<TspPong>::GetSize()>
-      pongData(wpi::util::Struct<TspPong>::GetSize());
+  std::array<uint8_t, wpi::util::Struct<TspPong>::GetSize()> pongData;
   wpi::util::PackStruct(pongData, pong);
-
-  // Wrap our buffer - pongData should free itself for free
   uv::Buffer pongBuf{pongData};
-  int sent =
-      m_udp->TrySend(sender, wpi::util::SmallVector<uv::Buffer, 1>{pongBuf});
-
-  if (static_cast<size_t>(sent) != wpi::util::Struct<TspPong>::GetSize()) {
-    WPI_ERROR(m_logger, "Didn't send the whole pong back?");
-    return;
+  int sent = m_udp->TrySend(sender, {&pongBuf, 1});
+  if (static_cast<size_t>(sent) != pongData.size()) {
+    WPI_WARNING(m_logger, "Could not send TSP pong");
   }
 }
 
 wpi::tsp::TimeSyncServer::TimeSyncServer(wpi::util::Logger& logger,
                                          std::string_view listenAddress,
                                          unsigned int port)
-    : m_timeProvider{nt::Now}, m_logger{logger} {
+    : m_logger{logger} {
   m_loopRunner.ExecSync([this, listenAddress, port](uv::Loop& loop) {
     m_udp = uv::Udp::Create(loop, AF_INET);
+    if (!m_udp) {
+      return;
+    }
+    // Bind reports errors synchronously. Starting receive after a failed
+    // bind would silently select an ephemeral port.
+    bool failed = false;
+    auto onError = m_udp->error.connect_scoped([&](uv::Error err) {
+      failed = true;
+      WPI_WARNING(m_logger, "TSP socket error: {}", err.str());
+    });
     m_udp->Bind(listenAddress, port);
+    if (failed) {
+      return;
+    }
     m_udp->received.connect(&wpi::tsp::TimeSyncServer::UdpCallback, this);
     m_udp->StartRecv();
+    m_listening = !failed;
   });
 }
 

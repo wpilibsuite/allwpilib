@@ -144,6 +144,7 @@ class NetworkClient final : public NetworkClientBase {
       m_timeSyncUpdated;
   std::shared_ptr<net::WebSocketConnection> m_wire;
   std::unique_ptr<net::ClientImpl> m_clientImpl;
+  std::pair<std::string, unsigned int> m_retryWithoutUdp;
 };
 
 }  // namespace wpi::nt

@@ -4,7 +4,8 @@
 
 #pragma once
 
-#include <string>
+#include <span>
+#include <string_view>
 
 namespace wpi::nt {
 
@@ -12,6 +13,24 @@ static constexpr unsigned int NT_4_0 = 0x0400;
 static constexpr unsigned int NT_4_1 = 0x0401;
 static constexpr unsigned int NT_4_2 = 0x0402;
 
-unsigned int ProtocolStringToVersion(const std::string_view proto);
+inline constexpr std::string_view NT_RTT_PROTOCOL =
+    "rtt.networktables.first.wpi.edu";
+
+/**
+ * Gets the WebSocket subprotocols in order of preference.
+ *
+ * @param server Include the server's RTT-only subprotocol.
+ * @param useUdp Offer NT 4.2 with UDP time synchronization.
+ * @return Supported subprotocol names.
+ */
+std::span<const std::string_view> GetProtocols(bool server, bool useUdp);
+
+/**
+ * Gets the protocol revision for a negotiated WebSocket subprotocol.
+ *
+ * @param proto Negotiated subprotocol name.
+ * @return Protocol revision, or zero for an unknown subprotocol.
+ */
+unsigned int ProtocolStringToVersion(std::string_view proto);
 
 }  // namespace wpi::nt

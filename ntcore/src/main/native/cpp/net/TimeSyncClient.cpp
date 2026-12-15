@@ -4,21 +4,20 @@
 
 #include "TimeSyncClient.hpp"
 
+#include <array>
 #include <chrono>
-#include <cstdlib>
 #include <limits>
 #include <mutex>
 #include <utility>
 
-#include <wpi/net/uv/util.hpp>
-
+#include "wpi/net/uv/Timer.hpp"
 #include "wpi/nt/ntcore_cpp.hpp"
 #include "wpi/util/Logger.hpp"
 #include "wpi/util/struct/Struct.hpp"
 
 using namespace wpi::net;
 
-void wpi::tsp::TimeSyncClient::UpdateStatistics(uint64_t pong_local_time,
+bool wpi::tsp::TimeSyncClient::UpdateStatistics(uint64_t pong_local_time,
                                                 wpi::tsp::TspPing ping,
                                                 wpi::tsp::TspPong pong) {
   constexpr auto MAX_TIME =
@@ -26,11 +25,11 @@ void wpi::tsp::TimeSyncClient::UpdateStatistics(uint64_t pong_local_time,
   if (pong_local_time < ping.client_time || pong_local_time > MAX_TIME ||
       ping.client_time > MAX_TIME || pong.server_time > MAX_TIME) {
     WPI_WARNING(m_logger, "Invalid TSP timestamp values");
-    return;
+    return false;
   }
-  auto rtt2 = pong_local_time - ping.client_time;
+  auto rtt = pong_local_time - ping.client_time;
   // Compute the offset with checked timestamp ranges, without unsigned wrap.
-  auto midpoint = static_cast<int64_t>(ping.client_time + rtt2 / 2);
+  auto midpoint = static_cast<int64_t>(ping.client_time + rtt / 2);
   int64_t serverTimeOffsetNs =
       static_cast<int64_t>(pong.server_time) - midpoint;
 
@@ -40,7 +39,7 @@ void wpi::tsp::TimeSyncClient::UpdateStatistics(uint64_t pong_local_time,
   {
     std::lock_guard lock{m_metadataMutex};
     m_metadata.offset = filtered;
-    m_metadata.rtt2 = rtt2;
+    m_metadata.rtt = rtt;
     ++m_metadata.pongsReceived;
     m_metadata.lastPongTime = pong_local_time;
     newMetadata = m_metadata;
@@ -49,26 +48,19 @@ void wpi::tsp::TimeSyncClient::UpdateStatistics(uint64_t pong_local_time,
   if (m_callback) {
     m_callback(newMetadata);
   }
+  return true;
 }
 
 void wpi::tsp::TimeSyncClient::Tick() {
-  // Regardless of if we've gotten a pong back yet, we'll ping again. this is
-  // pretty naive but should be "fine" for now?
-
-  uint64_t ping_local_time{m_timeProvider()};
-
-  TspPing ping{.version = 1, .message_id = 1, .client_time = ping_local_time};
-
-  wpi::util::SmallVector<uint8_t, wpi::util::Struct<TspPing>::GetSize()>
-      pingData(wpi::util::Struct<TspPing>::GetSize());
+  // Only replies to the most recent successfully sent ping are current.
+  TspPing ping{1, 1, static_cast<uint64_t>(nt::Now())};
+  std::array<uint8_t, wpi::util::Struct<TspPing>::GetSize()> pingData;
   wpi::util::PackStruct(pingData, ping);
-
-  // Wrap our buffer - pingData should free itself
   uv::Buffer pingBuf{pingData};
-  int sent = m_udp->TrySend(wpi::util::SmallVector<uv::Buffer, 1>{pingBuf});
+  int sent = m_udp->TrySend({&pingBuf, 1});
 
-  if (static_cast<size_t>(sent) != wpi::util::Struct<TspPing>::GetSize()) {
-    WPI_ERROR(m_logger, "Didn't send the whole ping out? sent {} bytes", sent);
+  if (static_cast<size_t>(sent) != pingData.size()) {
+    WPI_WARNING(m_logger, "Could not send TSP ping");
     return;
   }
 
@@ -83,41 +75,32 @@ void wpi::tsp::TimeSyncClient::Tick() {
 void wpi::tsp::TimeSyncClient::UdpCallback(uv::Buffer& buf, size_t nbytes,
                                            const sockaddr& sender,
                                            unsigned flags) {
-  uint64_t pong_local_time = m_timeProvider();
+  uint64_t pong_local_time = nt::Now();
 
   if (nbytes != wpi::util::Struct<TspPong>::GetSize() ||
       (flags & UV_UDP_PARTIAL) != 0) {
-    WPI_ERROR(m_logger, "Got {} bytes for pong?", nbytes);
+    WPI_WARNING(m_logger, "Invalid TSP pong size: {}", nbytes);
     return;
   }
 
-  TspPong pong{
-      wpi::util::UnpackStruct<TspPong>(buf.bytes().first(nbytes)),
-  };
+  auto pong = wpi::util::UnpackStruct<TspPong>(buf.bytes().first(nbytes));
 
   if (pong.version != 1) {
-    WPI_WARNING(m_logger, "Bad version from server?");
+    WPI_WARNING(m_logger, "Invalid TSP pong version: {}", pong.version);
     return;
   }
   if (pong.message_id != 2) {
-    WPI_WARNING(m_logger, "Bad message id from server?");
+    WPI_WARNING(m_logger, "Invalid TSP pong message ID: {}", pong.message_id);
     return;
   }
 
-  if (!m_lastPing) {
-    return;
-  }
-  TspPing ping = *m_lastPing;
-
-  if (pong.client_time != ping.client_time) {
-    WPI_WARNING(m_logger,
-                "Pong was not a reply to our ping? Got ping {} vs pong {}",
-                ping.client_time, pong.client_time);
+  if (!m_lastPing || pong.client_time != m_lastPing->client_time) {
     return;
   }
 
-  m_lastPing.reset();
-  UpdateStatistics(pong_local_time, ping, pong);
+  if (UpdateStatistics(pong_local_time, *m_lastPing, pong)) {
+    m_lastPing.reset();
+  }
 }
 
 wpi::tsp::TimeSyncClient::TimeSyncClient(wpi::util::Logger& logger,
@@ -125,28 +108,33 @@ wpi::tsp::TimeSyncClient::TimeSyncClient(wpi::util::Logger& logger,
                                          unsigned int remote_port,
                                          std::chrono::milliseconds ping_delay,
                                          std::function<void(Metadata)> callback)
-    : m_timeProvider(nt::Now),
-      m_logger{logger},
-      m_serverIP{server},
-      m_serverPort{remote_port},
-      m_loopDelay(ping_delay),
-      m_callback(std::move(callback)) {
-  m_loopRunner.ExecSync([this](uv::Loop& loop) {
-    struct sockaddr_in serverAddr;
-    uv::NameToAddr(m_serverIP, m_serverPort, &serverAddr);
-
-    m_udp = uv::Udp::Create(loop, AF_INET);
-    m_pingTimer = uv::Timer::Create(loop);
-
-    m_udp->Connect(serverAddr);
-    m_udp->received.connect(&wpi::tsp::TimeSyncClient::UdpCallback, this);
-    m_udp->StartRecv();
-  });
-
-  m_pingTimer->timeout.connect(&wpi::tsp::TimeSyncClient::Tick, this);
-
+    : m_logger{logger}, m_callback{std::move(callback)} {
   m_loopRunner.ExecSync(
-      [this](uv::Loop&) { m_pingTimer->Start(m_loopDelay, m_loopDelay); });
+      [this, server, remote_port, ping_delay](uv::Loop& loop) {
+        m_udp = uv::Udp::Create(loop, AF_INET);
+        auto timer = uv::Timer::Create(loop);
+        if (!m_udp || !timer) {
+          WPI_WARNING(m_logger, "Could not initialize UDP time sync");
+          return;
+        }
+
+        bool failed = false;
+        auto onError = m_udp->error.connect_scoped([&](uv::Error err) {
+          failed = true;
+          WPI_WARNING(m_logger, "TSP socket error: {}", err.str());
+        });
+        m_udp->Connect(server, remote_port);
+        if (failed) {
+          return;
+        }
+        m_udp->received.connect(&TimeSyncClient::UdpCallback, this);
+        m_udp->StartRecv();
+        if (failed) {
+          return;
+        }
+        timer->timeout.connect(&TimeSyncClient::Tick, this);
+        timer->Start(uv::Timer::Time{0}, ping_delay);
+      });
 }
 
 int64_t wpi::tsp::TimeSyncClient::GetOffset() {
