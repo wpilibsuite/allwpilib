@@ -2,8 +2,8 @@
 // Open Source Software; you can modify and/or share it under the terms of
 // the WPILib BSD license file in the root directory of this project.
 
-#include <net/TimeSyncClient.h>
-#include <net/TimeSyncServer.h>
+#include <net/TimeSyncClient.hpp>
+#include <net/TimeSyncServer.hpp>
 
 #include <limits>
 #include <print>

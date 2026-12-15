@@ -24,7 +24,7 @@ using namespace wpi::nt;
 using namespace wpi::nt::server;
 using namespace mpack;
 
-ServerImpl::ServerImpl(wpi::util::Logger& logger, unsigned int port)
+ServerImpl::ServerImpl(wpi::util::Logger& logger)
     : m_logger{logger},
       m_storage{logger, [this](ServerTopic* topic, ServerClient* client) {
                   SendAnnounce(topic, client);

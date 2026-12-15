@@ -263,7 +263,7 @@ NetworkServer::NetworkServer(std::string_view persistentFilename,
       m_listenAddress{wpi::util::trim(listenAddress)},
       m_mdnsService{wpi::util::trim(mdnsService)},
       m_port{port},
-      m_serverImpl{logger, port},
+      m_serverImpl{logger},
       m_localQueue{logger},
       m_loop(*m_loopRunner.GetLoop()),
       m_tspServer{logger, m_listenAddress, port} {

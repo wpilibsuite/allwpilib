@@ -15,7 +15,7 @@
 #include <optional>
 #include <string>
 
-#include "net/TimeSyncStructs.h"
+#include "net/TimeSyncStructs.hpp"
 #include "wpi/net/EventLoopRunner.hpp"
 #include "wpi/net/uv/Buffer.hpp"
 #include "wpi/net/uv/Timer.hpp"

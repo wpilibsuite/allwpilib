@@ -2,11 +2,11 @@
 // Open Source Software; you can modify and/or share it under the terms of
 // the WPILib BSD license file in the root directory of this project.
 
-#include "TimeSyncServer.h"
+#include "TimeSyncServer.hpp"
 
 #include <cstdlib>
 
-#include "net/TimeSyncStructs.h"
+#include "net/TimeSyncStructs.hpp"
 #include "wpi/net/uv/util.hpp"
 #include "wpi/nt/ntcore_cpp.hpp"
 #include "wpi/util/Logger.hpp"

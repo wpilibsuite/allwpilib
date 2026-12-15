@@ -705,7 +705,8 @@ TEST_CASE("ClientImpl destroys pending time sync on network loop",
   int updates = 0;
   loop.ExecSync([&](auto&) {
     client = std::make_unique<ClientImpl>(
-        0, loop, wire, ConnectionInfo{"", "127.0.0.1", peer.GetPort()}, false,
+        0, loop, wire,
+        ConnectionInfo{"", "127.0.0.1", peer.GetPort(), "127.0.0.1"}, false,
         logger, [&](int64_t, int64_t, bool) { ++updates; }, [](uint32_t) {});
   });
 
@@ -754,7 +755,8 @@ TEST_CASE("ClientImpl reports half the UDP round-trip time in nanoseconds",
   auto result = update.get_future();
   loop.ExecSync([&](auto&) {
     client = std::make_unique<ClientImpl>(
-        0, loop, wire, ConnectionInfo{"", "127.0.0.1", peer.GetPort()}, false,
+        0, loop, wire,
+        ConnectionInfo{"", "127.0.0.1", peer.GetPort(), "127.0.0.1"}, false,
         logger,
         [&](int64_t offset, int64_t rtt2, bool) {
           update.set_value({offset, rtt2});
@@ -819,14 +821,15 @@ TEST_CASE("Client receives values using negotiated timestamp units",
   MockServerMessageHandler local;
   wpi::net::EventLoopRunner loop;
   loop.ExecSync([&](auto&) {
-    ClientImpl client{0,
-                      loop,
-                      wire,
-                      ConnectionInfo{"", "127.0.0.1", peer.GetPort()},
-                      false,
-                      logger,
-                      [](int64_t, int64_t, bool) {},
-                      [](uint32_t) {}};
+    ClientImpl client{
+        0,
+        loop,
+        wire,
+        ConnectionInfo{"", "127.0.0.1", peer.GetPort(), "127.0.0.1"},
+        false,
+        logger,
+        [](int64_t, int64_t, bool) {},
+        [](uint32_t) {}};
     client.SetLocal(&local);
     client.ProcessIncomingText(
         R"([{"method":"announce","params":{"name":"topic","id":1,"type":"int","properties":{}}}])");
