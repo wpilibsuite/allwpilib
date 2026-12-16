@@ -192,7 +192,8 @@ public final class RobotController {
   }
 
   /**
-   * Get the count of the total current faults on the 3.3V rail since the code started.
+   * Get the count of the total current faults on the 3.3V rail, as counted by the system server.
+   * This can include faults from before the robot program started.
    *
    * @return The number of faults
    */

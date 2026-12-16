@@ -176,30 +176,37 @@ int64_t HAL_GetMonotonicTime(void) {
 }
 
 HAL_Bool HAL_GetSystemActive(int32_t* status) {
+  *status = HAL_SUCCESS;
   return HALSIM_GetDriverStationEnabled();
 }
 
 HAL_Bool HAL_GetBrownedOut(int32_t* status) {
+  *status = HAL_SUCCESS;
   return false;  // Figure out if we need to detect a brownout condition
 }
 
 int32_t HAL_GetCommsDisableCount(int32_t* status) {
+  *status = HAL_SUCCESS;
   return 0;
 }
 
 int32_t HAL_GetBrownoutCount(int32_t* status) {
+  *status = HAL_SUCCESS;
   return SimSystemcoreData->brownoutCount;
 }
 
 double HAL_GetCPUUtilization(int32_t* status) {
+  *status = HAL_SUCCESS;
   return SimSystemcoreData->cpuUtilization;
 }
 
 int64_t HAL_GetRAMAvailable(int32_t* status) {
+  *status = HAL_SUCCESS;
   return SimSystemcoreData->ramAvailable;
 }
 
 int64_t HAL_GetStorageAvailable(int32_t* status) {
+  *status = HAL_SUCCESS;
   return SimSystemcoreData->storageAvailable;
 }
 

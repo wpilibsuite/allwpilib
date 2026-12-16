@@ -50,17 +50,18 @@ double HAL_GetUserCurrent3V3(int32_t* status) {
   return current;
 }
 
-// The system server reports 3.3V rail faults as its "io" fault.
+// The system server reports 3.3V rail faults as its "io" fault. Returns false
+// when there is no reading; status is only set to an error on failure, not
+// while waiting for the first reading.
 static bool GetIOFaults(MRC_IOFaults* faults, int32_t* status) {
   initializePower(status);
   MRC_Status mrcStatus = MRC_Systemcore_GetIOFaults(faults);
-  // Return without an error while waiting for the first reading.
   if (mrcStatus != MRC_STATUS_SUCCESS && mrcStatus != MRC_STATUS_NO_VALUE) {
     *status = HAL_INCOMPATIBLE_STATE;
     return false;
   }
   *status = HAL_SUCCESS;
-  return true;
+  return mrcStatus == MRC_STATUS_SUCCESS;
 }
 
 HAL_Bool HAL_GetUserActive3V3(int32_t* status) {

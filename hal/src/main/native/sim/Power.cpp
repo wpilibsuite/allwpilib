@@ -23,15 +23,19 @@ void InitializePower() {}
 // TODO: Fix the naming in here
 extern "C" {
 double HAL_GetVinVoltage(int32_t* status) {
+  *status = HAL_SUCCESS;
   return SimSystemcoreData->vInVoltage;
 }
 double HAL_GetUserCurrent3V3(int32_t* status) {
+  *status = HAL_SUCCESS;
   return SimSystemcoreData->userCurrent3V3;
 }
 HAL_Bool HAL_GetUserActive3V3(int32_t* status) {
+  *status = HAL_SUCCESS;
   return SimSystemcoreData->userActive3V3;
 }
 int32_t HAL_GetUserCurrentFaults3V3(int32_t* status) {
+  *status = HAL_SUCCESS;
   return SimSystemcoreData->userFaults3V3;
 }
 void HAL_SetBrownoutVoltages(double brownoutVoltage, double recoveryVoltage,
@@ -90,6 +94,7 @@ void HAL_SetBrownoutVoltages(double brownoutVoltage, double recoveryVoltage,
   *status = HAL_SUCCESS;
 }
 double HAL_GetCPUTemp(int32_t* status) {
+  *status = HAL_SUCCESS;
   return SimSystemcoreData->cpuTemp;
 }
 }  // extern "C"
