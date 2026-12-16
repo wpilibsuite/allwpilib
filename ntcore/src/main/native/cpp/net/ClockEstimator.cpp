@@ -139,8 +139,14 @@ bool ClockEstimator::Acquire(ClockSample sample) {
   // of the five fastest offsets to agree before exposing any timestamp.
   constexpr size_t BURST_SIZE = 8;
   constexpr size_t FASTEST = 5;
-  if (!m_samples.empty() && sample.time <= m_samples.back().time) {
-    m_samples.clear();
+  if (!m_samples.empty()) {
+    // A cached NT clock can give two replies the same local T4.
+    if (sample.time == m_samples.back().time) {
+      return false;
+    }
+    if (sample.time < m_samples.back().time) {
+      m_samples.clear();
+    }
   }
   while (!m_samples.empty() && sample.time - m_samples.front().time > 1s) {
     m_samples.pop_front();
