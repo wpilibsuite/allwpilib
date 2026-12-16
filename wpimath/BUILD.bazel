@@ -167,22 +167,28 @@ pkg_files(
     strip_prefix = "src/generated/main/native/include/",
 )
 
+pkg_files(
+    name = "protobuf_src_pkg",
+    srcs = glob(["src/generated/main/native/cpp/**/*.cpp"]),
+    strip_prefix = "src/generated/main/native/cpp/",
+)
+
 wpilib_cc_library(
     name = "wpimath",
     srcs = glob(
         [
             "src/main/native/cpp/**/*.cpp",
             "src/main/native/cpp/**/*.hpp",
-            "src/generated/main/native/cpp/**/*.cpp",
         ],
         exclude = ["src/main/native/cpp/jni/**"],
-    ),
+    ) + [":protobuf_src_pkg"],
     hdrs = glob(["src/main/native/include/**/*.hpp"]),
     extra_hdr_pkg_files = [
         ":protobuf_hdr_pkg",
         ":eigen-pkg",
     ],
     extra_src_pkg_files = [
+        ":protobuf_src_pkg",
         "//wpimath/src/main/java:wpimath-java-jni-hdrs-pkg",
     ],
     includes = [
