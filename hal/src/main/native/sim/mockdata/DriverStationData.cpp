@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -16,10 +18,14 @@
 
 using namespace wpi::hal;
 
-static void FreeOpModeOption(HAL_OpModeOption& option) {
-  WPI_FreeString(&option.name);
-  WPI_FreeString(&option.group);
-  WPI_FreeString(&option.description);
+// Copy pointer-backed callback arguments before unlocking. A nested setter
+// can change the stored data before the remaining callbacks have run.
+template <typename Registry, typename Data, typename... Args>
+static void NotifyData(std::unique_lock<wpi::util::spinlock>& lock,
+                       const Registry& callbacks, Data value, Args... args) {
+  auto notify = callbacks.Snapshot();
+  lock.unlock();
+  notify(args..., &value);
 }
 
 namespace wpi::hal::init {
@@ -32,13 +38,16 @@ void InitializeDriverStationData() {
 
 DriverStationData* wpi::hal::SimDriverStationData;
 
-DriverStationData::DriverStationData() {
+DriverStationData::DriverStationData()
+    : m_opModeOptions(std::make_shared<OpModeOptions>()) {
   ResetData();
 }
 
-DriverStationData::~DriverStationData() {
-  for (auto&& option : m_opModeOptions) {
-    FreeOpModeOption(option);
+DriverStationData::OpModeOptions::~OpModeOptions() {
+  for (auto& option : values) {
+    WPI_FreeString(&option.name);
+    WPI_FreeString(&option.group);
+    WPI_FreeString(&option.description);
   }
 }
 
@@ -52,14 +61,15 @@ void DriverStationData::ResetData() {
   matchTime.Reset(-1.0);
   opMode.Reset(0);
 
+  // Reset may wait for an active listener to finish reading these fields.
+  m_joystickAxesCallbacks.Reset();
+  m_joystickPOVsCallbacks.Reset();
+  m_joystickButtonsCallbacks.Reset();
+  m_joystickLedsCallbacks.Reset();
+  m_joystickRumblesCallbacks.Reset();
+  m_joystickDescriptorCallbacks.Reset();
   {
     std::scoped_lock lock(m_joystickDataMutex);
-    m_joystickAxesCallbacks.Reset();
-    m_joystickPOVsCallbacks.Reset();
-    m_joystickButtonsCallbacks.Reset();
-    m_joystickLedsCallbacks.Reset();
-    m_joystickRumblesCallbacks.Reset();
-    m_joystickDescriptorCallbacks.Reset();
     for (int i = 0; i < NUM_JOYSTICKS; i++) {
       m_joystickData[i].axes = HAL_JoystickAxes{};
       m_joystickData[i].povs = HAL_JoystickPOVs{};
@@ -77,52 +87,48 @@ void DriverStationData::ResetData() {
       m_joystickData[i].descriptor.name[0] = '\0';
     }
   }
+  m_matchInfoCallbacks.Reset();
   {
     std::scoped_lock lock(m_matchInfoMutex);
-    m_matchInfoCallbacks.Reset();
     m_matchInfo = HAL_MatchInfo{};
   }
-  {
-    std::scoped_lock lock{m_opModeMutex};
-    m_opModeOptionsCallbacks.Reset();
-    // XXX: do not clear options vector as it comes from robot code?
-  }
+  m_opModeOptionsCallbacks.Reset();
   m_newDataCallbacks.Reset();
   wpi::hal::SetDashboardOpModeOptions({});
 }
 
 void DriverStationData::SetOpModeOptions(
     std::span<const HAL_OpModeOption> options) {
-  std::scoped_lock lock{m_opModeMutex};
-
-  for (auto&& option : m_opModeOptions) {
-    FreeOpModeOption(option);
-  }
-  m_opModeOptions.clear();
-  m_opModeOptions.reserve(options.size());
+  auto next = std::make_shared<OpModeOptions>();
+  next->values.reserve(options.size());
   for (const auto& option : options) {
     if (option.id == 0) {
       continue;
     }
-    m_opModeOptions.emplace_back(
+    next->values.emplace_back(
         HAL_OpModeOption{static_cast<int64_t>(option.id),
                          wpi::util::copy_wpi_string(option.name),
                          wpi::util::copy_wpi_string(option.group),
                          wpi::util::copy_wpi_string(option.description),
                          option.textColor, option.backgroundColor});
   }
-  m_opModeOptionsCallbacks.Invoke(m_opModeOptions.data(),
-                                  m_opModeOptions.size());
+  std::unique_lock lock{m_opModeMutex};
+  m_opModeOptions = next;
   wpi::hal::SetDashboardOpModeOptions(options);
+  auto notify = m_opModeOptionsCallbacks.Snapshot();
+  lock.unlock();
+  notify(next->values.data(), next->values.size());
 }
 
 int32_t DriverStationData::RegisterOpModeOptionsCallback(
     HAL_OpModeOptionsCallback callback, void* param, HAL_Bool initialNotify) {
-  std::scoped_lock lock(m_opModeMutex);
+  std::unique_lock lock(m_opModeMutex);
   int32_t uid = m_opModeOptionsCallbacks.Register(callback, param);
   if (initialNotify) {
-    callback(GetOpModeOptionsName(), param, m_opModeOptions.data(),
-             m_opModeOptions.size());
+    auto options = m_opModeOptions;
+    lock.unlock();
+    m_opModeOptionsCallbacks.InvokeOne(uid, options->values.data(),
+                                       options->values.size());
   }
   return uid;
 }
@@ -134,15 +140,16 @@ void DriverStationData::CancelOpModeOptionsCallback(int32_t uid) {
 HAL_OpModeOption* DriverStationData::GetOpModeOptions(int32_t* len) {
   std::scoped_lock lock(m_opModeMutex);
   *len = 0;
-  if (m_opModeOptions.empty()) {
+  if (m_opModeOptions->values.empty()) {
     return nullptr;
   }
 
   auto options = static_cast<HAL_OpModeOption*>(
-      std::malloc(sizeof(HAL_OpModeOption) * m_opModeOptions.size()));
-  std::copy(m_opModeOptions.begin(), m_opModeOptions.end(), options);
-  *len = m_opModeOptions.size();
-  for (auto&& option : std::span{options, m_opModeOptions.size()}) {
+      std::malloc(sizeof(HAL_OpModeOption) * m_opModeOptions->values.size()));
+  std::copy(m_opModeOptions->values.begin(), m_opModeOptions->values.end(),
+            options);
+  *len = m_opModeOptions->values.size();
+  for (auto&& option : std::span{options, m_opModeOptions->values.size()}) {
     option.name = wpi::util::copy_wpi_string(option.name);
     option.group = wpi::util::copy_wpi_string(option.group);
     option.description = wpi::util::copy_wpi_string(option.description);
@@ -156,11 +163,12 @@ HAL_OpModeOption* DriverStationData::GetOpModeOptions(int32_t* len) {
       HAL_Bool initialNotify) {                                                \
     if (joystickNum < 0 || joystickNum >= NUM_JOYSTICKS)                       \
       return 0;                                                                \
-    std::scoped_lock lock(m_joystickDataMutex);                                \
+    std::unique_lock lock(m_joystickDataMutex);                                \
     int32_t uid = m_joystick##name##Callbacks.Register(callback, param);       \
     if (initialNotify) {                                                       \
-      callback(GetJoystick##name##Name(), param, joystickNum,                  \
-               &m_joystickData[joystickNum].data##data2);                      \
+      auto value = m_joystickData[joystickNum].data##data2;                    \
+      lock.unlock();                                                           \
+      m_joystick##name##Callbacks.InvokeOne(uid, joystickNum, &value);         \
     }                                                                          \
     return uid;                                                                \
   }                                                                            \
@@ -184,9 +192,9 @@ HAL_OpModeOption* DriverStationData::GetOpModeOptions(int32_t* len) {
                                             const HAL_Joystick##name* d) { \
     if (joystickNum < 0 || joystickNum >= NUM_JOYSTICKS)                   \
       return;                                                              \
-    std::scoped_lock lock(m_joystickDataMutex);                            \
+    std::unique_lock lock(m_joystickDataMutex);                            \
     m_joystickData[joystickNum].data##data2 = *d;                          \
-    m_joystick##name##Callbacks(joystickNum, d);                           \
+    NotifyData(lock, m_joystick##name##Callbacks, *d, joystickNum);        \
   }
 
 DEFINE_CPPAPI(Axes, axes, )
@@ -210,11 +218,12 @@ void DriverStationData::SetJoystickDescriptor(
   if (joystickNum < 0 || joystickNum >= NUM_JOYSTICKS) {
     return;
   }
-  std::scoped_lock lock(m_joystickDataMutex);
+  std::unique_lock lock(m_joystickDataMutex);
   m_joystickData[joystickNum].descriptor = *descriptor;
   // Always ensure name is null terminated
   m_joystickData[joystickNum].descriptor.name[255] = '\0';
-  m_joystickDescriptorCallbacks(joystickNum, descriptor);
+  NotifyData(lock, m_joystickDescriptorCallbacks,
+             m_joystickData[joystickNum].descriptor, joystickNum);
 }
 
 int32_t DriverStationData::RegisterJoystickLedsCallback(
@@ -223,12 +232,12 @@ int32_t DriverStationData::RegisterJoystickLedsCallback(
   if (joystickNum < 0 || joystickNum >= DriverStationData::NUM_JOYSTICKS) {
     return 0;
   }
-  std::scoped_lock lock(m_joystickDataMutex);
+  std::unique_lock lock(m_joystickDataMutex);
   int32_t uid = m_joystickLedsCallbacks.Register(callback, param);
   if (initialNotify) {
-    const auto& outputs = m_joystickData[joystickNum].outputs;
-    callback(DriverStationData::GetJoystickLedsName(), param, joystickNum,
-             outputs.leds);
+    auto leds = m_joystickData[joystickNum].outputs.leds;
+    lock.unlock();
+    m_joystickLedsCallbacks.InvokeOne(uid, joystickNum, leds);
   }
   return uid;
 }
@@ -249,9 +258,11 @@ void DriverStationData::SetJoystickLeds(int32_t joystickNum, int32_t leds) {
   if (joystickNum < 0 || joystickNum >= NUM_JOYSTICKS) {
     return;
   }
-  std::scoped_lock lock(m_joystickDataMutex);
+  std::unique_lock lock(m_joystickDataMutex);
   m_joystickData[joystickNum].outputs.leds = leds;
-  m_joystickLedsCallbacks(joystickNum, leds);
+  auto notify = m_joystickLedsCallbacks.Snapshot();
+  lock.unlock();
+  notify(joystickNum, leds);
 }
 
 int32_t DriverStationData::RegisterJoystickRumblesCallback(
@@ -260,13 +271,14 @@ int32_t DriverStationData::RegisterJoystickRumblesCallback(
   if (joystickNum < 0 || joystickNum >= DriverStationData::NUM_JOYSTICKS) {
     return 0;
   }
-  std::scoped_lock lock(m_joystickDataMutex);
+  std::unique_lock lock(m_joystickDataMutex);
   int32_t uid = m_joystickRumblesCallbacks.Register(callback, param);
   if (initialNotify) {
-    const auto& outputs = m_joystickData[joystickNum].outputs;
-    callback(DriverStationData::GetJoystickRumblesName(), param, joystickNum,
-             outputs.leftRumble, outputs.rightRumble, outputs.leftTriggerRumble,
-             outputs.rightTriggerRumble);
+    auto outputs = m_joystickData[joystickNum].outputs;
+    lock.unlock();
+    m_joystickRumblesCallbacks.InvokeOne(
+        uid, joystickNum, outputs.leftRumble, outputs.rightRumble,
+        outputs.leftTriggerRumble, outputs.rightTriggerRumble);
   }
   return uid;
 }
@@ -299,22 +311,26 @@ void DriverStationData::SetJoystickRumbles(int32_t joystickNum,
   if (joystickNum < 0 || joystickNum >= NUM_JOYSTICKS) {
     return;
   }
-  std::scoped_lock lock(m_joystickDataMutex);
+  std::unique_lock lock(m_joystickDataMutex);
   auto& outputs = m_joystickData[joystickNum].outputs;
   outputs.leftRumble = leftRumble;
   outputs.rightRumble = rightRumble;
   outputs.leftTriggerRumble = leftTriggerRumble;
   outputs.rightTriggerRumble = rightTriggerRumble;
-  m_joystickRumblesCallbacks(joystickNum, leftRumble, rightRumble,
-                             leftTriggerRumble, rightTriggerRumble);
+  auto notify = m_joystickRumblesCallbacks.Snapshot();
+  lock.unlock();
+  notify(joystickNum, leftRumble, rightRumble, leftTriggerRumble,
+         rightTriggerRumble);
 }
 
 int32_t DriverStationData::RegisterMatchInfoCallback(
     HAL_MatchInfoCallback callback, void* param, HAL_Bool initialNotify) {
-  std::scoped_lock lock(m_matchInfoMutex);
+  std::unique_lock lock(m_matchInfoMutex);
   int32_t uid = m_matchInfoCallbacks.Register(callback, param);
   if (initialNotify) {
-    callback(GetMatchInfoName(), param, &m_matchInfo);
+    auto value = m_matchInfo;
+    lock.unlock();
+    m_matchInfoCallbacks.InvokeOne(uid, &value);
   }
   return uid;
 }
@@ -329,18 +345,20 @@ void DriverStationData::GetMatchInfo(HAL_MatchInfo* info) {
 }
 
 void DriverStationData::SetMatchInfo(const HAL_MatchInfo* info) {
-  std::scoped_lock lock(m_matchInfoMutex);
+  std::unique_lock lock(m_matchInfoMutex);
   m_matchInfo = *info;
   *(std::end(m_matchInfo.eventName) - 1) = '\0';
-  m_matchInfoCallbacks(info);
+  NotifyData(lock, m_matchInfoCallbacks, m_matchInfo);
 }
 
 int32_t DriverStationData::RegisterGameDataCallback(
     HAL_GameDataCallback callback, void* param, HAL_Bool initialNotify) {
-  std::scoped_lock lock(m_gameDataMutex);
+  std::unique_lock lock(m_gameDataMutex);
   int32_t uid = m_gameDataCallbacks.Register(callback, param);
   if (initialNotify) {
-    callback(GetGameDataName(), param, &m_gameData);
+    auto value = m_gameData;
+    lock.unlock();
+    m_gameDataCallbacks.InvokeOne(uid, &value);
   }
   return uid;
 }
@@ -355,11 +373,11 @@ void DriverStationData::GetGameData(HAL_GameData* gameData) {
 }
 
 void DriverStationData::SetGameData(std::string_view gameData) {
-  std::scoped_lock lock(m_gameDataMutex);
+  std::unique_lock lock(m_gameDataMutex);
   auto copied =
       gameData.copy(m_gameData.gameData, sizeof(m_gameData.gameData) - 1);
   m_gameData.gameData[copied] = '\0';
-  m_gameDataCallbacks(&m_gameData);
+  NotifyData(lock, m_gameDataCallbacks, m_gameData);
 }
 
 int32_t DriverStationData::RegisterNewDataCallback(HAL_NotifyCallback callback,
@@ -369,7 +387,7 @@ int32_t DriverStationData::RegisterNewDataCallback(HAL_NotifyCallback callback,
   if (initialNotify) {
     HAL_Value empty;
     empty.type = HAL_UNASSIGNED;
-    callback(GetNewDataName(), param, &empty);
+    m_newDataCallbacks.InvokeOne(uid, &empty);
   }
   return uid;
 }
@@ -397,13 +415,14 @@ void DriverStationData::SetJoystickButton(int32_t stick, int32_t button,
   if (stick < 0 || stick >= NUM_JOYSTICKS) {
     return;
   }
-  std::scoped_lock lock(m_joystickDataMutex);
+  std::unique_lock lock(m_joystickDataMutex);
   if (state) {
     m_joystickData[stick].buttons.buttons |= 1llu << button;
   } else {
     m_joystickData[stick].buttons.buttons &= ~(1llu << button);
   }
-  m_joystickButtonsCallbacks(stick, &m_joystickData[stick].buttons);
+  NotifyData(lock, m_joystickButtonsCallbacks, m_joystickData[stick].buttons,
+             stick);
 }
 
 void DriverStationData::SetJoystickAxis(int32_t stick, int32_t axis,
@@ -414,9 +433,9 @@ void DriverStationData::SetJoystickAxis(int32_t stick, int32_t axis,
   if (axis < 0 || axis >= HAL_MAX_JOYSTICK_AXES) {
     return;
   }
-  std::scoped_lock lock(m_joystickDataMutex);
+  std::unique_lock lock(m_joystickDataMutex);
   m_joystickData[stick].axes.axes[axis] = value;
-  m_joystickAxesCallbacks(stick, &m_joystickData[stick].axes);
+  NotifyData(lock, m_joystickAxesCallbacks, m_joystickData[stick].axes, stick);
 }
 
 void DriverStationData::SetJoystickPOV(int32_t stick, int32_t pov,
@@ -427,18 +446,19 @@ void DriverStationData::SetJoystickPOV(int32_t stick, int32_t pov,
   if (pov < 0 || pov >= HAL_MAX_JOYSTICK_POVS) {
     return;
   }
-  std::scoped_lock lock(m_joystickDataMutex);
+  std::unique_lock lock(m_joystickDataMutex);
   m_joystickData[stick].povs.povs[pov] = value;
-  m_joystickPOVsCallbacks(stick, &m_joystickData[stick].povs);
+  NotifyData(lock, m_joystickPOVsCallbacks, m_joystickData[stick].povs, stick);
 }
 
 void DriverStationData::SetJoystickButtons(int32_t stick, uint64_t buttons) {
   if (stick < 0 || stick >= NUM_JOYSTICKS) {
     return;
   }
-  std::scoped_lock lock(m_joystickDataMutex);
+  std::unique_lock lock(m_joystickDataMutex);
   m_joystickData[stick].buttons.buttons = buttons;
-  m_joystickButtonsCallbacks(stick, &m_joystickData[stick].buttons);
+  NotifyData(lock, m_joystickButtonsCallbacks, m_joystickData[stick].buttons,
+             stick);
 }
 
 void DriverStationData::SetJoystickAxesAvailable(int32_t stick,
@@ -446,9 +466,9 @@ void DriverStationData::SetJoystickAxesAvailable(int32_t stick,
   if (stick < 0 || stick >= NUM_JOYSTICKS) {
     return;
   }
-  std::scoped_lock lock(m_joystickDataMutex);
+  std::unique_lock lock(m_joystickDataMutex);
   m_joystickData[stick].axes.available = available;
-  m_joystickAxesCallbacks(stick, &m_joystickData[stick].axes);
+  NotifyData(lock, m_joystickAxesCallbacks, m_joystickData[stick].axes, stick);
 }
 
 void DriverStationData::SetJoystickPOVsAvailable(int32_t stick,
@@ -456,9 +476,9 @@ void DriverStationData::SetJoystickPOVsAvailable(int32_t stick,
   if (stick < 0 || stick >= NUM_JOYSTICKS) {
     return;
   }
-  std::scoped_lock lock(m_joystickDataMutex);
+  std::unique_lock lock(m_joystickDataMutex);
   m_joystickData[stick].povs.available = available;
-  m_joystickPOVsCallbacks(stick, &m_joystickData[stick].povs);
+  NotifyData(lock, m_joystickPOVsCallbacks, m_joystickData[stick].povs, stick);
 }
 
 void DriverStationData::SetJoystickButtonsAvailable(int32_t stick,
@@ -466,9 +486,10 @@ void DriverStationData::SetJoystickButtonsAvailable(int32_t stick,
   if (stick < 0 || stick >= NUM_JOYSTICKS) {
     return;
   }
-  std::scoped_lock lock(m_joystickDataMutex);
+  std::unique_lock lock(m_joystickDataMutex);
   m_joystickData[stick].buttons.available = available;
-  m_joystickButtonsCallbacks(stick, &m_joystickData[stick].buttons);
+  NotifyData(lock, m_joystickButtonsCallbacks, m_joystickData[stick].buttons,
+             stick);
 }
 
 void DriverStationData::GetJoystickAvailables(int32_t stick,
@@ -493,12 +514,13 @@ void DriverStationData::SetJoystickTouchpadCounts(int32_t stick,
   if (stick < 0 || stick >= NUM_JOYSTICKS) {
     return;
   }
-  std::scoped_lock lock(m_joystickDataMutex);
+  std::unique_lock lock(m_joystickDataMutex);
   m_joystickData[stick].touchpads.count = touchpadCount;
   for (uint8_t i = 0; i < touchpadCount; i++) {
     m_joystickData[stick].touchpads.touchpads[i].count = fingerCount[i];
   }
-  m_joystickTouchpadsCallbacks(stick, &m_joystickData[stick].touchpads);
+  NotifyData(lock, m_joystickTouchpadsCallbacks,
+             m_joystickData[stick].touchpads, stick);
 }
 
 void DriverStationData::SetJoystickTouchpadFinger(int32_t stick,
@@ -514,13 +536,14 @@ void DriverStationData::SetJoystickTouchpadFinger(int32_t stick,
   if (finger < 0 || finger >= HAL_MAX_JOYSTICK_TOUCHPAD_FINGERS) {
     return;
   }
-  std::scoped_lock lock(m_joystickDataMutex);
+  std::unique_lock lock(m_joystickDataMutex);
   HAL_JoystickTouchpad& tp =
       m_joystickData[stick].touchpads.touchpads[touchpad];
   tp.fingers[finger].down = down;
   tp.fingers[finger].x = x;
   tp.fingers[finger].y = y;
-  m_joystickTouchpadsCallbacks(stick, &m_joystickData[stick].touchpads);
+  NotifyData(lock, m_joystickTouchpadsCallbacks,
+             m_joystickData[stick].touchpads, stick);
 }
 
 void DriverStationData::SetJoystickIsGamepad(int32_t stick,
@@ -528,18 +551,20 @@ void DriverStationData::SetJoystickIsGamepad(int32_t stick,
   if (stick < 0 || stick >= NUM_JOYSTICKS) {
     return;
   }
-  std::scoped_lock lock(m_joystickDataMutex);
+  std::unique_lock lock(m_joystickDataMutex);
   m_joystickData[stick].descriptor.isGamepad = isGamepad;
-  m_joystickDescriptorCallbacks(stick, &m_joystickData[stick].descriptor);
+  NotifyData(lock, m_joystickDescriptorCallbacks,
+             m_joystickData[stick].descriptor, stick);
 }
 
 void DriverStationData::SetJoystickGamepadType(int32_t stick, int32_t type) {
   if (stick < 0 || stick >= NUM_JOYSTICKS) {
     return;
   }
-  std::scoped_lock lock(m_joystickDataMutex);
+  std::unique_lock lock(m_joystickDataMutex);
   m_joystickData[stick].descriptor.gamepadType = type;
-  m_joystickDescriptorCallbacks(stick, &m_joystickData[stick].descriptor);
+  NotifyData(lock, m_joystickDescriptorCallbacks,
+             m_joystickData[stick].descriptor, stick);
 }
 
 void DriverStationData::SetJoystickSupportedOutputs(int32_t stick,
@@ -547,46 +572,48 @@ void DriverStationData::SetJoystickSupportedOutputs(int32_t stick,
   if (stick < 0 || stick >= NUM_JOYSTICKS) {
     return;
   }
-  std::scoped_lock lock(m_joystickDataMutex);
+  std::unique_lock lock(m_joystickDataMutex);
   m_joystickData[stick].descriptor.supportedOutputs = supportedOutputs;
-  m_joystickDescriptorCallbacks(stick, &m_joystickData[stick].descriptor);
+  NotifyData(lock, m_joystickDescriptorCallbacks,
+             m_joystickData[stick].descriptor, stick);
 }
 
 void DriverStationData::SetJoystickName(int32_t stick, std::string_view name) {
   if (stick < 0 || stick >= NUM_JOYSTICKS) {
     return;
   }
-  std::scoped_lock lock(m_joystickDataMutex);
+  std::unique_lock lock(m_joystickDataMutex);
   auto copied = name.copy(m_joystickData[stick].descriptor.name,
                           sizeof(m_joystickData[stick].descriptor.name) - 1);
   m_joystickData[stick].descriptor.name[copied] = '\0';
-  m_joystickDescriptorCallbacks(stick, &m_joystickData[stick].descriptor);
+  NotifyData(lock, m_joystickDescriptorCallbacks,
+             m_joystickData[stick].descriptor, stick);
 }
 
 void DriverStationData::SetEventName(std::string_view name) {
-  std::scoped_lock lock(m_matchInfoMutex);
+  std::unique_lock lock(m_matchInfoMutex);
   auto copied =
       name.copy(m_matchInfo.eventName, sizeof(m_matchInfo.eventName) - 1);
   m_matchInfo.eventName[copied] = '\0';
-  m_matchInfoCallbacks(&m_matchInfo);
+  NotifyData(lock, m_matchInfoCallbacks, m_matchInfo);
 }
 
 void DriverStationData::SetMatchType(HAL_MatchType type) {
-  std::scoped_lock lock(m_matchInfoMutex);
+  std::unique_lock lock(m_matchInfoMutex);
   m_matchInfo.matchType = type;
-  m_matchInfoCallbacks(&m_matchInfo);
+  NotifyData(lock, m_matchInfoCallbacks, m_matchInfo);
 }
 
 void DriverStationData::SetMatchNumber(int32_t matchNumber) {
-  std::scoped_lock lock(m_matchInfoMutex);
+  std::unique_lock lock(m_matchInfoMutex);
   m_matchInfo.matchNumber = matchNumber;
-  m_matchInfoCallbacks(&m_matchInfo);
+  NotifyData(lock, m_matchInfoCallbacks, m_matchInfo);
 }
 
 void DriverStationData::SetReplayNumber(int32_t replayNumber) {
-  std::scoped_lock lock(m_matchInfoMutex);
+  std::unique_lock lock(m_matchInfoMutex);
   m_matchInfo.replayNumber = replayNumber;
-  m_matchInfoCallbacks(&m_matchInfo);
+  NotifyData(lock, m_matchInfoCallbacks, m_matchInfo);
 }
 
 extern "C" {
