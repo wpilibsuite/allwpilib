@@ -1,5 +1,5 @@
 extra_includes:
-- wpi/hardware/rotation/DutyCycle.hpp
+- wpi/hardware/discrete/DutyCycle.hpp
 
 classes:
   wpi::sim::DutyCycleSim:

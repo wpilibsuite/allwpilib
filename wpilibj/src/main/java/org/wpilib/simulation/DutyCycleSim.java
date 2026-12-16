@@ -4,9 +4,9 @@
 
 package org.wpilib.simulation;
 
+import org.wpilib.hardware.discrete.DutyCycle;
 import org.wpilib.hardware.hal.simulation.DutyCycleDataJNI;
 import org.wpilib.hardware.hal.simulation.NotifyCallback;
-import org.wpilib.hardware.rotation.DutyCycle;
 
 /** Class to control a simulated duty cycle digital input. */
 public class DutyCycleSim {
