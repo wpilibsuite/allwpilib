@@ -32,7 +32,7 @@ bool SendCANMessageWithPeriodicCallback(int32_t busId, uint32_t messageId,
                                         void* param, int32_t* status,
                                         int64_t* sendTime = nullptr);
 
-void WriteCANPacketRepeatingWithCallback(HAL_CANHandle handle, int32_t apiId,
+bool WriteCANPacketRepeatingWithCallback(HAL_CANHandle handle, int32_t apiId,
                                          const HAL_CANMessage* message,
                                          int32_t repeatMs,
                                          CANPeriodicSendCallback callback,
