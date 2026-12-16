@@ -40,18 +40,29 @@ TEST_CASE("A301 high-level API", "[drivers][a301]") {
   CHECK(a301.ClearFaults() == A301Error::kOk);
 
   a301.SetInverted(true);
+  bool requested = false;
+  auto sendCallback = HALSIM_RegisterCanSendMessageCallback(
+      [](const char*, void* param, int32_t, uint32_t messageId,
+         const HAL_CANMessage*, int32_t, int32_t*) {
+        if (messageId == (0x02035440u | 31)) {
+          *static_cast<bool*>(param) = true;
+        }
+      },
+      &requested);
   auto callback = HALSIM_RegisterCanReceiveMessageCallback(
-      [](const char*, void*, int32_t, uint32_t messageId,
+      [](const char*, void* param, int32_t, uint32_t messageId,
          HAL_CANReceiveMessage* message, int32_t* status) {
-        if (messageId == (0x02035040u | 31)) {
+        if (messageId == (0x02035040u | 31) && *static_cast<bool*>(param)) {
+          *static_cast<bool*>(param) = false;
           message->message.dataSize = 1;
           message->message.data[0] = 1;
           *status = 0;
         }
       },
-      nullptr);
+      &requested);
   CHECK(a301.GetInverted());
   HALSIM_CancelCanReceiveMessageCallback(callback);
+  HALSIM_CancelCanSendMessageCallback(sendCallback);
   CHECK(a301.SetAbsoluteEncoderRangeOffset(0.25) == A301Error::kOk);
   CHECK(a301.SetAbsoluteEncoderRangeOffset(0.75) == A301Error::kParamInvalid);
 

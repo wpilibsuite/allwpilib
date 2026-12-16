@@ -312,6 +312,32 @@ void A301Handles::ResetHandles() {
   }
 }
 
+// Systemcore consumes the pending frame on read. Some simulation backends
+// keep returning it, so probe once more before sending the request. An empty
+// receive slot lets us recognize a new, identical reply in the same clock tick.
+std::optional<HAL_CANReceiveMessage> DrainReply(const A301Obj& a301,
+                                                uint32_t id) {
+  HAL_CANReceiveMessage pending{};
+  if (ReadPacket(a301, id, pending) != 0) {
+    return std::nullopt;
+  }
+  HAL_CANReceiveMessage cached{};
+  int32_t status = ReadPacket(a301, id, cached);
+  if (status == HAL_ERR_CANSessionMux_MessageNotFound) {
+    return std::nullopt;
+  }
+  return status == 0 ? cached : pending;
+}
+
+// Even a malformed cached reply should be ignored until a new one arrives.
+// A paused simulation can deliver different data at the same timestamp.
+bool SameReply(const HAL_CANReceiveMessage& a, const HAL_CANReceiveMessage& b) {
+  auto size = a.message.dataSize;
+  return a.timeStamp == b.timeStamp && size == b.message.dataSize &&
+         size <= sizeof(a.message.data) &&
+         std::memcmp(a.message.data, b.message.data, size) == 0;
+}
+
 // Hold configurationMutex through the response and any associated cache update.
 std::array<uint8_t, 64> WriteAndReadPacket(
     A301Obj& a301, uint32_t writeId, const uint8_t* writeData,
@@ -320,8 +346,7 @@ std::array<uint8_t, 64> WriteAndReadPacket(
     int32_t maxRetries = kMaxReadRetries) {
   std::array<uint8_t, 64> data{};
 
-  HAL_CANReceiveMessage oldMessage{};
-  int32_t oldStatus = ReadPacket(a301, readId, oldMessage);
+  auto cached = DrainReply(a301, readId);
 
   int32_t lastSendStatus = 0;
   for (int32_t retry = 0; retry <= maxRetries; ++retry) {
@@ -347,13 +372,9 @@ std::array<uint8_t, 64> WriteAndReadPacket(
         *status = HAL_HANDLE_ERROR;
         return data;
       }
-      // Some backends repeat the pre-request reply. A timestamp of zero is
-      // unspecified, and a paused clock can stamp both reads with the current
-      // tick even when the controller has sent a new reply.
-      bool stale = oldStatus == 0 && oldMessage.timeStamp != 0 &&
-                   message.timeStamp == oldMessage.timeStamp &&
-                   message.timeStamp != wpi::util::Now();
-      if (readStatus == 0 && !stale) {
+      if (readStatus == HAL_ERR_CANSessionMux_MessageNotFound) {
+        cached.reset();
+      } else if (readStatus == 0 && (!cached || !SameReply(*cached, message))) {
         if (message.message.dataSize != expectedReadSize) {
           *status = HAL_ERR_CANSessionMux_InvalidBuffer;
           return data;
