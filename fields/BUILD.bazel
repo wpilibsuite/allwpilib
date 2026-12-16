@@ -214,7 +214,7 @@ pkg_files(
 pkg_files(
     name = "protobuf_src_pkg",
     srcs = glob(
-        ["src/generated/main/native/cpp/**/protobuf/*.npb.h"],
+        ["src/generated/main/native/cpp/**/protobuf/*.npb.cpp"],
         allow_empty = True,
     ),
     strip_prefix = "src/generated/main/native/cpp",
