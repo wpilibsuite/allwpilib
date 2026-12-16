@@ -211,6 +211,15 @@ pkg_files(
     strip_prefix = "src/generated/main/native/include",
 )
 
+pkg_files(
+    name = "protobuf_src_pkg",
+    srcs = glob(
+        ["src/generated/main/native/cpp/**/protobuf/*.npb.h"],
+        allow_empty = True,
+    ),
+    strip_prefix = "src/generated/main/native/cpp",
+)
+
 cc_library(
     name = "nanopb-generated-headers",
     hdrs = [":protobuf_hdr_pkg"],
@@ -237,6 +246,7 @@ wpilib_cc_library(
     extra_src_pkg_files = [
         ":field-resource-srcs-pkg",
         ":generated-native-field-srcs-pkg",
+        ":protobuf_src_pkg"
     ],
     local_defines = ["WPILIB_EXPORTS"],
     strip_include_prefix = "src/main/native/include",
