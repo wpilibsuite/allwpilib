@@ -206,10 +206,12 @@ classes:
     force_no_default_constructor: true
     attributes:
       timeSyncMode:
+      timeSyncOnly:
     inline_code: |
-      .def(py::init([](wpi::nt::TimeSyncMode timeSyncMode) {
-        return wpi::nt::ClientOptions{.timeSyncMode = timeSyncMode};
-      }), py::kw_only(), py::arg("time_sync_mode") = wpi::nt::TimeSyncMode::AUTO)
+      .def(py::init([](wpi::nt::TimeSyncMode timeSyncMode, bool timeSyncOnly) {
+        return wpi::nt::ClientOptions{.timeSyncMode = timeSyncMode, .timeSyncOnly = timeSyncOnly};
+      }), py::kw_only(), py::arg("time_sync_mode") = wpi::nt::TimeSyncMode::AUTO,
+          py::arg("time_sync_only") = false)
   wpi::nt::ServerOptions:
     force_no_default_constructor: true
     attributes:

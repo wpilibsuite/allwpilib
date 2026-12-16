@@ -20,6 +20,7 @@ from ntcore import (
 
 def test_startup_options_defaults():
     assert ClientOptions().time_sync_mode == TimeSyncMode.AUTO
+    assert not ClientOptions().time_sync_only
     options = ServerOptions()
     assert options.persist_filename == "networktables.json"
     assert options.listen_address == ""
@@ -102,7 +103,10 @@ def test_server_client_protocol_version_and_value_timestamps(server_options, udp
         occupied.close()
 
 
-def test_udp_timeout_keeps_websocket_and_nanosecond_timestamps(server_options):
+@pytest.mark.parametrize("time_sync_only", [False, True])
+def test_udp_timeout_keeps_websocket_and_nanosecond_timestamps(
+    server_options, time_sync_only
+):
     server = NetworkTableInstance.create()
     client = NetworkTableInstance.create()
     try:
@@ -126,7 +130,9 @@ def test_udp_timeout_keeps_websocket_and_nanosecond_timestamps(server_options):
             proxy.settimeout(6)
             udp.bind(proxy.getsockname())
             client.set_server(*proxy.getsockname())
-            client.start_client("tcp-only")
+            options = ClientOptions()
+            options.time_sync_only = time_sync_only
+            client.start_client("tcp-only", options)
             downstream, _ = proxy.accept()
             with (
                 downstream,
@@ -134,7 +140,9 @@ def test_udp_timeout_keeps_websocket_and_nanosecond_timestamps(server_options):
             ):
                 peers = {downstream: upstream, upstream: downstream}
                 saw_ping = False
-                while subscriber.get() != 7:
+                while client.get_server_time_offset() is None or (
+                    not time_sync_only and subscriber.get() != 7
+                ):
                     assert time.monotonic() < deadline
                     ready, _, _ = select.select([*peers, udp], [], [], 0.05)
                     for sock in ready:
@@ -151,7 +159,14 @@ def test_udp_timeout_keeps_websocket_and_nanosecond_timestamps(server_options):
                     client.get_time_sync_status().state
                     == TimeSyncEventData.State.COARSE
                 )
-                assert subscriber.get_atomic().server_time == 123_456_789
+                if time_sync_only:
+                    assert not server.get_connections()
+                    assert subscriber.get() == 0
+                    # A microsecond RTT timestamp decoded as ns would have a
+                    # large offset even on loopback.
+                    assert abs(client.get_server_time_offset()) < 1_000_000_000
+                else:
+                    assert subscriber.get_atomic().server_time == 123_456_789
     finally:
         NetworkTableInstance.destroy(client)
         NetworkTableInstance.destroy(server)
@@ -295,13 +310,17 @@ def test_capture_time_survives_acquisition_and_udp_outage(server_options, mode):
 @pytest.mark.parametrize(
     "mode", [TimeSyncMode.AUTO, TimeSyncMode.REQUIRE_UDP, TimeSyncMode.WEBSOCKET]
 )
-def test_client_time_sync_subprotocols(mode):
+@pytest.mark.parametrize("time_sync_only", [False, True])
+def test_client_time_sync_subprotocols(mode, time_sync_only):
     client = NetworkTableInstance.create()
     try:
         with socket.create_server(("127.0.0.1", 0)) as server:
             server.settimeout(5)
             client.set_server(*server.getsockname())
-            client.start_client("vision", ClientOptions(time_sync_mode=mode))
+            client.start_client(
+                "vision",
+                ClientOptions(time_sync_mode=mode, time_sync_only=time_sync_only),
+            )
             peer, _ = server.accept()
             with peer:
                 peer.settimeout(2)
@@ -318,15 +337,22 @@ def test_client_time_sync_subprotocols(mode):
                 ]
                 expected = []
                 if mode != TimeSyncMode.WEBSOCKET:
-                    expected.append(b"v4.2.tsp2.networktables.first.wpi.edu")
-                if mode != TimeSyncMode.REQUIRE_UDP:
-                    expected.extend(
-                        [
-                            b"v4.2.networktables.first.wpi.edu",
-                            b"v4.1.networktables.first.wpi.edu",
-                            b"networktables.first.wpi.edu",
-                        ]
+                    expected.append(
+                        b"tsp2.networktables.first.wpi.edu"
+                        if time_sync_only
+                        else b"v4.2.tsp2.networktables.first.wpi.edu"
                     )
+                if mode != TimeSyncMode.REQUIRE_UDP:
+                    if time_sync_only:
+                        expected.append(b"rtt.networktables.first.wpi.edu")
+                    else:
+                        expected.extend(
+                            [
+                                b"v4.2.networktables.first.wpi.edu",
+                                b"v4.1.networktables.first.wpi.edu",
+                                b"networktables.first.wpi.edu",
+                            ]
+                        )
                 assert protocols == expected
     finally:
         NetworkTableInstance.destroy(client)

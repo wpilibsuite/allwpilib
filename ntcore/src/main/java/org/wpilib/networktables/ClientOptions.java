@@ -11,4 +11,10 @@ public final class ClientOptions {
 
   /** Clock synchronization policy. */
   public TimeSyncMode timeSyncMode = TimeSyncMode.AUTO;
+
+  /**
+   * Synchronize clocks without publishing or subscribing to topics. The client reports its
+   * connection locally, but the server omits it from its client list. Defaults to false.
+   */
+  public boolean timeSyncOnly = false;
 }
