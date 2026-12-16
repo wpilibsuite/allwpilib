@@ -210,6 +210,55 @@ TEST_CASE("Cancellation and reset drain active simulation callbacks",
   CHECK(gate.completed);
 }
 
+TEST_CASE("Self-cancellation drains other invocations after an external reset",
+          "[hal][simcallbacks]") {
+  HALSIM_ResetDIOData(4);
+  HALSIM_SetDIOValue(4, false);
+  struct State {
+    Gate pinned;
+    Gate cancel;
+    std::binary_semaphore canceled{0};
+    int uid = 0;
+  } state;
+  state.uid = HALSIM_RegisterDIOValueCallback(
+      4,
+      [](const char*, void* param, const HAL_Value* value) {
+        auto& s = *static_cast<State*>(param);
+        if (value->data.v_boolean) {
+          s.pinned.Wait();
+        } else {
+          s.cancel.Wait();
+          HALSIM_CancelDIOValueCallback(4, s.uid);
+          s.canceled.release();
+        }
+      },
+      &state, false);
+  std::thread first{[] { HALSIM_SetDIOValue(4, true); }};
+  bool pinned = state.pinned.entered.try_acquire_for(2s);
+  std::thread second{[] { HALSIM_SetDIOValue(4, false); }};
+  bool entered = state.cancel.entered.try_acquire_for(2s);
+  std::thread reset{[] { HALSIM_ResetDIOData(4); }};
+  // Reset restores the default and removes listeners under the same lock.
+  auto deadline = std::chrono::steady_clock::now() + 2s;
+  while (!HALSIM_GetDIOValue(4) &&
+         std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::yield();
+  }
+  bool removed = HALSIM_GetDIOValue(4);
+  state.cancel.release.release();
+  bool early = state.canceled.try_acquire_for(20ms);
+  state.pinned.release.release();
+  first.join();
+  second.join();
+  reset.join();
+  CHECK(pinned);
+  CHECK(entered);
+  CHECK(removed);
+  CHECK_FALSE(early);
+  CHECK(state.pinned.completed);
+  CHECK(state.cancel.completed);
+}
+
 TEST_CASE("Two concurrent invocations can both cancel themselves",
           "[hal][simcallbacks]") {
   struct State {

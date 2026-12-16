@@ -32,9 +32,9 @@ class SimCallbackRegistryBase {
     if (!m_callbacks || uid <= 0) {
       return;
     }
-    auto removed = std::erase_if(m_callbacks->listeners,
-                                 [=](const auto& cb) { return cb.uid == uid; });
-    WaitForCallbacks(lock, {uid - 1, uid}, removed != 0);
+    std::erase_if(m_callbacks->listeners,
+                  [=](const auto& cb) { return cb.uid == uid; });
+    WaitForCallbacks(lock, {uid - 1, uid});
   }
 
   void Reset() {
@@ -53,6 +53,8 @@ class SimCallbackRegistryBase {
   struct Range {
     int32_t after = 0;
     int32_t last = 0;
+
+    bool Contains(int32_t uid) const { return uid > after && uid <= last; }
   };
 
   int32_t DoRegister(RawFunctor callback, void* param) {
@@ -72,9 +74,8 @@ class SimCallbackRegistryBase {
 
   void DoReset(Lock& lock) {
     if (m_callbacks) {
-      bool removed = !m_callbacks->listeners.empty();
       m_callbacks->listeners.clear();
-      WaitForCallbacks(lock, {0, m_callbacks->lastUid}, removed);
+      WaitForCallbacks(lock, {0, m_callbacks->lastUid});
     }
   }
 
@@ -132,38 +133,48 @@ class SimCallbackRegistryBase {
   struct ActiveCall {
     int32_t uid;
     std::thread::id thread;
+    Range waitingFor{};
   };
 
   struct Callbacks {
     int32_t lastUid = 0;
     std::vector<Listener> listeners;
-    std::vector<const ActiveCall*> active;
+    std::vector<ActiveCall*> active;
     std::condition_variable_any finished;
     int waiters = 0;
   };
 
   // Cancel and reset must drain calls that are using the caller's void*.
   // Keep tracking them even after removal so a concurrent cancel also waits.
-  void WaitForCallbacks(Lock& lock, Range range, bool removed) {
+  void WaitForCallbacks(Lock& lock, Range range) {
     auto& callbacks = *m_callbacks;
     auto current = std::this_thread::get_id();
-    auto matches = [=](const ActiveCall* call) {
-      return call->uid > range.after && call->uid <= range.last;
+    auto onCurrentThread = [&](Range target) {
+      return target.last &&
+             std::ranges::any_of(callbacks.active, [&](auto* call) {
+               return call->thread == current && target.Contains(call->uid);
+             });
     };
-    // If two invocations cancel themselves, only the first can wait for
-    // the other. An already removed callback must be able to unwind.
-    if (!removed && std::ranges::any_of(callbacks.active, [&](auto* call) {
-          return matches(call) && call->thread == current;
-        })) {
-      return;
-    }
+    // Record the wait on every nested invocation on this thread. A competing
+    // self-cancel can then unwind without skipping other pinned callbacks,
+    // even when an external reset already removed their registration.
+    auto setWait = [&](Range target) {
+      for (auto* call : callbacks.active) {
+        if (call->thread == current) {
+          call->waitingFor = target;
+        }
+      }
+    };
+    setWait(range);
     ++callbacks.waiters;
     callbacks.finished.wait(lock, [&] {
       return std::ranges::none_of(callbacks.active, [&](auto* call) {
-        return matches(call) && call->thread != current;
+        return range.Contains(call->uid) && call->thread != current &&
+               !onCurrentThread(call->waitingFor);
       });
     });
     --callbacks.waiters;
+    setWait({});
   }
 
   std::unique_ptr<Callbacks> m_callbacks;
