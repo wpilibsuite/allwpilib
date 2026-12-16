@@ -100,8 +100,11 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
   private final Map<Integer, long[]> flipStates = new HashMap<>();
 
   private final Random random = new Random();
-  private final TimeInterpolatableBuffer<Pose3d> poseHistory =
-      TimeInterpolatableBuffer.createBuffer(POSE_HISTORY_WINDOW_SECONDS);
+  private double historyWindowSeconds = POSE_HISTORY_WINDOW_SECONDS;
+  private TimeInterpolatableBuffer<Pose3d> poseHistory =
+      TimeInterpolatableBuffer.createBuffer(historyWindowSeconds);
+  private TimeInterpolatableBuffer<Rotation3d> orientationHistory =
+      TimeInterpolatableBuffer.createBuffer(historyWindowSeconds);
   private double lastSampleSeconds = Double.NEGATIVE_INFINITY;
 
   private SimFieldMap fieldMap;
@@ -321,6 +324,7 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
   public LimelightSim withCaptureLatencyMillis(double minMillis, double maxMillis) {
     captureLatencyMinMs = Math.max(0.0, Math.min(minMillis, maxMillis));
     captureLatencyMaxMs = Math.max(0.0, Math.max(minMillis, maxMillis));
+    updateHistoryWindow();
     return this;
   }
 
@@ -334,7 +338,20 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
   public LimelightSim withTargetingLatencyMillis(double minMillis, double maxMillis) {
     targetingLatencyMinMs = Math.max(0.0, Math.min(minMillis, maxMillis));
     targetingLatencyMaxMs = Math.max(0.0, Math.max(minMillis, maxMillis));
+    updateHistoryWindow();
     return this;
+  }
+
+  private void updateHistoryWindow() {
+    double required =
+        Math.max(
+            POSE_HISTORY_WINDOW_SECONDS,
+            (captureLatencyMaxMs + targetingLatencyMaxMs) / 1000.0 + 0.1);
+    if (required > historyWindowSeconds) {
+      historyWindowSeconds = required;
+      poseHistory = TimeInterpolatableBuffer.createBuffer(historyWindowSeconds);
+      orientationHistory = TimeInterpolatableBuffer.createBuffer(historyWindowSeconds);
+    }
   }
 
   /**
@@ -386,6 +403,7 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
     if (this.origin != origin) {
       this.origin = origin;
       this.poseHistory.clear();
+      this.orientationHistory.clear();
       this.cachedVizMap = null;
     }
     return this;
@@ -465,15 +483,21 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
       lastFrameSeconds = Double.NEGATIVE_INFINITY;
       disconnectedUntilSeconds = Double.NEGATIVE_INFINITY;
       poseHistory.clear();
+      orientationHistory.clear();
     }
     if (nowSeconds < lastSampleSeconds) {
       poseHistory.clear();
+      orientationHistory.clear();
     }
     lastSampleSeconds = nowSeconds;
     poseHistory.addSample(nowSeconds, robotPose);
+    Rotation3d currentOrientation = publishedRobotOrientationRotation();
+    if (currentOrientation != null) {
+      orientationHistory.addSample(nowSeconds, currentOrientation);
+    }
     int throttle = clampInt(throttleSubscriber.get(), 0, 1000, 0);
     double period = (throttle + 1) / Math.max(1.0, frameRate);
-    if (nowSeconds - lastFrameSeconds < period) {
+    if (nowSeconds - lastFrameSeconds < period - 1e-9) {
       return;
     }
     double dt = Double.isFinite(lastFrameSeconds) ? (nowSeconds - lastFrameSeconds) : period;
@@ -501,6 +525,10 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
     Pose3d sampledPose = poseHistory.getSample(captureSeconds).orElse(robotPose);
     frame.robotPoseCenter = toCenter(sampledPose);
     frame.cameraPoseRobot = cameraRobot;
+    frame.captureOrientation =
+        orientationHistory
+            .getSample(captureSeconds)
+            .orElse(currentOrientation != null ? currentOrientation : Rotation3d.ZERO);
     frame.pipelineIndex = pipelineIndex;
     frame.pipelineType = pipeline.type;
     frame.sendCorners = pipeline.sendCorners;
@@ -674,9 +702,21 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
     return shared.length > 0 ? shared : own;
   }
 
+  private Rotation3d publishedRobotOrientationRotation() {
+    double[] orient = publishedRobotOrientation();
+    if (orient.length == 0 || !Double.isFinite(orient[0])) {
+      return null;
+    }
+    double yaw = orient[0];
+    double pitch = orient.length > 2 && Double.isFinite(orient[2]) ? orient[2] : 0.0;
+    double roll = orient.length > 4 && Double.isFinite(orient[4]) ? orient[4] : 0.0;
+    return new Rotation3d(Math.toRadians(roll), Math.toRadians(pitch), Math.toRadians(yaw));
+  }
+
   private static final class Frame {
     Pose3d robotPoseCenter;
     Pose3d cameraPoseRobot;
+    Rotation3d captureOrientation = Rotation3d.ZERO;
     int pipelineIndex;
     String pipelineType;
     boolean sendCorners;
@@ -711,6 +751,8 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
     double[][] corners;
     double tx;
     double ty;
+    double txp;
+    double typ;
     double txnc;
     double tync;
     double area;
@@ -785,6 +827,9 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
       Translation3d poiCamera =
           tagCamera.getTranslation().plus(o.poiTag.rotateBy(tagCamera.getRotation()));
       o.poiDistance = poiCamera.getNorm();
+      double[] poiPixel = cameraModel.project(poiCamera);
+      o.txp = poiPixel.length == 2 ? poiPixel[0] : 0.0;
+      o.typ = poiPixel.length == 2 ? poiPixel[1] : 0.0;
       o.txnc = cameraModel.txDegrees(poiCamera) + gaussian(ANGLE_NOISE_PER_PIXEL * pixelNoiseSigma);
       o.tync = cameraModel.tyDegrees(poiCamera) + gaussian(ANGLE_NOISE_PER_PIXEL * pixelNoiseSigma);
       o.area = cameraModel.areaPercent(corners);
@@ -993,15 +1038,7 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
 
     Pose3d mt1Center =
         count == 1 ? frame.observations.get(0).robotFieldMt1 : noisy(robotCenter, mt1Xy, mt1Yaw);
-    double[] orient = publishedRobotOrientation();
-    double publishedYaw = orient.length > 0 && Double.isFinite(orient[0]) ? orient[0] : 0.0;
-    double publishedPitch = orient.length > 2 && Double.isFinite(orient[2]) ? orient[2] : 0.0;
-    double publishedRoll = orient.length > 4 && Double.isFinite(orient[4]) ? orient[4] : 0.0;
-    Rotation3d publishedRotation =
-        new Rotation3d(
-            Math.toRadians(publishedRoll),
-            Math.toRadians(publishedPitch),
-            Math.toRadians(publishedYaw));
+    Rotation3d publishedRotation = frame.captureOrientation;
     Translation3d mt2Sum = Translation3d.ZERO;
     for (Observation o : frame.observations) {
       Translation3d tagFromRobot = o.tagRobot.getTranslation().rotateBy(publishedRotation);
@@ -1196,13 +1233,15 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
     w.string("Fiducial");
     w.arrayHeader(frame.observations.size());
     for (Observation o : frame.observations) {
-      w.mapHeader(16);
+      w.mapHeader(18);
       w.entry("fID", (long) o.tag.id());
       w.entry("fam", o.tag.family());
       w.entry("fielded", true);
       w.entry("ambig", o.ambiguity);
       w.entry("tx", o.tx);
       w.entry("ty", o.ty);
+      w.entry("txp", o.txp);
+      w.entry("typ", o.typ);
       w.entry("tx_nocross", o.txnc);
       w.entry("ty_nocross", o.tync);
       w.entry("ta", o.area);
@@ -1210,7 +1249,10 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
       if (frame.sendCorners) {
         w.arrayHeader(4);
         for (double[] corner : o.corners) {
-          w.doubles(corner);
+          w.doubles(
+              new double[] {
+                corner[0] + gaussian(pixelNoiseSigma), corner[1] + gaussian(pixelNoiseSigma)
+              });
         }
       } else {
         w.arrayHeader(0);
@@ -1259,7 +1301,8 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
     w.entry("quat", new double[] {Math.cos(half), 0, 0, Math.sin(half)});
     w.entry("yaw_offset", 0.0);
     double yawDegrees = Math.toDegrees(yaw);
-    w.entry("data", new double[] {yawDegrees, 0, 0, yawDegrees, 0, 0, 0, 0, 0, 9.81});
+    double robotYawDegrees = Math.toDegrees(frame.captureOrientation.getZ());
+    w.entry("data", new double[] {robotYawDegrees, 0, 0, yawDegrees, 0, 0, 0, 0, 0, 9.81});
   }
 
   private static Observation primaryTarget(Frame frame) {

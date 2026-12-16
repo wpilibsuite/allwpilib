@@ -72,6 +72,8 @@ struct LimelightSim::Impl {
     std::array<std::array<double, 2>, 4> corners{};
     double tx = 0.0;
     double ty = 0.0;
+    double txp = 0.0;
+    double typ = 0.0;
     double txnc = 0.0;
     double tync = 0.0;
     double area = 0.0;
@@ -90,6 +92,7 @@ struct LimelightSim::Impl {
   struct Frame {
     wpi::math::Pose3d robotPoseCenter;
     wpi::math::Pose3d cameraPoseRobot;
+    wpi::math::Rotation3d captureOrientation;
     int pipelineIndex = 0;
     std::string pipelineType;
     bool sendCorners = false;
@@ -194,16 +197,24 @@ struct LimelightSim::Impl {
       m_lastFrameSeconds = -std::numeric_limits<double>::infinity();
       m_disconnectedUntilSeconds = -std::numeric_limits<double>::infinity();
       m_poseHistory.Clear();
+      m_orientationHistory.Clear();
     }
     if (nowSeconds < m_lastSampleSeconds) {
       m_poseHistory.Clear();
+      m_orientationHistory.Clear();
     }
     m_lastSampleSeconds = nowSeconds;
     m_poseHistory.AddSample(wpi::units::second_t{nowSeconds}, robotPose);
+    std::optional<wpi::math::Rotation3d> currentOrientation =
+        PublishedRobotOrientationRotation();
+    if (currentOrientation.has_value()) {
+      m_orientationHistory.AddSample(wpi::units::second_t{nowSeconds},
+                                     *currentOrientation);
+    }
     int throttle = ClampInt(m_throttleSubscriber.Get(), 0, 1000, 0);
     double period =
         static_cast<double>(throttle + 1) / std::max(1.0, m_frameRateHz);
-    if (nowSeconds - m_lastFrameSeconds < period) {
+    if (nowSeconds - m_lastFrameSeconds < period - 1e-9) {
       return;
     }
     double dt = std::isfinite(m_lastFrameSeconds)
@@ -238,6 +249,9 @@ struct LimelightSim::Impl {
             .value_or(robotPose);
     frame.robotPoseCenter = ToCenter(sampledPose);
     frame.cameraPoseRobot = cameraRobot;
+    frame.captureOrientation =
+        m_orientationHistory.Sample(wpi::units::second_t{captureSeconds})
+            .value_or(currentOrientation.value_or(wpi::math::Rotation3d{}));
     frame.pipelineIndex = pipelineIndex;
     frame.pipelineType = pipeline.type;
     frame.sendCorners = pipeline.sendCorners;
@@ -384,6 +398,36 @@ struct LimelightSim::Impl {
     return !shared.empty() ? shared : own;
   }
 
+  std::optional<wpi::math::Rotation3d> PublishedRobotOrientationRotation()
+      const {
+    std::vector<double> orient = PublishedRobotOrientation();
+    if (orient.empty() || !std::isfinite(orient[0])) {
+      return std::nullopt;
+    }
+    double yaw = orient[0];
+    double pitch =
+        (orient.size() > 2 && std::isfinite(orient[2])) ? orient[2] : 0.0;
+    double roll =
+        (orient.size() > 4 && std::isfinite(orient[4])) ? orient[4] : 0.0;
+    return wpi::math::Rotation3d{wpi::units::degree_t{roll},
+                                 wpi::units::degree_t{pitch},
+                                 wpi::units::degree_t{yaw}};
+  }
+
+  void UpdateHistoryWindow() {
+    double required = std::max(
+        kPoseHistoryWindowSeconds,
+        (m_captureLatencyMaxMs + m_targetingLatencyMaxMs) / 1000.0 + 0.1);
+    if (required > m_historyWindowSeconds) {
+      m_historyWindowSeconds = required;
+      m_poseHistory = wpi::math::TimeInterpolatableBuffer<wpi::math::Pose3d>{
+          wpi::units::second_t{m_historyWindowSeconds}};
+      m_orientationHistory =
+          wpi::math::TimeInterpolatableBuffer<wpi::math::Rotation3d>{
+              wpi::units::second_t{m_historyWindowSeconds}};
+    }
+  }
+
   void Observe(Frame& frame, const detail::SimPipeline& pipeline) {
     wpi::math::Pose3d robotCenter = frame.robotPoseCenter;
     wpi::math::Transform3d robotToCamera{frame.cameraPoseRobot.Translation(),
@@ -451,6 +495,10 @@ struct LimelightSim::Impl {
       wpi::math::Translation3d poiCamera =
           tagCamera.Translation() + o.poiTag.RotateBy(tagCamera.Rotation());
       o.poiDistance = poiCamera.Norm().value();
+      std::optional<std::array<double, 2>> poiPixel =
+          m_cameraModel.Project(poiCamera);
+      o.txp = poiPixel.has_value() ? (*poiPixel)[0] : 0.0;
+      o.typ = poiPixel.has_value() ? (*poiPixel)[1] : 0.0;
       o.txnc = m_cameraModel.TxDegrees(poiCamera) +
                Gaussian(kAngleNoisePerPixel * m_pixelNoiseSigma);
       o.tync = m_cameraModel.TyDegrees(poiCamera) +
@@ -700,17 +748,7 @@ struct LimelightSim::Impl {
                                       ? frame.observations[0].robotFieldMt1
                                       : Noisy(robotCenter, mt1Xy, mt1Yaw);
 
-    std::vector<double> orient = PublishedRobotOrientation();
-    double publishedYaw =
-        (orient.size() > 0 && std::isfinite(orient[0])) ? orient[0] : 0.0;
-    double publishedPitch =
-        (orient.size() > 2 && std::isfinite(orient[2])) ? orient[2] : 0.0;
-    double publishedRoll =
-        (orient.size() > 4 && std::isfinite(orient[4])) ? orient[4] : 0.0;
-    wpi::math::Rotation3d publishedRotation{
-        wpi::units::degree_t{publishedRoll},
-        wpi::units::degree_t{publishedPitch},
-        wpi::units::degree_t{publishedYaw}};
+    wpi::math::Rotation3d publishedRotation = frame.captureOrientation;
     wpi::math::Translation3d mt2Sum;
     for (Observation& o : frame.observations) {
       wpi::math::Translation3d tagFromRobot =
@@ -931,7 +969,7 @@ struct LimelightSim::Impl {
     m_tyPublisher.Set(primary == nullptr ? 0.0 : primary->ty);
   }
 
-  std::vector<uint8_t> Encode(const Frame& frame, double nowSeconds) const {
+  std::vector<uint8_t> Encode(const Frame& frame, double nowSeconds) {
     bool valid = !frame.observations.empty();
     const Observation* primary = PrimaryTarget(frame);
     detail::MsgPackWriter w;
@@ -984,13 +1022,15 @@ struct LimelightSim::Impl {
     w.String("Fiducial");
     w.StartArray(frame.observations.size());
     for (const Observation& o : frame.observations) {
-      w.StartMap(16);
+      w.StartMap(18);
       w.Entry("fID", static_cast<int64_t>(o.tag.id));
       w.Entry("fam", o.tag.family);
       w.Entry("fielded", true);
       w.Entry("ambig", o.ambiguity);
       w.Entry("tx", o.tx);
       w.Entry("ty", o.ty);
+      w.Entry("txp", o.txp);
+      w.Entry("typ", o.typ);
       w.Entry("tx_nocross", o.txnc);
       w.Entry("ty_nocross", o.tync);
       w.Entry("ta", o.area);
@@ -998,7 +1038,10 @@ struct LimelightSim::Impl {
       if (frame.sendCorners) {
         w.StartArray(4);
         for (const auto& corner : o.corners) {
-          w.Doubles(corner);
+          std::array<double, 2> noisyCorner{
+              corner[0] + Gaussian(m_pixelNoiseSigma),
+              corner[1] + Gaussian(m_pixelNoiseSigma)};
+          w.Doubles(noisyCorner);
         }
         w.FinishArray();
       } else {
@@ -1057,8 +1100,10 @@ struct LimelightSim::Impl {
     w.Entry("quat", quat);
     w.Entry("yaw_offset", 0.0);
     double yawDegrees = wpi::units::degree_t{yaw}.value();
-    std::array<double, 10> data{yawDegrees, 0.0, 0.0, yawDegrees, 0.0,
-                                0.0,        0.0, 0.0, 0.0,        9.81};
+    double robotYawDegrees =
+        wpi::units::degree_t{frame.captureOrientation.Z()}.value();
+    std::array<double, 10> data{
+        robotYawDegrees, 0.0, 0.0, yawDegrees, 0.0, 0.0, 0.0, 0.0, 0.0, 9.81};
     w.Entry("data", data);
     w.FinishMap();
   }
@@ -1137,8 +1182,11 @@ struct LimelightSim::Impl {
   std::map<int, detail::SimPipeline> m_pipelines;
   std::map<int, FlipState> m_flipStates;
   std::mt19937_64 m_random;
+  double m_historyWindowSeconds = kPoseHistoryWindowSeconds;
   wpi::math::TimeInterpolatableBuffer<wpi::math::Pose3d> m_poseHistory{
       wpi::units::second_t{kPoseHistoryWindowSeconds}};
+  wpi::math::TimeInterpolatableBuffer<wpi::math::Rotation3d>
+      m_orientationHistory{wpi::units::second_t{kPoseHistoryWindowSeconds}};
   double m_lastSampleSeconds = -std::numeric_limits<double>::infinity();
 
   std::shared_ptr<const detail::SimFieldMap> m_fieldMap;
@@ -1258,6 +1306,7 @@ LimelightSim& LimelightSim::WithCaptureLatency(
   double hi = maxLatency.value();
   m_impl->m_captureLatencyMinMs = std::max(0.0, std::min(lo, hi));
   m_impl->m_captureLatencyMaxMs = std::max(0.0, std::max(lo, hi));
+  m_impl->UpdateHistoryWindow();
   return *this;
 }
 
@@ -1268,6 +1317,7 @@ LimelightSim& LimelightSim::WithTargetingLatency(
   double hi = maxLatency.value();
   m_impl->m_targetingLatencyMinMs = std::max(0.0, std::min(lo, hi));
   m_impl->m_targetingLatencyMaxMs = std::max(0.0, std::max(lo, hi));
+  m_impl->UpdateHistoryWindow();
   return *this;
 }
 
@@ -1296,6 +1346,7 @@ LimelightSim& LimelightSim::WithOrigin(Origin origin) {
   if (m_impl->m_origin != origin) {
     m_impl->m_origin = origin;
     m_impl->m_poseHistory.Clear();
+    m_impl->m_orientationHistory.Clear();
     m_impl->m_cachedVizMap.reset();
   }
   return *this;
