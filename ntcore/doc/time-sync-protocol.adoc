@@ -159,9 +159,9 @@ When a client negotiates TSP, ntcore holds outgoing updates while it collects a 
 
 `StartServer()` uses the defaults in `ServerOptions`. The server listens on all interfaces (`listenAddress` is empty), uses port 5810 for TCP and UDP, stores persistent values in `networktables.json` (`persistFilename`) and leaves mDNS advertising off (`mdnsService` is empty).
 
-With a nonzero `port`, the link:../src/main/native/cpp/NetworkServer.cpp[server] attempts to start the IPv4 UDP responder before accepting WebSocket connections. Setting `disableUdpTimeSync` to true leaves the UDP port free. If UDP is disabled or the responder fails to start, the server omits only the TSP subprotocol. A port of zero disables both listeners.
+With a nonzero `port`, the link:../src/main/native/cpp/NetworkServer.cpp[server] attempts to start the IPv4 UDP responder before accepting WebSocket connections. Setting `disableUdpTimeSync` to true leaves the UDP port free. If UDP is disabled or the responder fails to start, the server omits both UDP-capable subprotocols and keeps the WebSocket alternatives available. A port of zero disables both listeners.
 
-`StartClient(identity, options)` uses `ClientOptions.timeSyncMode` to select the link:../src/main/native/cpp/ProtocolVersions.cpp[protocols to offer] and the startup policy. The ntcore server also accepts the link:networktables4.adoc#rtt-subprotocol[RTT-only subprotocol], which the client omits from its offers.
+`StartClient(identity, options)` uses `ClientOptions.timeSyncMode` to select the link:../src/main/native/cpp/ProtocolVersions.cpp[protocols to offer] and the startup policy. By default the client opens a primary connection for clock synchronization and topic traffic.
 
 [cols="2,3,5",options="header"]
 |===
@@ -188,6 +188,17 @@ auto inst = wpi::nt::NetworkTableInstance::GetDefault();
 inst.SetServer("robot.local");
 inst.StartClient("vision", {.timeSyncMode = wpi::nt::TimeSyncMode::REQUIRE_UDP});
 ----
+
+Set `ClientOptions.timeSyncOnly` to true for a link:networktables4.adoc#tsp-only-subprotocol[clock-only connection]. In this mode `AUTO` offers TSP v2 and RTT-only, `REQUIRE_UDP` offers only TSP v2 and `WEBSOCKET` offers only the RTT subprotocol. The client never falls back to a primary connection. A server supporting neither timing subprotocol cannot serve this client.
+
+[source,cpp]
+----
+auto clock = wpi::nt::NetworkTableInstance::GetDefault();
+clock.SetServer("robot.local");
+clock.StartClient("camera-clock", {.timeSyncOnly = true});
+----
+
+The client reports the WebSocket in its own connection list. Use <<ntcore-quality,time synchronization status or events>> to determine when the clock is usable. The server omits the session from its client list. Local publishers and subscribers remain local, even after synchronization. `StopClient()` closes the session and clears the estimate.
 
 Once the client selects WebSocket time or acquires a UDP clock, it keeps that source for the life of the connection. A UDP outage after acquisition leads to <<ntcore-tracking,holdover and reacquisition>>. Reconnecting starts a fresh negotiation.
 
@@ -304,7 +315,7 @@ Each instance emits local `TIME_SYNC` events on clock updates, including updates
 | RobotPy | `get_time_sync_status()` | `add_time_sync_listener`, `event.data`
 |===
 
-Java uses `ClientOptions.timeSyncMode` and `ServerOptions.disableUdpTimeSync`. RobotPy spells these `time_sync_mode` and `disable_udp_time_sync`. In C, initialize the option structures with `NT_CLIENT_OPTIONS_INIT` and `NT_SERVER_OPTIONS_INIT` and pass them to `NT_StartClient` and `NT_StartServer`. Pass `NULL` for the options pointer to use the defaults.
+Java uses `ClientOptions.timeSyncMode`, `ClientOptions.timeSyncOnly` and `ServerOptions.disableUdpTimeSync`. RobotPy spells these `time_sync_mode`, `time_sync_only` and `disable_udp_time_sync`. In C, initialize the option structures with `NT_CLIENT_OPTIONS_INIT` and `NT_SERVER_OPTIONS_INIT` and pass them to `NT_StartClient` and `NT_StartServer`. Pass `NULL` for the options pointer to use the defaults.
 
 === Verification and accuracy limits
 
