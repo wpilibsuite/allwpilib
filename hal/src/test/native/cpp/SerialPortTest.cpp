@@ -182,6 +182,21 @@ TEST_CASE_METHOD(SerialPty, "Serial rejects incompatible stop and data bits",
   CHECK((settings.c_cflag & CSTOPB) == 0);
 }
 
+TEST_CASE_METHOD(SerialPty, "Serial reports framing ignored by the driver",
+                 "[serial]") {
+  OpenSerial();
+  // Linux PTYs force eight data bits and no parity even if TCSETS2 succeeds.
+  int32_t status = 0;
+  HAL_SetSerialDataBits(m_serial, 7, &status);
+  CHECK(status == HAL_SERIAL_PORT_ERROR);
+  CHECK((GetSerialSettings().c_cflag & CSIZE) == CS8);
+
+  status = 0;
+  HAL_SetSerialParity(m_serial, 2, &status);
+  CHECK(status == HAL_SERIAL_PORT_ERROR);
+  CHECK((GetSerialSettings().c_cflag & PARENB) == 0);
+}
+
 TEST_CASE_METHOD(SerialPty, "Serial flow control modes are mutually exclusive",
                  "[serial]") {
   OpenSerial();

@@ -84,6 +84,14 @@ std::shared_ptr<SerialPortStorage> GetSerialPort(HAL_SerialPortHandle handle,
   return port;
 }
 
+bool GetTermios(SerialPortStorage& port, termios2* settings, int32_t* status) {
+  if (ioctl(port.fd, TCGETS2, settings) != 0) {
+    *status = HAL_SERIAL_PORT_ERROR;
+    return false;
+  }
+  return true;
+}
+
 // Use termios2 for every settings change so custom speeds are preserved.
 bool ApplyTermios(SerialPortStorage& port, const termios2& settings,
                   int32_t* status) {
@@ -91,11 +99,21 @@ bool ApplyTermios(SerialPortStorage& port, const termios2& settings,
     *status = HAL_SERIAL_PORT_ERROR;
     return false;
   }
-  return true;
-}
 
-bool GetTermios(SerialPortStorage& port, termios2* settings, int32_t* status) {
-  if (ioctl(port.fd, TCGETS2, settings) != 0) {
+  // Drivers can silently substitute supported framing even when TCSETS2
+  // succeeds. Parity mode bits only matter when parity is enabled.
+  termios2 actual;
+  if (!GetTermios(port, &actual, status)) {
+    return false;
+  }
+  tcflag_t framing = CSIZE | CSTOPB | PARENB;
+  if (settings.c_cflag & PARENB) {
+    framing |= PARODD;
+#ifdef CMSPAR
+    framing |= CMSPAR;
+#endif
+  }
+  if ((actual.c_cflag & framing) != (settings.c_cflag & framing)) {
     *status = HAL_SERIAL_PORT_ERROR;
     return false;
   }
