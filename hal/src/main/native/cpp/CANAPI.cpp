@@ -12,6 +12,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 
@@ -67,8 +68,16 @@ struct CANStorage {
   std::optional<uint32_t> repeatingId;
 
   wpi::util::mutex receivesMutex;
-  std::atomic<uint64_t> sequence{0};
+  std::condition_variable_any receiveChanged;
+  wpi::util::SmallDenseMap<uint32_t, std::thread::id> readers;
+  uint64_t sequence = 0;
   wpi::util::SmallDenseMap<uint32_t, Sample> receives;
+
+  void MarkClosed() {
+    std::scoped_lock lock{receivesMutex};
+    closed = true;
+    receiveChanged.notify_all();
+  }
 
   // Exactly one sender takes responsibility for a deferred close.
   bool EndSend() {
@@ -308,7 +317,7 @@ class CANHandles final : public HandleBase {
       }
       can = std::move(it->second);
       can->onClosed = std::move(onClosed);
-      can->closed = true;
+      can->MarkClosed();
       m_handles.erase(it);
     }
     sends[can->busId].Close(can);
@@ -320,7 +329,7 @@ class CANHandles final : public HandleBase {
       std::scoped_lock lock{m_mutex};
       old.swap(m_handles);
       for (auto& [handle, can] : old) {
-        can->closed = true;
+        can->MarkClosed();
       }
     }
     // Stop immediately, even if a reader still holds a shared reference.
@@ -388,16 +397,42 @@ void ReadPacket(HAL_CANHandle handle, int32_t apiId,
     return;
   }
   auto id = can->MessageId(apiId);
-  if (can->closed) {
-    *status = HAL_HANDLE_ERROR;
-    return;
+  // Reserve this ID before assigning the sequence. Otherwise a delayed
+  // reader can consume the newer of two equal-timestamp packets with an
+  // older sequence. Nested reads on this thread share the reservation.
+  std::unique_lock lock{can->receivesMutex};
+  auto self = std::this_thread::get_id();
+  bool outermost;
+  for (;;) {
+    if (can->closed) {
+      *status = HAL_HANDLE_ERROR;
+      return;
+    }
+    auto [it, inserted] = can->readers.try_emplace(id, self);
+    if (inserted || it->second == self) {
+      outermost = inserted;
+      break;
+    }
+    // The other reader may be waiting for this callback to return.
+    if (can::IsInMessageCallback()) {
+      *status = HAL_INCOMPATIBLE_STATE;
+      return;
+    }
+    can->receiveChanged.wait(lock);
   }
-  // Assign delivery order before a nested simulation read can publish
-  // another packet at exactly the same timestamp.
   auto sequence = ++can->sequence;
   *status = 0;
-  HAL_CAN_ReceiveMessage(can->busId, id, message, status);
-  std::scoped_lock lock{can->receivesMutex};
+  {
+    lock.unlock();
+    wpi::util::scope_exit finish{[&] {
+      lock.lock();
+      if (outermost) {
+        can->readers.erase(id);
+        can->receiveChanged.notify_all();
+      }
+    }};
+    HAL_CAN_ReceiveMessage(can->busId, id, message, status);
+  }
   if (can->closed) {
     *status = HAL_HANDLE_ERROR;
     return;
