@@ -43,12 +43,12 @@ class SimPeriodicCallbackRegistry : public impl::SimCallbackRegistryBase {
   }
 
   void operator()() const {
-    std::scoped_lock lock(m_mutex);
-    if (m_callbacks) {
-      for (auto&& cb : *m_callbacks) {
-        reinterpret_cast<HALSIM_SimPeriodicCallback>(cb.callback)(cb.param);
-      }
-    }
+    std::unique_lock lock(m_mutex);
+    auto callbacks = DoSnapshot();
+    lock.unlock();
+    DoInvoke(callbacks, [](RawFunctor callback, void* param) {
+      reinterpret_cast<HALSIM_SimPeriodicCallback>(callback)(param);
+    });
   }
 };
 }  // namespace

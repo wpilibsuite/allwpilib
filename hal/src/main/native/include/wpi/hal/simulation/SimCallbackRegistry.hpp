@@ -4,12 +4,19 @@
 
 #pragma once
 
-#include <memory>
-#include <utility>
+#include <stdint.h>
 
-#include "wpi/hal/simulation/NotifyListener.hpp"
+#include <algorithm>
+#include <condition_variable>
+#include <limits>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <utility>
+#include <vector>
+
 #include "wpi/util/Compiler.hpp"
-#include "wpi/util/UidVector.hpp"
+#include "wpi/util/scope"
 #include "wpi/util/spinlock.hpp"
 
 namespace wpi::hal {
@@ -20,51 +27,156 @@ class SimCallbackRegistryBase {
  public:
   using RawFunctor = void (*)();
 
- protected:
-  using CallbackVector =
-      wpi::util::UidVector<HalCallbackListener<RawFunctor>, 4>;
-
- public:
   void Cancel(int32_t uid) {
-    std::scoped_lock lock(m_mutex);
-    if (m_callbacks && uid > 0) {
-      m_callbacks->erase(uid - 1);
+    std::unique_lock lock(m_mutex);
+    if (!m_callbacks || uid <= 0) {
+      return;
     }
+    auto removed = std::erase_if(m_callbacks->listeners,
+                                 [=](const auto& cb) { return cb.uid == uid; });
+    WaitForCallbacks(lock, {uid - 1, uid}, removed != 0);
   }
 
   void Reset() {
-    std::scoped_lock lock(m_mutex);
-    DoReset();
+    std::unique_lock lock(m_mutex);
+    DoReset(lock);
   }
 
   wpi::util::recursive_spinlock& GetMutex() { return m_mutex; }
 
  protected:
+  using Lock = std::unique_lock<wpi::util::recursive_spinlock>;
+
+  // A notification covers (after, last]. Never reuse a UID, even on reset.
+  // This lets us skip canceled callbacks and exclude later registrations
+  // without copying a list of potentially dangling user pointers.
+  struct Range {
+    int32_t after = 0;
+    int32_t last = 0;
+  };
+
   int32_t DoRegister(RawFunctor callback, void* param) {
-    // Must return -1 on a null callback for error handling
-    if (callback == nullptr) {
+    if (!callback) {
       return -1;
     }
     if (!m_callbacks) {
-      m_callbacks = std::make_unique<CallbackVector>();
+      m_callbacks = std::make_unique<Callbacks>();
     }
-    return m_callbacks->emplace_back(param, callback) + 1;
+    if (m_callbacks->lastUid == (std::numeric_limits<int32_t>::max)()) {
+      return -1;
+    }
+    auto uid = ++m_callbacks->lastUid;
+    m_callbacks->listeners.push_back({uid, callback, param});
+    return uid;
   }
 
-  LLVM_ATTRIBUTE_ALWAYS_INLINE void DoReset() {
+  void DoReset(Lock& lock) {
     if (m_callbacks) {
-      m_callbacks->clear();
+      bool removed = !m_callbacks->listeners.empty();
+      m_callbacks->listeners.clear();
+      WaitForCallbacks(lock, {0, m_callbacks->lastUid}, removed);
+    }
+  }
+
+  // Called while the value and its list of subscribers are locked together.
+  Range DoSnapshot() const {
+    if (!m_callbacks || m_callbacks->listeners.empty()) {
+      return {};
+    }
+    return {0, m_callbacks->lastUid};
+  }
+
+  template <typename F>
+  void DoInvoke(Range range, F&& invoke) const {
+    if (range.last <= range.after) {
+      return;
+    }
+    Lock lock(m_mutex);
+    if (!m_callbacks) {
+      return;
+    }
+    auto& callbacks = *m_callbacks;
+    while (range.after < range.last) {
+      // User code can register, cancel, reset, or invoke recursively. Look
+      // up each listener afresh and only pin the one about to be called.
+      auto it = std::ranges::upper_bound(callbacks.listeners, range.after, {},
+                                         &Listener::uid);
+      if (it == callbacks.listeners.end() || it->uid > range.last) {
+        break;
+      }
+      auto cb = *it;
+      range.after = cb.uid;
+      ActiveCall call{cb.uid, std::this_thread::get_id()};
+      callbacks.active.push_back(&call);
+      lock.unlock();
+      wpi::util::scope_exit finish{[&] {
+        lock.lock();
+        std::erase(callbacks.active, &call);
+        if (callbacks.waiters) {
+          callbacks.finished.notify_all();
+        }
+      }};
+      invoke(cb.callback, cb.param);
     }
   }
 
   mutable wpi::util::recursive_spinlock m_mutex;
-  std::unique_ptr<CallbackVector> m_callbacks;
+
+ private:
+  struct Listener {
+    int32_t uid;
+    RawFunctor callback;
+    void* param;
+  };
+
+  struct ActiveCall {
+    int32_t uid;
+    std::thread::id thread;
+  };
+
+  struct Callbacks {
+    int32_t lastUid = 0;
+    std::vector<Listener> listeners;
+    std::vector<const ActiveCall*> active;
+    std::condition_variable_any finished;
+    int waiters = 0;
+  };
+
+  // Cancel and reset must drain calls that are using the caller's void*.
+  // Keep tracking them even after removal so a concurrent cancel also waits.
+  void WaitForCallbacks(Lock& lock, Range range, bool removed) {
+    auto& callbacks = *m_callbacks;
+    auto current = std::this_thread::get_id();
+    auto matches = [=](const ActiveCall* call) {
+      return call->uid > range.after && call->uid <= range.last;
+    };
+    // If two invocations cancel themselves, only the first can wait for
+    // the other. An already removed callback must be able to unwind.
+    if (!removed && std::ranges::any_of(callbacks.active, [&](auto* call) {
+          return matches(call) && call->thread == current;
+        })) {
+      return;
+    }
+    ++callbacks.waiters;
+    callbacks.finished.wait(lock, [&] {
+      return std::ranges::none_of(callbacks.active, [&](auto* call) {
+        return matches(call) && call->thread != current;
+      });
+    });
+    --callbacks.waiters;
+  }
+
+  std::unique_ptr<Callbacks> m_callbacks;
 };
 
 }  // namespace impl
 
 /**
- * Simulation callback registry.  Provides callback functionality.
+ * Simulation callbacks run synchronously on the invoking thread without
+ * the registry lock. Concurrent invocations can call the same listener.
+ * Cancellation prevents new calls and waits for active calls on other
+ * threads. A callback canceling itself must keep its data alive until it
+ * returns. Avoid cyclic waits when canceling from callbacks.
  *
  * @tparam CallbackFunction callback function type (e.g. HAL_BufferCallback)
  * @tparam GetName function that returns a const char* for the name
@@ -77,21 +189,39 @@ class SimCallbackRegistry : public impl::SimCallbackRegistryBase {
     return DoRegister(reinterpret_cast<RawFunctor>(callback), param);
   }
 
+  // Capture the subscribers while the caller still holds its data lock.
+  // Invoke the result after releasing that lock, while the registry is alive.
+  auto Snapshot() const {
+    std::scoped_lock lock(m_mutex);
+    return [this, range = DoSnapshot()](auto&&... args) {
+      this->InvokeRange(range, std::forward<decltype(args)>(args)...);
+    };
+  }
+
+  template <typename... U>
+  void InvokeOne(int32_t uid, U&&... u) const {
+    if (uid > 0) {
+      InvokeRange({uid - 1, uid}, std::forward<U>(u)...);
+    }
+  }
+
   template <typename... U>
   void Invoke(U&&... u) const {
-    std::scoped_lock lock(m_mutex);
-    if (m_callbacks) {
-      const char* name = GetName();
-      for (auto&& cb : *m_callbacks) {
-        reinterpret_cast<CallbackFunction>(cb.callback)(name, cb.param,
-                                                        std::forward<U>(u)...);
-      }
-    }
+    Snapshot()(std::forward<U>(u)...);
   }
 
   template <typename... U>
   LLVM_ATTRIBUTE_ALWAYS_INLINE void operator()(U&&... u) const {
     return Invoke(std::forward<U>(u)...);
+  }
+
+ private:
+  template <typename... U>
+  void InvokeRange(Range range, U&&... u) const {
+    DoInvoke(range, [&](RawFunctor callback, void* param) {
+      reinterpret_cast<CallbackFunction>(callback)(GetName(), param,
+                                                   std::forward<U>(u)...);
+    });
   }
 };
 
