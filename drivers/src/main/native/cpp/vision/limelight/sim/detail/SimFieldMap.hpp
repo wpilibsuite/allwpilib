@@ -4,7 +4,6 @@
 
 #pragma once
 
-#include <array>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -12,10 +11,11 @@
 #include <utility>
 #include <vector>
 
+#include <Eigen/Geometry>
+
 #include "Json.hpp"
 #include "wpi/math/geometry/Pose3d.hpp"
 #include "wpi/math/geometry/Rotation3d.hpp"
-#include "wpi/math/geometry/Transform3d.hpp"
 #include "wpi/math/geometry/Translation3d.hpp"
 #include "wpi/math/linalg/EigenCore.hpp"
 #include "wpi/units/length.hpp"
@@ -80,76 +80,30 @@ struct SimFieldMap {
     return out;
   }
 
-  static std::array<wpi::math::Translation3d, 4> TagCorners(const SimTag& tag,
-                                                            double half) {
-    const std::array<std::array<double, 3>, 4> offsets{{{0.0, half, -half},
-                                                        {0.0, -half, -half},
-                                                        {0.0, -half, half},
-                                                        {0.0, half, half}}};
-    std::array<wpi::math::Translation3d, 4> out;
-    for (size_t i = 0; i < 4; ++i) {
-      out[i] =
-          tag.poseFieldCenter
-              .TransformBy(wpi::math::Transform3d{
-                  wpi::math::Translation3d{wpi::units::meter_t{offsets[i][0]},
-                                           wpi::units::meter_t{offsets[i][1]},
-                                           wpi::units::meter_t{offsets[i][2]}},
-                  wpi::math::Rotation3d{}})
-              .Translation();
-    }
-    return out;
-  }
-
  private:
-  static Eigen::Matrix3d OrthonormalizeRotation(
-      const std::vector<double>& transform) {
-    double x0 = transform[0];
-    double x1 = transform[4];
-    double x2 = transform[8];
-    double y0 = transform[1];
-    double y1 = transform[5];
-    double y2 = transform[9];
-    double z0 = transform[2];
-    double z1 = transform[6];
-    double z2 = transform[10];
-    double nx = std::sqrt(x0 * x0 + x1 * x1 + x2 * x2);
-    double ny = std::sqrt(y0 * y0 + y1 * y1 + y2 * y2);
-    double nz = std::sqrt(z0 * z0 + z1 * z1 + z2 * z2);
-    if (!std::isfinite(nx) || !std::isfinite(ny) || !std::isfinite(nz) ||
-        nx < 0.5 || ny < 0.5 || nz < 0.5) {
+  static Eigen::Matrix3d OrthonormalizeRotation(const std::vector<double>& t) {
+    Eigen::Vector3d x{t[0], t[4], t[8]};
+    Eigen::Vector3d y{t[1], t[5], t[9]};
+    Eigen::Vector3d z{t[2], t[6], t[10]};
+    if (!x.allFinite() || !y.allFinite() || !z.allFinite() || x.norm() < 0.5 ||
+        y.norm() < 0.5 || z.norm() < 0.5) {
       throw std::invalid_argument("tag transform has invalid rotation matrix");
     }
-    x0 /= nx;
-    x1 /= nx;
-    x2 /= nx;
-    double dot = x0 * y0 + x1 * y1 + x2 * y2;
-    y0 -= dot * x0;
-    y1 -= dot * x1;
-    y2 -= dot * x2;
-    double ny2 = std::sqrt(y0 * y0 + y1 * y1 + y2 * y2);
-    if (!std::isfinite(ny2) || ny2 < 0.5) {
+    x.normalize();
+    y -= x.dot(y) * x;
+    if (!y.allFinite() || y.norm() < 0.5) {
       throw std::invalid_argument(
           "tag transform has degenerate rotation matrix");
     }
-    y0 /= ny2;
-    y1 /= ny2;
-    y2 /= ny2;
-    double cz0 = x1 * y2 - x2 * y1;
-    double cz1 = x2 * y0 - x0 * y2;
-    double cz2 = x0 * y1 - x1 * y0;
-    if (cz0 * z0 + cz1 * z1 + cz2 * z2 <= 0.0) {
+    y.normalize();
+    Eigen::Vector3d cz = x.cross(y);
+    if (cz.dot(z) <= 0.0) {
       throw std::invalid_argument("tag transform rotation is not right-handed");
     }
     Eigen::Matrix3d rotation;
-    rotation(0, 0) = x0;
-    rotation(1, 0) = x1;
-    rotation(2, 0) = x2;
-    rotation(0, 1) = y0;
-    rotation(1, 1) = y1;
-    rotation(2, 1) = y2;
-    rotation(0, 2) = cz0;
-    rotation(1, 2) = cz1;
-    rotation(2, 2) = cz2;
+    rotation.col(0) = x;
+    rotation.col(1) = y;
+    rotation.col(2) = cz;
     return rotation;
   }
 };

@@ -5,14 +5,18 @@
 package org.wpilib.drivers.vision.limelight.sim;
 
 import io.avaje.json.JsonException;
+import io.avaje.json.JsonReader;
 import io.avaje.jsonb.JsonType;
 import io.avaje.jsonb.Jsonb;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Minimal JSON helper backed by WPILib's avaje-jsonb parser. */
 final class Json {
-  private static final JsonType<Object> JSON_VALUE = Jsonb.instance().type(Object.class);
+  private static final Jsonb JSONB = Jsonb.instance();
+  private static final JsonType<Object> JSON_VALUE = JSONB.type(Object.class);
 
   private Json() {}
 
@@ -23,6 +27,29 @@ final class Json {
     }
     try {
       return JSON_VALUE.fromJson(text);
+    } catch (JsonException ex) {
+      throw new IllegalArgumentException("JSON: " + ex.getMessage(), ex);
+    }
+  }
+
+  /** Parses a JSON object, keeping only the requested top-level keys. */
+  static Map<String, Object> parseObject(String text, Set<String> keys) {
+    if (text == null) {
+      throw new IllegalArgumentException("JSON: null input");
+    }
+    try (JsonReader reader = JSONB.reader(text)) {
+      reader.beginObject();
+      Map<String, Object> result = new HashMap<>();
+      while (reader.hasNextField()) {
+        String field = reader.nextField();
+        if (keys.contains(field)) {
+          result.put(field, JSON_VALUE.fromJson(reader));
+        } else {
+          reader.skipValue();
+        }
+      }
+      reader.endObject();
+      return result;
     } catch (JsonException ex) {
       throw new IllegalArgumentException("JSON: " + ex.getMessage(), ex);
     }

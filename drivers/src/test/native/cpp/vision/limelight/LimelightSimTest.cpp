@@ -1027,3 +1027,24 @@ TEST_CASE_METHOD(
   Limelight::SetSharedRobotOrientation(0_deg);
   Limelight::ClearSharedMap();
 }
+
+TEST_CASE("LimelightSim parses field maps with large embedded image and glTF",
+          "[limelight][sim]") {
+  SetupSimTiming();
+  std::string mapWithPayloads =
+      std::string{"{\"pngBase64\":\"data:image/png;base64,"} +
+      std::string(70000, 'A') +
+      "\",\"glbBase64\":\"data:model/gltf-binary;base64," +
+      std::string(120000, 'A') +
+      "\",\"fiducials\":[{\"family\":\"apriltag3_36h11_classic\",\"id\":1,"
+      "\"size\":165.1,\"transform\":[-1,0,0,2,0,-1,0,0,0,0,1,0.5,0,0,0,1]}],"
+      "\"type\":\"frc\",\"fieldlength\":16.541,\"fieldwidth\":8.069}";
+  std::string name = CameraName();
+  Limelight camera{name};
+  LimelightSim sim{camera, LimelightHardware::LIMELIGHT_4};
+  sim.WithPixelNoise(0.0)
+      .WithFieldMap(FieldMap::FromString(mapWithPayloads))
+      .WithCameraPose(kCameraPose);
+  sim.Update(kRobotAtCenter);
+  CHECK(sim.GetVisibleTagIds() == std::vector<int>{1});
+}

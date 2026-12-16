@@ -20,7 +20,8 @@ import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Transform3d;
 import org.wpilib.math.geometry.Translation3d;
-import org.wpilib.math.linalg.Matrix;
+import org.wpilib.math.interpolation.TimeInterpolatableBuffer;
+import org.wpilib.math.linalg.Vector;
 import org.wpilib.math.numbers.N3;
 import org.wpilib.networktables.DoubleArrayPublisher;
 import org.wpilib.networktables.DoubleArraySubscriber;
@@ -55,11 +56,8 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
   private static final double ANGLE_NOISE_PER_PIXEL = 0.05;
   private static final double RANGE_GAIN = Math.sqrt(2);
   private static final double POSE_HISTORY_WINDOW_SECONDS = 0.5;
-  private static final int MAX_POSE_HISTORY = 100;
 
   static final double NT_TICKS_PER_SECOND = 1.0e9;
-
-  private record PoseSample(double timeSeconds, Pose3d pose) {}
 
   private final String name;
   private String telemetryPath;
@@ -92,7 +90,9 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
   private final Map<Integer, long[]> flipStates = new HashMap<>();
 
   private final Random random = new Random();
-  private final List<PoseSample> poseHistory = new ArrayList<>();
+  private final TimeInterpolatableBuffer<Pose3d> poseHistory =
+      TimeInterpolatableBuffer.createBuffer(POSE_HISTORY_WINDOW_SECONDS);
+  private double lastSampleSeconds = Double.NEGATIVE_INFINITY;
 
   private SimFieldMap fieldMap;
   private SimFieldMap explicitFieldMap;
@@ -436,7 +436,11 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
       disconnectedUntilSeconds = Double.NEGATIVE_INFINITY;
       poseHistory.clear();
     }
-    recordPoseSample(nowSeconds, robotPose);
+    if (nowSeconds < lastSampleSeconds) {
+      poseHistory.clear();
+    }
+    lastSampleSeconds = nowSeconds;
+    poseHistory.addSample(nowSeconds, robotPose);
     int throttle = clampInt(throttleSubscriber.get(), 0, 1000, 0);
     double period = (throttle + 1) / Math.max(1.0, frameRate);
     if (nowSeconds - lastFrameSeconds < period) {
@@ -464,7 +468,7 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
     frame.targetingLatencyMs = uniform(targetingLatencyMinMs, targetingLatencyMaxMs);
     double captureSeconds =
         nowSeconds - (frame.captureLatencyMs + frame.targetingLatencyMs) / 1000.0;
-    frame.robotPoseBlue = samplePoseAt(captureSeconds, robotPose);
+    frame.robotPoseBlue = poseHistory.getSample(captureSeconds).orElse(robotPose);
     frame.cameraPoseRobot = cameraRobot;
     frame.pipelineIndex = pipelineIndex;
     frame.pipelineType = pipeline.type;
@@ -481,44 +485,6 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
     payloadsPublisher.set(new double[] {0, envelope.length});
     codePipelineEnabledPublisher.set(overrideActive ? 1 : 0);
     publishBasicTargeting(frame);
-  }
-
-  private void recordPoseSample(double timeSeconds, Pose3d pose) {
-    if (!poseHistory.isEmpty()
-        && timeSeconds < poseHistory.get(poseHistory.size() - 1).timeSeconds) {
-      poseHistory.clear();
-    }
-    poseHistory.add(new PoseSample(timeSeconds, pose));
-    double cutoff = timeSeconds - POSE_HISTORY_WINDOW_SECONDS;
-    while (poseHistory.size() > MAX_POSE_HISTORY
-        || poseHistory.size() > 2 && poseHistory.get(1).timeSeconds < cutoff) {
-      poseHistory.remove(0);
-    }
-  }
-
-  private Pose3d samplePoseAt(double targetSeconds, Pose3d fallback) {
-    if (poseHistory.isEmpty()) {
-      return fallback;
-    }
-    if (targetSeconds <= poseHistory.get(0).timeSeconds) {
-      return poseHistory.get(0).pose;
-    }
-    PoseSample newest = poseHistory.get(poseHistory.size() - 1);
-    if (targetSeconds >= newest.timeSeconds) {
-      return newest.pose;
-    }
-    for (int i = poseHistory.size() - 1; i > 0; i--) {
-      PoseSample after = poseHistory.get(i);
-      PoseSample before = poseHistory.get(i - 1);
-      if (targetSeconds >= before.timeSeconds) {
-        double span = after.timeSeconds - before.timeSeconds;
-        if (span <= 1e-12) {
-          return after.pose;
-        }
-        return before.pose.interpolate(after.pose, (targetSeconds - before.timeSeconds) / span);
-      }
-    }
-    return fallback;
   }
 
   private void publishBasicTargeting(Frame frame) {
@@ -756,15 +722,7 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
       if (tagCamera.getX() <= 0.05 || distance > maxRangeMeters) {
         continue;
       }
-      Translation3d normal =
-          new Translation3d(1, 0, 0).rotateBy(tag.poseFieldCenter().getRotation());
-      Translation3d toCamera =
-          cameraCenter.getTranslation().minus(tag.poseFieldCenter().getTranslation());
-      double cosine =
-          (normal.getX() * toCamera.getX()
-                  + normal.getY() * toCamera.getY()
-                  + normal.getZ() * toCamera.getZ())
-              / toCamera.getNorm();
+      double cosine = cameraCenter.relativeTo(tag.poseFieldCenter()).getX() / distance;
       double viewAngle = Math.toDegrees(Math.acos(Math.clamp(cosine, -1.0, 1.0)));
       if (cosine <= 0 || viewAngle > maxViewAngleDegrees) {
         continue;
@@ -773,12 +731,17 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
           tag.sizeMeters() > 0
               ? tag.sizeMeters() / 2
               : (pipeline.tagSizeMeters > 0 ? pipeline.tagSizeMeters / 2 : TAG_HALF_SIZE_FALLBACK);
-      Translation3d[] worldCorners = SimFieldMap.tagCorners(tag, half);
+      double[][] cornerOffsets = {{half, -half}, {-half, -half}, {-half, half}, {half, half}};
       double[][] corners = new double[4][];
       boolean visible = true;
       for (int i = 0; i < 4 && visible; i++) {
-        Pose3d cornerField = new Pose3d(worldCorners[i], new Rotation3d());
-        double[] pixel = cameraModel.project(cornerField.relativeTo(cameraCenter).getTranslation());
+        Translation3d cornerCamera =
+            tagCamera
+                .getTranslation()
+                .plus(
+                    new Translation3d(0, cornerOffsets[i][0], cornerOffsets[i][1])
+                        .rotateBy(tagCamera.getRotation()));
+        double[] pixel = cameraModel.project(cornerCamera);
         visible = pixel.length == 2 && cameraModel.inside(pixel) && insideQuad(pixel, cropQuad);
         corners[i] = pixel;
       }
@@ -1087,35 +1050,14 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
             .rotateBy(new Rotation3d(0, 0, Math.toRadians(gaussian(yawSigmaDegrees)))));
   }
 
-  // Reverses the tag's lean relative to a head-on frame facing the camera.
+  // Reflects the tag's tilt across the viewing ray from tag to camera.
   private static Pose3d mirroredTagCamera(Observation o) {
     Translation3d t = o.tagCamera.getTranslation();
-    Translation3d x = t.times(-1.0 / t.getNorm());
-    Translation3d up = new Translation3d(0, 0, 1).rotateBy(o.tagCamera.getRotation());
-    double along = up.getX() * x.getX() + up.getY() * x.getY() + up.getZ() * x.getZ();
-    Translation3d z = up.minus(x.times(along));
-    if (z.getNorm() < 1e-6) {
-      z = new Translation3d(0, 0, 1).minus(x.times(x.getZ()));
-    }
-    z = z.times(1.0 / z.getNorm());
-    Translation3d y =
-        new Translation3d(
-            z.getY() * x.getZ() - z.getZ() * x.getY(),
-            z.getZ() * x.getX() - z.getX() * x.getZ(),
-            z.getX() * x.getY() - z.getY() * x.getX());
-    Matrix<N3, N3> frame = new Matrix<>(N3.instance, N3.instance);
-    frame.set(0, 0, x.getX());
-    frame.set(1, 0, x.getY());
-    frame.set(2, 0, x.getZ());
-    frame.set(0, 1, y.getX());
-    frame.set(1, 1, y.getY());
-    frame.set(2, 1, y.getZ());
-    frame.set(0, 2, z.getX());
-    frame.set(1, 2, z.getY());
-    frame.set(2, 2, z.getZ());
-    Rotation3d headOn = new Rotation3d(frame);
-    Rotation3d lean = headOn.inverse().rotateBy(o.tagCamera.getRotation());
-    return new Pose3d(t, headOn.rotateBy(lean.inverse()));
+    Vector<N3> toCamera = t.toVector().times(-1.0);
+    Vector<N3> tagNormal =
+        new Translation3d(1, 0, 0).rotateBy(o.tagCamera.getRotation()).toVector();
+    Rotation3d unlean = new Rotation3d(tagNormal, toCamera);
+    return new Pose3d(t, o.tagCamera.getRotation().rotateBy(unlean).rotateBy(unlean));
   }
 
   private Pose3d blueToCenter(Pose3d blue) {

@@ -31,6 +31,7 @@
 #include "wpi/math/geometry/Rotation3d.hpp"
 #include "wpi/math/geometry/Transform3d.hpp"
 #include "wpi/math/geometry/Translation3d.hpp"
+#include "wpi/math/interpolation/TimeInterpolatableBuffer.hpp"
 #include "wpi/math/linalg/EigenCore.hpp"
 #include "wpi/nt/DoubleArrayTopic.hpp"
 #include "wpi/nt/DoubleTopic.hpp"
@@ -56,14 +57,8 @@ struct LimelightSim::Impl {
   static constexpr double kRangeGain = std::numbers::sqrt2;
   static constexpr double kMt2NoiseFactor = 0.5;
   static constexpr double kPoseHistoryWindowSeconds = 0.5;
-  static constexpr size_t kMaxPoseHistory = 100;
   static constexpr double kRadToDeg = 180.0 / std::numbers::pi;
   static constexpr double kDegToRad = std::numbers::pi / 180.0;
-
-  struct PoseSample {
-    double timeSeconds = 0.0;
-    wpi::math::Pose3d pose;
-  };
 
   struct FlipState {
     bool flipped = false;
@@ -200,9 +195,13 @@ struct LimelightSim::Impl {
     if (nowSeconds < m_lastFrameSeconds) {
       m_lastFrameSeconds = -std::numeric_limits<double>::infinity();
       m_disconnectedUntilSeconds = -std::numeric_limits<double>::infinity();
-      m_poseHistory.clear();
+      m_poseHistory.Clear();
     }
-    RecordPoseSample(nowSeconds, robotPose);
+    if (nowSeconds < m_lastSampleSeconds) {
+      m_poseHistory.Clear();
+    }
+    m_lastSampleSeconds = nowSeconds;
+    m_poseHistory.AddSample(wpi::units::second_t{nowSeconds}, robotPose);
     int throttle = ClampInt(m_throttleSubscriber.Get(), 0, 1000, 0);
     double period =
         static_cast<double>(throttle + 1) / std::max(1.0, m_frameRateHz);
@@ -236,7 +235,9 @@ struct LimelightSim::Impl {
     double captureSeconds =
         nowSeconds -
         (frame.captureLatencyMs + frame.targetingLatencyMs) / 1000.0;
-    frame.robotPoseBlue = SamplePoseAt(captureSeconds, robotPose);
+    frame.robotPoseBlue =
+        m_poseHistory.Sample(wpi::units::second_t{captureSeconds})
+            .value_or(robotPose);
     frame.cameraPoseRobot = cameraRobot;
     frame.pipelineIndex = pipelineIndex;
     frame.pipelineType = pipeline.type;
@@ -254,57 +255,6 @@ struct LimelightSim::Impl {
     m_payloadsPublisher.Set(payloads);
     m_codePipelineEnabledPublisher.Set(m_overrideActive ? 1 : 0);
     PublishBasicTargeting(frame);
-  }
-
-  void RecordPoseSample(double timeSeconds, const wpi::math::Pose3d& pose) {
-    if (!m_poseHistory.empty() &&
-        timeSeconds < m_poseHistory.back().timeSeconds) {
-      m_poseHistory.clear();
-    }
-    m_poseHistory.push_back(PoseSample{timeSeconds, pose});
-    double cutoff = timeSeconds - kPoseHistoryWindowSeconds;
-    while (
-        m_poseHistory.size() > kMaxPoseHistory ||
-        (m_poseHistory.size() > 2 && m_poseHistory[1].timeSeconds < cutoff)) {
-      m_poseHistory.erase(m_poseHistory.begin());
-    }
-  }
-
-  static wpi::math::Pose3d InterpolatePose(const wpi::math::Pose3d& before,
-                                           const wpi::math::Pose3d& after,
-                                           double t) {
-    wpi::math::Translation3d trans{before.X() + (after.X() - before.X()) * t,
-                                   before.Y() + (after.Y() - before.Y()) * t,
-                                   before.Z() + (after.Z() - before.Z()) * t};
-    wpi::math::Rotation3d rot =
-        before.Rotation().Interpolate(after.Rotation(), t);
-    return wpi::math::Pose3d{trans, rot};
-  }
-
-  wpi::math::Pose3d SamplePoseAt(double targetSeconds,
-                                 const wpi::math::Pose3d& fallback) const {
-    if (m_poseHistory.empty()) {
-      return fallback;
-    }
-    if (targetSeconds <= m_poseHistory.front().timeSeconds) {
-      return m_poseHistory.front().pose;
-    }
-    if (targetSeconds >= m_poseHistory.back().timeSeconds) {
-      return m_poseHistory.back().pose;
-    }
-    for (size_t i = m_poseHistory.size() - 1; i > 0; --i) {
-      const PoseSample& after = m_poseHistory[i];
-      const PoseSample& before = m_poseHistory[i - 1];
-      if (targetSeconds >= before.timeSeconds) {
-        double span = after.timeSeconds - before.timeSeconds;
-        if (span <= 1e-12) {
-          return after.pose;
-        }
-        return InterpolatePose(before.pose, after.pose,
-                               (targetSeconds - before.timeSeconds) / span);
-      }
-    }
-    return fallback;
   }
 
   void RefreshFieldMap() {
@@ -457,17 +407,8 @@ struct LimelightSim::Impl {
       if (tagCamera.X().value() <= 0.05 || distance > m_maxRangeMeters) {
         continue;
       }
-      wpi::math::Translation3d normal =
-          wpi::math::Translation3d{wpi::units::meter_t{1.0},
-                                   wpi::units::meter_t{0.0},
-                                   wpi::units::meter_t{0.0}}
-              .RotateBy(tag.poseFieldCenter.Rotation());
-      wpi::math::Translation3d toCamera =
-          cameraCenter.Translation() - tag.poseFieldCenter.Translation();
-      double cosine = (normal.X().value() * toCamera.X().value() +
-                       normal.Y().value() * toCamera.Y().value() +
-                       normal.Z().value() * toCamera.Z().value()) /
-                      toCamera.Norm().value();
+      double cosine =
+          cameraCenter.RelativeTo(tag.poseFieldCenter).X().value() / distance;
       double viewAngle = std::acos(std::clamp(cosine, -1.0, 1.0)) * kRadToDeg;
       if (cosine <= 0.0 || viewAngle > m_maxViewAngleDegrees) {
         continue;
@@ -476,14 +417,20 @@ struct LimelightSim::Impl {
                                          : (pipeline.tagSizeMeters > 0.0
                                                 ? pipeline.tagSizeMeters / 2.0
                                                 : kTagHalfSizeFallback);
-      std::array<wpi::math::Translation3d, 4> worldCorners =
-          detail::SimFieldMap::TagCorners(tag, half);
+      const std::array<std::array<double, 2>, 4> cornerOffsets{
+          {{half, -half}, {-half, -half}, {-half, half}, {half, half}}};
       std::array<std::array<double, 2>, 4> corners{};
       bool visible = true;
       for (size_t i = 0; i < 4 && visible; ++i) {
-        wpi::math::Pose3d cornerField{worldCorners[i], wpi::math::Rotation3d{}};
-        std::optional<std::array<double, 2>> pixel = m_cameraModel.Project(
-            cornerField.RelativeTo(cameraCenter).Translation());
+        wpi::math::Translation3d cornerCamera =
+            tagCamera.Translation() +
+            wpi::math::Translation3d{
+                wpi::units::meter_t{0.0},
+                wpi::units::meter_t{cornerOffsets[i][0]},
+                wpi::units::meter_t{cornerOffsets[i][1]}}
+                .RotateBy(tagCamera.Rotation());
+        std::optional<std::array<double, 2>> pixel =
+            m_cameraModel.Project(cornerCamera);
         visible = pixel.has_value() && m_cameraModel.Inside(*pixel) &&
                   InsideQuad(*pixel, cropQuad);
         if (visible) {
@@ -850,44 +797,16 @@ struct LimelightSim::Impl {
 
   static wpi::math::Pose3d MirroredTagCamera(const Observation& o) {
     wpi::math::Translation3d t = o.tagCamera.Translation();
-    wpi::math::Translation3d x = t * (-1.0 / t.Norm().value());
-    wpi::math::Translation3d up =
-        wpi::math::Translation3d{wpi::units::meter_t{0.0},
+    Eigen::Vector3d toCamera = -t.ToVector();
+    Eigen::Vector3d tagNormal =
+        wpi::math::Translation3d{wpi::units::meter_t{1.0},
                                  wpi::units::meter_t{0.0},
-                                 wpi::units::meter_t{1.0}}
-            .RotateBy(o.tagCamera.Rotation());
-    double along = up.X().value() * x.X().value() +
-                   up.Y().value() * x.Y().value() +
-                   up.Z().value() * x.Z().value();
-    wpi::math::Translation3d z = up - x * along;
-    if (z.Norm().value() < 1e-6) {
-      z = wpi::math::Translation3d{wpi::units::meter_t{0.0},
-                                   wpi::units::meter_t{0.0},
-                                   wpi::units::meter_t{1.0}} -
-          x * x.Z().value();
-    }
-    z = z * (1.0 / z.Norm().value());
-    wpi::math::Translation3d y{
-        wpi::units::meter_t{z.Y().value() * x.Z().value() -
-                            z.Z().value() * x.Y().value()},
-        wpi::units::meter_t{z.Z().value() * x.X().value() -
-                            z.X().value() * x.Z().value()},
-        wpi::units::meter_t{z.X().value() * x.Y().value() -
-                            z.Y().value() * x.X().value()}};
-    Eigen::Matrix3d frame;
-    frame(0, 0) = x.X().value();
-    frame(1, 0) = x.Y().value();
-    frame(2, 0) = x.Z().value();
-    frame(0, 1) = y.X().value();
-    frame(1, 1) = y.Y().value();
-    frame(2, 1) = y.Z().value();
-    frame(0, 2) = z.X().value();
-    frame(1, 2) = z.Y().value();
-    frame(2, 2) = z.Z().value();
-    wpi::math::Rotation3d headOn{frame};
-    wpi::math::Rotation3d lean =
-        headOn.Inverse().RotateBy(o.tagCamera.Rotation());
-    return wpi::math::Pose3d{t, headOn.RotateBy(lean.Inverse())};
+                                 wpi::units::meter_t{0.0}}
+            .RotateBy(o.tagCamera.Rotation())
+            .ToVector();
+    wpi::math::Rotation3d unlean{tagNormal, toCamera};
+    return wpi::math::Pose3d{
+        t, o.tagCamera.Rotation().RotateBy(unlean).RotateBy(unlean)};
   }
 
   wpi::math::Pose3d BlueToCenter(const wpi::math::Pose3d& blue) const {
@@ -1190,7 +1109,9 @@ struct LimelightSim::Impl {
   std::map<int, detail::SimPipeline> m_pipelines;
   std::map<int, FlipState> m_flipStates;
   std::mt19937_64 m_random;
-  std::vector<PoseSample> m_poseHistory;
+  wpi::math::TimeInterpolatableBuffer<wpi::math::Pose3d> m_poseHistory{
+      wpi::units::second_t{kPoseHistoryWindowSeconds}};
+  double m_lastSampleSeconds = -std::numeric_limits<double>::infinity();
 
   std::shared_ptr<const detail::SimFieldMap> m_fieldMap;
   std::shared_ptr<const detail::SimFieldMap> m_explicitFieldMap;

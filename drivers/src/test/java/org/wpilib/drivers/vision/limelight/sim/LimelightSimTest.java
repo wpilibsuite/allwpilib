@@ -1016,6 +1016,48 @@ class LimelightSimTest {
     }
   }
 
+  @Test
+  void fieldMapWithLargeEmbeddedImageParsesCleanly() {
+    String mapWithPng =
+        "{\"pngBase64\":\"data:image/png;base64,"
+            + "A".repeat(70_000)
+            + "\",\"fiducials\":[{\"family\":\"apriltag3_36h11_classic\",\"id\":1,\"size\":165.1,"
+            + "\"transform\":[-1,0,0,2, 0,-1,0,0, 0,0,1,0.5, 0,0,0,1]}],"
+            + "\"type\":\"frc\",\"fieldlength\":16.541,\"fieldwidth\":8.069}";
+    String name = cameraName();
+    try (Limelight camera = new Limelight(name);
+        LimelightSim sim =
+            new LimelightSim(camera, LimelightHardware.LIMELIGHT_4)
+                .withPixelNoise(0)
+                .withFieldMap(FieldMap.fromString(mapWithPng))
+                .withCameraPose(CAMERA_POSE)) {
+      sim.update(ROBOT_AT_CENTER);
+      assertArrayEquals(new int[] {1}, sim.getVisibleTagIds());
+    }
+  }
+
+  @Test
+  void fieldMapWithEmbeddedGltfParsesCleanly() {
+    String mapWithGltf =
+        "{\"pngBase64\":\"data:image/png;base64,"
+            + "A".repeat(70_000)
+            + "\",\"glbBase64\":\"data:model/gltf-binary;base64,"
+            + "A".repeat(120_000)
+            + "\",\"fiducials\":[{\"family\":\"apriltag3_36h11_classic\",\"id\":1,\"size\":165.1,"
+            + "\"transform\":[-1,0,0,2, 0,-1,0,0, 0,0,1,0.5, 0,0,0,1]}],"
+            + "\"type\":\"frc\",\"fieldlength\":16.541,\"fieldwidth\":8.069}";
+    String name = cameraName();
+    try (Limelight camera = new Limelight(name);
+        LimelightSim sim =
+            new LimelightSim(camera, LimelightHardware.LIMELIGHT_4)
+                .withPixelNoise(0)
+                .withFieldMap(FieldMap.fromString(mapWithGltf))
+                .withCameraPose(CAMERA_POSE)) {
+      sim.update(ROBOT_AT_CENTER);
+      assertArrayEquals(new int[] {1}, sim.getVisibleTagIds());
+    }
+  }
+
   private static void stepFrame() {
     SimHooks.stepTiming(0.020);
   }
