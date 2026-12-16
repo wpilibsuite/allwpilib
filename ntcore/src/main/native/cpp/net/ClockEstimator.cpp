@@ -77,7 +77,8 @@ nanoseconds ClockModel::OffsetAt(nanoseconds localTime) const {
   nanoseconds adjustment{std::llround((drift + slew).count())};
   nanoseconds::rep result;
   if (wpi::util::AddOverflow(offset.count(), adjustment.count(), result)) {
-    return adjustment > 0ns ? nanoseconds::max() : -nanoseconds::max();
+    constexpr auto MAX_OFFSET = (nanoseconds::max)();
+    return adjustment > 0ns ? MAX_OFFSET : -MAX_OFFSET;
   }
   return nanoseconds{result};
 }
@@ -104,7 +105,8 @@ nanoseconds ClockModel::UncertaintyAt(nanoseconds now) const {
   if (state == State::SERVER || state == State::UNSYNCHRONIZED) {
     return 0ns;
   }
-  auto age = std::max(FloatNanoseconds::zero(), Difference(now, referenceTime));
+  auto age =
+      (std::max)(FloatNanoseconds::zero(), Difference(now, referenceTime));
   return uncertainty +
          nanoseconds{std::llround(age.count() * MAX_DRIFT_PPM / 1e6)};
 }
