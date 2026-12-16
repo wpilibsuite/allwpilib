@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wpilib.math.util.UnitConversions.inchesToMeters;
 
 import org.junit.jupiter.api.Test;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 import org.wpilib.math.controller.PIDController;
 import org.wpilib.math.linalg.VecBuilder;
 import org.wpilib.math.system.DCMotor;
@@ -19,7 +19,7 @@ import org.wpilib.system.RobotController;
 class ElevatorSimTest {
   @Test
   void testStateSpaceSimWithElevator() {
-    RoboRioSim.resetData();
+    SystemcoreSim.resetData();
 
     @SuppressWarnings("resource")
     var controller = new PIDController(10, 0, 0);
@@ -38,8 +38,8 @@ class ElevatorSimTest {
             0.0);
 
     try (var motor = new TestPWMMotorController(0);
-        var encoder = new Encoder(0, 1)) {
-      var encoderSim = new EncoderSim(encoder);
+        var encoder = new QuadratureEncoder(0, 1)) {
+      var encoderSim = new QuadratureEncoderSim(encoder);
 
       for (int i = 0; i < 100; i++) {
         controller.setSetpoint(2.0);

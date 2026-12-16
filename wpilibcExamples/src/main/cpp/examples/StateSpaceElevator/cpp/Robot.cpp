@@ -5,9 +5,9 @@
 #include <numbers>
 
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
-#include "wpi/driverstation/Gamepad.hpp"
+#include "wpi/driverstation/Joystick.hpp"
 #include "wpi/framework/TimedRobot.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/math/controller/LinearQuadraticRegulator.hpp"
 #include "wpi/math/estimator/KalmanFilter.hpp"
 #include "wpi/math/system/DCMotor.hpp"
@@ -81,10 +81,10 @@ class Robot : public wpi::TimedRobot {
                                             12_V, 20_ms};
 
   // An encoder set up to measure elevator height in meters.
-  wpi::Encoder encoder{ENCODER_A_CHANNEL, ENCODER_B_CHANNEL};
+  wpi::QuadratureEncoder encoder{ENCODER_A_CHANNEL, ENCODER_B_CHANNEL};
 
   wpi::PWMSparkMax motor{MOTOR_PORT};
-  wpi::Gamepad joystick{JOYSTICK_PORT};
+  wpi::Joystick joystick{JOYSTICK_PORT};
 
   wpi::math::TrapezoidProfile<wpi::units::meters>::Constraints constraints{
       3_fps, 6_fps_sq};
@@ -111,11 +111,11 @@ class Robot : public wpi::TimedRobot {
     // Sets the target height of our elevator. This is similar to setting the
     // setpoint of a PID controller.
     wpi::math::TrapezoidProfile<wpi::units::meters>::State goal;
-    if (joystick.GetRightBumperButton()) {
-      // We pressed the bumper, so let's set our next reference
+    if (joystick.GetTrigger()) {
+      // We pressed the trigger, so let's set our next reference
       goal = {RAISED_POSITION, 0_fps};
     } else {
-      // We released the bumper, so let's spin down
+      // We released the trigger, so let's spin down
       goal = {LOWERED_POSITION, 0_fps};
     }
     auto sample = wpi::math::TrapezoidProfile<wpi::units::meters>::Generate(

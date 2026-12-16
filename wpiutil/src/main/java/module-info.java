@@ -8,7 +8,8 @@
  */
 open module wpilib.util {
   requires transitive us.hebi.quickbuf.runtime;
-  requires io.avaje.json;
+  requires transitive io.avaje.json;
+  requires transitive io.avaje.jsonb;
 
   exports org.wpilib.util;
   exports org.wpilib.util.cleanup;
@@ -22,4 +23,7 @@ open module wpilib.util {
   exports org.wpilib.util.runtime;
   exports org.wpilib.util.struct;
   exports org.wpilib.util.struct.parser;
+
+  provides io.avaje.jsonb.spi.JsonbExtension with
+      org.wpilib.util.jsonb.GeneratedJsonComponent;
 }

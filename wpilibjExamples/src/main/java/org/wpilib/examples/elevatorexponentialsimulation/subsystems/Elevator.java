@@ -8,16 +8,16 @@ import static org.wpilib.math.util.UnitConversions.inchesToMeters;
 
 import org.wpilib.drivers.motor.PWMSparkMax;
 import org.wpilib.examples.elevatorexponentialsimulation.Constants;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 import org.wpilib.math.controller.ElevatorFeedforward;
 import org.wpilib.math.controller.PIDController;
 import org.wpilib.math.system.DCMotor;
 import org.wpilib.math.trajectory.ExponentialProfile;
 import org.wpilib.simulation.BatterySim;
 import org.wpilib.simulation.ElevatorSim;
-import org.wpilib.simulation.EncoderSim;
 import org.wpilib.simulation.PWMMotorControllerSim;
-import org.wpilib.simulation.RoboRioSim;
+import org.wpilib.simulation.QuadratureEncoderSim;
+import org.wpilib.simulation.SystemcoreSim;
 import org.wpilib.smartdashboard.Mechanism2d;
 import org.wpilib.smartdashboard.MechanismLigament2d;
 import org.wpilib.smartdashboard.MechanismRoot2d;
@@ -44,8 +44,8 @@ public class Elevator implements AutoCloseable {
           Constants.ELEVATOR_KG,
           Constants.ELEVATOR_KV,
           Constants.ELEVATOR_KA);
-  private final Encoder encoder =
-      new Encoder(Constants.ENCODER_A_CHANNEL, Constants.ENCODER_B_CHANNEL);
+  private final QuadratureEncoder encoder =
+      new QuadratureEncoder(Constants.ENCODER_A_CHANNEL, Constants.ENCODER_B_CHANNEL);
   private final PWMSparkMax motor = new PWMSparkMax(Constants.MOTOR_PORT);
 
   // Simulation classes help us simulate what's going on, including gravity.
@@ -61,7 +61,7 @@ public class Elevator implements AutoCloseable {
           0,
           0.005,
           0.0);
-  private final EncoderSim encoderSim = new EncoderSim(encoder);
+  private final QuadratureEncoderSim encoderSim = new QuadratureEncoderSim(encoder);
   private final PWMMotorControllerSim motorSim = new PWMMotorControllerSim(motor);
 
   // Create a Mechanism2d visualization of the elevator
@@ -88,7 +88,7 @@ public class Elevator implements AutoCloseable {
     // Finally, we set our simulated encoder's readings and simulated battery voltage
     encoderSim.setDistance(elevatorSim.getPosition());
     // SimBattery estimates loaded battery voltages
-    RoboRioSim.setVInVoltage(
+    SystemcoreSim.setVInVoltage(
         BatterySim.calculateDefaultBatteryLoadedVoltage(elevatorSim.getSupplyCurrent()));
   }
 

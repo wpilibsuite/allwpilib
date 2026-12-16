@@ -202,7 +202,13 @@ if(NOT TARGET aos::aos)
         "${AOS_ALWAYSLINK_LIBRARY_RELEASE}"
         "${AOS_ALWAYSLINK_LIBRARY_DEBUG}"
     )
-    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.24)
+    if(
+        CMAKE_VERSION VERSION_GREATER_EQUAL 3.24
+        AND (
+            CMAKE_CXX_LINK_LIBRARY_USING_WHOLE_ARCHIVE_SUPPORTED
+            OR CMAKE_LINK_LIBRARY_USING_WHOLE_ARCHIVE_SUPPORTED
+        )
+    )
         set(_aos_alwayslink "$<LINK_LIBRARY:WHOLE_ARCHIVE,aos::aos_alwayslink>")
     elseif(APPLE)
         set(_aos_alwayslink "-Wl,-force_load,$<TARGET_FILE:aos::aos_alwayslink>")

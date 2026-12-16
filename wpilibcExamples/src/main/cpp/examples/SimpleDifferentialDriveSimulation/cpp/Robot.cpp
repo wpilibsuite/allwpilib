@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "Drivetrain.hpp"
-#include "wpi/driverstation/Gamepad.hpp"
+#include "wpi/driverstation/DualSenseController.hpp"
 #include "wpi/framework/TimedRobot.hpp"
 #include "wpi/math/controller/LTVUnicycleController.hpp"
 #include "wpi/math/filter/SlewRateLimiter.hpp"
@@ -70,15 +70,15 @@ class Robot : public wpi::TimedRobot {
   }
 
   void TeleopPeriodic() override {
-    // Get the x velocity. We are inverting this because Xbox controllers return
-    // negative values when we push forward.
+    // Get the x velocity. We are inverting this because DualSense controllers
+    // return negative values when we push forward.
     const auto xVelocity = -velocityLimiter.Calculate(controller.GetLeftY()) *
                            Drivetrain::MAX_VELOCITY;
 
     // Get the rate of angular rotation. We are inverting this because we want a
     // positive value when we pull to the left (remember, CCW is positive in
-    // mathematics). Xbox controllers return positive values when you pull to
-    // the right by default.
+    // mathematics). DualSense controllers return positive values when you pull
+    // to the right by default.
     auto rot = -rotLimiter.Calculate(controller.GetRightX()) *
                Drivetrain::MAX_ANGULAR_VELOCITY;
 
@@ -93,7 +93,7 @@ class Robot : public wpi::TimedRobot {
   }
 
  private:
-  wpi::Gamepad controller{0};
+  wpi::DualSenseController controller{0};
 
   // Slew rate limiters to make joystick inputs more gentle; 1/3 sec from 0
   // to 1.

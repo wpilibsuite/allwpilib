@@ -5,7 +5,7 @@
 package org.wpilib.examples.swervedriveposeestimator;
 
 import org.wpilib.drivers.motor.PWMSparkMax;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 import org.wpilib.math.controller.PIDController;
 import org.wpilib.math.controller.ProfiledPIDController;
 import org.wpilib.math.controller.SimpleMotorFeedforward;
@@ -25,8 +25,8 @@ public class SwerveModule {
   private final PWMSparkMax driveMotor;
   private final PWMSparkMax turningMotor;
 
-  private final Encoder driveEncoder;
-  private final Encoder turningEncoder;
+  private final QuadratureEncoder driveEncoder;
+  private final QuadratureEncoder turningEncoder;
 
   // Gains are for example purposes only - must be determined for your own robot!
   private final PIDController drivePIDController = new PIDController(1, 0, 0);
@@ -64,8 +64,8 @@ public class SwerveModule {
     driveMotor = new PWMSparkMax(driveMotorChannel);
     turningMotor = new PWMSparkMax(turningMotorChannel);
 
-    driveEncoder = new Encoder(driveEncoderChannelA, driveEncoderChannelB);
-    turningEncoder = new Encoder(turningEncoderChannelA, turningEncoderChannelB);
+    driveEncoder = new QuadratureEncoder(driveEncoderChannelA, driveEncoderChannelB);
+    turningEncoder = new QuadratureEncoder(turningEncoderChannelA, turningEncoderChannelB);
 
     // Set the distance per pulse for the drive encoder. We can simply use the
     // distance traveled for one rotation of the wheel divided by the encoder

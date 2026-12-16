@@ -12,6 +12,7 @@ plugins {
     id 'base'
     id 'idea'
     id 'visual-studio'
+    id 'maven-publish'
 
     alias(libs.plugins.wpilib.versioning)
     alias(libs.plugins.wpilib.repositories)
@@ -70,11 +71,12 @@ def mrclibVersionConfiguration = configurations.create('mrclibVersion') {
 }
 
 dependencies {
-    add(mrclibVersionConfiguration.name, 'org.wpilib.mrclib:mrclib-cpp:+:windowsx86-64@zip')
+    def requestedVersion = providers.gradleProperty('mrclibVersion').getOrElse('+')
+    add(mrclibVersionConfiguration.name, "org.wpilib.mrclib:mrclib-cpp:${requestedVersion}:windowsx86-64@zip")
 }
 
 tasks.register('updateMrclibVersion') {
-    description = 'Updates the version catalog to the latest available mrclib version'
+    description = 'Updates the version catalog to the latest mrclib version or the one specified with -PmrclibVersion=<version>'
     group = 'WPILib'
 
     doLast {
@@ -83,7 +85,7 @@ tasks.register('updateMrclibVersion') {
             throw new GradleException("Expected one mrclib artifact, but resolved ${resolvedArtifacts.size()}")
         }
         def resolvedArtifact = resolvedArtifacts.iterator().next()
-        def latestVersion = resolvedArtifact.moduleVersion.id.version
+        def resolvedVersion = resolvedArtifact.moduleVersion.id.version
         def versionCatalog = file('gradle/libs.versions.toml')
         def versionCatalogText = versionCatalog.getText('UTF-8')
         def mrclibVersionRegex = ~/(?m)^mrclib\s*=\s*"[^"]*"\s*$/
@@ -93,10 +95,10 @@ tasks.register('updateMrclibVersion') {
         }
 
         versionCatalog.setText(
-            mrclibVersionRegex.matcher(versionCatalogText).replaceFirst("mrclib = \"${latestVersion}\""),
+            mrclibVersionRegex.matcher(versionCatalogText).replaceFirst("mrclib = \"${resolvedVersion}\""),
             'UTF-8'
         )
-        logger.lifecycle("Updated mrclib to ${latestVersion}")
+        logger.lifecycle("Updated mrclib to ${resolvedVersion}")
 
         def pythonCommand = System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('windows')
             ? ['python']
@@ -167,6 +169,18 @@ def versionCatalogZip = tasks.register('versionCatalogZip', Zip) {
 }
 
 copyAllOutputs.dependsOn versionCatalogZip
+
+publishing {
+    publications {
+        versionCatalog(MavenPublication) {
+            artifact(versionCatalogZip)
+
+            groupId = 'org.wpilib'
+            artifactId = 'wpilib-versions'
+            version = wpilibVersioning.version.get()
+        }
+    }
+}
 
 subprojects {
     apply plugin: 'eclipse'

@@ -2,9 +2,10 @@
   - changed-files:
       - any-glob-to-any-file:
           [
-            .github/actions/**,
-            .github/workflows/**,
+            .github/**,
+            buildSrc/**,
             cmake/*,
+            gradle/*,
             shared/**,
             upstream_utils/**,
             "**/*.bzl",

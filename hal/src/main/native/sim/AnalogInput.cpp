@@ -72,23 +72,6 @@ void HAL_SetAnalogInputSimDevice(HAL_AnalogInputHandle handle,
   SimAnalogInData[port->channel].simDevice = device;
 }
 
-int32_t HAL_GetAnalogValue(HAL_AnalogInputHandle analogPortHandle,
-                           int32_t* status) {
-  auto port = analogInputHandles->Get(analogPortHandle);
-  if (port == nullptr) {
-    *status = HAL_HANDLE_ERROR;
-    return 0;
-  }
-
-  double voltage = SimAnalogInData[port->channel].voltage;
-  return HAL_GetAnalogVoltsToValue(analogPortHandle, voltage, status);
-}
-
-int32_t HAL_GetAnalogVoltsToValue(HAL_AnalogInputHandle analogPortHandle,
-                                  double voltage, int32_t* status) {
-  return static_cast<int32_t>(voltage * 4095.0 / 3.3);
-}
-
 double HAL_GetAnalogVoltage(HAL_AnalogInputHandle analogPortHandle,
                             int32_t* status) {
   auto port = analogInputHandles->Get(analogPortHandle);
@@ -98,10 +81,5 @@ double HAL_GetAnalogVoltage(HAL_AnalogInputHandle analogPortHandle,
   }
 
   return SimAnalogInData[port->channel].voltage;
-}
-
-double HAL_GetAnalogValueToVolts(HAL_AnalogInputHandle analogPortHandle,
-                                 int32_t rawValue, int32_t* status) {
-  return rawValue / 4095.0 * 3.3;
 }
 }  // extern "C"

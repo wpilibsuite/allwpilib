@@ -11,7 +11,6 @@
 #include "net/ClientMessageQueue.hpp"
 #include "server/Functions.hpp"
 #include "server/ServerClient.hpp"
-#include "wpi/util/DenseMap.hpp"
 
 namespace wpi::nt::server {
 
@@ -39,8 +38,6 @@ class ServerClient4Base : public ServerClient,
   void ClientSetValue(int pubuid, const Value& value) final;
 
   bool DoProcessIncomingMessages(net::ClientMessageQueue& queue, size_t max);
-
-  wpi::util::DenseMap<ServerTopic*, bool> m_announceSent;
 
  private:
   std::array<net::ClientMessage, 16> m_msgsBuf;

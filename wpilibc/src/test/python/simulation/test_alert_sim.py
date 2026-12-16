@@ -41,6 +41,13 @@ def test_no_alerts_initially(group_name):
     assert not AlertSim.get_all()
 
 
+def test_unknown_producer_level_uses_low_priority(group_name):
+    with Alert(group_name, "vendor", "message", Level(255)) as alert:
+        alert.set(True)
+        (active,) = AlertSim.get_active()
+        assert active.level == Level.LOW
+
+
 def test_no_alerts_after_reset(group_name):
     with Alert(group_name, "alert", "alert", Alert.Level.HIGH) as alert:
 

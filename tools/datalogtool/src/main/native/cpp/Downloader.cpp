@@ -29,7 +29,7 @@
 #include "wpi/util/fs.hpp"
 
 Downloader::Downloader(wpi::glass::Storage& storage)
-    : m_serverTeam{storage.GetString("serverTeam")},
+    : m_serverTeam{storage.GetString("serverTeam", "robot.local")},
       m_remoteDir{storage.GetString("remoteDir", "/home/systemcore/logs")},
       m_username{storage.GetString("username", "systemcore")},
       m_password{"systemcore"},
@@ -290,8 +290,9 @@ void Downloader::ThreadMain() {
           if (auto team =
                   wpi::util::parse_integer<unsigned int>(m_serverTeam, 10)) {
             // team number
-            session = std::make_unique<sftp::Session>("robot.local", 22,
-                                                      m_username, m_password);
+            session = std::make_unique<sftp::Session>(
+                std::format("10.{}.{}.2", *team / 100, *team % 100), 22,
+                m_username, m_password);
           } else {
             session = std::make_unique<sftp::Session>(m_serverTeam, 22,
                                                       m_username, m_password);

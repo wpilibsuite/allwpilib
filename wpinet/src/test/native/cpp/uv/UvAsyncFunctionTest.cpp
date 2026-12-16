@@ -206,6 +206,27 @@ TEST_CASE("UvAsyncFunctionTest CallIgnoreResult", "[uv][async-function]") {
   }
 }
 
+TEST_CASE("UvAsyncFunctionTest DiscardCompleted", "[uv][async-function]") {
+  auto loop = Loop::Create();
+  auto async = AsyncFunction<std::shared_ptr<int>()>::Create(loop);
+  std::weak_ptr<int> value;
+  async->wakeup = [&](wpi::util::promise<std::shared_ptr<int>> out) {
+    auto owned = std::make_shared<int>(42);
+    value = owned;
+    out.set_value(std::move(owned));
+    async->Close();
+  };
+
+  {
+    auto result = async->Call();
+    loop->Run();
+    result.wait();
+    REQUIRE_FALSE(value.expired());
+  }
+  // The async handle (and its promise factory) is still alive here.
+  CHECK(value.expired());
+}
+
 TEST_CASE("UvAsyncFunctionTest VoidCall", "[uv][async-function]") {
   int prepare_cb_called = 0;
 

@@ -9,6 +9,7 @@
 #include <functional>
 #include <string>
 
+#include "wpi/hardware/bus/CANBusMode.hpp"
 #include "wpi/hardware/bus/CANPort.hpp"
 #include "wpi/units/temperature.hpp"
 #include "wpi/units/voltage.hpp"
@@ -112,13 +113,6 @@ class RobotController {
   static bool IsSystemTimeValid();
 
   /**
-   * Get the input voltage to the robot controller.
-   *
-   * @return The controller input voltage value in Volts
-   */
-  static double GetInputVoltage();
-
-  /**
    * Get the voltage of the 3.3V rail.
    *
    * @return The controller 3.3V rail voltage value in Volts
@@ -187,6 +181,26 @@ class RobotController {
    * @return The status of the CAN bus
    */
   static CANStatus GetCANStatus(CANPort busId);
+
+  /**
+   * Set the mode of a Systemcore CAN bus and wait for the bus to come back up.
+   *
+   * Call this at startup, before using devices on the bus. Buses start on
+   * classic CAN every boot. Reports an error if the bus is owned by a device
+   * or a vendor library.
+   *
+   * @param busId The bus ID (CAN_S0 to CAN_S4).
+   * @param mode CANBusMode::CLASSIC or CANBusMode::FD_5M
+   */
+  static void SetCANBusMode(CANPort busId, CANBusMode mode);
+
+  /**
+   * Get the mode of a Systemcore CAN bus.
+   *
+   * @param busId The bus ID (CAN_S0 to CAN_S4).
+   * @return The mode of the CAN bus
+   */
+  static CANBusMode GetCANBusMode(CANPort busId);
 
  private:
   static std::function<int64_t()> m_timeSource;

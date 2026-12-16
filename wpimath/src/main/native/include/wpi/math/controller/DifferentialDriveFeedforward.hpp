@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <string>
+
 #include "wpi/math/controller/DifferentialDriveWheelVoltages.hpp"
 #include "wpi/math/system/LinearSystem.hpp"
 #include "wpi/math/system/Models.hpp"
@@ -16,6 +18,7 @@
 #include "wpi/units/velocity.hpp"
 #include "wpi/units/voltage.hpp"
 #include "wpi/util/SymbolExports.hpp"
+#include "wpi/util/UsageReporting.hpp"
 
 namespace wpi::math {
 /**
@@ -23,6 +26,8 @@ namespace wpi::math {
  * drive drivetrain.
  */
 class WPILIB_DLLEXPORT DifferentialDriveFeedforward {
+  inline static int instances = 0;
+
   wpi::math::LinearSystem<2, 2, 2> m_plant;
 
  public:
@@ -70,7 +75,13 @@ class WPILIB_DLLEXPORT DifferentialDriveFeedforward {
         kvLinear{kvLinear},
         kaLinear{kaLinear},
         kvAngular{kvAngular},
-        kaAngular{kaAngular} {}
+        kaAngular{kaAngular} {
+    if !consteval {
+      ++instances;
+      wpi::util::ReportUsage("DifferentialDriveFeedforward",
+                             std::to_string(instances));
+    }
+  }
 
   /**
    * Calculates the differential drive feedforward inputs given velocity

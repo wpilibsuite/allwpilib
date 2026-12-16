@@ -161,6 +161,10 @@ PWMMotorController::PWMMotorController(int channel) : m_pwm{channel} {
   }
 }
 
+PWMMotorController::~PWMMotorController() {
+  UnregisterMotorSafety();
+}
+
 void PWMMotorController::LogTo(wpi::telemetry::TelemetryTable& table) const {
   table.Log("Value", GetThrottle());
 }

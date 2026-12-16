@@ -2,9 +2,11 @@
 # Open Source Software; you can modify and/or share it under the terms of
 # the WPILib BSD license file in the root directory of this project.
 import argparse
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Sequence
 from enum import Flag, auto
 from pathlib import Path
@@ -41,6 +43,14 @@ def make_arg_parser(
             "--proto_directory",
             help="Optional. If set, will use this directory to glob for protobuf files",
             default=subproject_root / "src/main/proto",
+            type=Path,
+        )
+        parser.add_argument(
+            "-I",
+            "--proto_path",
+            help="Optional. Specifies additional directories in which to search for protobuf imports. May be specified multiple times.",
+            action="append",
+            default=[],
             type=Path,
         )
     if GeneratorTypes.QUICKBUF in types:
@@ -104,7 +114,11 @@ def write_file(output_dir: Path, outfn: str, contents: str) -> None:
 
 
 def generate_quickbuf(
-    protoc: Path, quickbuf_plugin: Path | None, output_directory: Path, proto_dir: Path
+    protoc: Path,
+    quickbuf_plugin: Path | None,
+    output_directory: Path,
+    proto_dir: Path,
+    proto_path: Sequence[Path] = (),
 ) -> None:
     """Generates QuickBuffers files.
 
@@ -113,6 +127,7 @@ def generate_quickbuf(
     quickbuf_plugin -- The QuickBuffers protoc plugin, or None if using protoc-quickbuf.
     output_directory -- The base output directory to write generated files to.
     proto_dir -- The base directory with protobuf files.
+    proto_path -- Extra directories to search for protobuf files.
     """
     # Wipe away all protobuf files (and only protobuf files) first to ensure correctness
     for file in output_directory.glob("**/Protobuf*.java"):
@@ -126,6 +141,7 @@ def generate_quickbuf(
             args += [f"--plugin=protoc-gen-quickbuf={quickbuf_plugin}"]
         args += [
             f"--quickbuf_out=gen_descriptors=true:{output_directory.absolute()!s}",
+            *(f"-I{path}" for path in proto_path),
             f"-I{proto_dir.absolute()}",
             str(path.absolute()),
         ]
@@ -143,12 +159,75 @@ def generate_quickbuf(
         )
 
 
+def generate_python_protobuf(
+    protoc: Sequence[str], output_directory: Path, proto_dir: Path, package: str
+) -> None:
+    """Generates Python protobuf files (*_pb2.py and *_pb2.pyi) with the official protoc.
+
+    Keyword arguments:
+    protoc -- The command that runs the Protocol Buffers compiler.
+    output_directory -- The package directory to write generated files to.
+    proto_dir -- The base directory with protobuf files.
+    package -- The dotted import path of output_directory (e.g. "wpimath.protobuf._generated").
+    """
+    protos = sorted(proto_dir.glob("**/*.proto"))
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.check_call(
+            [
+                *protoc,
+                f"-I{proto_dir.absolute()}",
+                f"--python_out={tmp}",
+                f"--pyi_out={tmp}",
+                *(str(p.absolute()) for p in protos),
+            ]
+        )
+        generated = sorted(Path(tmp).glob("**/*_pb2.py*"))
+
+        names = [g.name for g in generated]
+        if len(names) != len(set(names)):
+            raise ValueError(
+                f"Generated protobuf modules collide when flattened: {names}"
+            )
+
+        # Wipe away all protobuf files (and only protobuf files) first to ensure correctness
+        for file in output_directory.glob("*_pb2.py*"):
+            file.unlink()
+        output_directory.mkdir(parents=True, exist_ok=True)
+
+        modules = "|".join(sorted({g.name.split(".")[0] for g in generated}))
+        # Only rewrite imports of modules generated here, never google.protobuf's.
+        local_import = re.compile(
+            rf"^from (?!google\.)[\w.]+ import ({modules})\b", re.MULTILINE
+        )
+        # protoc names each module after the .proto path (e.g. wpi.math.protobuf.system_pb2),
+        # but the module is flattened into `package`. Fix the name passed to the builder so
+        # the message classes' __module__ matches where they can actually be imported from.
+        module_name = re.compile(
+            r"(_builder\.BuildTopDescriptorsAndMessages\(DESCRIPTOR, )'[\w.]+'"
+        )
+        for file in generated:
+            content = local_import.sub(
+                r"from . import \1", file.read_text(encoding="utf-8")
+            )
+            if file.suffix == ".py":
+                content = module_name.sub(
+                    rf"\g<1>'{package}.{file.name.split('.')[0]}'", content
+                )
+            (output_directory / file.name).write_text(
+                content, encoding="utf-8", newline="\n"
+            )
+
+        # Mark the directory as a package. This is written here so that syncing the
+        # whole directory into the source tree doesn't delete it.
+        (output_directory / "__init__.py").touch()
+
+
 def generate_nanopb(
     nanopb: Path,
     output_directory: Path,
     header_directory: Path,
     proto_dir: Path,
-    extra_search_dirs: Sequence[Path] = (),
+    proto_path: Sequence[Path] = (),
 ) -> None:
     """Generates QuickBuffers files.
 
@@ -156,7 +235,7 @@ def generate_nanopb(
     nanopb -- The nanopb generator.
     output_directory -- The base output directory to write generated files to.
     proto_dir -- The base directory with protobuf files.
-    extra_search_dirs -- Extra directories to search for protobuf files.
+    proto_path -- Extra directories to search for protobuf files.
     """
     # Wipe away all protobuf files (and only protobuf files) first to ensure correctness
     for file in output_directory.glob("**/*.npb.*"):
@@ -169,7 +248,7 @@ def generate_nanopb(
             ([sys.executable] if str(nanopb).endswith(".py") else [])
             + [
                 str(nanopb),
-                *extra_search_dirs,
+                *(f"-I{path}" for path in proto_path),
                 f"-I{proto_dir.absolute()}",
                 f"-D{output_directory.absolute()}",
                 "-q",

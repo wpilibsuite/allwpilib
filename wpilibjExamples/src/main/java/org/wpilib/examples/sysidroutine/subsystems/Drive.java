@@ -15,7 +15,7 @@ import org.wpilib.command2.sysid.SysIdRoutine;
 import org.wpilib.drive.DifferentialDrive;
 import org.wpilib.drivers.motor.PWMSparkMax;
 import org.wpilib.examples.sysidroutine.Constants.DriveConstants;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 import org.wpilib.system.RobotController;
 
 public class Drive extends SubsystemBase {
@@ -29,15 +29,15 @@ public class Drive extends SubsystemBase {
   private final DifferentialDrive drive =
       new DifferentialDrive(leftLeader::setThrottle, rightLeader::setThrottle);
   // The left-side drive encoder
-  private final Encoder leftEncoder =
-      new Encoder(
+  private final QuadratureEncoder leftEncoder =
+      new QuadratureEncoder(
           DriveConstants.LEFT_ENCODER_PORTS[0],
           DriveConstants.LEFT_ENCODER_PORTS[1],
           DriveConstants.LEFT_ENCODER_REVERSED);
 
   // The right-side drive encoder
-  private final Encoder rightEncoder =
-      new Encoder(
+  private final QuadratureEncoder rightEncoder =
+      new QuadratureEncoder(
           DriveConstants.RIGHT_ENCODER_PORTS[0],
           DriveConstants.RIGHT_ENCODER_PORTS[1],
           DriveConstants.RIGHT_ENCODER_REVERSED);

@@ -11,7 +11,7 @@
 #include "wpi/commands2/sysid/SysIdRoutine.hpp"
 #include "wpi/drive/DifferentialDrive.hpp"
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/system/RobotController.hpp"
 
 class Drive : public wpi::cmd::SubsystemBase {
@@ -31,13 +31,13 @@ class Drive : public wpi::cmd::SubsystemBase {
   wpi::DifferentialDrive drive{
       [this](auto val) { leftLeader.SetThrottle(val); },
       [this](auto val) { rightLeader.SetThrottle(val); }};
-  wpi::Encoder leftEncoder{constants::drive::LEFT_ENCODER_PORTS[0],
-                           constants::drive::LEFT_ENCODER_PORTS[1],
-                           constants::drive::LEFT_ENCODER_REVERSED};
+  wpi::QuadratureEncoder leftEncoder{constants::drive::LEFT_ENCODER_PORTS[0],
+                                     constants::drive::LEFT_ENCODER_PORTS[1],
+                                     constants::drive::LEFT_ENCODER_REVERSED};
 
-  wpi::Encoder rightEncoder{constants::drive::RIGHT_ENCODER_PORTS[0],
-                            constants::drive::RIGHT_ENCODER_PORTS[1],
-                            constants::drive::RIGHT_ENCODER_REVERSED};
+  wpi::QuadratureEncoder rightEncoder{constants::drive::RIGHT_ENCODER_PORTS[0],
+                                      constants::drive::RIGHT_ENCODER_PORTS[1],
+                                      constants::drive::RIGHT_ENCODER_REVERSED};
 
   wpi::cmd::sysid::SysIdRoutine sysIdRoutine{
       wpi::cmd::sysid::Config{std::nullopt, std::nullopt, std::nullopt,

@@ -53,6 +53,7 @@
 #include "wpi/nt/RawTopic.hpp"
 #include "wpi/nt/StringArrayTopic.hpp"
 #include "wpi/nt/StringTopic.hpp"
+#include "wpi/util/json.hpp"
 
 namespace wpi::aosnt {
 namespace {
@@ -131,6 +132,20 @@ TEST_CASE_METHOD(NtBridgeTest, "NtBridgeTest OnlyBridgesTaggedChannels",
                  "[aosnt][nt-bridge]") {
   MakeBridge();
   REQUIRE(bridge->GetPublishedChannelCount() == 11u);
+  CHECK_FALSE(instance.GetTopic("/untagged").Exists());
+}
+
+TEST_CASE_METHOD(NtBridgeTest, "NtBridgeTest PublishesChannelProperties",
+                 "[aosnt][nt-bridge]") {
+  MakeBridge();
+
+  // The metadata is available before the first AOS message arrives.
+  CHECK(instance.GetTopic("/bridge").GetProperties() ==
+        wpi::util::json::object("detail", "Ping value and send time."));
+  CHECK(instance.GetTopic("/types/double").GetProperties() ==
+        wpi::util::json::object("detail", "Battery voltage at t=0.", "unit",
+                                "volts"));
+  CHECK(instance.GetTopic("/types/boolean").GetProperties().empty());
 }
 
 // A channel of a type in aosnt/types/ gets that NetworkTables type.
@@ -347,6 +362,35 @@ aos::FlatbufferDetachedBuffer<aos::Configuration> MakeConfig(
         {schema.data(), schema.size()}));
   }
   return aos::configuration::AddSchema(json, vectors);
+}
+
+TEST_CASE("NtBridgeTest RejectsConflictingPropertiesBeforePublishing",
+          "[aosnt][nt-bridge]") {
+  const auto config = MakeConfig(
+      R"({
+        "channels": [
+          {
+            "name": "/first",
+            "type": "wpi.aosnt.testing.ControlData",
+            "tags": ["nt:publish"]
+          },
+          {
+            "name": "/second",
+            "type": "wpi.aosnt.testing.ControlData",
+            "tags": ["nt:publish", "nt:detail=First", "nt:detail=Second"]
+          }
+        ]
+      })",
+      {testing::ControlDataSchema()});
+  aos::SimulatedEventLoopFactory factory{&config.message()};
+  auto eventLoop = factory.MakeEventLoop("bridge");
+  auto instance = wpi::nt::NetworkTableInstance::Create();
+  CHECK_THROWS_WITH(NtBridge(eventLoop.get(), instance),
+                    Catch::Matchers::ContainsSubstring(
+                        "/second has conflicting values for nt:detail"));
+  CHECK_FALSE(instance.GetTopic("/first").Exists());
+  CHECK_FALSE(instance.HasSchema("proto:wpi/aosnt/testing/ControlData.proto"));
+  wpi::nt::NetworkTableInstance::Destroy(instance);
 }
 
 // Two channels whose schemas include the same tables publish each table's

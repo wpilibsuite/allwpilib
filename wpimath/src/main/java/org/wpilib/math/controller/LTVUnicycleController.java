@@ -20,6 +20,7 @@ import org.wpilib.math.system.Discretization;
 import org.wpilib.math.trajectory.HolonomicSample;
 import org.wpilib.math.util.Nat;
 import org.wpilib.math.util.StateSpaceUtil;
+import org.wpilib.util.UsageReporting;
 
 /**
  * The linear time-varying unicycle controller has a similar form to the LQR, but the model used to
@@ -27,6 +28,8 @@ import org.wpilib.math.util.StateSpaceUtil;
  * current state.
  */
 public class LTVUnicycleController {
+  private static int instances;
+
   // LQR cost matrices
   private Matrix<N3, N3> m_Q;
   private Matrix<N2, N2> m_R;
@@ -69,6 +72,9 @@ public class LTVUnicycleController {
     m_Q = StateSpaceUtil.costMatrix(qelems);
     m_R = StateSpaceUtil.costMatrix(relems);
     m_dt = dt;
+
+    instances++;
+    UsageReporting.reportUsage("LTVUnicycleController", String.valueOf(instances));
   }
 
   /**

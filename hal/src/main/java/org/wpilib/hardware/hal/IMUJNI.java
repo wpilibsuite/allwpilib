@@ -78,4 +78,11 @@ public class IMUJNI extends JNIWrapper {
    * @return portrait orientation yaw
    */
   public static native double getIMUYawPortrait();
+
+  /**
+   * Set the yaw trim of the IMU, in radians per revolution.
+   *
+   * @param yawTrimRadPerRev the yaw trim in radians per revolution
+   */
+  public static native void setIMUYawTrim(double yawTrimRadPerRev);
 }

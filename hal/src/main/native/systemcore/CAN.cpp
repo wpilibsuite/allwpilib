@@ -16,13 +16,18 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <format>
 #include <memory>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "CANInternal.hpp"
 #include "PortsInternal.hpp"
+#include "mrclib/CanBus.h"
+#include "mrclib/MrcString.h"
+#include "wpi/hal/ErrorHandling.hpp"
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/Threads.h"
 #include "wpi/hal/handles/UnlimitedHandleResource.hpp"
@@ -156,10 +161,10 @@ struct SocketCanState {
   void TimerCallback(uint8_t busId, uint32_t messageId);
 
   int32_t RemovePeriodic(uint8_t busId, uint32_t messageId);
-  int32_t AddOrUpdatePeriodic(wpi::net::uv::Loop& loop, uint8_t busId,
-                              uint32_t periodMs, const canfd_frame& frame,
-                              CANPeriodicSendCallback callback,
-                              void* callbackParam);
+  bool AddOrUpdatePeriodic(wpi::net::uv::Loop& loop, uint8_t busId,
+                           uint32_t periodMs, const canfd_frame& frame,
+                           CANPeriodicSendCallback callback,
+                           void* callbackParam, int32_t* status);
 };
 
 }  // namespace
@@ -241,23 +246,16 @@ bool SocketCanState::InitializeBuses() {
         return;
       }
 
-      if (ioctl(socketHandle[i], SIOCGIFMTU, &ifr) == -1) {
-        wpi::util::print("ioctl(SIOCGIFMTU) for CAN {} failed with {}\n",
-                         ifr.ifr_name, std::strerror(errno));
+      // Enable both frame formats on the socket regardless of the interface's
+      // startup mode.
+      const int enableFd = 1;
+      if (setsockopt(socketHandle[i], SOL_CAN_RAW, CAN_RAW_FD_FRAMES, &enableFd,
+                     sizeof(enableFd)) != 0) {
+        wpi::util::print(
+            "setsockopt(CAN_RAW_FD_FRAMES) for CAN {} failed with {}\n",
+            ifr.ifr_name, std::strerror(errno));
         success = false;
         return;
-      }
-
-      if (ifr.ifr_mtu == CANFD_MTU) {
-        int fdSet = 1;
-        if (setsockopt(socketHandle[i], SOL_CAN_RAW, CAN_RAW_FD_FRAMES, &fdSet,
-                       sizeof(fdSet)) != 0) {
-          wpi::util::print(
-              "setsockopt(CAN_RAW_FD_FRAMES) for CAN {} failed with {}\n",
-              ifr.ifr_name, std::strerror(errno));
-          success = false;
-          return;
-        }
       }
 
       auto poll = wpi::net::uv::Poll::Create(loop, socketHandle[i]);
@@ -311,6 +309,25 @@ bool SocketCanState::InitializeBuses() {
         }
       });
 
+      poll->error.connect(
+          [poll = poll.get(), fd = socketHandle[i]](wpi::net::uv::Error error) {
+            if (error.code() != UV_EBADF) {
+              return;
+            }
+
+            // libuv stops polling on POLLERR. A link-down event leaves the
+            // socket bound, so clear the pending error before restarting the
+            // poll. A send on the same socket may have already consumed the
+            // error.
+            int socketError;
+            socklen_t errorLen = sizeof(socketError);
+            int result =
+                getsockopt(fd, SOL_SOCKET, SO_ERROR, &socketError, &errorLen);
+            if (result == 0 && (socketError == ENETDOWN || socketError == 0)) {
+              poll->Start(UV_READABLE);
+            }
+          });
+
       poll->Start(UV_READABLE);
     }
   });
@@ -321,6 +338,10 @@ int32_t SocketCanState::SendFrame(uint8_t busId, const canfd_frame& frame) {
   std::scoped_lock lock{writeMutex[busId]};
   int mtu = (frame.flags & CANFD_FDF) ? CANFD_MTU : CAN_MTU;
   int result = send(socketHandle[busId], &frame, mtu, 0);
+  // The first send may consume a pending ENETDOWN after the link is back up.
+  if (result == -1 && errno == ENETDOWN) {
+    result = send(socketHandle[busId], &frame, mtu, 0);
+  }
   if (result == mtu) {
     return 0;
   }
@@ -420,20 +441,21 @@ int32_t SocketCanState::RemovePeriodic(uint8_t busId, uint32_t messageId) {
   return status;
 }
 
-int32_t SocketCanState::AddOrUpdatePeriodic(wpi::net::uv::Loop& loop,
-                                            uint8_t busId, uint32_t periodMs,
-                                            const canfd_frame& frame,
-                                            CANPeriodicSendCallback callback,
-                                            void* callbackParam) {
+bool SocketCanState::AddOrUpdatePeriodic(wpi::net::uv::Loop& loop,
+                                         uint8_t busId, uint32_t periodMs,
+                                         const canfd_frame& frame,
+                                         CANPeriodicSendCallback callback,
+                                         void* callbackParam, int32_t* status) {
   auto [messageIt, inserted] = periodicFrames.try_emplace(frame.can_id);
   auto& periodic = messageIt->second[busId];
   if (periodic) {
-    int32_t status = periodic->status;
+    // The previous transmit result doesn't affect replacing the payload.
+    *status = periodic->status;
     periodic->frame = frame;
     periodic->callback = callback;
     periodic->callbackParam = callbackParam;
     periodic->timer->SetRepeat(wpi::net::uv::Timer::Time{periodMs});
-    return status;
+    return true;
   }
 
   auto timer = wpi::net::uv::Timer::Create(loop);
@@ -441,7 +463,8 @@ int32_t SocketCanState::AddOrUpdatePeriodic(wpi::net::uv::Loop& loop,
     if (inserted) {
       periodicFrames.erase(messageIt);
     }
-    return HAL_ERR_CANSessionMux_NotInitialized;
+    *status = HAL_ERR_CANSessionMux_NotInitialized;
+    return false;
   }
 
   periodic.emplace(PeriodicFrame{frame, timer, callback, callbackParam, 0});
@@ -450,90 +473,52 @@ int32_t SocketCanState::AddOrUpdatePeriodic(wpi::net::uv::Loop& loop,
   });
   timer->Start(wpi::net::uv::Timer::Time{periodMs},
                wpi::net::uv::Timer::Time{periodMs});
-  return SendFrameWithCallback(busId, frame, callback, callbackParam);
+  *status = SendFrameWithCallback(busId, frame, callback, callbackParam);
+  return true;
 }
 
 namespace wpi::hal {
 bool InitializeCanBuses() {
   return canState->InitializeBuses();
 }
-}  // namespace wpi::hal
 
-namespace {
-
-void SendMessage(int32_t busId, uint32_t messageId,
-                 const struct HAL_CANMessage* message, int32_t periodMs,
-                 CANPeriodicSendCallback callback, void* callbackParam,
-                 int32_t* status) {
-  *status = 0;
-
-  if (busId < 0 || busId >= wpi::hal::NUM_CAN_BUSES) {
-    *status = HAL_PARAMETER_OUT_OF_RANGE;
-    return;
-  }
-
-  if (message == nullptr || periodMs < HAL_CAN_SEND_PERIOD_STOP_REPEATING) {
-    *status = HAL_PARAMETER_OUT_OF_RANGE;
-    return;
-  }
-
-  if (busId >= 5 &&
-      ((message->flags & HAL_CANFlags::HAL_CAN_FD_DATALENGTH) ||
-       (message->flags & HAL_CANFlags::HAL_CAN_FD_BITRATESWITCH))) {
-    *status = HAL_PARAMETER_OUT_OF_RANGE;
-    return;
-  }
-
-  messageId = MapMessageIdToSocketCan(messageId);
-
-  if (periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING) {
-    canState->writeLoopRunner.ExecSync(
-        [messageId, busId, status](wpi::net::uv::Loop&) {
-          *status = canState->RemovePeriodic(busId, messageId);
-        });
-    return;
-  }
-
-  canfd_frame frame = MakeSocketCanFrame(messageId, *message);
-
-  if (periodMs == HAL_CAN_SEND_PERIOD_NO_REPEAT) {
-    canState->writeLoopRunner.ExecSync([messageId, busId, &frame, callback,
-                                        callbackParam,
-                                        status](wpi::net::uv::Loop&) {
-      canState->RemovePeriodic(busId, messageId);
-      *status = canState->SendFrameWithCallback(busId, frame, callback,
-                                                callbackParam);
-    });
-    return;
-  }
-
-  canState->writeLoopRunner.ExecSync([busId, periodMs, &frame, callback,
-                                      callbackParam,
-                                      status](wpi::net::uv::Loop& loop) {
-    *status = canState->AddOrUpdatePeriodic(loop, busId, periodMs, frame,
-                                            callback, callbackParam);
-  });
-}
-
-}  // namespace
-
-namespace wpi::hal {
-void SendCANMessageWithPeriodicCallback(int32_t busId, uint32_t messageId,
+bool SendCANMessageWithPeriodicCallback(int32_t busId, uint32_t messageId,
                                         const HAL_CANMessage* message,
                                         int32_t periodMs,
                                         CANPeriodicSendCallback callback,
-                                        void* param, int32_t* status) {
-  SendMessage(busId, messageId, message, periodMs, callback, param, status);
+                                        void* callbackParam, int32_t* status,
+                                        int64_t* sendTime) {
+  // ExecSync can return without dispatching if the loop is unavailable.
+  *status = HAL_ERR_CANSessionMux_NotInitialized;
+
+  messageId = MapMessageIdToSocketCan(messageId);
+
+  bool accepted = false;
+  canState->writeLoopRunner.ExecSync([=, &accepted](wpi::net::uv::Loop& loop) {
+    if (periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING) {
+      *status = canState->RemovePeriodic(busId, messageId);
+      accepted = true;
+      return;
+    }
+    auto frame = MakeSocketCanFrame(messageId, *message);
+    if (periodMs == HAL_CAN_SEND_PERIOD_NO_REPEAT) {
+      canState->RemovePeriodic(busId, messageId);
+      accepted = true;
+      if (sendTime) {
+        *sendTime = wpi::util::Now();
+      }
+      *status = canState->SendFrameWithCallback(busId, frame, callback,
+                                                callbackParam);
+      return;
+    }
+    accepted = canState->AddOrUpdatePeriodic(loop, busId, periodMs, frame,
+                                             callback, callbackParam, status);
+  });
+  return accepted;
 }
 }  // namespace wpi::hal
 
 extern "C" {
-
-void HAL_CAN_SendMessage(int32_t busId, uint32_t messageId,
-                         const struct HAL_CANMessage* message, int32_t periodMs,
-                         int32_t* status) {
-  SendMessage(busId, messageId, message, periodMs, nullptr, nullptr, status);
-}
 
 void HAL_CAN_ReceiveMessage(int32_t busId, uint32_t messageId,
                             struct HAL_CANReceiveMessage* message,
@@ -547,14 +532,16 @@ void HAL_CAN_ReceiveMessage(int32_t busId, uint32_t messageId,
 
   std::scoped_lock lock{canState->readMutex[busId]};
 
-  auto& msg = canState->readFrames[busId][messageId];
-  if (msg.message.timeStamp == 0) {
+  auto& frames = canState->readFrames[busId];
+  auto it = frames.find(messageId);
+  if (it == frames.end() || it->second.message.timeStamp == 0) {
     message->message.dataSize = 0;
     message->timeStamp = 0;
     *status = HAL_ERR_CANSessionMux_MessageNotFound;
     return;
   }
 
+  auto& msg = it->second;
   *message = msg.message;
   msg.message.timeStamp = 0;
 
@@ -648,5 +635,72 @@ void HAL_CAN_GetCANStatus(int32_t busId, float* percentBusUtilization,
                           uint32_t* transmitErrorCount, int32_t* status) {
   *status = HAL_HANDLE_ERROR;
   return;
+}
+
+void HAL_CAN_SetBusMode(int32_t busId, HAL_CANBusMode mode, int32_t* status) {
+  if (busId < 0 || busId >= NUM_SYSTEMCORE_CAN_BUSES) {
+    *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE,
+                                       "Invalid Index for CAN bus mode", 0,
+                                       NUM_SYSTEMCORE_CAN_BUSES - 1, busId);
+    return;
+  }
+  if (mode != HAL_CAN_BUS_MODE_CLASSIC && mode != HAL_CAN_BUS_MODE_FD_5M) {
+    *status = MakeError(HAL_PARAMETER_OUT_OF_RANGE,
+                        "CAN bus mode must be CLASSIC or FD_5M");
+    return;
+  }
+
+  auto mrcMode = mode == HAL_CAN_BUS_MODE_FD_5M ? MRC_CAN_BUS_MODE_FD_5M
+                                                : MRC_CAN_BUS_MODE_CLASSIC;
+  MRC_Status mrcStatus =
+      MRC_CanBus_SetMode(busId, mrcMode, MRC_CAN_BUS_DEFAULT_TIMEOUT_MS);
+  if (mrcStatus == MRC_STATUS_REQUEST_REFUSED) {
+    MRC_String reason{};
+    MRC_CanBus_GetLastError(busId, &reason);
+    if (reason.str != nullptr && reason.len > 0) {
+      *status =
+          MakeError(HAL_ERR_CANSessionMux_NotAllowed,
+                    std::format("CAN bus {} mode change refused: {}", busId,
+                                std::string_view{reason.str, reason.len}));
+    } else {
+      *status = MakeError(HAL_ERR_CANSessionMux_NotAllowed,
+                          std::format("CAN bus {} mode change refused", busId));
+    }
+    MRC_FreeString(&reason);
+  } else if (mrcStatus == MRC_STATUS_TIMEOUT) {
+    *status = MakeError(HAL_CAN_TIMEOUT,
+                        std::format("CAN bus {} mode change timed out", busId));
+  } else if (mrcStatus != MRC_STATUS_SUCCESS) {
+    *status = HAL_ERR_CANSessionMux_NotInitialized;
+  } else {
+    *status = HAL_SUCCESS;
+  }
+}
+
+HAL_CANBusMode HAL_CAN_GetBusMode(int32_t busId, int32_t* status) {
+  if (busId < 0 || busId >= NUM_SYSTEMCORE_CAN_BUSES) {
+    *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE,
+                                       "Invalid Index for CAN bus mode", 0,
+                                       NUM_SYSTEMCORE_CAN_BUSES - 1, busId);
+    return HAL_CAN_BUS_MODE_UNKNOWN;
+  }
+
+  MRC_CanBusMode mode = MRC_CAN_BUS_MODE_UNKNOWN;
+  MRC_Status mrcStatus = MRC_CanBus_GetMode(busId, &mode);
+  if (mrcStatus != MRC_STATUS_SUCCESS && mrcStatus != MRC_STATUS_NO_VALUE) {
+    *status = HAL_ERR_CANSessionMux_NotInitialized;
+    return HAL_CAN_BUS_MODE_UNKNOWN;
+  }
+  *status = HAL_SUCCESS;
+  switch (mode) {
+    case MRC_CAN_BUS_MODE_CLASSIC:
+      return HAL_CAN_BUS_MODE_CLASSIC;
+    case MRC_CAN_BUS_MODE_FD_5M:
+      return HAL_CAN_BUS_MODE_FD_5M;
+    case MRC_CAN_BUS_MODE_OTHER:
+      return HAL_CAN_BUS_MODE_OTHER;
+    default:
+      return HAL_CAN_BUS_MODE_UNKNOWN;
+  }
 }
 }  // extern "C"

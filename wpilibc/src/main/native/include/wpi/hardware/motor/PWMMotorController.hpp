@@ -25,6 +25,7 @@ class PWMMotorController : public MotorController,
                            public wpi::telemetry::TelemetryLoggable {
  public:
   ~PWMMotorController() override;
+
   PWMMotorController(PWMMotorController&& rhs);
   PWMMotorController& operator=(PWMMotorController&& rhs);
 

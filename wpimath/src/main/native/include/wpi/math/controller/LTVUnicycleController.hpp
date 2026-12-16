@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <string>
+
 #include <Eigen/Core>
 
 #include "wpi/math/geometry/Pose2d.hpp"
@@ -17,6 +19,7 @@
 #include "wpi/units/time.hpp"
 #include "wpi/units/velocity.hpp"
 #include "wpi/util/SymbolExports.hpp"
+#include "wpi/util/UsageReporting.hpp"
 #include "wpi/util/array.hpp"
 
 namespace wpi::math {
@@ -57,7 +60,10 @@ class WPILIB_DLLEXPORT LTVUnicycleController {
                         wpi::units::second_t dt)
       : m_Q{wpi::math::CostMatrix(Qelems)},
         m_R{wpi::math::CostMatrix(Relems)},
-        m_dt{dt} {}
+        m_dt{dt} {
+    ++instances;
+    wpi::util::ReportUsage("LTVUnicycleController", std::to_string(instances));
+  }
 
   /**
    * Move constructor.
@@ -138,6 +144,8 @@ class WPILIB_DLLEXPORT LTVUnicycleController {
   void SetEnabled(bool enabled) { m_enabled = enabled; }
 
  private:
+  inline static int instances = 0;
+
   // LQR cost matrices
   Eigen::Matrix<double, 3, 3> m_Q;
   Eigen::Matrix<double, 2, 2> m_R;

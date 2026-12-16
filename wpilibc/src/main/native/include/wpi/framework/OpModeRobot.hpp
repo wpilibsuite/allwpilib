@@ -6,9 +6,11 @@
 
 #include <concepts>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "wpi/framework/RobotBase.hpp"
@@ -29,6 +31,21 @@ class Color;
 namespace wpi {
 
 using RobotMode = wpi::hal::RobotMode;
+
+/**
+ * Handles a lifecycle event of an opmode run by an OpModeRobot.
+ *
+ * Handlers are registered with OpModeRobotBase::AddOpModeSelectListener(),
+ * AddOpModeStartListener(), AddOpModeStopListener(), and
+ * AddOpModeCloseListener().
+ *
+ * Handlers run synchronously on the robot loop thread, so they should return
+ * quickly.
+ *
+ * The first argument is the name the opmode was registered under, and the
+ * second is the opmode the event applies to.
+ */
+using OpModeEventHandler = std::function<void(std::string_view, OpMode&)>;
 
 namespace detail {
 template <typename T>
@@ -64,16 +81,17 @@ concept ConstructibleOpMode =
  *
  * 1. DisabledPeriodic(), only while disabled
  * 2. DisabledPeriodic() of the selected opmode, only while disabled
- * 3. EnabledPeriodic(), only while enabled with an opmode selected
- * 4. NonePeriodic(), only when no opmode is selected
- * 5. RobotPeriodic()
- * 6. SimulationPeriodic(), only in simulation
+ * 3. EnabledPeriodic(), only while enabled with an active opmode
+ * 4. Periodic() of the active opmode, only while enabled
+ * 5. NonePeriodic(), only when no opmode is selected
+ * 6. RobotPeriodic()
+ * 7. SimulationPeriodic(), only in simulation
  *
- * Then, while enabled, the opmode's Periodic() runs. Both are scheduled on the
- * same period, and the loop function was registered first, so RobotPeriodic()
- * and SimulationPeriodic() always run before the opmode's Periodic() in a given
- * period. Additional callbacks from AddPeriodic() or the opmode run on their
- * own schedules.
+ * The opmode's Start() runs before EnabledPeriodic() and the opmode's
+ * Periodic() in that same first enabled loop. Additional callbacks from
+ * AddPeriodic() or the opmode run on their own schedules and do not necessarily
+ * run before the first opmode Periodic(). The robot watchdog covers the
+ * combined robot and opmode workload in the main loop.
  *
  * One exception to the list above: if an opmode is selected while the robot is
  * already enabled, its DisabledPeriodic() is called once, right after
@@ -132,9 +150,8 @@ class OpModeRobotBase : public RobotBase {
    * OpMode selection.
    *
    * Runs after DisabledPeriodic(), the opmode's DisabledPeriodic(),
-   * EnabledPeriodic(), and NonePeriodic(), and before SimulationPeriodic().
-   * When an opmode is enabled, this runs before its Periodic() in the same
-   * period.
+   * EnabledPeriodic(), the enabled opmode's Periodic(), and NonePeriodic(),
+   * and before SimulationPeriodic().
    */
   virtual void RobotPeriodic() {}
 
@@ -146,8 +163,7 @@ class OpModeRobotBase : public RobotBase {
   /**
    * Function called periodically in simulation.
    *
-   * Runs after RobotPeriodic() and before the enabled opmode's Periodic() in
-   * the same period.
+   * Runs after RobotPeriodic().
    */
   virtual void SimulationPeriodic() {}
 
@@ -181,9 +197,8 @@ class OpModeRobotBase : public RobotBase {
    * Function called periodically while the robot is enabled and there is a
    * current opmode.
    *
-   * Runs before RobotPeriodic(). When an opmode is
-   * enabled, this runs before its Periodic() in the same period. Never runs
-   * while disabled or when no opmode is selected.
+   * Runs immediately before the active opmode's Periodic(), which runs before
+   * RobotPeriodic(). Never runs while disabled or without an active opmode.
    */
   virtual void EnabledPeriodic() {}
 
@@ -201,6 +216,60 @@ class OpModeRobotBase : public RobotBase {
    */
   void AddPeriodic(std::function<void()> callback, wpi::units::second_t period,
                    wpi::units::second_t offset = 0_s);
+
+  /**
+   * Registers a handler that runs after an opmode has been selected on the
+   * Driver Station and constructed, before it is started. This runs once per
+   * selection, whether or not the robot is enabled.
+   *
+   * Handlers run in registration order.
+   *
+   * @param handler The handler to register.
+   * @return An ID that can be passed to RemoveListener().
+   */
+  int AddOpModeSelectListener(OpModeEventHandler handler);
+
+  /**
+   * Registers a handler that runs after the opmode's Start() has run, when the
+   * robot is enabled with the opmode selected.
+   *
+   * Handlers run in registration order.
+   *
+   * @param handler The handler to register.
+   * @return An ID that can be passed to RemoveListener().
+   */
+  int AddOpModeStartListener(OpModeEventHandler handler);
+
+  /**
+   * Registers a handler that runs before the opmode's End() runs. This is only
+   * called for opmodes that were started.
+   *
+   * Handlers run in reverse registration order.
+   *
+   * @param handler The handler to register.
+   * @return An ID that can be passed to RemoveListener().
+   */
+  int AddOpModeStopListener(OpModeEventHandler handler);
+
+  /**
+   * Registers a handler that runs before the opmode is destroyed. This is
+   * called for every opmode that was constructed, including ones that were
+   * selected but never started.
+   *
+   * Handlers run in reverse registration order.
+   *
+   * @param handler The handler to register.
+   * @return An ID that can be passed to RemoveListener().
+   */
+  int AddOpModeCloseListener(OpModeEventHandler handler);
+
+  /**
+   * Removes a handler registered with one of the Add*Listener methods. Does
+   * nothing if the ID is not registered.
+   *
+   * @param id The ID returned when the handler was registered.
+   */
+  void RemoveListener(int id);
 
   /**
    * Gets time period between calls to Periodic() functions.
@@ -337,8 +406,15 @@ class OpModeRobotBase : public RobotBase {
   std::string m_currentOpModeName;
   std::vector<wpi::internal::PeriodicPriorityQueue::Callback>
       m_activeOpModeCallbacks;
-  std::optional<wpi::internal::PeriodicPriorityQueue::Callback>
-      m_opmodePeriodic;
+  bool m_opModeStarted = false;
+  // Keyed by listener ID. IDs only increase, so key order is registration
+  // order.
+  int m_nextListenerId = 1;
+
+  std::map<int, std::shared_ptr<OpModeEventHandler>> m_selectListeners;
+  std::map<int, std::shared_ptr<OpModeEventHandler>> m_startListeners;
+  std::map<int, std::shared_ptr<OpModeEventHandler>> m_stopListeners;
+  std::map<int, std::shared_ptr<OpModeEventHandler>> m_closeListeners;
 };
 
 /**

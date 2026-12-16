@@ -22,7 +22,7 @@ NtQueryTimerResolution(PULONG MinimumResolution, PULONG MaximumResolution,
 
 #include "HALInitializer.hpp"
 #include "MockHooksInternal.hpp"
-#include "mockdata/RoboRioDataInternal.hpp"
+#include "mockdata/SystemcoreDataInternal.hpp"
 #include "wpi/hal/CAN.h"
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/Extensions.h"
@@ -72,14 +72,14 @@ void InitializeHAL() {
   InitializeDutyCycleData();
   InitializeDIOData();
   InitializeDriverStationData();
-  InitializeEncoderData();
+  InitializeQuadratureEncoderData();
   InitializeIMUData();
   InitializeI2CData();
   InitializeCTREPCMData();
   InitializeREVPHData();
   InitializePowerDistributionData();
   InitializePWMData();
-  InitializeRoboRioData();
+  InitializeSystemcoreData();
   InitializeSimDeviceData();
   InitializeAddressableLED();
   InitializeAnalogInput();
@@ -90,7 +90,7 @@ void InitializeHAL() {
   InitializeDIO();
   InitializeDutyCycle();
   InitializeDriverStation();
-  InitializeEncoder();
+  InitializeQuadratureEncoder();
   InitializeExtensions();
   InitializeI2C();
   InitializeMain();
@@ -164,11 +164,11 @@ void HALSIM_SetRuntimeType(HAL_RuntimeType type) {
 }
 
 void HAL_GetSerialNumber(struct WPI_String* serialNumber) {
-  HALSIM_GetRoboRioSerialNumber(serialNumber);
+  HALSIM_GetSystemcoreSerialNumber(serialNumber);
 }
 
 int32_t HAL_GetTeamNumber(void) {
-  return HALSIM_GetRoboRioTeamNumber();
+  return HALSIM_GetSystemcoreTeamNumber();
 }
 
 int64_t HAL_GetMonotonicTime(void) {
@@ -333,29 +333,6 @@ void HALSIM_CancelSimPeriodicAfterCallback(int32_t uid) {
 void HALSIM_CancelAllSimPeriodicCallbacks(void) {
   gSimPeriodicBefore.Reset();
   gSimPeriodicAfter.Reset();
-}
-
-void HAL_ReportUsage(const struct WPI_String* resource,
-                     const struct WPI_String* data) {
-  // Do nothing for now
-}
-
-int32_t HAL_PublishCanVersion(uint8_t busId, uint32_t deviceId,
-                              const struct WPI_String* name,
-                              const struct WPI_String* version) {
-  // Do nothing for now
-  return 0;
-}
-
-int32_t HAL_PublishVersion(const struct WPI_String* name,
-                           const struct WPI_String* version) {
-  // Do nothing for now
-  return 0;
-}
-
-int32_t HAL_PublishWpilibVersion(const struct WPI_String* version) {
-  // Do nothing for now
-  return 0;
 }
 
 }  // extern "C"

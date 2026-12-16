@@ -148,9 +148,9 @@ class Mechanism {
  */
 enum Direction {
   /// Forward.
-  FORWARD,
+  FORWARD = 1,
   /// Reverse.
-  REVERSE
+  REVERSE = -1
 };
 
 /**

@@ -1,3 +1,7 @@
+functions:
+  IncrementAndGetControlAffinePlantInversionFeedforwardInstances:
+    ignore: true
+
 classes:
   wpi::math::ControlAffinePlantInversionFeedforward:
     template_params:

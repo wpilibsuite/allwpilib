@@ -8,7 +8,7 @@
 
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
 #include "wpi/hardware/imu/OnboardIMU.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/math/controller/PIDController.hpp"
 #include "wpi/math/controller/SimpleMotorFeedforward.hpp"
 #include "wpi/math/geometry/Pose2d.hpp"
@@ -75,8 +75,8 @@ class Drivetrain {
   wpi::PWMSparkMax rightLeader{3};
   wpi::PWMSparkMax rightFollower{4};
 
-  wpi::Encoder leftEncoder{0, 1};
-  wpi::Encoder rightEncoder{2, 3};
+  wpi::QuadratureEncoder leftEncoder{0, 1};
+  wpi::QuadratureEncoder rightEncoder{2, 3};
 
   wpi::math::PIDController leftPIDController{1.0, 0.0, 0.0};
   wpi::math::PIDController rightPIDController{1.0, 0.0, 0.0};

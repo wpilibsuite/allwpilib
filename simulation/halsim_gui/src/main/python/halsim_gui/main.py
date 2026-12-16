@@ -30,6 +30,9 @@ def load_extension():
         # really, should never happen...
         raise ImportError("you must install robotpy-hal!") from e
 
+    # Load the bundled SDL runtime before HAL opens the extension.
+    from native.halsim_gui import _init_robotpy_native_halsim_gui  # noqa: F401
+
     from .version import version
 
     logger.info("WPILib HAL Simulation %s", version)

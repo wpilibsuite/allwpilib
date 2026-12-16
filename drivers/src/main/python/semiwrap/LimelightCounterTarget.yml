@@ -1,0 +1,9 @@
+defaults:
+  subpackage: limelight
+
+classes:
+  wpi::limelight::CounterTarget:
+    attributes:
+      classId:
+      className:
+      count:

@@ -30,10 +30,17 @@ MecanumDrive::MecanumDrive(std::function<void(double)> frontLeftMotor,
                            std::function<void(double)> rearLeftMotor,
                            std::function<void(double)> frontRightMotor,
                            std::function<void(double)> rearRightMotor)
-    : m_frontLeftMotor{std::move(frontLeftMotor)},
+    : RobotDriveBase{false},
+      m_frontLeftMotor{std::move(frontLeftMotor)},
       m_rearLeftMotor{std::move(rearLeftMotor)},
       m_frontRightMotor{std::move(frontRightMotor)},
-      m_rearRightMotor{std::move(rearRightMotor)} {}
+      m_rearRightMotor{std::move(rearRightMotor)} {
+  SetSafetyEnabled(true);
+}
+
+MecanumDrive::~MecanumDrive() {
+  UnregisterMotorSafety();
+}
 
 void MecanumDrive::DriveCartesian(double xVelocity, double yVelocity,
                                   double zRotation,
@@ -100,13 +107,13 @@ MecanumDrive::WheelVelocities MecanumDrive::DriveCartesianIK(
 
   double wheelVelocities[4];
   wheelVelocities[static_cast<int>(MotorType::FRONT_LEFT)] =
-      input.X().value() + input.Y().value() + zRotation;
-  wheelVelocities[static_cast<int>(MotorType::FRONT_RIGHT)] =
       input.X().value() - input.Y().value() - zRotation;
+  wheelVelocities[static_cast<int>(MotorType::FRONT_RIGHT)] =
+      input.X().value() + input.Y().value() + zRotation;
   wheelVelocities[static_cast<int>(MotorType::REAR_LEFT)] =
-      input.X().value() - input.Y().value() + zRotation;
-  wheelVelocities[static_cast<int>(MotorType::REAR_RIGHT)] =
       input.X().value() + input.Y().value() - zRotation;
+  wheelVelocities[static_cast<int>(MotorType::REAR_RIGHT)] =
+      input.X().value() - input.Y().value() + zRotation;
 
   Desaturate(wheelVelocities);
 

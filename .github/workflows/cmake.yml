@@ -7,6 +7,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  SCCACHE_IDLE_TIMEOUT: "0"
   SCCACHE_WEBDAV_ENDPOINT: "https://frcmaven.wpi.edu/artifactory/wpilib-generic-cache-cmake-local"
   SCCACHE_WEBDAV_KEY_PREFIX: "sccache"
 
@@ -65,7 +66,13 @@ jobs:
         uses: lukka/get-cmake@v4.4.0
 
       - name: Install sccache
-        uses: mozilla-actions/sccache-action@v0.0.10
+        uses: mozilla-actions/sccache-action@v0.0.11
+
+      - name: Start sccache server
+        run: sccache --start-server
+        env:
+          SCCACHE_WEBDAV_USERNAME: ${{ secrets.ARTIFACTORY_USERNAME }}
+          SCCACHE_WEBDAV_PASSWORD: ${{ secrets.ARTIFACTORY_PASSWORD }}
 
       - uses: actions/checkout@v7
 
