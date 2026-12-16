@@ -38,9 +38,9 @@ HAL_CANHandle HAL_InitializeCAN(int32_t busId, HAL_CANManufacturer manufacturer,
                                 int32_t* status);
 
 /**
- * Frees a CAN device and stops its repeating packets. If another CAN handle
- * has replaced a repeating packet on the same bus and ID, that packet
- * continues to repeat.
+ * Frees a CAN device and stops its repeating packets. If another handle or
+ * HAL_CAN_SendMessage() replaced a packet on the same bus and ID, the
+ * replacement continues to repeat.
  *
  * @param handle the CAN handle
  */

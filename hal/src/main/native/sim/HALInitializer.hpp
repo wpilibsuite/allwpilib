@@ -4,7 +4,11 @@
 
 #pragma once
 
+#if __has_include("../HALInitializer.hpp")
+#include "../HALInitializer.hpp"
+#else
 #include "../cpp/HALInitializer.hpp"
+#endif
 
 namespace wpi::hal::init {
 extern void InitializeAddressableLEDData();

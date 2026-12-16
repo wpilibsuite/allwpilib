@@ -18,14 +18,26 @@
 #include "wpi/hal/handles/HandlesInternal.hpp"
 #include "wpi/util/DenseMap.hpp"
 #include "wpi/util/mutex.hpp"
+#include "wpi/util/scope"
 #include "wpi/util/timestamp.hpp"
 
+// Published source archives place the contents of cpp/ at the archive root.
 #ifdef __FIRST_SYSTEMCORE__
+#if __has_include("systemcore/CANInternal.hpp")
+#include "systemcore/CANInternal.hpp"
+#include "systemcore/PortsInternal.hpp"
+#else
 #include "../systemcore/CANInternal.hpp"
 #include "../systemcore/PortsInternal.hpp"
+#endif
+#else
+#if __has_include("sim/PortsInternal.hpp")
+#include "sim/PortsInternal.hpp"
+#include "sim/mockdata/CanDataInternal.hpp"
 #else
 #include "../sim/PortsInternal.hpp"
 #include "../sim/mockdata/CanDataInternal.hpp"
+#endif
 #endif
 
 using namespace wpi::hal;
@@ -41,6 +53,7 @@ struct CANStorage {
   int32_t busId;
   uint32_t baseId;
   std::atomic<bool> closed{false};
+  std::atomic<unsigned> activeSends{0};
   std::atomic<bool> mayHaveRepeats{false};
 #ifdef __FIRST_SYSTEMCORE__
   wpi::util::mutex receivesMutex;
@@ -50,6 +63,41 @@ struct CANStorage {
 
   uint32_t MessageId(int32_t apiId) const {
     return baseId | ((apiId & 0x3ff) << 6);
+  }
+};
+
+struct SendRequest {
+  int32_t busId;
+  uint32_t id;
+  const HAL_CANMessage* message;
+  int32_t periodMs;
+  int64_t* sendTime = nullptr;
+#ifdef __FIRST_SYSTEMCORE__
+  CANPeriodicSendCallback callback = nullptr;
+  void* param = nullptr;
+#endif
+
+  // A raw send has no handle. If accepted, it supersedes the previous owner.
+  bool Send(int32_t* status, HAL_CANHandle handle = HAL_INVALID_HANDLE,
+            CANStorage* can = nullptr) const;
+
+  // Report whether the backend applied the change independently of any
+  // transmit error. The caller holds the bus lock and reserves this ID.
+  bool Dispatch(int32_t* status) const {
+#ifdef __FIRST_SYSTEMCORE__
+    return SendCANMessageWithPeriodicCallback(
+        busId, id, message, periodMs, callback, param, status, sendTime);
+#else
+    if (sendTime) {
+      *sendTime = wpi::util::Now();
+    }
+    SimCanData->SendMessage(busId, id, message, periodMs, status);
+    // A queue warning can accompany a successfully scheduled repeating frame.
+    return *status == 0 ||
+           (periodMs > 0 &&
+            (*status == HAL_WARN_CANSessionMux_TxQueueFull ||
+             *status == HAL_WARN_CANSessionMux_SocketBufferFull));
+#endif
   }
 };
 
@@ -71,12 +119,16 @@ struct BusSends {
     owners[id] = HAL_INVALID_HANDLE;
     HAL_CANMessage message{};
     int32_t status = 0;
-    HAL_CAN_SendMessage(busId, id, &message, HAL_CAN_SEND_PERIOD_STOP_REPEATING,
-                        &status);
+    SendRequest{busId, id, &message, HAL_CAN_SEND_PERIOD_STOP_REPEATING}
+        .Dispatch(&status);
     owners.erase(id);
   }
 
-  void Close(int32_t busId, HAL_CANHandle handle) {
+  void Close(const CANStorage& can, HAL_CANHandle handle) {
+    // Read-only handles can close without waiting on unrelated sends.
+    if (can.activeSends == 0 && !can.mayHaveRepeats) {
+      return;
+    }
     std::scoped_lock lock{GetMutex()};
     // A callback can change the map, including the owner of a later frame.
     std::vector<uint32_t> ids;
@@ -87,7 +139,7 @@ struct BusSends {
     }
     for (auto id : ids) {
       if (owners.lookup(id) == handle) {
-        Stop(busId, id);
+        Stop(can.busId, id);
       }
     }
   }
@@ -137,9 +189,7 @@ class CANHandles final : public HandleBase {
       can->closed = true;
       m_handles.erase(it);
     }
-    if (can->mayHaveRepeats) {
-      sends[can->busId].Close(can->busId, handle);
-    }
+    sends[can->busId].Close(*can, handle);
   }
 
   void ResetHandles() override {
@@ -153,9 +203,7 @@ class CANHandles final : public HandleBase {
     }
     // Stop immediately, even if a reader still holds a shared reference.
     for (auto& [handle, can] : old) {
-      if (can->mayHaveRepeats) {
-        sends[can->busId].Close(can->busId, handle);
-      }
+      sends[can->busId].Close(*can, handle);
     }
   }
 
@@ -169,36 +217,31 @@ class CANHandles final : public HandleBase {
 
 CANHandles* canHandles;
 
-// The backend reports whether it applied the requested timer change.
-// A transmit error alone doesn't tell us which handle owns the timer.
-template <typename Send>
-bool SendPacket(HAL_CANHandle handle, int32_t apiId,
-                const HAL_CANMessage* message, int32_t periodMs,
-                int32_t* status, Send send, bool remote = false) {
-  auto can = canHandles->Get(handle, status);
-  if (!can) {
-    return false;
-  }
+bool SendRequest::Send(int32_t* status, HAL_CANHandle handle,
+                       CANStorage* can) const {
   // Reject invalid requests before changing ownership of an existing timer.
-  if (!message || message->dataSize > sizeof(message->data) ||
+  if (busId < 0 || busId >= NUM_CAN_BUSES || !message ||
+      message->dataSize > sizeof(message->data) ||
+      (message->dataSize > 8 && !(message->flags & HAL_CAN_FD_DATALENGTH)) ||
       periodMs < HAL_CAN_SEND_PERIOD_STOP_REPEATING ||
-      (can->busId >= NUM_SYSTEMCORE_CAN_BUSES &&
+      (busId >= NUM_SYSTEMCORE_CAN_BUSES &&
        (message->flags & (HAL_CAN_FD_DATALENGTH | HAL_CAN_FD_BITRATESWITCH)))) {
     *status = HAL_PARAMETER_OUT_OF_RANGE;
     return false;
   }
-  auto id = can->MessageId(apiId);
-  if (remote) {
-    id |= HAL_CAN_IS_FRAME_REMOTE;
-  }
-  auto& bus = canHandles->sends[can->busId];
+  auto& bus = canHandles->sends[busId];
   std::scoped_lock lock{bus.GetMutex()};
   // Publish before checking closed so a concurrent close either waits for
-  // this send or prevents it. Read-only handles need no send lock to close.
-  if (periodMs > 0) {
-    can->mayHaveRepeats = true;
+  // this send or prevents it. Simulation callbacks can nest sends.
+  if (can) {
+    ++can->activeSends;
   }
-  if (can->closed) {
+  wpi::util::scope_exit finish{[can] {
+    if (can) {
+      --can->activeSends;
+    }
+  }};
+  if (can && can->closed) {
     *status = HAL_HANDLE_ERROR;
     return false;
   }
@@ -211,7 +254,7 @@ bool SendPacket(HAL_CANHandle handle, int32_t apiId,
   auto previous = it == bus.owners.end() ? HAL_INVALID_HANDLE : it->second;
   bus.owners[id] = HAL_INVALID_HANDLE;
   *status = 0;
-  bool accepted = send(can->busId, id);
+  bool accepted = Dispatch(status);
   auto owner = previous;
   if (accepted) {
     owner = periodMs > 0 ? handle : HAL_INVALID_HANDLE;
@@ -222,11 +265,14 @@ bool SendPacket(HAL_CANHandle handle, int32_t apiId,
                              : !canHandles->IsOpen(owner)) {
     // A callback closed the owner while this ID was busy. Finish the
     // cancellation after the last callback, even on a rejected replacement.
-    bus.Stop(can->busId, id);
+    bus.Stop(busId, id);
   } else {
     bus.owners[id] = owner;
+    if (owner == handle) {
+      can->mayHaveRepeats = true;
+    }
   }
-  if (can->closed) {
+  if (can && can->closed) {
     *status = HAL_HANDLE_ERROR;
     return false;
   }
@@ -319,26 +365,16 @@ bool wpi::hal::can::WriteCANPacket(HAL_CANHandle handle, int32_t apiId,
                                    const HAL_CANMessage* message,
                                    int32_t periodMs, int32_t* status,
                                    bool remote, int64_t* sendTime) {
-  return SendPacket(
-      handle, apiId, message, periodMs, status,
-      [&](int32_t busId, uint32_t id) {
-#ifdef __FIRST_SYSTEMCORE__
-        return SendCANMessageWithPeriodicCallback(
-            busId, id, message, periodMs, nullptr, nullptr, status, sendTime);
-#else
-        if (sendTime) {
-          *sendTime = wpi::util::Now();
-        }
-        HAL_CAN_SendMessage(busId, id, message, periodMs, status);
-        // Simulation only reports a status. A queue warning can accompany
-        // a successfully scheduled repeating frame.
-        return *status == 0 ||
-               (periodMs > 0 &&
-                (*status == HAL_WARN_CANSessionMux_TxQueueFull ||
-                 *status == HAL_WARN_CANSessionMux_SocketBufferFull));
-#endif
-      },
-      remote);
+  auto can = canHandles->Get(handle, status);
+  if (!can) {
+    return false;
+  }
+  auto id = can->MessageId(apiId);
+  if (remote) {
+    id |= HAL_CAN_IS_FRAME_REMOTE;
+  }
+  return SendRequest{can->busId, id, message, periodMs, sendTime}.Send(
+      status, handle, can.get());
 }
 
 #ifdef __FIRST_SYSTEMCORE__
@@ -346,12 +382,14 @@ bool wpi::hal::WriteCANPacketRepeatingWithCallback(
     HAL_CANHandle handle, int32_t apiId, const HAL_CANMessage* message,
     int32_t repeatMs, CANPeriodicSendCallback callback, void* param,
     int32_t* status) {
-  return SendPacket(handle, apiId, message, repeatMs, status,
-                    [&](int32_t busId, uint32_t id) {
-                      return SendCANMessageWithPeriodicCallback(
-                          busId, id, message, repeatMs, callback, param,
-                          status);
-                    });
+  auto can = canHandles->Get(handle, status);
+  if (!can) {
+    return false;
+  }
+  return SendRequest{
+      can->busId, can->MessageId(apiId), message, repeatMs, nullptr, callback,
+      param}
+      .Send(status, handle, can.get());
 }
 #else
 int32_t wpi::hal::can::GetCANModuleFromHandle(HAL_CANHandle handle,
@@ -362,6 +400,15 @@ int32_t wpi::hal::can::GetCANModuleFromHandle(HAL_CANHandle handle,
 #endif
 
 extern "C" {
+
+void HAL_CAN_SendMessage(int32_t busId, uint32_t messageId,
+                         const HAL_CANMessage* message, int32_t periodMs,
+                         int32_t* status) {
+  wpi::hal::init::CheckInit();
+  // SocketCAN uses the 29 identifier bits plus the RTR and format flags.
+  messageId &= 0x1FFFFFFF | HAL_CAN_IS_FRAME_REMOTE | HAL_CAN_IS_FRAME_11BIT;
+  SendRequest{busId, messageId, message, periodMs}.Send(status);
+}
 
 HAL_CANHandle HAL_InitializeCAN(int32_t busId, HAL_CANManufacturer manufacturer,
                                 int32_t deviceId, HAL_CANDeviceType deviceType,
