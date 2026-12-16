@@ -1,7 +1,7 @@
 import pytest
 from wpilib_drivers import limelight
 from wpilib_drivers.limelight import sim
-from wpimath.geometry import Pose2d, Pose3d, Rotation2d, Rotation3d
+from wpimath import Pose2d, Pose3d, Rotation2d, Rotation3d
 
 FIELD_MAP = (
     '{"fiducials":['
