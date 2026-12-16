@@ -5,8 +5,10 @@ cc_test(
     size = "small",
     srcs = glob(["**/*.cpp"]),
     deps = [
+        "//ntcore",
         "//simulation/halsim_ds_socket",
         "//thirdparty/catch2",
+        "//wpiutil",
     ],
 )
 

@@ -196,7 +196,7 @@ std::optional<TimingEcho> ReadTimingEcho(std::span<const uint8_t> packet) {
 
   packet = packet.subspan(PACKET_HEADER_SIZE);
   for (int encoder = 0; encoder < 4; encoder++) {
-    if ((fieldMask & (STATUS_ENCODER_0 << encoder)) != 0 &&
+    if ((fieldMask & (STATUS_QUADRATURE_ENCODER_0 << encoder)) != 0 &&
         !SkipField(&packet, 8)) {
       return std::nullopt;
     }

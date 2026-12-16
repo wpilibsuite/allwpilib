@@ -17,12 +17,12 @@
 #include "AnalogInputSimGui.hpp"
 #include "DIOSimGui.hpp"
 #include "DriverStationGui.hpp"
-#include "EncoderSimGui.hpp"
 #include "NetworkTablesSimGui.hpp"
 #include "PCMSimGui.hpp"
 #include "PHSimGui.hpp"
 #include "PWMSimGui.hpp"
 #include "PowerDistributionSimGui.hpp"
+#include "QuadratureEncoderSimGui.hpp"
 #include "SystemcoreSimGui.hpp"
 #include "TimingGui.hpp"
 #include "wpi/glass/Context.hpp"
@@ -137,7 +137,7 @@ int HALSIM_InitExtension(void) {
   gPlotProvider->GlobalInit();
 
   // These need to initialize first
-  EncoderSimGui::Initialize();
+  QuadratureEncoderSimGui::Initialize();
   SimDeviceGui::Initialize();
 
   AddressableLEDGui::Initialize();

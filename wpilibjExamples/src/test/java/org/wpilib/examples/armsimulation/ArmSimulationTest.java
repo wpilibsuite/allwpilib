@@ -18,9 +18,9 @@ import org.wpilib.hardware.hal.RobotMode;
 import org.wpilib.networktables.NetworkTableInstance;
 import org.wpilib.preferences.Preferences;
 import org.wpilib.simulation.DriverStationSim;
-import org.wpilib.simulation.EncoderSim;
 import org.wpilib.simulation.JoystickSim;
 import org.wpilib.simulation.PWMMotorControllerSim;
+import org.wpilib.simulation.QuadratureEncoderSim;
 import org.wpilib.simulation.SimHooks;
 import org.wpilib.simulation.SystemcoreSim;
 
@@ -30,7 +30,7 @@ class ArmSimulationTest {
   private Thread thread;
 
   private PWMMotorControllerSim motorSim;
-  private EncoderSim encoderSim;
+  private QuadratureEncoderSim encoderSim;
   private JoystickSim joystickSim;
 
   @BeforeEach
@@ -42,7 +42,7 @@ class ArmSimulationTest {
     DriverStationSim.resetData();
     robot = new Robot();
     thread = new Thread(robot::startCompetition);
-    encoderSim = EncoderSim.createForChannel(Constants.ENCODER_A_CHANNEL);
+    encoderSim = QuadratureEncoderSim.createForChannel(Constants.ENCODER_A_CHANNEL);
     motorSim = new PWMMotorControllerSim(Constants.MOTOR_PORT);
     joystickSim = new JoystickSim(Constants.JOYSTICK_PORT);
 

@@ -8,7 +8,7 @@ from collections.abc import Callable
 
 from commands2 import Command, Subsystem
 from commands2.sysid import SysIdRoutine
-from wpilib import Encoder, RobotController
+from wpilib import QuadratureEncoder, RobotController
 from wpilib.sysid import SysIdRoutineLog
 from wpilib_drivers import PWMSparkMax
 
@@ -32,7 +32,7 @@ class Shooter(Subsystem):
         self.feeder_motor = PWMSparkMax(ShooterConstants.FEEDER_MOTOR_PORT)
 
         # The shooter wheel encoder
-        self.shooter_encoder = Encoder(
+        self.shooter_encoder = QuadratureEncoder(
             ShooterConstants.ENCODER_PORTS[0],
             ShooterConstants.ENCODER_PORTS[1],
             ShooterConstants.ENCODER_REVERSED,

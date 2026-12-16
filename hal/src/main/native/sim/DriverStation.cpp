@@ -161,6 +161,22 @@ class MrcLibDsSimImpl : public MrcLibDs {
 
   int32_t writeDisplayAnsi(const struct WPI_String* line) override;
 
+  // Standalone simulation has no Driver Station to receive reports.
+  void reportUsage(const struct WPI_String*,
+                   const struct WPI_String*) override {}
+
+  int32_t publishCanVersion(uint8_t, uint32_t, const struct WPI_String*,
+                            const struct WPI_String*) override {
+    return 0;
+  }
+
+  int32_t publishVersion(const struct WPI_String*,
+                         const struct WPI_String*) override {
+    return 0;
+  }
+
+  int32_t publishWpilibVersion(const struct WPI_String*) override { return 0; }
+
   wpi::util::EventVector newDataEvents;
 
   void NewDriverStationData();

@@ -72,7 +72,7 @@ void InitializeHAL() {
   InitializeDutyCycleData();
   InitializeDIOData();
   InitializeDriverStationData();
-  InitializeEncoderData();
+  InitializeQuadratureEncoderData();
   InitializeIMUData();
   InitializeI2CData();
   InitializeCTREPCMData();
@@ -90,7 +90,7 @@ void InitializeHAL() {
   InitializeDIO();
   InitializeDutyCycle();
   InitializeDriverStation();
-  InitializeEncoder();
+  InitializeQuadratureEncoder();
   InitializeExtensions();
   InitializeI2C();
   InitializeMain();
@@ -333,29 +333,6 @@ void HALSIM_CancelSimPeriodicAfterCallback(int32_t uid) {
 void HALSIM_CancelAllSimPeriodicCallbacks(void) {
   gSimPeriodicBefore.Reset();
   gSimPeriodicAfter.Reset();
-}
-
-void HAL_ReportUsage(const struct WPI_String* resource,
-                     const struct WPI_String* data) {
-  // Do nothing for now
-}
-
-int32_t HAL_PublishCanVersion(uint8_t busId, uint32_t deviceId,
-                              const struct WPI_String* name,
-                              const struct WPI_String* version) {
-  // Do nothing for now
-  return 0;
-}
-
-int32_t HAL_PublishVersion(const struct WPI_String* name,
-                           const struct WPI_String* version) {
-  // Do nothing for now
-  return 0;
-}
-
-int32_t HAL_PublishWpilibVersion(const struct WPI_String* version) {
-  // Do nothing for now
-  return 0;
 }
 
 }  // extern "C"

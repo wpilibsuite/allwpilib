@@ -1,0 +1,9 @@
+defaults:
+  subpackage: limelight
+
+classes:
+  wpi::limelight::ClassifierTarget:
+    attributes:
+      classId:
+      className:
+      confidence:

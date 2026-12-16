@@ -6,7 +6,7 @@ package org.wpilib.examples.mecanumbot;
 
 import org.wpilib.drivers.motor.PWMSparkMax;
 import org.wpilib.hardware.imu.OnboardIMU;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 import org.wpilib.math.controller.PIDController;
 import org.wpilib.math.controller.SimpleMotorFeedforward;
 import org.wpilib.math.geometry.Translation2d;
@@ -26,10 +26,10 @@ public class Drivetrain {
   private final PWMSparkMax backLeftMotor = new PWMSparkMax(3);
   private final PWMSparkMax backRightMotor = new PWMSparkMax(4);
 
-  private final Encoder frontLeftEncoder = new Encoder(0, 1);
-  private final Encoder frontRightEncoder = new Encoder(2, 3);
-  private final Encoder backLeftEncoder = new Encoder(4, 5);
-  private final Encoder backRightEncoder = new Encoder(6, 7);
+  private final QuadratureEncoder frontLeftEncoder = new QuadratureEncoder(0, 1);
+  private final QuadratureEncoder frontRightEncoder = new QuadratureEncoder(2, 3);
+  private final QuadratureEncoder backLeftEncoder = new QuadratureEncoder(4, 5);
+  private final QuadratureEncoder backRightEncoder = new QuadratureEncoder(6, 7);
 
   private final Translation2d frontLeftLocation = new Translation2d(0.381, 0.381);
   private final Translation2d frontRightLocation = new Translation2d(0.381, -0.381);

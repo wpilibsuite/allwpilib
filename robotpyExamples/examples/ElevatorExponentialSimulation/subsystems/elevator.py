@@ -38,7 +38,7 @@ class Elevator:
             constants.ELEVATOR_KV,
             constants.ELEVATOR_KA,
         )
-        self.encoder = wpilib.Encoder(
+        self.encoder = wpilib.QuadratureEncoder(
             constants.ENCODER_A_CHANNEL, constants.ENCODER_B_CHANNEL
         )
         self.motor = wpilib_drivers.PWMSparkMax(constants.MOTOR_PORT)
@@ -55,7 +55,7 @@ class Elevator:
             0,
             [0.005, 0.0],
         )
-        self.encoder_sim = wpilib.simulation.EncoderSim(self.encoder)
+        self.encoder_sim = wpilib.simulation.QuadratureEncoderSim(self.encoder)
         self.motor_sim = wpilib.simulation.PWMMotorControllerSim(self.motor)
 
         # Create a Mechanism2d visualization of the elevator

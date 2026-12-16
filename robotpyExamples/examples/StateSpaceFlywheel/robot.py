@@ -78,7 +78,7 @@ class MyRobot(wpilib.TimedRobot):
         )
 
         # An encoder set up to measure flywheel velocity in radians per second.
-        self.encoder = wpilib.Encoder(ENCODER_A_CHANNEL, ENCODER_B_CHANNEL)
+        self.encoder = wpilib.QuadratureEncoder(ENCODER_A_CHANNEL, ENCODER_B_CHANNEL)
 
         self.motor = wpilib_drivers.PWMSparkMax(MOTOR_PORT)
 
