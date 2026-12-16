@@ -85,6 +85,7 @@ class RevColorSensorV2Test {
               m_selectedRegister = Byte.toUnsignedInt(buffer[0]);
               if (count > 1) {
                 m_writes.add(Arrays.copyOf(buffer, count));
+                m_registerData.put(m_selectedRegister, Arrays.copyOfRange(buffer, 1, count));
               }
             });
     setRegister(Register.DEVICE_ID, new byte[] {TMD37821_DEVICE_ID});
@@ -323,6 +324,40 @@ class RevColorSensorV2Test {
       assertEquals(DeviceStatus.READY, sensor.getDeviceStatus());
       assertEquals(7, sensor.getRawClear());
       assertEquals(11, sensor.getRawProximity());
+    }
+  }
+
+  @Test
+  void recoversFromResetBetweenSuccessfulReads() {
+    setRegister(Register.STATUS, statusBlock(STATUS_ALL_VALID, 1, 2, 3, 4, 5));
+
+    try (var sensor = new RevColorSensorV2(I2C.Port.PORT_0)) {
+      sensor.setGain(Gain.GAIN_16);
+      sensor.update();
+      m_writes.clear();
+
+      // The device lost power and came back before the next I2C transaction.
+      setRegister(Register.ENABLE, new byte[] {0});
+      setRegister(Register.STATUS, statusBlock(0, 0, 0, 0, 0, 0));
+      sensor.update();
+      assertEquals(DeviceStatus.FAULT_BAD_READ, sensor.getDeviceStatus());
+
+      // Several polls during integration must not keep restarting the sensor.
+      sensor.update();
+      sensor.update();
+      sensor.update();
+      assertEquals(6, m_writes.size());
+      assertWrite(lastWriteTo(Register.CONTROL), Register.CONTROL, 0x62);
+      assertWrite(lastWriteTo(Register.ENABLE), Register.ENABLE, 0x07);
+      assertEquals(2, sensor.getRawRed());
+      assertEquals(5, sensor.getRawProximity());
+
+      setRegister(Register.STATUS, statusBlock(STATUS_ALL_VALID, 6, 7, 8, 9, 10));
+      sensor.update();
+      assertEquals(DeviceStatus.READY, sensor.getDeviceStatus());
+      assertEquals(7, sensor.getRawRed());
+      assertEquals(10, sensor.getRawProximity());
+      assertEquals(6, m_writes.size());
     }
   }
 

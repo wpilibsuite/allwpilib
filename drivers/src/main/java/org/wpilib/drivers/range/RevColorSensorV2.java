@@ -60,8 +60,8 @@ public class RevColorSensorV2 implements AutoCloseable {
   private static final int ENABLE_COLOR = 0x02;
   private static final int ENABLE_PROXIMITY = 0x04;
   private static final int ENABLE_WAIT = 0x08;
-  private static final int ENABLE_WRITABLE_MASK =
-      ENABLE_POWER_ON | ENABLE_COLOR | ENABLE_PROXIMITY | ENABLE_WAIT;
+  private static final int ENABLE_MEASUREMENTS = ENABLE_POWER_ON | ENABLE_COLOR | ENABLE_PROXIMITY;
+  private static final int ENABLE_WRITABLE_MASK = ENABLE_MEASUREMENTS | ENABLE_WAIT;
 
   private static final int STATUS_COLOR_VALID = 0x01;
   private static final int STATUS_PROXIMITY_VALID = 0x02;
@@ -308,8 +308,8 @@ public class RevColorSensorV2 implements AutoCloseable {
    * Reads the color and proximity channels and updates the cached measurements. Call this once per
    * robot loop.
    *
-   * <p>After a configuration failure or an aborted read, the next update retries configuration
-   * first, which blocks for approximately 8 ms.
+   * <p>After a configuration failure, an aborted read, or a detected sensor reset, the next update
+   * retries configuration first, which blocks for approximately 8 ms.
    *
    * <p>An aborted I2C transaction or data the sensor reports as not yet valid does not throw; it
    * sets the device status to {@link DeviceStatus#FAULT_BAD_READ} and preserves the affected
@@ -330,6 +330,15 @@ public class RevColorSensorV2 implements AutoCloseable {
     }
 
     int status = data[0] & 0xFF;
+    if ((status & (STATUS_COLOR_VALID | STATUS_PROXIMITY_VALID)) == 0) {
+      // Check ENABLE to distinguish a reset from normal integration warm-up.
+      byte[] enable = readRegister(Register.ENABLE, 1);
+      if (enable.length == 0) {
+        return;
+      }
+      m_initialized = (enable[0] & ENABLE_MEASUREMENTS) == ENABLE_MEASUREMENTS;
+    }
+
     if ((status & STATUS_COLOR_VALID) == 0) {
       recordFailure(FailureReason.COLOR_DATA_NOT_VALID);
     } else {
@@ -805,7 +814,7 @@ public class RevColorSensorV2 implements AutoCloseable {
     }
     delay(POWER_ON_DELAY_MILLISECONDS);
 
-    if (!writeEnable(ENABLE_POWER_ON | ENABLE_COLOR | ENABLE_PROXIMITY)) {
+    if (!writeEnable(ENABLE_MEASUREMENTS)) {
       return false;
     }
     delay(ENABLE_SETTLE_DELAY_MILLISECONDS);

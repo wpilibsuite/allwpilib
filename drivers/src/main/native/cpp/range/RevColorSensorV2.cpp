@@ -64,6 +64,15 @@ void RevColorSensorV2::Update() {
   }
 
   int status = data[0];
+  if ((status & (STATUS_COLOR_VALID | STATUS_PROXIMITY_VALID)) == 0) {
+    // Check ENABLE to distinguish a reset from normal integration warm-up.
+    auto enable = ReadRegister(Register::ENABLE, 1);
+    if (enable.empty()) {
+      return;
+    }
+    m_initialized = (enable[0] & ENABLE_MEASUREMENTS) == ENABLE_MEASUREMENTS;
+  }
+
   if ((status & STATUS_COLOR_VALID) == 0) {
     RecordFailure(FailureReason::COLOR_DATA_NOT_VALID);
   } else {
@@ -321,7 +330,7 @@ bool RevColorSensorV2::Enable() {
   }
   Delay(POWER_ON_DELAY_MILLISECONDS);
 
-  if (!WriteEnable(ENABLE_POWER_ON | ENABLE_COLOR | ENABLE_PROXIMITY)) {
+  if (!WriteEnable(ENABLE_MEASUREMENTS)) {
     return false;
   }
   Delay(ENABLE_SETTLE_DELAY_MILLISECONDS);

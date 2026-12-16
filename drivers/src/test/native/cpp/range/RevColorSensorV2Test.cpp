@@ -122,6 +122,8 @@ class ColorSensorTestFixture {
     self.m_selectedRegister = buffer[0];
     if (count > 1) {
       self.m_writes.emplace_back(buffer, buffer + count);
+      self.m_registerData[self.m_selectedRegister].assign(buffer + 1,
+                                                          buffer + count);
     }
   }
 
@@ -357,6 +359,42 @@ TEST_CASE_METHOD(ColorSensorTestFixture,
   CHECK(sensor.GetDeviceStatus() == DeviceStatus::READY);
   CHECK(sensor.GetRawClear() == 7);
   CHECK(sensor.GetRawProximity() == 11);
+}
+
+TEST_CASE_METHOD(
+    ColorSensorTestFixture,
+    "RevColorSensorV2 recovers from a reset between successful reads",
+    "[drivers][rev-color-sensor-v2]") {
+  SetRegister(Register::STATUS, StatusBlock(STATUS_ALL_VALID, 1, 2, 3, 4, 5));
+
+  wpi::RevColorSensorV2 sensor{wpi::I2C::Port::PORT_0};
+  sensor.SetGain(Gain::GAIN_16);
+  sensor.Update();
+  m_writes.clear();
+
+  // The device lost power and came back before the next I2C transaction.
+  SetRegister(Register::ENABLE, {0});
+  SetRegister(Register::STATUS, StatusBlock(0, 0, 0, 0, 0, 0));
+  sensor.Update();
+  CHECK(sensor.GetDeviceStatus() == DeviceStatus::FAULT_BAD_READ);
+
+  // Several polls during integration must not keep restarting the sensor.
+  sensor.Update();
+  sensor.Update();
+  sensor.Update();
+  REQUIRE(m_writes.size() == 6);
+  CHECK(LastWriteTo(Register::CONTROL) ==
+        RegisterWrite(Register::CONTROL, 0x62));
+  CHECK(LastWriteTo(Register::ENABLE) == RegisterWrite(Register::ENABLE, 0x07));
+  CHECK(sensor.GetRawRed() == 2);
+  CHECK(sensor.GetRawProximity() == 5);
+
+  SetRegister(Register::STATUS, StatusBlock(STATUS_ALL_VALID, 6, 7, 8, 9, 10));
+  sensor.Update();
+  CHECK(sensor.GetDeviceStatus() == DeviceStatus::READY);
+  CHECK(sensor.GetRawRed() == 7);
+  CHECK(sensor.GetRawProximity() == 10);
+  CHECK(m_writes.size() == 6);
 }
 
 TEST_CASE_METHOD(

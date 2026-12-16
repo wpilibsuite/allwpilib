@@ -165,8 +165,9 @@ class RevColorSensorV2 {
    * Reads the color and proximity channels and updates the cached
    * measurements. Call this once per robot loop.
    *
-   * After a configuration failure or an aborted read, the next update retries
-   * configuration first, which blocks for approximately 8 ms.
+   * After a configuration failure, an aborted read, or a detected sensor reset,
+   * the next update retries configuration first, which blocks for approximately
+   * 8 ms.
    *
    * An aborted I2C transaction or data the sensor reports as not yet valid
    * does not throw; it sets the device status to DeviceStatus::FAULT_BAD_READ
@@ -407,8 +408,9 @@ class RevColorSensorV2 {
   static constexpr int ENABLE_COLOR = 0x02;
   static constexpr int ENABLE_PROXIMITY = 0x04;
   static constexpr int ENABLE_WAIT = 0x08;
-  static constexpr int ENABLE_WRITABLE_MASK =
-      ENABLE_POWER_ON | ENABLE_COLOR | ENABLE_PROXIMITY | ENABLE_WAIT;
+  static constexpr int ENABLE_MEASUREMENTS =
+      ENABLE_POWER_ON | ENABLE_COLOR | ENABLE_PROXIMITY;
+  static constexpr int ENABLE_WRITABLE_MASK = ENABLE_MEASUREMENTS | ENABLE_WAIT;
 
   static constexpr int STATUS_COLOR_VALID = 0x01;
   static constexpr int STATUS_PROXIMITY_VALID = 0x02;
