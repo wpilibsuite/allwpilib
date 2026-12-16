@@ -317,6 +317,58 @@ TEST_CASE("A301 setpoint frames", "[hal][a301]") {
   CHECK(LoadFloatLE(sentFrames[0].message.data) == 0.25f);
 }
 
+TEST_CASE("A301 rejects nested setpoint changes during a transition",
+          "[hal][a301]") {
+  HAL_Initialize();
+  int32_t status = 0;
+  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  REQUIRE(status == 0);
+
+  struct Transition {
+    HAL_A301Handle handle;
+    bool onStop;
+    bool attempted = false;
+    int32_t nestedStatus = 0;
+  } transition{motor.handle, GENERATE(false, true)};
+  CAPTURE(transition.onStop);
+  std::vector<SentFrame> frames;
+  auto record = RecordSentFrames(frames);
+  CallbackHandle sendCallback{
+      HALSIM_RegisterCanSendMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t, const HAL_CANMessage*,
+             int32_t periodMs, int32_t*) {
+            auto& t = *static_cast<Transition*>(param);
+            bool stopping = periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING;
+            if (!t.attempted && stopping == t.onStop) {
+              t.attempted = true;
+              HAL_SetA301Setpoint(t.handle, 5.0, HAL_A301_CONTROL_TYPE_CURRENT,
+                                  0.0, &t.nestedStatus);
+            }
+          },
+          &transition),
+      HALSIM_CancelCanSendMessageCallback};
+
+  HAL_SetA301Setpoint(motor.handle, 125.0, HAL_A301_CONTROL_TYPE_VELOCITY, 0.0,
+                      &status);
+  REQUIRE(status == 0);
+  CHECK(transition.attempted);
+  CHECK(transition.nestedStatus == HAL_INCOMPATIBLE_STATE);
+  HAL_SetA301Setpoint(motor.handle, 0.0, HAL_A301_CONTROL_TYPE_DUTY_CYCLE, 0.0,
+                      &status);
+  REQUIRE(status == 0);
+  // Exactly two stop/start pairs. No current frame can be left repeating.
+  REQUIRE(frames.size() == 4);
+  CHECK(frames[0].messageId == (0x02030080u | 5));
+  CHECK(frames[0].periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING);
+  CHECK(frames[1].messageId == (0x02030000u | 5));
+  CHECK(frames[1].periodMs == 20);
+  CHECK(frames[2].messageId == frames[1].messageId);
+  CHECK(frames[2].periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING);
+  CHECK(frames[3].messageId == frames[0].messageId);
+  CHECK(frames[3].periodMs == 20);
+  CHECK(LoadFloatLE(frames[3].message.data) == 0.0f);
+}
+
 TEST_CASE("A301 send callbacks can read status and close the controller",
           "[hal][a301]") {
   HAL_Initialize();
@@ -420,6 +472,54 @@ TEST_CASE("A301 periodic status cache preserves the newest valid sample",
   CHECK(status == 0);
   CHECK(frame.timestamp == timestamp);
   CHECK(frame.encoderVelocity == expectedVelocity);
+}
+
+TEST_CASE(
+    "A301 overlapping status reads keep the last delivery in a paused tick",
+    "[hal][a301]") {
+  HAL_Initialize();
+  auto timing = PauseTimingIf(true);
+  int32_t status = 0;
+  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  REQUIRE(status == 0);
+  struct Samples {
+    HAL_A301Handle handle;
+    int reads = 0;
+    HAL_A301PeriodicStatus2 newer{};
+    int32_t nestedStatus = 0;
+  } samples{motor.handle};
+  CallbackHandle receiveCallback{
+      HALSIM_RegisterCanReceiveMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t id,
+             HAL_CANReceiveMessage* message, int32_t* status) {
+            auto& samples = *static_cast<Samples*>(param);
+            if (id != (0x0203b880u | 5) || ++samples.reads > 2) {
+              return;
+            }
+            message->timeStamp = wpi::util::Now();
+            message->message.dataSize = 8;
+            StoreFloatLE(message->message.data,
+                         samples.reads == 1 ? 10.0f : 20.0f);
+            *status = 0;
+            if (samples.reads == 1) {
+              // Finish the second read before the first can update the cache.
+              HAL_GetA301PeriodicStatus2(samples.handle, &samples.newer,
+                                         &samples.nestedStatus);
+            }
+          },
+          &samples),
+      HALSIM_CancelCanReceiveMessageCallback};
+
+  HAL_A301PeriodicStatus2 frame{};
+  HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
+  REQUIRE(status == 0);
+  REQUIRE(samples.nestedStatus == 0);
+  CHECK(samples.newer.encoderVelocity == 20.0);
+  CHECK(frame.encoderVelocity == 20.0);
+  HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
+  REQUIRE(status == 0);
+  CHECK(frame.timestamp == samples.newer.timestamp);
+  CHECK(frame.encoderVelocity == 20.0);
 }
 
 TEST_CASE("A301 periodic status decoding", "[hal][a301]") {
@@ -748,6 +848,66 @@ TEST_CASE("A301 waits for a fresh configuration reply", "[hal][a301]") {
   CHECK(HAL_GetA301Inverted(a301.handle, &status));
   CHECK(status == 0);
   CHECK(reply.polls == 2);
+}
+
+TEST_CASE("A301 rejects nested configuration transactions", "[hal][a301]") {
+  HAL_Initialize();
+  int32_t status = 0;
+  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  REQUIRE(status == 0);
+  struct Request {
+    HAL_A301Handle handle;
+    bool onSend;
+    PendingReply pending;
+    int32_t nestedStatus = 0;
+    HAL_A301FirmwareVersion version{};
+
+    void ReadFirmware() {
+      HAL_GetA301FirmwareVersion(handle, &version, &nestedStatus);
+    }
+  } request{motor.handle, GENERATE(false, true), {}};
+  CAPTURE(request.onSend);
+  CallbackHandle sendCallback{
+      HALSIM_RegisterCanSendMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t id,
+             const HAL_CANMessage*, int32_t, int32_t*) {
+            auto& request = *static_cast<Request*>(param);
+            if (id == (0x02035440u | 5) && request.onSend) {
+              request.ReadFirmware();
+            }
+          },
+          &request),
+      HALSIM_CancelCanSendMessageCallback};
+  CallbackHandle receiveCallback{
+      HALSIM_RegisterCanReceiveMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t id,
+             HAL_CANReceiveMessage* message, int32_t* status) {
+            auto& request = *static_cast<Request*>(param);
+            if (!request.pending.Take(id)) {
+              return;
+            }
+            if (id == (0x02035040u | 5)) {
+              if (!request.onSend) {
+                request.ReadFirmware();
+              }
+              message->message.dataSize = 1;
+              message->message.data[0] = 1;
+            } else if (id == (0x02033800u | 5)) {
+              message->message.dataSize = 8;
+              message->message.data[0] = 27;
+            }
+            *status = 0;
+          },
+          &request),
+      HALSIM_CancelCanReceiveMessageCallback};
+
+  CHECK(HAL_GetA301Inverted(motor.handle, &status));
+  REQUIRE(status == 0);
+  CHECK(request.nestedStatus == HAL_INCOMPATIBLE_STATE);
+  CHECK(request.version.raw == 0);
+  request.ReadFirmware();
+  CHECK(request.nestedStatus == 0);
+  CHECK(request.version.major == 27);
 }
 
 TEST_CASE("A301 free and reset stop the setpoint during a configuration read",

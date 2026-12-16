@@ -29,6 +29,10 @@
 #include "wpi/util/scope"
 #include "wpi/util/timestamp.hpp"
 
+#ifndef __FIRST_SYSTEMCORE__
+#include "../sim/mockdata/CanDataInternal.hpp"
+#endif
+
 using namespace wpi::hal;
 
 namespace {
@@ -83,6 +87,11 @@ constexpr std::array<uint32_t, 5> kControlIds{
     kDutyCycleSetpointId, kVelocitySetpointId, kRelativePositionSetpointId,
     kCurrentSetpointId, kAbsolutePositionSetpointId};
 
+struct StatusSample {
+  HAL_CANReceiveMessage packet;
+  uint64_t sequence;
+};
+
 struct A301Obj {
   ~A301Obj();
   bool Close();
@@ -93,11 +102,14 @@ struct A301Obj {
   std::atomic<bool> closed{false};
   // A synchronous simulation send callback can close or reset this device.
   wpi::util::recursive_mutex sendMutex;
+  bool settingSetpoint = false;
   uint32_t activeSetpointId = kDutyCycleSetpointId;
   wpi::util::mutex statusMutex;
-  std::array<std::optional<HAL_CANReceiveMessage>, 4> latestStatus;
+  uint64_t statusSequence = 0;
+  std::array<std::optional<StatusSample>, 4> latestStatus;
   std::array<int32_t, 4> statusPeriods{10, 50, 20, 20};
-  wpi::util::mutex configurationMutex;
+  wpi::util::recursive_mutex configurationMutex;
+  bool configurationActive = false;
 };
 
 // A call can be suspended between Java's closed check and the JNI lookup.
@@ -346,6 +358,15 @@ std::array<uint8_t, 64> WriteAndReadPacket(
     int32_t maxRetries = kMaxReadRetries) {
   std::array<uint8_t, 64> data{};
 
+  // Other threads wait on configurationMutex. Only a synchronous callback
+  // can enter here while the same controller has a request in flight.
+  if (a301.configurationActive) {
+    *status = HAL_INCOMPATIBLE_STATE;
+    return data;
+  }
+  a301.configurationActive = true;
+  wpi::util::scope_exit finish{[&] { a301.configurationActive = false; }};
+
   auto cached = DrainReply(a301, readId);
 
   int32_t lastSendStatus = 0;
@@ -414,12 +435,22 @@ std::array<uint8_t, 8> ReadPeriodicPacket(A301Obj& a301,
                                           HAL_A301PeriodicFrame frame,
                                           int64_t* timestamp, int32_t* status) {
   std::array<uint8_t, 8> data{};
-  HAL_CANReceiveMessage message{};
-  *status = ReadPacket(a301, kStatusIds[frame], message);
+  StatusSample sample{};
+  {
+    // Assign the sequence in receive order, before a callback can read again.
+#ifdef __FIRST_SYSTEMCORE__
+    std::scoped_lock lock{a301.statusMutex};
+#else
+    // Use the registry's recursive lock so no A301 cache lock spans a callback.
+    std::scoped_lock lock{SimCanData->receiveMessage.GetMutex()};
+#endif
+    sample.sequence = ++a301.statusSequence;
+    *status = ReadPacket(a301, kStatusIds[frame], sample.packet);
+  }
   if (*status != 0 && *status != HAL_ERR_CANSessionMux_MessageNotFound) {
     return data;
   }
-  if (*status == 0 && message.message.dataSize != data.size()) {
+  if (*status == 0 && sample.packet.message.dataSize != data.size()) {
     *status = HAL_ERR_CANSessionMux_InvalidBuffer;
     return data;
   }
@@ -427,17 +458,20 @@ std::array<uint8_t, 8> ReadPeriodicPacket(A301Obj& a301,
   {
     std::scoped_lock lock{a301.statusMutex};
     auto& latest = a301.latestStatus[frame];
-    // Readers can finish out of order. A paused simulation can deliver new
-    // data with the same timestamp as the previous sample.
-    if (*status == 0 && (!latest || message.timeStamp >= latest->timeStamp)) {
-      latest = message;
+    // Readers can finish out of order. Break timestamp ties by delivery
+    // order, even when a nested read has already updated the cache.
+    if (*status == 0 &&
+        (!latest || sample.packet.timeStamp > latest->packet.timeStamp ||
+         (sample.packet.timeStamp == latest->packet.timeStamp &&
+          sample.sequence > latest->sequence))) {
+      latest = sample;
     }
     if (!latest) {
       return data;
     }
     *status = 0;
-    *timestamp = latest->timeStamp;
-    std::memcpy(data.data(), latest->message.data, data.size());
+    *timestamp = latest->packet.timeStamp;
+    std::memcpy(data.data(), latest->packet.message.data, data.size());
     periodMs = a301.statusPeriods[frame];
   }
   int64_t timeoutMs = std::max<int64_t>(static_cast<int64_t>(periodMs * 2.1),
@@ -812,6 +846,14 @@ void HAL_SetA301Setpoint(HAL_A301Handle handle, double value,
       *status = HAL_HANDLE_ERROR;
       return;
     }
+    // A callback can close the controller, but must not start another
+    // repeating frame during either half of the stop/start transition.
+    if (a301->settingSetpoint) {
+      *status = HAL_INCOMPATIBLE_STATE;
+      return;
+    }
+    a301->settingSetpoint = true;
+    wpi::util::scope_exit finish{[&] { a301->settingSetpoint = false; }};
     if (a301->activeSetpointId != id) {
       *status = StopControlFrame(*a301, a301->activeSetpointId);
       if (*status != 0) {
