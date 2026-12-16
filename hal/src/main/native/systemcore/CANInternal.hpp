@@ -23,13 +23,15 @@ using CANPeriodicSendCallback = int32_t (*)(void* param,
 
 bool InitializeCanBuses();
 
-void SendCANMessageWithPeriodicCallback(int32_t busId, uint32_t messageId,
+// Returns whether a repeating payload was scheduled. The status reports
+// the first or previous transmit result even when the timer is active.
+bool SendCANMessageWithPeriodicCallback(int32_t busId, uint32_t messageId,
                                         const HAL_CANMessage* message,
                                         int32_t periodMs,
                                         CANPeriodicSendCallback callback,
                                         void* param, int32_t* status);
 
-void WriteCANPacketRepeatingWithCallback(HAL_CANHandle handle, int32_t apiId,
+bool WriteCANPacketRepeatingWithCallback(HAL_CANHandle handle, int32_t apiId,
                                          const HAL_CANMessage* message,
                                          int32_t repeatMs,
                                          CANPeriodicSendCallback callback,

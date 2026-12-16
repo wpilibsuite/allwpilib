@@ -313,16 +313,34 @@ void wpi::hal::can::ReadCANPacketTimeout(HAL_CANHandle handle, int32_t apiId,
   }
 }
 
+bool wpi::hal::can::WriteCANPacketRepeating(HAL_CANHandle handle, int32_t apiId,
+                                            const HAL_CANMessage* message,
+                                            int32_t repeatMs, int32_t* status) {
 #ifdef __FIRST_SYSTEMCORE__
-void wpi::hal::WriteCANPacketRepeatingWithCallback(
+  return WriteCANPacketRepeatingWithCallback(handle, apiId, message, repeatMs,
+                                             nullptr, nullptr, status);
+#else
+  WritePacket(handle, apiId, message, repeatMs, status);
+  // Simulation callbacks only provide a status. Queue warnings still
+  // represent accepted commands.
+  return repeatMs > 0 &&
+         (*status == 0 || *status == HAL_WARN_CANSessionMux_TxQueueFull ||
+          *status == HAL_WARN_CANSessionMux_SocketBufferFull);
+#endif
+}
+
+#ifdef __FIRST_SYSTEMCORE__
+bool wpi::hal::WriteCANPacketRepeatingWithCallback(
     HAL_CANHandle handle, int32_t apiId, const HAL_CANMessage* message,
     int32_t repeatMs, CANPeriodicSendCallback callback, void* param,
     int32_t* status) {
+  bool scheduled = false;
   SendPacket(handle, apiId, message, repeatMs, status,
              [&](int32_t busId, uint32_t id) {
-               SendCANMessageWithPeriodicCallback(busId, id, message, repeatMs,
-                                                  callback, param, status);
+               scheduled = SendCANMessageWithPeriodicCallback(
+                   busId, id, message, repeatMs, callback, param, status);
              });
+  return scheduled;
 }
 #else
 int32_t wpi::hal::can::GetCANModuleFromHandle(HAL_CANHandle handle,
@@ -362,7 +380,7 @@ void HAL_WriteCANPacket(HAL_CANHandle handle, int32_t apiId,
 void HAL_WriteCANPacketRepeating(HAL_CANHandle handle, int32_t apiId,
                                  const HAL_CANMessage* message,
                                  int32_t repeatMs, int32_t* status) {
-  WritePacket(handle, apiId, message, repeatMs, status);
+  can::WriteCANPacketRepeating(handle, apiId, message, repeatMs, status);
 }
 
 void HAL_WriteCANRTRFrame(HAL_CANHandle handle, int32_t apiId,
