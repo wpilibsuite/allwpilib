@@ -491,23 +491,6 @@ bool SendCANMessageWithPeriodicCallback(int32_t busId, uint32_t messageId,
   // ExecSync can return without dispatching if the loop is unavailable.
   *status = HAL_ERR_CANSessionMux_NotInitialized;
 
-  if (busId < 0 || busId >= wpi::hal::NUM_CAN_BUSES) {
-    *status = HAL_PARAMETER_OUT_OF_RANGE;
-    return false;
-  }
-
-  if (message == nullptr || periodMs < HAL_CAN_SEND_PERIOD_STOP_REPEATING) {
-    *status = HAL_PARAMETER_OUT_OF_RANGE;
-    return false;
-  }
-
-  if (busId >= 5 &&
-      ((message->flags & HAL_CANFlags::HAL_CAN_FD_DATALENGTH) ||
-       (message->flags & HAL_CANFlags::HAL_CAN_FD_BITRATESWITCH))) {
-    *status = HAL_PARAMETER_OUT_OF_RANGE;
-    return false;
-  }
-
   messageId = MapMessageIdToSocketCan(messageId);
 
   bool accepted = false;
@@ -536,13 +519,6 @@ bool SendCANMessageWithPeriodicCallback(int32_t busId, uint32_t messageId,
 }  // namespace wpi::hal
 
 extern "C" {
-
-void HAL_CAN_SendMessage(int32_t busId, uint32_t messageId,
-                         const struct HAL_CANMessage* message, int32_t periodMs,
-                         int32_t* status) {
-  SendCANMessageWithPeriodicCallback(busId, messageId, message, periodMs,
-                                     nullptr, nullptr, status);
-}
 
 void HAL_CAN_ReceiveMessage(int32_t busId, uint32_t messageId,
                             struct HAL_CANReceiveMessage* message,
