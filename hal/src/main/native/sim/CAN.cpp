@@ -4,6 +4,8 @@
 
 #include "wpi/hal/CAN.h"
 
+#include <atomic>
+
 #include "PortsInternal.hpp"
 #include "mockdata/CanDataInternal.hpp"
 #include "mockdata/SystemcoreDataInternal.hpp"
@@ -26,13 +28,39 @@ bool wpi::hal::can::IsInMessageCallback() {
   return sendDepth != 0 || receiveDepth != 0;
 }
 
-std::unique_lock<wpi::util::recursive_spinlock> CanData::LockReceive() {
-  // A receive callback can close a device and need the send lock to stop a
-  // timer. A send callback must never wait for that receive callback.
-  if (sendDepth != 0) {
-    return std::unique_lock{receiveMessage.GetMutex(), std::try_to_lock};
+// A receive callback may itself send. When the registry serializes callbacks,
+// a send callback must never wait behind a receive on another thread. Allow
+// ordinary receives to overlap and reserve exclusive access only for a read
+// nested in a send. Recursive receives share their caller's reservation.
+static std::atomic<int> activeReceives{0};
+
+static bool BeginReceive() {
+  if (receiveDepth != 0) {
+    return true;
   }
-  return std::unique_lock{receiveMessage.GetMutex()};
+  if (sendDepth != 0) {
+    int idle = 0;
+    return activeReceives.compare_exchange_strong(idle, -1);
+  }
+  int count = activeReceives.load();
+  while (count < 0 || !activeReceives.compare_exchange_weak(count, count + 1)) {
+    if (count < 0) {
+      activeReceives.wait(count);
+      count = activeReceives.load();
+    }
+  }
+  return true;
+}
+
+static void EndReceive() {
+  if (--receiveDepth == 0) {
+    if (sendDepth != 0) {
+      activeReceives = 0;
+      activeReceives.notify_all();
+    } else {
+      --activeReceives;
+    }
+  }
 }
 
 namespace wpi::hal::init {
@@ -52,8 +80,7 @@ extern "C" {
 void HAL_CAN_ReceiveMessage(int32_t busId, uint32_t messageId,
                             struct HAL_CANReceiveMessage* message,
                             int32_t* status) {
-  auto lock = SimCanData->LockReceive();
-  if (!lock) {
+  if (!BeginReceive()) {
     *status = HAL_INCOMPATIBLE_STATE;
     return;
   }
@@ -62,7 +89,7 @@ void HAL_CAN_ReceiveMessage(int32_t busId, uint32_t messageId,
   message->message.dataSize = 100;
   auto tmpStatus = *status;
   ++receiveDepth;
-  wpi::util::scope_exit finish{[] { --receiveDepth; }};
+  wpi::util::scope_exit finish{&EndReceive};
   SimCanData->receiveMessage(busId, messageId, message, status);
   // If no handler invoked, return message not found
   if (message->message.dataSize == 100 && *status == tmpStatus) {
