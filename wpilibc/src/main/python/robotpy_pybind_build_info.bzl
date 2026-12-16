@@ -633,6 +633,16 @@ def wpilib_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], includ
             ],
         ),
         struct(
+            class_name = "DutyCycle",
+            yml_file = "semiwrap/DutyCycle.yml",
+            header_root = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)",
+            header_file = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)/wpi/hardware/discrete/DutyCycle.hpp",
+            tmpl_class_names = [],
+            trampolines = [
+                ("wpi::DutyCycle", "wpi__DutyCycle.hpp"),
+            ],
+        ),
+        struct(
             class_name = "PWM",
             yml_file = "semiwrap/PWM.yml",
             header_root = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)",
@@ -884,16 +894,6 @@ def wpilib_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], includ
             tmpl_class_names = [],
             trampolines = [
                 ("wpi::AnalogPotentiometer", "wpi__AnalogPotentiometer.hpp"),
-            ],
-        ),
-        struct(
-            class_name = "DutyCycle",
-            yml_file = "semiwrap/DutyCycle.yml",
-            header_root = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)",
-            header_file = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)/wpi/hardware/rotation/DutyCycle.hpp",
-            tmpl_class_names = [],
-            trampolines = [
-                ("wpi::DutyCycle", "wpi__DutyCycle.hpp"),
             ],
         ),
         struct(

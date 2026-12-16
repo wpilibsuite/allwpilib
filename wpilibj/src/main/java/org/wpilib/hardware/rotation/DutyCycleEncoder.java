@@ -4,6 +4,7 @@
 
 package org.wpilib.hardware.rotation;
 
+import org.wpilib.hardware.discrete.DutyCycle;
 import org.wpilib.hardware.hal.SimBoolean;
 import org.wpilib.hardware.hal.SimDevice;
 import org.wpilib.hardware.hal.SimDouble;
