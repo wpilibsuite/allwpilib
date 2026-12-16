@@ -5,6 +5,7 @@
 #include "wpi/hal/simulation/DriverStationData.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -61,36 +62,31 @@ void DriverStationData::ResetData() {
   matchTime.Reset(-1.0);
   opMode.Reset(0);
 
-  // Reset may wait for an active listener to finish reading these fields.
-  m_joystickAxesCallbacks.Reset();
-  m_joystickPOVsCallbacks.Reset();
-  m_joystickButtonsCallbacks.Reset();
-  m_joystickLedsCallbacks.Reset();
-  m_joystickRumblesCallbacks.Reset();
-  m_joystickDescriptorCallbacks.Reset();
+  // Detach listeners and reset values together so new registrations see the
+  // reset values. Active callbacks may need the data lock to finish.
   {
-    std::scoped_lock lock(m_joystickDataMutex);
-    for (int i = 0; i < NUM_JOYSTICKS; i++) {
-      m_joystickData[i].axes = HAL_JoystickAxes{};
-      m_joystickData[i].povs = HAL_JoystickPOVs{};
-      m_joystickData[i].buttons = HAL_JoystickButtons{};
-      m_joystickData[i].descriptor = HAL_JoystickDescriptor{};
-      m_joystickData[i].touchpads = HAL_JoystickTouchpads{};
-      m_joystickData[i].outputs.leds = 0;
-      m_joystickData[i].outputs.leftRumble = 0;
-      m_joystickData[i].outputs.rightRumble = 0;
-      m_joystickData[i].outputs.leftTriggerRumble = 0;
-      m_joystickData[i].outputs.rightTriggerRumble = 0;
-      m_joystickData[i].descriptor.gamepadType = 0;
-      m_joystickData[i].descriptor.isGamepad = 0;
-      m_joystickData[i].descriptor.supportedOutputs = 0;
-      m_joystickData[i].descriptor.name[0] = '\0';
+    std::unique_lock lock(m_joystickDataMutex);
+    std::array waits{
+        m_joystickAxesCallbacks.ResetDeferred(),
+        m_joystickPOVsCallbacks.ResetDeferred(),
+        m_joystickButtonsCallbacks.ResetDeferred(),
+        m_joystickTouchpadsCallbacks.ResetDeferred(),
+        m_joystickLedsCallbacks.ResetDeferred(),
+        m_joystickRumblesCallbacks.ResetDeferred(),
+        m_joystickDescriptorCallbacks.ResetDeferred(),
+    };
+    std::ranges::fill(m_joystickData, JoystickData{});
+    lock.unlock();
+    for (auto& wait : waits) {
+      wait();
     }
   }
-  m_matchInfoCallbacks.Reset();
   {
-    std::scoped_lock lock(m_matchInfoMutex);
+    std::unique_lock lock(m_matchInfoMutex);
+    auto wait = m_matchInfoCallbacks.ResetDeferred();
     m_matchInfo = HAL_MatchInfo{};
+    lock.unlock();
+    wait();
   }
   m_opModeOptionsCallbacks.Reset();
   m_newDataCallbacks.Reset();

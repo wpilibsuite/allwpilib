@@ -42,6 +42,17 @@ class SimCallbackRegistryBase {
     DoReset(lock);
   }
 
+  // Detach listeners while the caller holds its data lock. Run the returned
+  // wait after releasing that lock, while the registry is still alive.
+  [[nodiscard]]
+  auto ResetDeferred() {
+    std::scoped_lock lock(m_mutex);
+    return [this, range = DetachListeners()] {
+      Lock lock(m_mutex);
+      WaitForCallbacks(lock, range);
+    };
+  }
+
   wpi::util::recursive_spinlock& GetMutex() { return m_mutex; }
 
  protected:
@@ -72,12 +83,7 @@ class SimCallbackRegistryBase {
     return uid;
   }
 
-  void DoReset(Lock& lock) {
-    if (m_callbacks) {
-      m_callbacks->listeners.clear();
-      WaitForCallbacks(lock, {0, m_callbacks->lastUid});
-    }
-  }
+  void DoReset(Lock& lock) { WaitForCallbacks(lock, DetachListeners()); }
 
   // Called while the value and its list of subscribers are locked together.
   Range DoSnapshot() const {
@@ -144,9 +150,22 @@ class SimCallbackRegistryBase {
     int waiters = 0;
   };
 
+  Range DetachListeners() {
+    if (!m_callbacks) {
+      return {};
+    }
+    // Include calls still draining from an earlier reset, but exclude any
+    // listeners registered between detaching and waiting.
+    m_callbacks->listeners.clear();
+    return {0, m_callbacks->lastUid};
+  }
+
   // Cancel and reset must drain calls that are using the caller's void*.
   // Keep tracking them even after removal so a concurrent cancel also waits.
   void WaitForCallbacks(Lock& lock, Range range) {
+    if (!range.last) {
+      return;
+    }
     auto& callbacks = *m_callbacks;
     auto current = std::this_thread::get_id();
     auto onCurrentThread = [&](Range target) {

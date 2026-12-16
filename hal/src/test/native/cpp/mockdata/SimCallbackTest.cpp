@@ -365,6 +365,66 @@ TEST_CASE(
   CHECK(state.current == 0.75f);
 }
 
+TEST_CASE("Joystick registration sees reset data while old callbacks drain",
+          "[hal][simcallbacks]") {
+  HALSIM_ResetDriverStationData();
+  struct State {
+    Gate gate;
+    bool notified = false;
+  } state;
+  HALSIM_RegisterJoystickAxesCallback(
+      0,
+      [](const char*, void* p, int32_t, const HAL_JoystickAxes* axes) {
+        auto& s = *static_cast<State*>(p);
+        if (axes->available) {
+          s.notified = true;
+        } else {
+          s.gate.Wait();
+        }
+      },
+      &state, false);
+  std::thread writer{[] { HALSIM_SetJoystickAxis(0, 0, 0.75); }};
+  if (!state.gate.entered.try_acquire_for(2s)) {
+    writer.join();
+    HALSIM_ResetDriverStationData();
+    FAIL("The joystick callback did not start");
+  }
+  std::binary_semaphore done{0};
+  std::thread reset{[&] {
+    HALSIM_ResetDriverStationData();
+    done.release();
+  }};
+
+  // Probe for removal of the old listener without changing the axis value.
+  auto deadline = std::chrono::steady_clock::now() + 2s;
+  do {
+    std::this_thread::yield();
+    state.notified = false;
+    HALSIM_SetJoystickAxesAvailable(0, 1);
+  } while (state.notified && std::chrono::steady_clock::now() < deadline);
+
+  float seen = -1;
+  int uid = HALSIM_RegisterJoystickAxesCallback(
+      0,
+      [](const char*, void* p, int32_t, const HAL_JoystickAxes* axes) {
+        *static_cast<float*>(p) = axes->axes[0];
+      },
+      &seen, true);
+  float initial = seen;
+  bool returnedEarly = done.try_acquire_for(20ms);
+  state.gate.release.release();
+  writer.join();
+  reset.join();
+  CHECK(state.gate.completed);
+  CHECK_FALSE(state.notified);
+  CHECK_FALSE(returnedEarly);
+  CHECK(initial == 0);
+  HALSIM_SetJoystickAxis(0, 0, 0.5);
+  CHECK(seen == 0.5f);
+  HALSIM_CancelJoystickAxesCallback(uid);
+  HALSIM_ResetDriverStationData();
+}
+
 TEST_CASE("Op mode callbacks retain strings when options are replaced",
           "[hal][simcallbacks]") {
   HAL_OpModeOption option{};
