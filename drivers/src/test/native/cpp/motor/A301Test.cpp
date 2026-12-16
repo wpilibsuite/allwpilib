@@ -17,6 +17,8 @@
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/simulation/CanData.h"
 #include "wpi/hal/simulation/MockHooks.h"
+#include "wpi/system/Errors.hpp"
+#include "wpi/util/timestamp.hpp"
 
 using namespace wpi;
 
@@ -58,6 +60,7 @@ TEST_CASE("A301 high-level API", "[drivers][a301]") {
          HAL_CANReceiveMessage* message, int32_t* status) {
         if (messageId == (0x02035040u | 31) && *static_cast<bool*>(param)) {
           *static_cast<bool*>(param) = false;
+          message->timeStamp = wpi::util::Now();
           message->message.dataSize = 1;
           message->message.data[0] = 1;
           *status = 0;
@@ -76,6 +79,26 @@ TEST_CASE("A301 high-level API", "[drivers][a301]") {
 
   a301.SetThrottle(0.0);
   CHECK(a301.GetThrottle() == Catch::Approx(0.0));
+}
+
+TEST_CASE("A301 reports the original error when startup is rejected",
+          "[drivers][a301]") {
+  auto callback = HALSIM_RegisterCanSendMessageCallback(
+      [](const char*, void*, int32_t, uint32_t, const HAL_CANMessage*,
+         int32_t periodMs, int32_t* status) {
+        if (periodMs > 0) {
+          *status = HAL_INCOMPATIBLE_STATE;
+        }
+      },
+      nullptr);
+  int32_t error = 0;
+  try {
+    A301 motor{CANPort::CAN_S0, 31};
+  } catch (const RuntimeError& ex) {
+    error = ex.code();
+  }
+  HALSIM_CancelCanSendMessageCallback(callback);
+  CHECK(error == HAL_INCOMPATIBLE_STATE);
 }
 
 TEST_CASE("A301 reports failed commands that have no error return",

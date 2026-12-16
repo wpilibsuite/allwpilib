@@ -87,8 +87,12 @@ A301::A301(CANPort bus, int deviceId) {
   int32_t status = 0;
   m_handle = HAL_InitializeA301(static_cast<int>(bus), deviceId, stack.c_str(),
                                 &status);
-  WPILIB_CheckErrorStatus(status, "A301 bus {} device {}",
-                          static_cast<int>(bus), deviceId);
+  if (m_handle == HAL_INVALID_HANDLE) {
+    throw WPILIB_MakeError(status, "A301 bus {} device {}",
+                           static_cast<int>(bus), deviceId);
+  }
+  WPILIB_ReportError(status, "A301 bus {} device {}", static_cast<int>(bus),
+                     deviceId);
 
   m_busId = HAL_GetA301BusId(m_handle, &status);
   WPILIB_CheckErrorStatus(status, "A301 bus ID");

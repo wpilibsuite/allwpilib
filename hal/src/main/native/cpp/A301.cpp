@@ -417,11 +417,14 @@ std::array<uint8_t, 64> WriteAndReadPacket(
   int32_t lastSendStatus = 0;
   for (int32_t retry = 0; retry <= maxRetries; ++retry) {
     lastSendStatus = 0;
+    int64_t sendTime = 0;
     if (rtr) {
       WritePacket(a301, writeId | HAL_CAN_IS_FRAME_REMOTE, data.data(),
-                  expectedReadSize, &lastSendStatus);
+                  expectedReadSize, &lastSendStatus,
+                  HAL_CAN_SEND_PERIOD_NO_REPEAT, &sendTime);
     } else {
-      WritePacket(a301, writeId, writeData, writeSize, &lastSendStatus);
+      WritePacket(a301, writeId, writeData, writeSize, &lastSendStatus,
+                  HAL_CAN_SEND_PERIOD_NO_REPEAT, &sendTime);
     }
     if (lastSendStatus == HAL_HANDLE_ERROR) {
       *status = HAL_HANDLE_ERROR;
@@ -441,7 +444,8 @@ std::array<uint8_t, 64> WriteAndReadPacket(
       }
       if (readStatus == HAL_ERR_CANSessionMux_MessageNotFound) {
         cached.reset();
-      } else if (!cached || !SameReply(*cached, message)) {
+      } else if (message.timeStamp >= sendTime &&
+                 (!cached || !SameReply(*cached, message))) {
         if (message.message.dataSize != expectedReadSize) {
           *status = HAL_ERR_CANSessionMux_InvalidBuffer;
           return data;
@@ -460,6 +464,19 @@ std::array<uint8_t, 64> WriteAndReadPacket(
   return data;
 }
 
+// Validate the unsigned wire value before narrowing it or changing the
+// freshness window for the last good sample.
+int32_t CacheStatusPeriod(A301Obj& a301, int32_t frameIndex,
+                          const uint8_t* data, int32_t* status) {
+  uint32_t periodMs = LoadU32LE(data);
+  if (periodMs > kMaxStatusPeriodMs) {
+    *status = HAL_ERR_CANSessionMux_InvalidBuffer;
+    return 0;
+  }
+  a301.statusPeriods[frameIndex] = periodMs;
+  return periodMs;
+}
+
 int32_t ReadStatusPeriod(A301Obj& a301, int32_t frameIndex, int32_t* status,
                          int32_t timeoutMs = kConfigurationReadTimeoutMs,
                          int32_t maxRetries = kMaxReadRetries) {
@@ -474,9 +491,7 @@ int32_t ReadStatusPeriod(A301Obj& a301, int32_t frameIndex, int32_t* status,
   if (*status != 0) {
     return 0;
   }
-  int32_t periodMs = LoadU32LE(response.data());
-  a301.statusPeriods[frameIndex] = periodMs;
-  return periodMs;
+  return CacheStatusPeriod(a301, frameIndex, response.data(), status);
 }
 
 std::array<uint8_t, 8> ReadPeriodicPacket(A301Obj& a301,
@@ -616,10 +631,11 @@ HAL_A301Handle HAL_InitializeA301(int32_t busId, int32_t deviceId,
     }
 
     std::array<uint8_t, 8> zeroSetpoint{};
-    WritePacket(*a301, kDutyCycleSetpointId, zeroSetpoint.data(),
-                zeroSetpoint.size(), status, kControlPeriodMs);
-    // A transmit queue warning can accompany a successfully scheduled timer.
-    if (*status < 0) {
+    bool scheduled =
+        WritePacket(*a301, kDutyCycleSetpointId, zeroSetpoint.data(),
+                    zeroSetpoint.size(), status, kControlPeriodMs);
+    // Only tolerate a warning if the zero-output timer is running.
+    if (!scheduled || *status < 0) {
       return HAL_INVALID_HANDLE;
     }
   }
@@ -1074,8 +1090,7 @@ void HAL_SetA301StatusFramePeriod(HAL_A301Handle handle,
     return;
   }
 
-  int32_t effectivePeriodMs = LoadU32LE(response.data() + 1);
-  a301->statusPeriods[frameIndex] = effectivePeriodMs;
+  CacheStatusPeriod(*a301, frameIndex, response.data() + 1, status);
 }
 
 int32_t HAL_GetA301StatusFramePeriod(HAL_A301Handle handle,
