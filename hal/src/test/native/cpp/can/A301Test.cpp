@@ -1009,6 +1009,71 @@ TEST_CASE("A301 waits for a fresh configuration reply", "[hal][a301]") {
   CHECK(reply.polls == 2);
 }
 
+TEST_CASE("A301 send callbacks never wait for a busy configuration transaction",
+          "[hal][a301]") {
+  HAL_Initialize();
+  int32_t status = 0;
+  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  REQUIRE(status == 0);
+  struct Request {
+    HAL_A301Handle handle;
+    std::binary_semaphore polling{0};
+    std::binary_semaphore sent{0};
+    int firmwareRequests = 0;
+    int polls = 0;
+    int32_t nestedStatus = 0;
+    bool inverted = false;
+  } request{motor.handle};
+  CallbackHandle sendCallback{
+      HALSIM_RegisterCanSendMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t id,
+             const HAL_CANMessage*, int32_t, int32_t*) {
+            auto& request = *static_cast<Request*>(param);
+            if (id == (0x02033800u | HAL_CAN_IS_FRAME_REMOTE | 5)) {
+              ++request.firmwareRequests;
+            } else if (id == (0x02035c40u | 5)) {
+              request.inverted =
+                  HAL_GetA301Inverted(request.handle, &request.nestedStatus);
+            }
+          },
+          &request),
+      HALSIM_CancelCanSendMessageCallback};
+  CallbackHandle receiveCallback{
+      HALSIM_RegisterCanReceiveMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t id,
+             HAL_CANReceiveMessage*, int32_t* status) {
+            auto& request = *static_cast<Request*>(param);
+            if (id == (0x02033800u | 5) && ++request.polls == 2) {
+              // Hold the first firmware poll until the other send finishes.
+              // Abort on timeout so a regression fails instead of hanging.
+              request.polling.release();
+              if (!request.sent.try_acquire_for(std::chrono::seconds{2})) {
+                *status = HAL_INCOMPATIBLE_STATE;
+              }
+            } else if (id == (0x02035040u | 5)) {
+              *status = HAL_ERR_CANSessionMux_InvalidBuffer;
+            }
+          },
+          &request),
+      HALSIM_CancelCanReceiveMessageCallback};
+
+  int32_t firmwareStatus = 0;
+  std::thread reader{[&] {
+    HAL_A301FirmwareVersion version{};
+    HAL_GetA301FirmwareVersion(motor.handle, &version, &firmwareStatus);
+  }};
+  bool polling = request.polling.try_acquire_for(std::chrono::seconds{2});
+  HAL_SetA301Inverted(motor.handle, true, &status);
+  request.sent.release();
+  reader.join();
+  REQUIRE(polling);
+  CHECK(status == 0);
+  CHECK(request.nestedStatus == HAL_INCOMPATIBLE_STATE);
+  CHECK_FALSE(request.inverted);
+  CHECK(request.firmwareRequests > 1);
+  CHECK(firmwareStatus == HAL_CAN_TIMEOUT);
+}
+
 TEST_CASE("A301 rejects nested configuration transactions", "[hal][a301]") {
   HAL_Initialize();
   int32_t status = 0;

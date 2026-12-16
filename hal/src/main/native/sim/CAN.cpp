@@ -4,6 +4,7 @@
 
 #include "wpi/hal/CAN.h"
 
+#include "../cpp/CANAPIInternal.hpp"
 #include "PortsInternal.hpp"
 #include "mockdata/CanDataInternal.hpp"
 #include "mockdata/SystemcoreDataInternal.hpp"
@@ -14,6 +15,11 @@
 using namespace wpi::hal;
 
 static thread_local int sendDepth = 0;
+static thread_local int receiveDepth = 0;
+
+bool wpi::hal::can::IsInMessageCallback() {
+  return sendDepth != 0 || receiveDepth != 0;
+}
 
 std::unique_lock<wpi::util::recursive_spinlock> CanData::LockReceive() {
   // A receive callback can close a device and need the send lock to stop a
@@ -49,6 +55,8 @@ void HAL_CAN_ReceiveMessage(int32_t busId, uint32_t messageId,
   // handler
   message->message.dataSize = 100;
   auto tmpStatus = *status;
+  ++receiveDepth;
+  wpi::util::scope_exit finish{[] { --receiveDepth; }};
   SimCanData->receiveMessage(busId, messageId, message, status);
   // If no handler invoked, return message not found
   if (message->message.dataSize == 100 && *status == tmpStatus) {

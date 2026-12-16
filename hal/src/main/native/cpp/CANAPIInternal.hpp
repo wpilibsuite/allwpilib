@@ -9,6 +9,11 @@
 namespace wpi::hal::can {
 #ifndef __FIRST_SYSTEMCORE__
 int32_t GetCANModuleFromHandle(HAL_CANHandle handle, int32_t* status);
+bool IsInMessageCallback();
+#else
+constexpr bool IsInMessageCallback() {
+  return false;
+}
 #endif
 
 // Fixed-length protocols must reject a malformed frame before it replaces

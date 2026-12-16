@@ -104,6 +104,22 @@ struct A301Obj {
   std::array<std::atomic<int32_t>, 4> statusPeriods{10, 50, 20, 20};
   wpi::util::recursive_mutex configurationMutex;
   bool configurationActive = false;
+
+  std::unique_lock<wpi::util::recursive_mutex> LockConfiguration(
+      int32_t* status) {
+    std::unique_lock lock{configurationMutex, std::defer_lock};
+    // A transaction on another thread may need this callback to return
+    // before it can send a retry or read the response.
+    if (can::IsInMessageCallback()) {
+      if (!lock.try_lock() || configurationActive) {
+        *status = HAL_INCOMPATIBLE_STATE;
+        return {};
+      }
+    } else {
+      lock.lock();
+    }
+    return lock;
+  }
 };
 
 // A call can be suspended between Java's closed check and the JNI lookup.
@@ -383,12 +399,6 @@ std::array<uint8_t, 64> WriteAndReadPacket(
     int32_t maxRetries = kMaxReadRetries) {
   std::array<uint8_t, 64> data{};
 
-  // Other threads wait on configurationMutex. Only a synchronous callback
-  // can enter here while the same controller has a request in flight.
-  if (a301.configurationActive) {
-    *status = HAL_INCOMPATIBLE_STATE;
-    return data;
-  }
   a301.configurationActive = true;
   wpi::util::scope_exit finish{[&] { a301.configurationActive = false; }};
 
@@ -446,7 +456,10 @@ std::array<uint8_t, 64> WriteAndReadPacket(
 int32_t ReadStatusPeriod(A301Obj& a301, int32_t frameIndex, int32_t* status,
                          int32_t timeoutMs = kConfigurationReadTimeoutMs,
                          int32_t maxRetries = kMaxReadRetries) {
-  std::scoped_lock configLock{a301.configurationMutex};
+  auto configLock = a301.LockConfiguration(status);
+  if (!configLock) {
+    return 0;
+  }
   auto response = WriteAndReadPacket(
       a301, kGetStatus0PeriodId + frameIndex * kApiStride, nullptr, 0,
       kGetStatus0PeriodResponseId + frameIndex * kApiStride, 4, timeoutMs,
@@ -656,7 +669,10 @@ void HAL_GetA301FirmwareVersion(HAL_A301Handle handle,
     return;
   }
 
-  std::scoped_lock lock{a301->configurationMutex};
+  auto lock = a301->LockConfiguration(status);
+  if (!lock) {
+    return;
+  }
   auto data = WriteAndReadPacket(*a301, kGetFirmwareVersionId, nullptr, 0,
                                  kGetFirmwareVersionId, 8,
                                  kDefaultReadTimeoutMs, true, status);
@@ -905,7 +921,10 @@ HAL_A301IdleMode HAL_GetA301IdleMode(HAL_A301Handle handle, int32_t* status) {
   if (!a301) {
     return HAL_A301_IDLE_MODE_COAST;
   }
-  std::scoped_lock lock{a301->configurationMutex};
+  auto lock = a301->LockConfiguration(status);
+  if (!lock) {
+    return HAL_A301_IDLE_MODE_COAST;
+  }
   auto data = WriteAndReadPacket(*a301, kGetIdleModeId, nullptr, 0,
                                  kGetIdleModeResponseId, 4,
                                  kConfigurationReadTimeoutMs, false, status);
@@ -929,7 +948,10 @@ HAL_Bool HAL_GetA301AbsolutePositionContinuousInput(HAL_A301Handle handle,
   if (!a301) {
     return false;
   }
-  std::scoped_lock lock{a301->configurationMutex};
+  auto lock = a301->LockConfiguration(status);
+  if (!lock) {
+    return false;
+  }
   auto data = WriteAndReadPacket(*a301, kGetContinuousInputId, nullptr, 0,
                                  kGetContinuousInputResponseId, 1,
                                  kConfigurationReadTimeoutMs, false, status);
@@ -958,7 +980,10 @@ double HAL_GetA301AbsoluteEncoderRangeOffset(HAL_A301Handle handle,
   if (!a301) {
     return 0.0;
   }
-  std::scoped_lock lock{a301->configurationMutex};
+  auto lock = a301->LockConfiguration(status);
+  if (!lock) {
+    return 0.0;
+  }
   auto data = WriteAndReadPacket(*a301, kGetAbsoluteRangeOffsetId, nullptr, 0,
                                  kGetAbsoluteRangeOffsetResponseId, 4,
                                  kConfigurationReadTimeoutMs, false, status);
@@ -980,7 +1005,10 @@ HAL_Bool HAL_GetA301Inverted(HAL_A301Handle handle, int32_t* status) {
   if (!a301) {
     return false;
   }
-  std::scoped_lock lock{a301->configurationMutex};
+  auto lock = a301->LockConfiguration(status);
+  if (!lock) {
+    return false;
+  }
   auto data = WriteAndReadPacket(*a301, kGetInvertedId, nullptr, 0,
                                  kGetInvertedResponseId, 1,
                                  kConfigurationReadTimeoutMs, false, status);
@@ -1013,7 +1041,10 @@ void HAL_SetA301StatusFramePeriod(HAL_A301Handle handle,
 
   std::array<uint8_t, 4> request{};
   StoreU32LE(request.data(), periodMs);
-  std::scoped_lock configLock{a301->configurationMutex};
+  auto configLock = a301->LockConfiguration(status);
+  if (!configLock) {
+    return;
+  }
   auto response = WriteAndReadPacket(
       *a301, kSetStatus0PeriodId + frameIndex * kApiStride, request.data(),
       request.size(), kSetStatus0PeriodResponseId + frameIndex * kApiStride, 5,
