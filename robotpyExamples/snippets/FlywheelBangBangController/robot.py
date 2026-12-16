@@ -51,7 +51,9 @@ class MyRobot(wpilib.TimedRobot):
         super().__init__()
 
         self.flywheel_motor = wpilib_drivers.PWMSparkMax(self.MOTOR_PORT)
-        self.encoder = wpilib.Encoder(self.ENCODER_A_CHANNEL, self.ENCODER_B_CHANNEL)
+        self.encoder = wpilib.QuadratureEncoder(
+            self.ENCODER_A_CHANNEL, self.ENCODER_B_CHANNEL
+        )
 
         self.bang_bang_controler = wpimath.BangBangController()
 
@@ -72,7 +74,7 @@ class MyRobot(wpilib.TimedRobot):
         )
 
         self.flywheel_sim = wpilib.simulation.FlywheelSim(self.plant, self.gearbox)
-        self.encoder_sim = wpilib.simulation.EncoderSim(self.encoder)
+        self.encoder_sim = wpilib.simulation.QuadratureEncoderSim(self.encoder)
 
         tunables.publish("BangBang Controller", self.bang_bang_controler)
 

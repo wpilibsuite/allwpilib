@@ -7,7 +7,7 @@ package org.wpilib.snippets.encoderdrive;
 import org.wpilib.drive.DifferentialDrive;
 import org.wpilib.drivers.motor.Spark;
 import org.wpilib.framework.TimedRobot;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 
 /**
  * Encoder drive to distance snippets for wpilib-docs.
@@ -15,7 +15,7 @@ import org.wpilib.hardware.rotation.Encoder;
  */
 public class Robot extends TimedRobot {
   // Creates an encoder on DIO ports 0 and 1
-  Encoder encoder = new Encoder(0, 1);
+  QuadratureEncoder encoder = new QuadratureEncoder(0, 1);
   // Initialize motor controllers and drive
   Spark leftLeader = new Spark(0);
   Spark leftFollower = new Spark(1);

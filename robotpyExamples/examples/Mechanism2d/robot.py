@@ -30,7 +30,7 @@ class MyRobot(wpilib.TimedRobot):
         self.elevator_motor = wpilib_drivers.PWMSparkMax(0)
         self.wrist_motor = wpilib_drivers.PWMSparkMax(1)
         self.wrist_pot = wpilib.AnalogPotentiometer(1, 90)
-        self.elevator_encoder = wpilib.Encoder(0, 1)
+        self.elevator_encoder = wpilib.QuadratureEncoder(0, 1)
         self.joystick = wpilib.Joystick(0)
 
         self.elevator_encoder.set_distance_per_pulse(self.METERS_PER_PULSE)

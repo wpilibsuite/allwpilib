@@ -5,9 +5,14 @@
 package org.wpilib.util;
 
 import java.util.Objects;
+import org.wpilib.util.struct.Color8BitStruct;
+import org.wpilib.util.struct.StructSerializable;
 
 /** Represents colors with 8 bits of precision. */
-public class Color8Bit {
+public class Color8Bit implements StructSerializable {
+  /** Color8Bit struct for serialization. */
+  public static final Color8BitStruct struct = new Color8BitStruct();
+
   /** Red component (0-255). */
   public final int red;
 
