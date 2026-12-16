@@ -244,7 +244,7 @@ TEST_CASE_METHOD(ColorSensorTestFixture,
   CHECK(sensor.GetColor().green == Catch::Approx(0.25).margin(1e-3));
   CHECK(sensor.GetColor().blue == Catch::Approx(0.1).margin(1e-3));
 
-  CHECK(sensor.GetProximity() == Catch::Approx(512.0 / 1023.0));
+  CHECK(sensor.GetProximity() == Catch::Approx(512.0 / 65535.0));
 }
 
 TEST_CASE_METHOD(
@@ -272,7 +272,7 @@ TEST_CASE_METHOD(ColorSensorTestFixture,
                  "RevColorSensorV2 clamps normalized channels",
                  "[drivers][rev-color-sensor-v2]") {
   SetRegister(Register::STATUS,
-              StatusBlock(STATUS_ALL_VALID, 0, 4096, 1024, 0, 2000));
+              StatusBlock(STATUS_ALL_VALID, 0, 4096, 1024, 0, 65535));
 
   wpi::RevColorSensorV2 sensor{wpi::I2C::Port::PORT_0};
   sensor.SetSoftwareGain(4.0);
@@ -283,7 +283,8 @@ TEST_CASE_METHOD(ColorSensorTestFixture,
   CHECK(sensor.GetGreen() == Catch::Approx(0.4));
   CHECK(sensor.GetRawRed() == 4096);
 
-  // The proximity channel saturates at its raw maximum.
+  CHECK(sensor.GetMaximumRawProximityValue() == 65535);
+  CHECK(sensor.GetRawProximity() == 65535);
   CHECK(sensor.GetProximity() == Catch::Approx(1.0));
 }
 
@@ -300,6 +301,7 @@ TEST_CASE_METHOD(ColorSensorTestFixture,
   sensor.Update();
 
   CHECK(sensor.GetDistance().value() == Catch::Approx(0.05).margin(1e-3));
+  CHECK(sensor.GetProximity() == Catch::Approx(rawOptical / 65535.0));
 }
 
 TEST_CASE_METHOD(ColorSensorTestFixture,
@@ -378,10 +380,63 @@ TEST_CASE_METHOD(
   CHECK(sensor.GetRawProximity() == 900);
 }
 
+TEST_CASE_METHOD(
+    ColorSensorTestFixture,
+    "RevColorSensorV2 uses the sample's integration time for cached color",
+    "[drivers][rev-color-sensor-v2]") {
+  SetRegister(Register::STATUS,
+              StatusBlock(STATUS_ALL_VALID, 10240, 5120, 2560, 1024, 500));
+
+  wpi::RevColorSensorV2 sensor{wpi::I2C::Port::PORT_0};
+  sensor.Update();
+  sensor.SetIntegrationTime(wpi::units::millisecond_t{48});
+  CHECK(sensor.GetMaximumRawColorValue() == 20480);
+  CHECK(sensor.GetRed() == Catch::Approx(0.5));
+
+  SetRegister(Register::STATUS,
+              StatusBlock(STATUS_PROXIMITY_VALID, 0, 0, 0, 0, 600));
+  sensor.Update();
+  CHECK(sensor.GetClear() == Catch::Approx(1.0));
+  CHECK(sensor.GetColor().red == Catch::Approx(0.5));
+  CHECK(sensor.GetGreen() == Catch::Approx(0.25));
+  CHECK(sensor.GetBlue() == Catch::Approx(0.1));
+  CHECK(sensor.GetRawProximity() == 600);
+
+  SetRegister(Register::STATUS,
+              StatusBlock(STATUS_ALL_VALID, 10240, 5120, 2560, 1024, 700));
+  sensor.Update();
+  CHECK(sensor.GetRed() == Catch::Approx(0.25));
+  sensor.SetSoftwareGain(2.0);
+  CHECK(sensor.GetRed() == Catch::Approx(0.5));
+}
+
+TEST_CASE_METHOD(ColorSensorTestFixture,
+                 "RevColorSensorV2 preserves exact integration cycles",
+                 "[drivers][rev-color-sensor-v2]") {
+  // Defer hardware configuration to avoid waiting after each change.
+  SetRegister(Register::DEVICE_ID, {0});
+  wpi::RevColorSensorV2 sensor{wpi::I2C::Port::PORT_0};
+
+  for (int cycles = 1; cycles <= 256; ++cycles) {
+    double milliseconds = cycles * 24 / 10.0;
+    sensor.SetIntegrationTime(wpi::units::millisecond_t{milliseconds});
+    CHECK(sensor.GetIntegrationTime().value() == Catch::Approx(milliseconds));
+    sensor.SetIntegrationTime(sensor.GetIntegrationTime());
+    CHECK(sensor.GetIntegrationTime().value() == Catch::Approx(milliseconds));
+  }
+}
+
 TEST_CASE_METHOD(ColorSensorTestFixture,
                  "RevColorSensorV2 rounds integration time up to whole cycles",
                  "[drivers][rev-color-sensor-v2]") {
   wpi::RevColorSensorV2 sensor{wpi::I2C::Port::PORT_0};
+
+  sensor.SetIntegrationTime(wpi::units::millisecond_t{16.8});
+  CHECK(LastWriteTo(Register::ATIME) ==
+        RegisterWrite(Register::ATIME, 256 - 7));
+  sensor.SetIntegrationTime(wpi::units::millisecond_t{16.8001});
+  CHECK(LastWriteTo(Register::ATIME) ==
+        RegisterWrite(Register::ATIME, 256 - 8));
 
   sensor.SetIntegrationTime(wpi::units::millisecond_t{100});
   CHECK(sensor.GetIntegrationTime().value() == Catch::Approx(100.8));

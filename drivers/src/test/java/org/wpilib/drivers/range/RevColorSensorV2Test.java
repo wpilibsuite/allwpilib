@@ -218,7 +218,7 @@ class RevColorSensorV2Test {
       assertEquals(0.25, sensor.getColor().green, 1e-3);
       assertEquals(0.1, sensor.getColor().blue, 1e-3);
 
-      assertEquals(512.0 / 1023.0, sensor.getProximity(), DELTA);
+      assertEquals(512.0 / 65535.0, sensor.getProximity(), DELTA);
     }
   }
 
@@ -242,7 +242,7 @@ class RevColorSensorV2Test {
 
   @Test
   void clampsNormalizedChannelsWithSoftwareGain() {
-    setRegister(Register.STATUS, statusBlock(STATUS_ALL_VALID, 0, 4096, 1024, 0, 2000));
+    setRegister(Register.STATUS, statusBlock(STATUS_ALL_VALID, 0, 4096, 1024, 0, 65535));
 
     try (var sensor = new RevColorSensorV2(I2C.Port.PORT_0)) {
       sensor.setSoftwareGain(4.0);
@@ -253,7 +253,8 @@ class RevColorSensorV2Test {
       assertEquals(0.4, sensor.getGreen(), DELTA);
       assertEquals(4096, sensor.getRawRed());
 
-      // The proximity channel saturates at its raw maximum.
+      assertEquals(65535, sensor.getMaximumRawProximityValue());
+      assertEquals(65535, sensor.getRawProximity());
       assertEquals(1.0, sensor.getProximity(), DELTA);
     }
   }
@@ -269,6 +270,7 @@ class RevColorSensorV2Test {
 
       assertEquals(0.05, sensor.getDistanceMeters(), 1e-3);
       assertEquals(0.05, sensor.getDistance().in(Meters), 1e-3);
+      assertEquals(rawOptical / 65535.0, sensor.getProximity(), DELTA);
     }
   }
 
@@ -342,6 +344,32 @@ class RevColorSensorV2Test {
   }
 
   @Test
+  void normalizesCachedColorWithItsOriginalIntegrationTime() {
+    setRegister(Register.STATUS, statusBlock(STATUS_ALL_VALID, 10240, 5120, 2560, 1024, 500));
+
+    try (var sensor = new RevColorSensorV2(I2C.Port.PORT_0)) {
+      sensor.update();
+      sensor.setIntegrationTime(Milliseconds.of(48));
+      assertEquals(20480, sensor.getMaximumRawColorValue());
+      assertEquals(0.5, sensor.getRed(), DELTA);
+
+      setRegister(Register.STATUS, statusBlock(STATUS_PROXIMITY_VALID, 0, 0, 0, 0, 600));
+      sensor.update();
+      assertEquals(1.0, sensor.getClear(), DELTA);
+      assertEquals(0.5, sensor.getColor().red, DELTA);
+      assertEquals(0.25, sensor.getGreen(), DELTA);
+      assertEquals(0.1, sensor.getBlue(), DELTA);
+      assertEquals(600, sensor.getRawProximity());
+
+      setRegister(Register.STATUS, statusBlock(STATUS_ALL_VALID, 10240, 5120, 2560, 1024, 700));
+      sensor.update();
+      assertEquals(0.25, sensor.getRed(), DELTA);
+      sensor.setSoftwareGain(2.0);
+      assertEquals(0.5, sensor.getRed(), DELTA);
+    }
+  }
+
+  @Test
   void reportsAbortedTransactions() {
     var i2c = new FailingI2C();
     i2c.m_failReads = true;
@@ -369,8 +397,55 @@ class RevColorSensorV2Test {
   }
 
   @Test
+  void restoresConfigurationAfterAnAbortedRead() {
+    var i2c = new FailingI2C();
+    setRegister(Register.STATUS, statusBlock(STATUS_ALL_VALID, 1, 2, 3, 4, 5));
+
+    try (var sensor = new RevColorSensorV2(i2c)) {
+      sensor.setGain(Gain.GAIN_16);
+      sensor.update();
+      m_writes.clear();
+
+      i2c.m_failReads = true;
+      sensor.update();
+      assertEquals(FailureReason.I2C_READ_ABORTED, sensor.getLastFailureReason());
+      assertEquals(2, sensor.getRawRed());
+      assertTrue(m_writes.isEmpty());
+
+      i2c.m_failReads = false;
+      setRegister(Register.STATUS, statusBlock(STATUS_ALL_VALID, 6, 7, 8, 9, 10));
+      sensor.update();
+      assertWrite(lastWriteTo(Register.CONTROL), Register.CONTROL, 0x62);
+      assertWrite(lastWriteTo(Register.ENABLE), Register.ENABLE, 0x07);
+      assertEquals(DeviceStatus.READY, sensor.getDeviceStatus());
+      assertEquals(7, sensor.getRawRed());
+      assertEquals(1, sensor.getFailureCount());
+    }
+  }
+
+  @Test
+  void preservesExactIntegrationCycles() {
+    // Defer hardware configuration to avoid waiting for the sensor after each change.
+    setRegister(Register.DEVICE_ID, new byte[] {0});
+    try (var sensor = new RevColorSensorV2(I2C.Port.PORT_0)) {
+      for (int cycles = 1; cycles <= 256; cycles++) {
+        double milliseconds = cycles * 24 / 10.0;
+        sensor.setIntegrationTime(Milliseconds.of(milliseconds));
+        assertEquals(milliseconds, sensor.getIntegrationTime().in(Milliseconds), DELTA);
+        sensor.setIntegrationTime(sensor.getIntegrationTime());
+        assertEquals(milliseconds, sensor.getIntegrationTime().in(Milliseconds), DELTA);
+      }
+    }
+  }
+
+  @Test
   void roundsIntegrationTimeUpToWholeCycles() {
     try (var sensor = new RevColorSensorV2(I2C.Port.PORT_0)) {
+      sensor.setIntegrationTime(Milliseconds.of(16.8));
+      assertWrite(lastWriteTo(Register.ATIME), Register.ATIME, 256 - 7);
+      sensor.setIntegrationTime(Milliseconds.of(16.8001));
+      assertWrite(lastWriteTo(Register.ATIME), Register.ATIME, 256 - 8);
+
       sensor.setIntegrationTime(Milliseconds.of(100));
       assertEquals(100.8, sensor.getIntegrationTime().in(Milliseconds), DELTA);
       assertEquals(42 * 1024, sensor.getMaximumRawColorValue());

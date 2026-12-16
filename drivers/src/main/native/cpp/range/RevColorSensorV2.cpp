@@ -5,7 +5,9 @@
 //
 // This file is based on the FTC SDK drivers for the AMS TMD3782 family of color
 // sensors, which were made available under the BSD 3-Clause License.
-// Copyright (c) 2016-2017 Robert Atkinson and Steve Geffner.
+// Copyright (c) 2016 Robert Atkinson & Steve Geffner
+// Copyright (c) 2016-2017 Robert Atkinson
+// See ThirdPartyNotices.txt for the full license terms.
 
 #include "wpi/drivers/range/RevColorSensorV2.hpp"
 
@@ -65,6 +67,7 @@ void RevColorSensorV2::Update() {
   if ((status & STATUS_COLOR_VALID) == 0) {
     RecordFailure(FailureReason::COLOR_DATA_NOT_VALID);
   } else {
+    m_sampleMaxRawColor = GetMaximumRawColorValue();
     m_rawClear = DecodeUnsignedShort(data, CLEAR_OFFSET);
     m_rawRed = DecodeUnsignedShort(data, RED_OFFSET);
     m_rawGreen = DecodeUnsignedShort(data, GREEN_OFFSET);
@@ -176,12 +179,11 @@ int RevColorSensorV2::GetRawProximity() const {
 }
 
 double RevColorSensorV2::GetProximity() const {
-  return std::clamp(m_rawProximity / static_cast<double>(PROXIMITY_SATURATION),
-                    0.0, 1.0);
+  return m_rawProximity / static_cast<double>(MAX_RAW_PROXIMITY_VALUE);
 }
 
 int RevColorSensorV2::GetMaximumRawProximityValue() const {
-  return PROXIMITY_SATURATION;
+  return MAX_RAW_PROXIMITY_VALUE;
 }
 
 wpi::util::Color RevColorSensorV2::GetColor() const {
@@ -256,13 +258,12 @@ int RevColorSensorV2::IntegrationTimeRegister(
     throw std::invalid_argument(
         "integrationTime must be finite and greater than zero");
   }
-  // The cycle count is clamped while it is still floating point. A duration
-  // longer than the sensor can integrate for produces a value beyond the range
-  // of int, and converting that to int is undefined behavior, so clamping after
-  // the conversion would be too late to saturate at the maximum.
-  double cycles = std::ceil(milliseconds / INTEGRATION_CYCLE_MILLISECONDS);
-  int clampedCycles = static_cast<int>(
-      std::min(cycles, static_cast<double>(MAX_INTEGRATION_CYCLES)));
+  // Division can put an exact cycle count one ULP above the integer
+  // (e.g. 16.8 / 2.4). Clamp before converting large values to int.
+  double cycles =
+      std::nextafter(milliseconds / INTEGRATION_CYCLE_MILLISECONDS, 0.0);
+  int clampedCycles = static_cast<int>(std::clamp(
+      std::ceil(cycles), 1.0, static_cast<double>(MAX_INTEGRATION_CYCLES)));
   return MAX_INTEGRATION_CYCLES - clampedCycles;
 }
 
@@ -344,6 +345,8 @@ std::vector<uint8_t> RevColorSensorV2::ReadRegister(Register reg, int count) {
   std::vector<uint8_t> data(count);
   if (m_i2c.Read(static_cast<int>(reg) | COMMAND_AUTO_INCREMENT, count,
                  data.data())) {
+    // The device may have lost power and reset its configuration.
+    m_initialized = false;
     RecordFailure(FailureReason::I2C_READ_ABORTED);
     return {};
   }
@@ -368,8 +371,7 @@ void RevColorSensorV2::RecordFailure(FailureReason reason) {
 }
 
 double RevColorSensorV2::Normalize(int rawValue) const {
-  return std::clamp(m_softwareGain * rawValue / GetMaximumRawColorValue(), 0.0,
-                    1.0);
+  return std::clamp(m_softwareGain * rawValue / m_sampleMaxRawColor, 0.0, 1.0);
 }
 
 int RevColorSensorV2::IntegrationCycles() const {

@@ -5,7 +5,9 @@
 //
 // This file is based on the FTC SDK drivers for the AMS TMD3782 family of color
 // sensors, which were made available under the BSD 3-Clause License.
-// Copyright (c) 2016-2017 Robert Atkinson and Steve Geffner.
+// Copyright (c) 2016 Robert Atkinson & Steve Geffner
+// Copyright (c) 2016-2017 Robert Atkinson
+// See ThirdPartyNotices.txt for the full license terms.
 
 #pragma once
 
@@ -163,7 +165,7 @@ class RevColorSensorV2 {
    * Reads the color and proximity channels and updates the cached
    * measurements. Call this once per robot loop.
    *
-   * If the sensor has not been configured successfully, this retries
+   * After a configuration failure or an aborted read, the next update retries
    * configuration first, which blocks for approximately 8 ms.
    *
    * An aborted I2C transaction or data the sensor reports as not yet valid
@@ -310,19 +312,19 @@ class RevColorSensorV2 {
 
   /**
    * Returns the reflected light level measured by the infrared proximity
-   * channel, normalized against its saturation value. The value rises as the
-   * target gets closer.
+   * channel, normalized over the full 16-bit register range. The value rises
+   * as the target gets closer.
    *
    * @return Proximity reading, from 0 to 1.
    */
   double GetProximity() const;
 
-  /** @return Raw proximity reading at which the proximity channel saturates. */
+  /** @return Maximum value of the 16-bit proximity register. */
   int GetMaximumRawProximityValue() const;
 
   /**
-   * Returns the color measured by the sensor, with each channel normalized
-   * against GetMaximumRawColorValue() and scaled by the software gain.
+   * Returns the last valid color, normalized using the integration time of
+   * that sample and scaled by the current software gain.
    *
    * @return Measured color.
    */
@@ -345,16 +347,16 @@ class RevColorSensorV2 {
    */
   double GetClear() const;
 
-  /** @return Raw red channel count, from 0 to GetMaximumRawColorValue(). */
+  /** @return Raw red channel count from the last valid color sample. */
   int GetRawRed() const;
 
-  /** @return Raw green channel count, from 0 to GetMaximumRawColorValue(). */
+  /** @return Raw green channel count from the last valid color sample. */
   int GetRawGreen() const;
 
-  /** @return Raw blue channel count, from 0 to GetMaximumRawColorValue(). */
+  /** @return Raw blue channel count from the last valid color sample. */
   int GetRawBlue() const;
 
-  /** @return Raw clear channel count, from 0 to GetMaximumRawColorValue(). */
+  /** @return Raw clear channel count from the last valid color sample. */
   int GetRawClear() const;
 
   /**
@@ -429,7 +431,7 @@ class RevColorSensorV2 {
   static constexpr int MAX_INTEGRATION_CYCLES = 256;
   static constexpr int COUNTS_PER_INTEGRATION_CYCLE = 1024;
   static constexpr int MAX_RAW_COLOR_VALUE = 65535;
-  static constexpr int PROXIMITY_SATURATION = 1023;
+  static constexpr int MAX_RAW_PROXIMITY_VALUE = 65535;
 
   /// The datasheet specifies a 2.4 ms warm-up delay after power on.
   static constexpr int POWER_ON_DELAY_MILLISECONDS = 3;
@@ -478,6 +480,7 @@ class RevColorSensorV2 {
   std::optional<FailureReason> m_lastFailureReason;
   uint64_t m_failureCount = 0;
 
+  int m_sampleMaxRawColor = MAX_RAW_COLOR_VALUE;
   int m_rawClear = 0;
   int m_rawRed = 0;
   int m_rawGreen = 0;

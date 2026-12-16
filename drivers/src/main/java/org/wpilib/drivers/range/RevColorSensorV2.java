@@ -5,7 +5,9 @@
 //
 // This file is based on the FTC SDK drivers for the AMS TMD3782 family of color
 // sensors, which were made available under the BSD 3-Clause License.
-// Copyright (c) 2016-2017 Robert Atkinson and Steve Geffner.
+// Copyright (c) 2016 Robert Atkinson & Steve Geffner
+// Copyright (c) 2016-2017 Robert Atkinson
+// See ThirdPartyNotices.txt for the full license terms.
 
 package org.wpilib.drivers.range;
 
@@ -83,7 +85,7 @@ public class RevColorSensorV2 implements AutoCloseable {
   private static final int MAX_INTEGRATION_CYCLES = 256;
   private static final int COUNTS_PER_INTEGRATION_CYCLE = 1024;
   private static final int MAX_RAW_COLOR_VALUE = 65535;
-  private static final int PROXIMITY_SATURATION = 1023;
+  private static final int MAX_RAW_PROXIMITY_VALUE = 65535;
 
   /** The datasheet specifies a 2.4 ms warm-up delay after power on. */
   private static final int POWER_ON_DELAY_MILLISECONDS = 3;
@@ -229,6 +231,7 @@ public class RevColorSensorV2 implements AutoCloseable {
   private FailureReason m_lastFailureReason;
   private long m_failureCount;
 
+  private int m_sampleMaxRawColor = MAX_RAW_COLOR_VALUE;
   private int m_rawClear;
   private int m_rawRed;
   private int m_rawGreen;
@@ -305,8 +308,8 @@ public class RevColorSensorV2 implements AutoCloseable {
    * Reads the color and proximity channels and updates the cached measurements. Call this once per
    * robot loop.
    *
-   * <p>If the sensor has not been configured successfully, this retries configuration first, which
-   * blocks for approximately 8 ms.
+   * <p>After a configuration failure or an aborted read, the next update retries configuration
+   * first, which blocks for approximately 8 ms.
    *
    * <p>An aborted I2C transaction or data the sensor reports as not yet valid does not throw; it
    * sets the device status to {@link DeviceStatus#FAULT_BAD_READ} and preserves the affected
@@ -330,6 +333,7 @@ public class RevColorSensorV2 implements AutoCloseable {
     if ((status & STATUS_COLOR_VALID) == 0) {
       recordFailure(FailureReason.COLOR_DATA_NOT_VALID);
     } else {
+      m_sampleMaxRawColor = getMaximumRawColorValue();
       m_rawClear = decodeUnsignedShort(data, CLEAR_OFFSET);
       m_rawRed = decodeUnsignedShort(data, RED_OFFSET);
       m_rawGreen = decodeUnsignedShort(data, GREEN_OFFSET);
@@ -563,29 +567,29 @@ public class RevColorSensorV2 implements AutoCloseable {
   }
 
   /**
-   * Returns the reflected light level measured by the infrared proximity channel, normalized
-   * against its saturation value. The value rises as the target gets closer.
+   * Returns the reflected light level measured by the infrared proximity channel, normalized over
+   * the full 16-bit register range. The value rises as the target gets closer.
    *
    * @return proximity reading, from 0 to 1
    * @throws IllegalStateException if this driver has been closed
    */
   public double getProximity() {
     requireOpen();
-    return Math.clamp(m_rawProximity / (double) PROXIMITY_SATURATION, 0.0, 1.0);
+    return m_rawProximity / (double) MAX_RAW_PROXIMITY_VALUE;
   }
 
   /**
-   * Returns the raw proximity reading at which the proximity channel saturates.
+   * Returns the maximum value of the 16-bit proximity register.
    *
    * @return maximum raw proximity reading
    */
   public int getMaximumRawProximityValue() {
-    return PROXIMITY_SATURATION;
+    return MAX_RAW_PROXIMITY_VALUE;
   }
 
   /**
-   * Returns the color measured by the sensor, with each channel normalized against {@link
-   * #getMaximumRawColorValue()} and scaled by the software gain.
+   * Returns the last valid color, normalized using the integration time of that sample and scaled
+   * by the current software gain.
    *
    * @return measured color
    * @throws IllegalStateException if this driver has been closed
@@ -638,7 +642,7 @@ public class RevColorSensorV2 implements AutoCloseable {
   /**
    * Returns the raw red channel count.
    *
-   * @return red channel, from 0 to {@link #getMaximumRawColorValue()}
+   * @return red channel count from the last valid color sample
    * @throws IllegalStateException if this driver has been closed
    */
   public int getRawRed() {
@@ -649,7 +653,7 @@ public class RevColorSensorV2 implements AutoCloseable {
   /**
    * Returns the raw green channel count.
    *
-   * @return green channel, from 0 to {@link #getMaximumRawColorValue()}
+   * @return green channel count from the last valid color sample
    * @throws IllegalStateException if this driver has been closed
    */
   public int getRawGreen() {
@@ -660,7 +664,7 @@ public class RevColorSensorV2 implements AutoCloseable {
   /**
    * Returns the raw blue channel count.
    *
-   * @return blue channel, from 0 to {@link #getMaximumRawColorValue()}
+   * @return blue channel count from the last valid color sample
    * @throws IllegalStateException if this driver has been closed
    */
   public int getRawBlue() {
@@ -671,7 +675,7 @@ public class RevColorSensorV2 implements AutoCloseable {
   /**
    * Returns the raw clear channel count.
    *
-   * @return clear channel, from 0 to {@link #getMaximumRawColorValue()}
+   * @return clear channel count from the last valid color sample
    * @throws IllegalStateException if this driver has been closed
    */
   public int getRawClear() {
@@ -823,6 +827,8 @@ public class RevColorSensorV2 implements AutoCloseable {
   private byte[] readRegister(Register register, int count) {
     byte[] data = new byte[count];
     if (requireOpen().read(register.m_address | COMMAND_AUTO_INCREMENT, count, data)) {
+      // The device may have lost power and reset its configuration.
+      m_initialized = false;
       recordFailure(FailureReason.I2C_READ_ABORTED);
       return new byte[0];
     }
@@ -847,7 +853,7 @@ public class RevColorSensorV2 implements AutoCloseable {
   }
 
   private double normalize(int rawValue) {
-    return Math.clamp(m_softwareGain * rawValue / getMaximumRawColorValue(), 0.0, 1.0);
+    return Math.clamp(m_softwareGain * rawValue / m_sampleMaxRawColor, 0.0, 1.0);
   }
 
   private int integrationCycles() {
@@ -865,8 +871,9 @@ public class RevColorSensorV2 implements AutoCloseable {
     if (!Double.isFinite(milliseconds) || milliseconds <= 0.0) {
       throw new IllegalArgumentException("integrationTime must be finite and greater than zero");
     }
-    int cycles = (int) Math.ceil(milliseconds / INTEGRATION_CYCLE_MILLISECONDS);
-    return MAX_INTEGRATION_CYCLES - Math.min(cycles, MAX_INTEGRATION_CYCLES);
+    // Division can put an exact cycle count one ULP above the integer (e.g. 16.8 / 2.4).
+    double cycles = Math.nextDown(milliseconds / INTEGRATION_CYCLE_MILLISECONDS);
+    return MAX_INTEGRATION_CYCLES - (int) Math.clamp(Math.ceil(cycles), 1, MAX_INTEGRATION_CYCLES);
   }
 
   private static int decodeUnsignedShort(byte[] data, int offset) {

@@ -15,7 +15,7 @@ def test_rev_color_sensor_v2_api():
     assert sensor.get_port() == wpilib.I2C.Port.PORT_0
     assert sensor.get_device_address() == RevColorSensorV2.DEFAULT_ADDRESS
     assert sensor.get_failure_count() >= 0
-    assert sensor.get_maximum_raw_proximity_value() == 1023
+    assert sensor.get_maximum_raw_proximity_value() == 65535
 
     # Nothing has been read from a device, so the cached measurements are zero.
     assert sensor.get_raw_clear() == 0
@@ -47,9 +47,13 @@ def test_rev_color_sensor_v2_configuration():
     assert sensor.get_software_gain() == pytest.approx(2.0)
 
     # The integration time rounds up to a whole 2.4 ms cycle.
-    sensor.set_integration_time(0.1)
-    assert sensor.get_integration_time() == pytest.approx(0.1008)
+    sensor.set_integration_time(100.0)
+    assert sensor.get_integration_time() == pytest.approx(100.8)
     assert sensor.get_maximum_raw_color_value() == 42 * 1024
+
+    sensor.set_integration_time(16.8)
+    assert sensor.get_integration_time() == pytest.approx(16.8)
+    assert sensor.get_maximum_raw_color_value() == 7 * 1024
 
     sensor.set_distance_calibration(186.347, 30403.5, 0.576649)
 
