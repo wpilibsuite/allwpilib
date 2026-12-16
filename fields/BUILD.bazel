@@ -246,7 +246,7 @@ wpilib_cc_library(
     extra_src_pkg_files = [
         ":field-resource-srcs-pkg",
         ":generated-native-field-srcs-pkg",
-        ":protobuf_src_pkg"
+        ":protobuf_src_pkg",
     ],
     local_defines = ["WPILIB_EXPORTS"],
     strip_include_prefix = "src/main/native/include",
