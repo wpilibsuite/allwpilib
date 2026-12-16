@@ -170,6 +170,7 @@ AnalogInput = "wpi/hardware/discrete/AnalogInput.hpp"
 CounterBase = "wpi/hardware/discrete/CounterBase.hpp"
 DigitalInput = "wpi/hardware/discrete/DigitalInput.hpp"
 DigitalOutput = "wpi/hardware/discrete/DigitalOutput.hpp"
+DutyCycle = "wpi/hardware/discrete/DutyCycle.hpp"
 PWM = "wpi/hardware/discrete/PWM.hpp"
 
 # wpi/hardware/expansionhub
@@ -211,7 +212,6 @@ SharpIR = "wpi/hardware/range/SharpIR.hpp"
 # wpi/hardware/rotation
 AnalogEncoder = "wpi/hardware/rotation/AnalogEncoder.hpp"
 AnalogPotentiometer = "wpi/hardware/rotation/AnalogPotentiometer.hpp"
-DutyCycle = "wpi/hardware/rotation/DutyCycle.hpp"
 DutyCycleEncoder = "wpi/hardware/rotation/DutyCycleEncoder.hpp"
 QuadratureEncoder = "wpi/hardware/rotation/QuadratureEncoder.hpp"
 

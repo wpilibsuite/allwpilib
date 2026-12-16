@@ -16,7 +16,6 @@ using namespace halsimgui;
 
 namespace {
 HALSIMGUI_DATASOURCE_DOUBLE(SystemcoreVInVoltage, "Rio Input Voltage");
-HALSIMGUI_DATASOURCE_DOUBLE(SystemcoreUserVoltage3V3, "Rio 3.3V Voltage");
 HALSIMGUI_DATASOURCE_DOUBLE(SystemcoreUserCurrent3V3, "Rio 3.3V Current");
 HALSIMGUI_DATASOURCE_BOOLEAN(SystemcoreUserActive3V3, "Rio 3.3V Active");
 HALSIMGUI_DATASOURCE_INT(SystemcoreUserFaults3V3, "Rio 3.3V Faults");
@@ -32,14 +31,10 @@ class SystemcoreUser3V3RailSimModel : public wpi::glass::SystemcoreRailModel {
  public:
   void Update() override {}
   bool Exists() override { return true; }
-  wpi::glass::DoubleSource* GetVoltageData() override { return &m_voltage; }
   wpi::glass::DoubleSource* GetCurrentData() override { return &m_current; }
   wpi::glass::BooleanSource* GetActiveData() override { return &m_active; }
   wpi::glass::IntegerSource* GetFaultsData() override { return &m_faults; }
 
-  void SetVoltage(double val) override {
-    HALSIM_SetSystemcoreUserVoltage3V3(val);
-  }
   void SetCurrent(double val) override {
     HALSIM_SetSystemcoreUserCurrent3V3(val);
   }
@@ -47,7 +42,6 @@ class SystemcoreUser3V3RailSimModel : public wpi::glass::SystemcoreRailModel {
   void SetFaults(int val) override { HALSIM_SetSystemcoreUserFaults3V3(val); }
 
  private:
-  SystemcoreUserVoltage3V3Source m_voltage;
   SystemcoreUserCurrent3V3Source m_current;
   SystemcoreUserActive3V3Source m_active;
   SystemcoreUserFaults3V3Source m_faults;

@@ -15,6 +15,7 @@ open module wpilib.examples {
   requires wpilib.epilogue;
   requires wpilib.gamefields;
   requires wpilib.hal;
+  requires wpilib.net;
   requires wpilib.ntcore;
   requires wpilib.romi;
   requires wpilib.xrp;
