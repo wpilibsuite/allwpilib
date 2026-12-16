@@ -85,16 +85,18 @@ constexpr std::array<uint32_t, 5> kControlIds{
 
 struct A301Obj {
   ~A301Obj();
-  void Close();
+  bool Close();
 
   int32_t busId;
   int32_t deviceId;
   std::string allocationLocation;
+  std::atomic<bool> closed{false};
+  // A synchronous simulation send callback can close or reset this device.
+  wpi::util::recursive_mutex sendMutex;
+  uint32_t activeSetpointId = kDutyCycleSetpointId;
+  wpi::util::mutex statusMutex;
   std::array<std::optional<HAL_CANReceiveMessage>, 4> latestStatus;
   std::array<int32_t, 4> statusPeriods{10, 50, 20, 20};
-  uint32_t activeSetpointId = kDutyCycleSetpointId;
-  std::atomic<bool> closed{false};
-  wpi::util::mutex stateMutex;
   wpi::util::mutex configurationMutex;
 };
 
@@ -222,52 +224,56 @@ int32_t ReadPacket(const A301Obj& a301, uint32_t id,
   return a301.closed ? HAL_HANDLE_ERROR : status;
 }
 
-// Serialize sends with Close(), but never hold stateMutex waiting for a reply.
+// Serialize sends with Close(), but never hold the cache lock across callbacks.
 void WritePacket(A301Obj& a301, uint32_t id, const uint8_t* data, uint8_t size,
-                 int32_t* status) {
+                 int32_t* status,
+                 int32_t periodMs = HAL_CAN_SEND_PERIOD_NO_REPEAT) {
   auto message = MakeMessage(data, size);
-  std::scoped_lock lock{a301.stateMutex};
+  std::scoped_lock lock{a301.sendMutex};
   if (a301.closed) {
     *status = HAL_HANDLE_ERROR;
     return;
   }
-  HAL_CAN_SendMessage(a301.busId, id | a301.deviceId, &message,
-                      HAL_CAN_SEND_PERIOD_NO_REPEAT, status);
-}
-
-// Caller holds stateMutex.
-void WritePacketRepeating(const A301Obj& a301, uint32_t id, const uint8_t* data,
-                          uint8_t size, int32_t* status) {
-  auto message = MakeMessage(data, size);
-  HAL_CAN_SendMessage(a301.busId, id | a301.deviceId, &message,
-                      kControlPeriodMs, status);
+  HAL_CAN_SendMessage(a301.busId, id | a301.deviceId, &message, periodMs,
+                      status);
+  if (a301.closed) {
+    *status = HAL_HANDLE_ERROR;
+  }
 }
 
 int32_t StopControlFrame(const A301Obj& a301, uint32_t id) {
   HAL_CANMessage message{};
+  bool closing = a301.closed;
   int32_t status = 0;
-  HAL_CAN_SendMessage(a301.busId, id | a301.deviceId, &message,
-                      HAL_CAN_SEND_PERIOD_STOP_REPEATING, &status);
-  if (status != 0) {
-    // Systemcore can return the last send error after removing the timer.
-    // Stopping an already removed timer succeeds.
+  // Systemcore can return the last send error after removing the timer.
+  // Stopping an already removed timer succeeds.
+  for (int attempt = 0; attempt < 2; ++attempt) {
     status = 0;
     HAL_CAN_SendMessage(a301.busId, id | a301.deviceId, &message,
                         HAL_CAN_SEND_PERIOD_STOP_REPEATING, &status);
+    // A callback may have closed and even reopened the device. Don't retry
+    // or start the replacement setpoint in that case.
+    if (!closing && a301.closed) {
+      return HAL_HANDLE_ERROR;
+    }
+    if (status == 0) {
+      break;
+    }
   }
   return status;
 }
 
-void A301Obj::Close() {
-  std::scoped_lock lock{stateMutex};
+// Called under sendMutex or from the destructor.
+bool A301Obj::Close() {
   if (closed.exchange(true)) {
-    return;
+    return false;
   }
 
   // Finish cleanup before another controller can claim this bus/device pair.
   for (auto id : kControlIds) {
     StopControlFrame(*this, id);
   }
+  return true;
 }
 
 void A301Handles::Free(HAL_A301Handle handle) {
@@ -284,9 +290,12 @@ void A301Handles::Free(HAL_A301Handle handle) {
 
   // Keep the device reserved through the last stop, without holding the
   // registry lock across CAN callbacks.
-  a301->Close();
-  std::scoped_lock lock{m_mutex};
-  m_handles.erase(handle);
+  std::scoped_lock sendLock{a301->sendMutex};
+  if (a301->Close()) {
+    // A recursive free from a stop callback must leave this to the outer free.
+    std::scoped_lock lock{m_mutex};
+    m_handles.erase(handle);
+  }
 }
 
 void A301Handles::ResetHandles() {
@@ -375,7 +384,7 @@ int32_t ReadStatusPeriod(A301Obj& a301, int32_t frameIndex, int32_t* status,
     return 0;
   }
   int32_t periodMs = LoadU32LE(response.data());
-  std::scoped_lock lock{a301.stateMutex};
+  std::scoped_lock lock{a301.statusMutex};
   a301.statusPeriods[frameIndex] = periodMs;
   return periodMs;
 }
@@ -386,35 +395,34 @@ std::array<uint8_t, 8> ReadPeriodicPacket(A301Obj& a301,
   std::array<uint8_t, 8> data{};
   HAL_CANReceiveMessage message{};
   *status = ReadPacket(a301, kStatusIds[frame], message);
-  int32_t periodMs;
-  {
-    std::scoped_lock lock{a301.stateMutex};
-    if (*status == HAL_HANDLE_ERROR) {
-      return data;
-    }
-    auto& latest = a301.latestStatus[frame];
-    if (*status == 0) {
-      latest = message;
-    } else if (latest) {
-      message = *latest;
-      *status = 0;
-    } else {
-      return data;
-    }
-    periodMs = a301.statusPeriods[frame];
+  if (*status != 0 && *status != HAL_ERR_CANSessionMux_MessageNotFound) {
+    return data;
   }
-  if (message.message.dataSize != data.size()) {
+  if (*status == 0 && message.message.dataSize != data.size()) {
     *status = HAL_ERR_CANSessionMux_InvalidBuffer;
     return data;
   }
-
-  *timestamp = message.timeStamp;
-  std::memcpy(data.data(), message.message.data, data.size());
+  int32_t periodMs;
+  {
+    std::scoped_lock lock{a301.statusMutex};
+    auto& latest = a301.latestStatus[frame];
+    // Readers can finish out of order. A paused simulation can deliver new
+    // data with the same timestamp as the previous sample.
+    if (*status == 0 && (!latest || message.timeStamp >= latest->timeStamp)) {
+      latest = message;
+    }
+    if (!latest) {
+      return data;
+    }
+    *status = 0;
+    *timestamp = latest->timeStamp;
+    std::memcpy(data.data(), latest->message.data, data.size());
+    periodMs = a301.statusPeriods[frame];
+  }
   int64_t timeoutMs = std::max<int64_t>(static_cast<int64_t>(periodMs * 2.1),
                                         kMinimumPeriodicTimeoutMs);
   int64_t now = wpi::util::Now();
-  if (now >= message.timeStamp &&
-      now - message.timeStamp > timeoutMs * 1'000'000) {
+  if (now >= *timestamp && now - *timestamp > timeoutMs * 1'000'000) {
     *status = HAL_CAN_TIMEOUT;
   }
   return data;
@@ -519,7 +527,7 @@ HAL_A301Handle HAL_InitializeA301(int32_t busId, int32_t deviceId,
   }
   wpi::util::scope_exit cleanup{[handle] { gA301Handles->Free(handle); }};
   {
-    std::scoped_lock lock{a301->stateMutex};
+    std::scoped_lock lock{a301->sendMutex};
     if (a301->closed) {
       *status = HAL_HANDLE_ERROR;
       return HAL_INVALID_HANDLE;
@@ -532,8 +540,8 @@ HAL_A301Handle HAL_InitializeA301(int32_t busId, int32_t deviceId,
     }
 
     std::array<uint8_t, 8> zeroSetpoint{};
-    WritePacketRepeating(*a301, kDutyCycleSetpointId, zeroSetpoint.data(),
-                         zeroSetpoint.size(), status);
+    WritePacket(*a301, kDutyCycleSetpointId, zeroSetpoint.data(),
+                zeroSetpoint.size(), status, kControlPeriodMs);
     // A transmit queue warning can accompany a successfully scheduled timer.
     if (*status < 0) {
       return HAL_INVALID_HANDLE;
@@ -778,7 +786,7 @@ void HAL_SetA301Setpoint(HAL_A301Handle handle, double value,
   uint32_t id = kControlTypeIds[controlIndex];
   std::array<uint8_t, 8> data{};
   {
-    std::scoped_lock lock{a301->stateMutex};
+    std::scoped_lock lock{a301->sendMutex};
     if (a301->closed) {
       *status = HAL_HANDLE_ERROR;
       return;
@@ -792,7 +800,7 @@ void HAL_SetA301Setpoint(HAL_A301Handle handle, double value,
     a301->activeSetpointId = id;
     StoreFloatLE(data.data(), value);
     StoreFloatLE(data.data() + 4, positionSpeed);
-    WritePacketRepeating(*a301, id, data.data(), data.size(), status);
+    WritePacket(*a301, id, data.data(), data.size(), status, kControlPeriodMs);
   }
 }
 
@@ -940,7 +948,7 @@ void HAL_SetA301StatusFramePeriod(HAL_A301Handle handle,
   }
 
   int32_t effectivePeriodMs = LoadU32LE(response.data() + 1);
-  std::scoped_lock lock{a301->stateMutex};
+  std::scoped_lock lock{a301->statusMutex};
   a301->statusPeriods[frameIndex] = effectivePeriodMs;
 }
 

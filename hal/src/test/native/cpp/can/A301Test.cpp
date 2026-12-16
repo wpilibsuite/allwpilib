@@ -278,6 +278,111 @@ TEST_CASE("A301 setpoint frames", "[hal][a301]") {
   CHECK(LoadFloatLE(sentFrames[0].message.data) == 0.25f);
 }
 
+TEST_CASE("A301 send callbacks can read status and close the controller",
+          "[hal][a301]") {
+  HAL_Initialize();
+  int32_t status = 0;
+  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  REQUIRE(status == 0);
+  struct SendData {
+    HAL_A301Handle handle;
+    int32_t readStatus = 0;
+    bool closed = false;
+    int starts = 0;
+  } data{motor.handle};
+  CallbackHandle sendCallback{
+      HALSIM_RegisterCanSendMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t id,
+             const HAL_CANMessage*, int32_t periodMs, int32_t*) {
+            auto& data = *static_cast<SendData*>(param);
+            if (id == (0x02035c40u | 5)) {
+              HAL_A301PeriodicStatus2 frame{};
+              HAL_GetA301PeriodicStatus2(data.handle, &frame, &data.readStatus);
+            } else if (periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING &&
+                       !data.closed) {
+              data.closed = true;
+              HAL_FreeA301(data.handle);
+            } else if (periodMs > 0) {
+              ++data.starts;
+            }
+          },
+          &data),
+      HALSIM_CancelCanSendMessageCallback};
+
+  HAL_SetA301Inverted(motor.handle, true, &status);
+  REQUIRE(status == 0);
+  CHECK(data.readStatus == HAL_ERR_CANSessionMux_MessageNotFound);
+
+  // Closing during the stop must also prevent the replacement setpoint.
+  HAL_SetA301Setpoint(motor.handle, 80.0, HAL_A301_CONTROL_TYPE_VELOCITY, 0.0,
+                      &status);
+  CHECK(data.closed);
+  CHECK(status == HAL_HANDLE_ERROR);
+  CHECK(data.starts == 0);
+}
+
+TEST_CASE("A301 periodic status cache preserves the newest valid sample",
+          "[hal][a301]") {
+  HAL_Initialize();
+  auto timing = PauseTimingIf(true);
+  int32_t status = 0;
+  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  REQUIRE(status == 0);
+  struct Sample {
+    int64_t timestamp;
+    float velocity;
+    int32_t result = 0;
+  } sample{wpi::util::Now(), 80.0f};
+  CallbackHandle receiveCallback{
+      HALSIM_RegisterCanReceiveMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t id,
+             HAL_CANReceiveMessage* message, int32_t* status) {
+            if (id != (0x0203b880u | 5)) {
+              return;
+            }
+            auto& sample = *static_cast<Sample*>(param);
+            *status = sample.result;
+            if (*status == 0) {
+              message->timeStamp = sample.timestamp;
+              message->message.dataSize = 8;
+              StoreFloatLE(message->message.data, sample.velocity);
+            }
+          },
+          &sample),
+      HALSIM_CancelCanReceiveMessageCallback};
+
+  HAL_A301PeriodicStatus2 frame{};
+  HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
+  REQUIRE(status == 0);
+  REQUIRE(frame.encoderVelocity == 80.0);
+  auto timestamp = frame.timestamp;
+  double expectedVelocity = frame.encoderVelocity;
+
+  SECTION("an older read finishes after the newer one") {
+    sample = {timestamp - 1, 40.0f};
+    HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
+    CHECK(status == 0);
+  }
+  SECTION("new data arrives in the same paused clock tick") {
+    sample.velocity = 100.0f;
+    expectedVelocity = 100.0;
+    HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
+    CHECK(status == 0);
+    CHECK(frame.encoderVelocity == 100.0);
+  }
+  SECTION("a receive error is distinct from a missing frame") {
+    sample.result = HAL_ERR_CANSessionMux_NotInitialized;
+    HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
+    CHECK(status == HAL_ERR_CANSessionMux_NotInitialized);
+  }
+
+  sample.result = HAL_ERR_CANSessionMux_MessageNotFound;
+  HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
+  CHECK(status == 0);
+  CHECK(frame.timestamp == timestamp);
+  CHECK(frame.encoderVelocity == expectedVelocity);
+}
+
 TEST_CASE("A301 periodic status decoding", "[hal][a301]") {
   HAL_Initialize();
   std::array<uint8_t, 8> status0{};
@@ -604,22 +709,42 @@ TEST_CASE("A301 reset during startup cancels the initial setpoint",
   HAL_Initialize();
   std::vector<SentFrame> frames;
   auto sendCallback = RecordSentFrames(frames);
-  int reads = 0;
+  struct Startup {
+    bool resetOnSend;
+    int requests = 0;
+    int reads = 0;
+  } startup{GENERATE(false, true)};
+  CAPTURE(startup.resetOnSend);
+  CallbackHandle resetCallback{
+      HALSIM_RegisterCanSendMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t id,
+             const HAL_CANMessage*, int32_t, int32_t*) {
+            auto& startup = *static_cast<Startup*>(param);
+            if (id == (0x02034400u | 5) && ++startup.requests == 1 &&
+                startup.resetOnSend) {
+              wpi::hal::HandleBase::ResetGlobalHandles();
+            }
+          },
+          &startup),
+      HALSIM_CancelCanSendMessageCallback};
   CallbackHandle receiveCallback{
       HALSIM_RegisterCanReceiveMessageCallback(
           [](const char*, void* param, int32_t, uint32_t id,
              HAL_CANReceiveMessage*, int32_t*) {
+            auto& startup = *static_cast<Startup*>(param);
             // Reset on the first response poll, after the pre-request read.
-            if (id == (0x02034000u | 5) && ++*static_cast<int*>(param) == 2) {
+            if (id == (0x02034000u | 5) && ++startup.reads == 2 &&
+                !startup.resetOnSend) {
               wpi::hal::HandleBase::ResetGlobalHandles();
             }
           },
-          &reads),
+          &startup),
       HALSIM_CancelCanReceiveMessageCallback};
 
   int32_t status = 0;
   A301Handle interrupted{HAL_InitializeA301(0, 5, "A301Test", &status)};
-  CHECK(reads == 2);
+  CHECK(startup.requests == 1);
+  CHECK(startup.reads == (startup.resetOnSend ? 1 : 2));
   CHECK(interrupted.handle == HAL_INVALID_HANDLE);
   CHECK(status == HAL_HANDLE_ERROR);
   auto start = std::find_if(frames.begin(), frames.end(), [](const auto& f) {
