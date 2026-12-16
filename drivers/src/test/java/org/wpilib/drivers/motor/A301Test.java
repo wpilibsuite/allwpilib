@@ -64,6 +64,20 @@ class A301Test {
   }
 
   @Test
+  void throttleIsIsolatedByControllerAndClearedOnReopen() {
+    try (var first = new A301(CANPort.CAN_S0, 31);
+        var second = new A301(CANPort.CAN_S1, 31)) {
+      first.setThrottle(0.25);
+      second.setVoltage(6.0);
+      assertEquals(0.25, first.getThrottle());
+      assertEquals(0.5, second.getThrottle());
+    }
+    try (var reopened = new A301(CANPort.CAN_S0, 31)) {
+      assertEquals(0.0, reopened.getThrottle());
+    }
+  }
+
+  @Test
   void rejectedCommandsPreserveTheLastAcceptedThrottle() {
     // The void setters report the deliberately invalid inputs to the driver station.
     DriverStationSim.setSendError(false);

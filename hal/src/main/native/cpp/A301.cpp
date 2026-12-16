@@ -31,6 +31,10 @@
 #include "wpi/util/mutex.hpp"
 #include "wpi/util/scope"
 
+#ifndef __FIRST_SYSTEMCORE__
+#include "../sim/mockdata/CanDataInternal.hpp"
+#endif
+
 using namespace wpi::hal;
 
 namespace {
@@ -95,12 +99,18 @@ struct A301Obj {
   int32_t deviceId;
   std::string allocationLocation;
   std::atomic<bool> closed{false};
-  // A synchronous simulation send callback can close or reset this device.
+#ifdef __FIRST_SYSTEMCORE__
   wpi::util::recursive_mutex sendMutex;
+#else
+  // Send callbacks can write to any controller, even on another bus. Use
+  // the registry's recursive lock so a waiting writer holds no device lock.
+  wpi::util::recursive_spinlock& sendMutex = SimCanData->sendMessage.GetMutex();
+#endif
   int sendDepth = 0;
   HAL_A301Handle deferredFree = HAL_INVALID_HANDLE;
   bool settingSetpoint = false;
   uint32_t activeSetpointId = kDutyCycleSetpointId;
+  std::atomic<double> throttle{0.0};
   std::array<std::atomic<int32_t>, 4> statusPeriods{10, 50, 20, 20};
   wpi::util::recursive_mutex configurationMutex;
   bool configurationActive = false;
@@ -254,7 +264,8 @@ int32_t ReadPacket(const A301Obj& a301, uint32_t id,
 
 // Keep the A301 allocation reserved until all nested sends have returned.
 // The CAN handle owns the repeating frames and their cancellation.
-void SendFrame(A301Obj& a301, uint32_t id, const HAL_CANMessage& message,
+// Returns whether a repeating payload was scheduled.
+bool SendFrame(A301Obj& a301, uint32_t id, const HAL_CANMessage& message,
                int32_t periodMs, int32_t* status) {
   ++a301.sendDepth;
   wpi::util::scope_exit finish{[&] {
@@ -267,29 +278,32 @@ void SendFrame(A301Obj& a301, uint32_t id, const HAL_CANMessage& message,
   if (periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING) {
     HAL_StopCANPacketRepeating(a301.canHandle, ApiId(id), status);
   } else if (periodMs > 0) {
-    HAL_WriteCANPacketRepeating(a301.canHandle, ApiId(id), &message, periodMs,
-                                status);
+    return can::WriteCANPacketRepeating(a301.canHandle, ApiId(id), &message,
+                                        periodMs, status);
   } else if (id & HAL_CAN_IS_FRAME_REMOTE) {
     HAL_WriteCANRTRFrame(a301.canHandle, ApiId(id), &message, status);
   } else {
     HAL_WriteCANPacket(a301.canHandle, ApiId(id), &message, status);
   }
+  return false;
 }
 
 // Serialize sends with free without blocking status reads.
-void WritePacket(A301Obj& a301, uint32_t id, const uint8_t* data, uint8_t size,
+bool WritePacket(A301Obj& a301, uint32_t id, const uint8_t* data, uint8_t size,
                  int32_t* status,
                  int32_t periodMs = HAL_CAN_SEND_PERIOD_NO_REPEAT) {
   auto message = MakeMessage(data, size);
   std::scoped_lock lock{a301.sendMutex};
   if (a301.closed) {
     *status = HAL_HANDLE_ERROR;
-    return;
+    return false;
   }
-  SendFrame(a301, id, message, periodMs, status);
+  bool scheduled = SendFrame(a301, id, message, periodMs, status);
   if (a301.closed) {
     *status = HAL_HANDLE_ERROR;
+    return false;
   }
+  return scheduled;
 }
 
 int32_t StopControlFrame(A301Obj& a301, uint32_t id) {
@@ -896,8 +910,17 @@ void HAL_SetA301Setpoint(HAL_A301Handle handle, double value,
     a301->activeSetpointId = id;
     StoreFloatLE(data.data(), value);
     StoreFloatLE(data.data() + 4, positionSpeed);
-    WritePacket(*a301, id, data.data(), data.size(), status, kControlPeriodMs);
+    bool scheduled = WritePacket(*a301, id, data.data(), data.size(), status,
+                                 kControlPeriodMs);
+    if (scheduled && id == kDutyCycleSetpointId) {
+      a301->throttle = value;
+    }
   }
+}
+
+double HAL_GetA301Throttle(HAL_A301Handle handle, int32_t* status) {
+  auto a301 = GetA301(handle, status);
+  return a301 ? a301->throttle.load() : 0.0;
 }
 
 void HAL_SetA301IdleMode(HAL_A301Handle handle, HAL_A301IdleMode idleMode,

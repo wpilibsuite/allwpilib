@@ -309,6 +309,16 @@ void HAL_SetA301Setpoint(HAL_A301Handle handle, double value,
                          int32_t* status);
 
 /**
+ * Returns the last accepted duty cycle or voltage normalized to 12 V.
+ * Other control modes leave this value unchanged.
+ *
+ * @param handle A301 handle
+ * @param status error status variable; 0 on success
+ * @return last accepted throttle, initially zero
+ */
+double HAL_GetA301Throttle(HAL_A301Handle handle, int32_t* status);
+
+/**
  * Sets the A301 idle mode.
  *
  * @param handle A301 handle

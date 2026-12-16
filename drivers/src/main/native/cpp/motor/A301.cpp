@@ -5,7 +5,6 @@
 #include "wpi/drivers/motor/A301.hpp"
 
 #include <format>
-#include <mutex>
 #include <string>
 
 #include "wpi/hal/UsageReporting.hpp"
@@ -307,7 +306,10 @@ void A301::SetThrottle(double throttle) {
 }
 
 double A301::GetThrottle() const {
-  return m_setpoint;
+  int32_t status = 0;
+  double throttle = HAL_GetA301Throttle(m_handle, &status);
+  WPILIB_ReportError(status, "A301 throttle");
+  return throttle;
 }
 
 void A301::SetVoltage(wpi::units::volt_t outputVolts) {
@@ -445,20 +447,11 @@ A301StatusSignal<HAL_A301PeriodicStatus3> A301::GetPeriodicStatus3() const {
 
 A301Error A301::SetSetpoint(HAL_A301ControlType controlType, double setpoint,
                             double positionSpeed) {
-  // Keep the cache update in send order, including reentrant callbacks.
-  std::scoped_lock lock{m_setpointMutex};
   int32_t status = 0;
   HAL_SetA301Setpoint(m_handle, setpoint, controlType, positionSpeed, &status);
   // MotorController setters have no error return.
   if (controlType == HAL_A301_CONTROL_TYPE_DUTY_CYCLE ||
       controlType == HAL_A301_CONTROL_TYPE_VOLTAGE) {
-    // A queue warning can accompany a successfully scheduled timer.
-    if (status == 0 || status == HAL_WARN_CANSessionMux_TxQueueFull ||
-        status == HAL_WARN_CANSessionMux_SocketBufferFull) {
-      m_setpoint = controlType == HAL_A301_CONTROL_TYPE_VOLTAGE
-                       ? setpoint / 12.0
-                       : setpoint;
-    }
     WPILIB_ReportError(status, "A301 setpoint");
   }
   return detail::A301ErrorFromHalStatus(status);

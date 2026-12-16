@@ -4,10 +4,14 @@
 
 #include "wpi/drivers/motor/A301.hpp"
 
+#include <chrono>
+#include <semaphore>
+#include <thread>
 #include <vector>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "wpi/hal/CAN.h"
 #include "wpi/hal/Errors.h"
@@ -138,6 +142,98 @@ TEST_CASE("A301 caches only accepted throttle and voltage commands",
   CHECK(state.sends == 2);
   CHECK(state.afterRejection == 0.0);
   CHECK(throttle == 0.25);
+  CHECK(motor.GetThrottle() == 0.5);
+}
+
+TEST_CASE("A301 send callbacks can write while another writer is waiting",
+          "[drivers][a301]") {
+  A301 source{CANPort::CAN_S0, 31};
+  A301 other{CANPort::CAN_S1, 30};
+  bool sameController = GENERATE(true, false);
+  CAPTURE(sameController);
+  struct State {
+    A301& target;
+    std::binary_semaphore start{0};
+    std::binary_semaphore writing{0};
+    std::binary_semaphore finished{0};
+    bool finishedDuringCallback = false;
+    double nestedThrottle = 0;
+    int sends = 0;
+  } state{sameController ? source : other};
+  auto callback = HALSIM_RegisterCanSendMessageCallback(
+      [](const char*, void* param, int32_t, uint32_t id, const HAL_CANMessage*,
+         int32_t periodMs, int32_t*) {
+        auto& state = *static_cast<State*>(param);
+        if (periodMs > 0) {
+          ++state.sends;
+        }
+        if (id != (0x02035c40u | 31)) {
+          return;
+        }
+        // The competing writer must wait for this callback without holding
+        // a driver or controller lock needed by the nested write.
+        state.start.release();
+        if (!state.writing.try_acquire_for(std::chrono::seconds{2})) {
+          return;
+        }
+        state.finishedDuringCallback =
+            state.finished.try_acquire_for(std::chrono::milliseconds{10});
+        state.target.SetThrottle(0.25);
+        state.nestedThrottle = state.target.GetThrottle();
+      },
+      &state);
+  std::thread writer{[&] {
+    if (state.start.try_acquire_for(std::chrono::seconds{2})) {
+      state.writing.release();
+      state.target.SetThrottle(0.75);
+      state.finished.release();
+    }
+  }};
+  source.SetInverted(true);
+  writer.join();
+  HALSIM_CancelCanSendMessageCallback(callback);
+
+  CHECK_FALSE(state.finishedDuringCallback);
+  CHECK(state.sends == 2);
+  CHECK(state.nestedThrottle == 0.25);
+  CHECK(state.target.GetThrottle() == 0.75);
+}
+
+TEST_CASE("A301 stop warnings cannot commit an unsent throttle",
+          "[drivers][a301]") {
+  A301 motor{CANPort::CAN_S0, 31};
+  motor.SetThrottle(0.25);
+  REQUIRE(motor.SetVelocity(125.0) == A301Error::kOk);
+  struct State {
+    int32_t warning;
+    int stops = 0;
+    int starts = 0;
+  } state{GENERATE(HAL_WARN_CANSessionMux_TxQueueFull,
+                   HAL_WARN_CANSessionMux_SocketBufferFull)};
+  CAPTURE(state.warning);
+  HALSIM_SetSendError([](HAL_Bool, int32_t, const WPI_String*,
+                         const WPI_String*, const WPI_String*,
+                         HAL_Bool) { return 0; });
+  auto callback = HALSIM_RegisterCanSendMessageCallback(
+      [](const char*, void* param, int32_t, uint32_t, const HAL_CANMessage*,
+         int32_t periodMs, int32_t* status) {
+        auto& state = *static_cast<State*>(param);
+        if (periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING) {
+          ++state.stops;
+          *status = state.warning;
+        } else if (periodMs > 0) {
+          ++state.starts;
+        }
+      },
+      &state);
+  motor.SetThrottle(0.75);
+  HALSIM_CancelCanSendMessageCallback(callback);
+  HALSIM_SetSendError(nullptr);
+
+  CHECK(state.stops == 2);
+  CHECK(state.starts == 0);
+  CHECK(motor.GetThrottle() == 0.25);
+  motor.SetVoltage(wpi::units::volt_t{6.0});
   CHECK(motor.GetThrottle() == 0.5);
 }
 

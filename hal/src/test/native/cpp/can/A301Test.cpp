@@ -448,6 +448,72 @@ TEST_CASE("A301 send callbacks can read status and close the controller",
   CHECK(data.starts == 0);
 }
 
+TEST_CASE(
+    "A301 send callbacks can close another controller with a waiting writer",
+    "[hal][a301]") {
+  HAL_Initialize();
+  int32_t status = 0;
+  A301Handle source{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  REQUIRE(status == 0);
+  A301Handle target{HAL_InitializeA301(0, 6, "A301Test", &status)};
+  REQUIRE(status == 0);
+  struct State {
+    HAL_A301Handle target;
+    bool reset;
+    std::binary_semaphore start{0};
+    std::binary_semaphore writing{0};
+    std::binary_semaphore finished{0};
+    bool closed = false;
+    int repeats = 0;
+  } state{target.handle, GENERATE(false, true)};
+  CAPTURE(state.reset);
+  CallbackHandle callback{
+      HALSIM_RegisterCanSendMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t id,
+             const HAL_CANMessage*, int32_t periodMs, int32_t*) {
+            auto& state = *static_cast<State*>(param);
+            if (periodMs > 0) {
+              ++state.repeats;
+            }
+            if (id != (0x02035c40u | 5)) {
+              return;
+            }
+            state.start.release();
+            if (!state.writing.try_acquire_for(std::chrono::seconds{2}) ||
+                state.finished.try_acquire_for(std::chrono::milliseconds{10})) {
+              return;
+            }
+            if (state.reset) {
+              wpi::hal::HandleBase::ResetGlobalHandles();
+            } else {
+              HAL_FreeA301(state.target);
+            }
+            state.closed = true;
+          },
+          &state),
+      HALSIM_CancelCanSendMessageCallback};
+
+  int32_t writeStatus = 0;
+  std::thread writer{[&] {
+    if (state.start.try_acquire_for(std::chrono::seconds{2})) {
+      state.writing.release();
+      HAL_SetA301Setpoint(state.target, 0.75, HAL_A301_CONTROL_TYPE_DUTY_CYCLE,
+                          0.0, &writeStatus);
+      state.finished.release();
+    }
+  }};
+  HAL_SetA301Inverted(source.handle, true, &status);
+  writer.join();
+  CHECK(state.closed);
+  CHECK(status == (state.reset ? HAL_HANDLE_ERROR : 0));
+  CHECK(writeStatus == HAL_HANDLE_ERROR);
+  CHECK(state.repeats == 0);
+  A301Handle reopened{HAL_InitializeA301(0, 6, "A301Test", &status)};
+  CHECK(status == 0);
+  CHECK(HAL_GetA301Throttle(reopened.handle, &status) == 0.0);
+  CHECK(status == 0);
+}
+
 TEST_CASE("A301 finishes closing after the last send callback", "[hal][a301]") {
   HAL_Initialize();
   enum class Trigger { kFree, kReset, kNestedSend, kStartup };

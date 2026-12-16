@@ -370,6 +370,21 @@ Java_org_wpilib_hardware_hal_A301JNI_setSetpoint
 
 /*
  * Class:     org_wpilib_hardware_hal_A301JNI
+ * Method:    getThrottle
+ * Signature: (I)D
+ */
+JNIEXPORT jdouble JNICALL
+Java_org_wpilib_hardware_hal_A301JNI_getThrottle
+  (JNIEnv* env, jclass, jint handle)
+{
+  int32_t status = 0;
+  double result = HAL_GetA301Throttle(handle, &status);
+  CheckStatus(env, status, false);
+  return result;
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_A301JNI
  * Method:    setIdleMode
  * Signature: (II)I
  */

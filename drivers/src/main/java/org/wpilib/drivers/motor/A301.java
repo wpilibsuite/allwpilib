@@ -219,14 +219,11 @@ public class A301 implements MotorController, AutoCloseable {
   }
 
   private static final double DEFAULT_POSITION_SPEED = 0.0;
-  private static final int CAN_TX_QUEUE_FULL = 44086;
-  private static final int CAN_SOCKET_BUFFER_FULL = 44088;
 
   private final int m_handle;
   private final int m_busId;
   private final int m_deviceId;
   private final AtomicBoolean m_isClosed = new AtomicBoolean();
-  private volatile double m_setpoint;
   private volatile String m_firmwareString;
 
   /**
@@ -652,7 +649,7 @@ public class A301 implements MotorController, AutoCloseable {
   @Override
   public double getThrottle() {
     throwIfClosed();
-    return m_setpoint;
+    return A301JNI.getThrottle(m_handle);
   }
 
   /**
@@ -925,19 +922,9 @@ public class A301 implements MotorController, AutoCloseable {
     return setSetpoint(controlType, setpoint, DEFAULT_POSITION_SPEED);
   }
 
-  // Keep the cache update in send order, including reentrant callbacks.
-  private synchronized A301Error setSetpoint(
-      ControlType controlType, double setpoint, double positionSpeed) {
+  private A301Error setSetpoint(ControlType controlType, double setpoint, double positionSpeed) {
     throwIfClosed();
     int status = A301JNI.setSetpoint(m_handle, setpoint, controlType.m_value, positionSpeed);
-    // A queue warning can accompany a successfully scheduled timer.
-    if (status == 0 || status == CAN_TX_QUEUE_FULL || status == CAN_SOCKET_BUFFER_FULL) {
-      if (controlType == ControlType.DUTY_CYCLE) {
-        m_setpoint = setpoint;
-      } else if (controlType == ControlType.VOLTAGE) {
-        m_setpoint = setpoint / 12.0;
-      }
-    }
     return A301Error.fromHalStatus(status);
   }
 

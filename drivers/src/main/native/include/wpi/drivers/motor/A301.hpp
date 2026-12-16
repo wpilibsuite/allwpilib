@@ -6,7 +6,6 @@
 
 #include <stdint.h>
 
-#include <atomic>
 #include <string>
 
 #include "wpi/drivers/motor/A301Error.hpp"
@@ -16,7 +15,6 @@
 #include "wpi/hardware/motor/MotorController.hpp"
 #include "wpi/units/voltage.hpp"
 #include "wpi/util/Handle.hpp"
-#include "wpi/util/mutex.hpp"
 
 namespace wpi {
 
@@ -531,8 +529,6 @@ class A301 final : public MotorController {
   wpi::util::Handle<HAL_A301Handle, HAL_FreeA301> m_handle;
   int m_busId{};
   int m_deviceId{};
-  wpi::util::recursive_mutex m_setpointMutex;
-  std::atomic<double> m_setpoint{};
 };
 
 }  // namespace wpi

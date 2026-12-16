@@ -179,6 +179,14 @@ public class A301JNI extends JNIWrapper {
       int handle, double value, int controlType, double positionSpeed);
 
   /**
+   * Returns the last accepted duty cycle or voltage normalized to 12 V.
+   *
+   * @param handle native A301 handle
+   * @return last accepted throttle, initially zero
+   */
+  public static native double getThrottle(int handle);
+
+  /**
    * Sets the controller idle mode.
    *
    * @param handle native A301 handle
