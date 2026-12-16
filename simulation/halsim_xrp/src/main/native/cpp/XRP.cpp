@@ -17,7 +17,7 @@
 #include "wpi/hal/simulation/AnalogInData.h"
 #include "wpi/hal/simulation/DIOData.h"
 #include "wpi/hal/simulation/DriverStationData.h"
-#include "wpi/hal/simulation/EncoderData.h"
+#include "wpi/hal/simulation/QuadratureEncoderData.h"
 #include "wpi/hal/simulation/SimDeviceData.h"
 #include "wpi/hal/simulation/SystemcoreData.h"
 #include "wpi/util/Endian.hpp"
@@ -39,7 +39,7 @@ size_t ExpectedStatusPayloadSize(uint16_t mask) {
   size_t size = 0;
 
   for (int encoder = 0; encoder < 4; encoder++) {
-    if (HasField(mask, STATUS_ENCODER_0 << encoder)) {
+    if (HasField(mask, STATUS_QUADRATURE_ENCODER_0 << encoder)) {
       size += 8;
     }
   }
@@ -122,24 +122,26 @@ void SetSimDouble(HAL_SimDeviceHandle device, const char* valueName,
 }  // namespace
 
 XRP::XRP()
-    : m_encoders{std::make_unique<EncoderSimData[]>(HAL_GetNumEncoders())} {
-  for (int i = 0; i < HAL_GetNumEncoders(); ++i) {
+    : m_encoders{std::make_unique<QuadratureEncoderSimData[]>(
+          HAL_GetNumQuadratureEncoders())} {
+  for (int i = 0; i < HAL_GetNumQuadratureEncoders(); ++i) {
     auto& encoder = m_encoders[i];
     encoder.index = i;
-    encoder.initializedCallback = HALSIM_RegisterEncoderInitializedCallback(
-        i,
-        [](const char*, void* param, const HAL_Value*) {
-          static_cast<EncoderSimData*>(param)->countOffset = 0;
-        },
-        &encoder, false);
-    encoder.resetCallback = HALSIM_RegisterEncoderResetCallback(
+    encoder.initializedCallback =
+        HALSIM_RegisterQuadratureEncoderInitializedCallback(
+            i,
+            [](const char*, void* param, const HAL_Value*) {
+              static_cast<QuadratureEncoderSimData*>(param)->countOffset = 0;
+            },
+            &encoder, false);
+    encoder.resetCallback = HALSIM_RegisterQuadratureEncoderResetCallback(
         i,
         [](const char*, void* param, const HAL_Value* value) {
           if (value->data.v_boolean) {
-            auto& encoder = *static_cast<EncoderSimData*>(param);
+            auto& encoder = *static_cast<QuadratureEncoderSimData*>(param);
             // HAL calls this before zeroing the simulated encoder count.
             encoder.countOffset.fetch_add(
-                HALSIM_GetEncoderCount(encoder.index));
+                HALSIM_GetQuadratureEncoderCount(encoder.index));
           }
         },
         &encoder, false);
@@ -147,10 +149,10 @@ XRP::XRP()
 }
 
 XRP::~XRP() {
-  for (int i = 0; i < HAL_GetNumEncoders(); ++i) {
-    HALSIM_CancelEncoderInitializedCallback(i,
-                                            m_encoders[i].initializedCallback);
-    HALSIM_CancelEncoderResetCallback(i, m_encoders[i].resetCallback);
+  for (int i = 0; i < HAL_GetNumQuadratureEncoders(); ++i) {
+    HALSIM_CancelQuadratureEncoderInitializedCallback(
+        i, m_encoders[i].initializedCallback);
+    HALSIM_CancelQuadratureEncoderResetCallback(i, m_encoders[i].resetCallback);
   }
 }
 
@@ -187,8 +189,8 @@ bool XRP::HandleXRPUpdate(std::span<const uint8_t> packet) {
 
   packet = packet.subspan(PACKET_HEADER_SIZE);
   for (int encoder = 0; encoder < 4; encoder++) {
-    if (HasField(fieldMask, STATUS_ENCODER_0 << encoder)) {
-      ReadEncoderData(encoder, packet.subspan(0, 8));
+    if (HasField(fieldMask, STATUS_QUADRATURE_ENCODER_0 << encoder)) {
+      ReadQuadratureEncoderData(encoder, packet.subspan(0, 8));
       packet = packet.subspan(8);
     }
   }
@@ -415,7 +417,8 @@ void XRP::ReadDIOData(uint8_t presentMask, uint8_t valueMask) {
   }
 }
 
-void XRP::ReadEncoderData(uint8_t encoderId, std::span<const uint8_t> packet) {
+void XRP::ReadQuadratureEncoderData(uint8_t encoderId,
+                                    std::span<const uint8_t> packet) {
   if (packet.size() < 8) {
     return;
   }
@@ -424,12 +427,12 @@ void XRP::ReadEncoderData(uint8_t encoderId, std::span<const uint8_t> packet) {
       static_cast<int32_t>(wpi::util::support::endian::read32be(&packet[0]));
   uint32_t period_numerator =
       static_cast<uint32_t>(wpi::util::support::endian::read32be(&packet[4]));
-  XRPEncoderData encoderData;
+  XRPQuadratureEncoderData encoderData;
   encoderData.count = count;
   if ((period_numerator >> 1) != 0 &&
       period_numerator != (std::numeric_limits<uint32_t>::max)()) {
-    encoderData.period =
-        static_cast<double>(period_numerator >> 1) / ENCODER_PERIOD_DENOMINATOR;
+    encoderData.period = static_cast<double>(period_numerator >> 1) /
+                         QUADRATURE_ENCODER_PERIOD_DENOMINATOR;
 
     // If direction is not forward, return negative value for period.
     if (!(period_numerator & 1)) {
@@ -448,26 +451,27 @@ void XRP::ReadEncoderData(uint8_t encoderId, std::span<const uint8_t> packet) {
 
   int channelA = 4 + 2 * encoderId;
   int channelB = channelA + 1;
-  int index = HALSIM_FindEncoderForChannel(channelA);
+  int index = HALSIM_FindQuadratureEncoderForChannel(channelA);
   if (index < 0) {
     return;
   }
-  int a = HALSIM_GetEncoderDigitalChannelA(index);
-  int b = HALSIM_GetEncoderDigitalChannelB(index);
+  int a = HALSIM_GetQuadratureEncoderDigitalChannelA(index);
+  int b = HALSIM_GetQuadratureEncoderDigitalChannelB(index);
   if (!((a == channelA && b == channelB) || (a == channelB && b == channelA))) {
     return;
   }
 
   auto offset = m_encoders[index].countOffset.load();
-  HALSIM_SetEncoderCount(index,
-                         static_cast<int32_t>(static_cast<uint32_t>(count) -
-                                              static_cast<uint32_t>(offset)));
+  HALSIM_SetQuadratureEncoderCount(
+      index, static_cast<int32_t>(static_cast<uint32_t>(count) -
+                                  static_cast<uint32_t>(offset)));
   if (encoderData.periodValid) {
-    HALSIM_SetEncoderDirection(index, encoderData.period > 0);
-    HALSIM_SetEncoderRate(
-        index, HALSIM_GetEncoderDistancePerPulse(index) / encoderData.period);
+    HALSIM_SetQuadratureEncoderDirection(index, encoderData.period > 0);
+    HALSIM_SetQuadratureEncoderRate(
+        index, HALSIM_GetQuadratureEncoderDistancePerPulse(index) /
+                   encoderData.period);
   } else {
-    HALSIM_SetEncoderRate(index, 0.0);
+    HALSIM_SetQuadratureEncoderRate(index, 0.0);
   }
 }
 

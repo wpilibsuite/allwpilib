@@ -25,7 +25,7 @@ class NTDigitalInputModel : public DIOModel {
   const char* GetSimDevice() const override { return nullptr; }
 
   DutyCycleModel* GetDutyCycle() override { return nullptr; }
-  EncoderModel* GetEncoder() override { return nullptr; }
+  QuadratureEncoderModel* GetQuadratureEncoder() override { return nullptr; }
 
   bool IsInput() const override { return true; }
 

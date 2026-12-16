@@ -40,10 +40,10 @@ class SwerveModule:
         self.drive_motor = wpilib_drivers.PWMSparkMax(drive_motor_channel)
         self.turning_motor = wpilib_drivers.PWMSparkMax(turning_motor_channel)
 
-        self.drive_encoder = wpilib.Encoder(
+        self.drive_encoder = wpilib.QuadratureEncoder(
             drive_encoder_channel_a, drive_encoder_channel_b
         )
-        self.turning_encoder = wpilib.Encoder(
+        self.turning_encoder = wpilib.QuadratureEncoder(
             turning_encoder_channel_a, turning_encoder_channel_b
         )
 

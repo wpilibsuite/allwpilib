@@ -1,8 +1,8 @@
 import wpilib
 
 
-def test_encoder_set_rate_window(wpilib_state):
-    encoder = wpilib.Encoder(0, 1)
+def test_quadrature_encoder_set_rate_window(wpilib_state):
+    encoder = wpilib.QuadratureEncoder(0, 1)
 
     encoder.set_rate_window(50)
 

@@ -26,7 +26,7 @@ class Arm:
 
         # Standard classes for controlling our arm
         self.controller = wpimath.PIDController(self.arm_kp, 0, 0)
-        self.encoder = wpilib.Encoder(
+        self.encoder = wpilib.QuadratureEncoder(
             Constants.ENCODER_A_CHANNEL, Constants.ENCODER_B_CHANNEL
         )
         self.motor = wpilib_drivers.PWMSparkMax(Constants.MOTOR_PORT)
@@ -47,7 +47,7 @@ class Arm:
             0,
             [Constants.ARM_ENCODER_DIST_PER_PULSE, 0.0],
         )
-        self.encoder_sim = wpilib.simulation.EncoderSim(self.encoder)
+        self.encoder_sim = wpilib.simulation.QuadratureEncoderSim(self.encoder)
 
         # Create a Mechanism2d display of an Arm with a fixed ArmTower and moving Arm.
         self.mech2d = wpilib.Mechanism2d(60, 60)
