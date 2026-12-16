@@ -1225,23 +1225,15 @@ void NT_StartServer(NT_Inst inst, const struct NT_ServerOptions* options);
 void NT_StopServer(NT_Inst inst);
 
 /**
- * Starts a client.  Use NT_SetServer, NT_SetServerTeam, NT_SetServerFixed, or
- * NT_SetServerMdns to set the server name and port.
- *
- * @param inst      instance handle
- * @param identity  network identity to advertise (cannot be empty string)
- */
-void NT_StartClient(NT_Inst inst, const struct WPI_String* identity);
-
-/**
- * Starts a client with the specified options.
+ * Starts a NetworkTables client. Use NT_SetServer, NT_SetServerTeam,
+ * NT_SetServerFixed, or NT_SetServerMdns to configure the server.
  *
  * @param inst Instance handle.
  * @param identity Network identity to advertise (must not be empty).
  * @param options Client startup options, or NULL for defaults.
  */
-void NT_StartClientWithOptions(NT_Inst inst, const struct WPI_String* identity,
-                               const struct NT_ClientOptions* options);
+void NT_StartClient(NT_Inst inst, const struct WPI_String* identity,
+                    const struct NT_ClientOptions* options);
 
 /**
  * Stops the client if it is running.

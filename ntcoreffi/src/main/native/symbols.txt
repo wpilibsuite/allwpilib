@@ -214,7 +214,6 @@ NT_SetTopicProperties
 NT_SetTopicProperty
 NT_SetTopicRetained
 NT_StartClient
-NT_StartClientWithOptions
 NT_StartConnectionDataLog
 NT_StartDSClient
 NT_StartEntryDataLog

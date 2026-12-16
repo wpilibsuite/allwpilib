@@ -304,7 +304,7 @@ Each instance emits local `TIME_SYNC` events on clock updates, including updates
 | RobotPy | `get_time_sync_status()` | `add_time_sync_listener`, `event.data`
 |===
 
-Java uses `ClientOptions.timeSyncMode` and `ServerOptions.disableUdpTimeSync`. RobotPy spells these `time_sync_mode` and `disable_udp_time_sync`. In C, initialize the option structures with `NT_CLIENT_OPTIONS_INIT` and `NT_SERVER_OPTIONS_INIT` and pass them to `NT_StartClientWithOptions` and `NT_StartServer`.
+Java uses `ClientOptions.timeSyncMode` and `ServerOptions.disableUdpTimeSync`. RobotPy spells these `time_sync_mode` and `disable_udp_time_sync`. In C, initialize the option structures with `NT_CLIENT_OPTIONS_INIT` and `NT_SERVER_OPTIONS_INIT` and pass them to `NT_StartClient` and `NT_StartServer`. Pass `NULL` for the options pointer to use the defaults.
 
 === Verification and accuracy limits
 
