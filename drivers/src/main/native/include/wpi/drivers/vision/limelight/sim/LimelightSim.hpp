@@ -94,6 +94,12 @@ class WPILIB_DLLEXPORT LimelightSim : public wpi::telemetry::TelemetryLoggable {
   void SetConnected(bool connected);
 
   /**
+   * Configures whether Update() and LogTelemetry() use field-centered
+   * coordinates instead of WPI Blue origin (default false).
+   */
+  LimelightSim& WithCenteredOrigin(bool centered);
+
+  /**
    * Sets the telemetry path used by LogTelemetry() (default
    * `limelight_sim/<name>`).
    *
@@ -108,10 +114,12 @@ class WPILIB_DLLEXPORT LimelightSim : public wpi::telemetry::TelemetryLoggable {
   /** Logs visualization topics to the given telemetry table. */
   void LogTo(wpi::telemetry::TelemetryTable& table) const override;
 
-  /** Advances the simulation with the true 2D robot pose (blue origin). */
+  /** Advances the simulation with the true 2D robot pose (WPI Blue origin by
+   * default, or field-centered when WithCenteredOrigin(true) is set). */
   void Update(const wpi::math::Pose2d& robotPose);
 
-  /** Advances the simulation with the true 3D robot pose (blue origin). */
+  /** Advances the simulation with the true 3D robot pose (WPI Blue origin by
+   * default, or field-centered when WithCenteredOrigin(true) is set). */
   void Update(const wpi::math::Pose3d& robotPose);
 
   /** Returns the tag IDs visible in the most recent simulated frame. */

@@ -21,6 +21,7 @@ classes:
       WithFrameRate:
       WithDisconnections:
       SetConnected:
+      WithCenteredOrigin:
       WithTelemetryPath:
       LogTelemetry:
       LogTo:

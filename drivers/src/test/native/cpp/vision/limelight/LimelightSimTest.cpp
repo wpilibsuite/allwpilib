@@ -1028,9 +1028,9 @@ TEST_CASE_METHOD(
   Limelight::ClearSharedMap();
 }
 
-TEST_CASE("LimelightSim parses field maps with large embedded image and glTF",
-          "[limelight][sim]") {
-  SetupSimTiming();
+TEST_CASE_METHOD(LimelightSimFixture,
+                 "LimelightSimTest.FieldMapWithLargeEmbeddedPayloads",
+                 "[LimelightSimTest]") {
   std::string mapWithPayloads =
       std::string{"{\"pngBase64\":\"data:image/png;base64,"} +
       std::string(70000, 'A') +
@@ -1039,7 +1039,7 @@ TEST_CASE("LimelightSim parses field maps with large embedded image and glTF",
       "\",\"fiducials\":[{\"family\":\"apriltag3_36h11_classic\",\"id\":1,"
       "\"size\":165.1,\"transform\":[-1,0,0,2,0,-1,0,0,0,0,1,0.5,0,0,0,1]}],"
       "\"type\":\"frc\",\"fieldlength\":16.541,\"fieldwidth\":8.069}";
-  std::string name = CameraName();
+  std::string name = SimCameraName();
   Limelight camera{name};
   LimelightSim sim{camera, LimelightHardware::LIMELIGHT_4};
   sim.WithPixelNoise(0.0)
@@ -1047,4 +1047,62 @@ TEST_CASE("LimelightSim parses field maps with large embedded image and glTF",
       .WithCameraPose(kCameraPose);
   sim.Update(kRobotAtCenter);
   CHECK(sim.GetVisibleTagIds() == std::vector<int>{1});
+}
+
+TEST_CASE_METHOD(LimelightSimFixture,
+                 "LimelightSimTest.CenteredOriginSupportsFlippedMaps",
+                 "[LimelightSimTest]") {
+  constexpr std::string_view kFlippedMap =
+      "{\"fiducials\":[{\"family\":\"apriltag3_36h11_classic\",\"id\":1,"
+      "\"size\":165.1,\"transform\":[1,0,0,-2,0,1,0,0,0,0,1,0.5,0,0,0,1],"
+      "\"unique\":true}],\"type\":\"frc\",\"fieldlength\":16.0,"
+      "\"fieldwidth\":8.0}";
+  std::string name = SimCameraName();
+  auto nt = wpi::nt::NetworkTableInstance::GetDefault();
+  wpi::telemetry::TelemetryRegistry::Reset();
+  wpi::telemetry::TelemetryRegistry::RegisterBackend(
+      "", std::make_shared<wpi::backend::NetworkTablesTelemetryBackend>(
+              nt, "/Telemetry"));
+  struct ResetGuard {
+    ~ResetGuard() {
+      Limelight::SetSharedRobotOrientation(0_deg);
+      wpi::telemetry::TelemetryRegistry::Reset();
+    }
+  } resetGuard;
+  Limelight camera{name};
+  LimelightSim sim{camera, LimelightHardware::LIMELIGHT_4};
+  sim.WithCenteredOrigin(true)
+      .WithPixelNoise(0.0)
+      .WithFieldMap(FieldMap::FromString(kFlippedMap))
+      .WithCameraPose(kCameraPose);
+
+  Limelight::SetSharedRobotOrientation(180_deg);
+  nt.FlushLocal();
+  sim.Update(wpi::math::Pose2d{-0.5_m, 0.25_m, wpi::math::Rotation2d{180_deg}});
+  sim.LogTelemetry();
+  nt.FlushLocal();
+
+  PoseEstimate mt1 = camera.GetPoseEstimate(PoseEstimateType::MT1_CENTERED);
+  PoseEstimate mt2 = camera.GetPoseEstimate(PoseEstimateType::MT2_CENTERED);
+  CHECK(sim.GetVisibleTagIds() == std::vector<int>{1});
+  REQUIRE(mt1.IsValid());
+  CHECK(mt1.pose.X().value() == Catch::Approx(-0.5).margin(kEps));
+  CHECK(mt1.pose.Y().value() == Catch::Approx(0.25).margin(kEps));
+  CHECK(std::abs(mt1.pose.Rotation().Degrees().value()) ==
+        Catch::Approx(180.0).margin(kEps));
+  REQUIRE(mt2.IsValid());
+  CHECK(mt2.pose.X().value() == Catch::Approx(-0.5).margin(kEps));
+  CHECK(mt2.pose.Y().value() == Catch::Approx(0.25).margin(kEps));
+
+  auto viz = nt.GetTable("/Telemetry/limelight_sim/" + name);
+  auto robotSub = viz->GetStructTopic<wpi::math::Pose2d>("robotPose")
+                      .Subscribe(wpi::math::Pose2d{});
+  auto mapSub =
+      viz->GetStructArrayTopic<wpi::math::Pose3d>("mapTags").Subscribe({});
+  wpi::math::Pose2d loggedRobot = robotSub.Get();
+  std::vector<wpi::math::Pose3d> loggedMap = mapSub.Get();
+  CHECK(loggedRobot.X().value() == Catch::Approx(-0.5).margin(kEps));
+  CHECK(loggedRobot.Y().value() == Catch::Approx(0.25).margin(kEps));
+  REQUIRE(loggedMap.size() == 1u);
+  CHECK(loggedMap[0].X().value() == Catch::Approx(-2.0).margin(kEps));
 }

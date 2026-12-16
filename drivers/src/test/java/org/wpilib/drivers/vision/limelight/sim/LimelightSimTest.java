@@ -1058,6 +1058,63 @@ class LimelightSimTest {
     }
   }
 
+  @Test
+  void centeredOriginSupportsFlippedMapsAndCenteredTelemetry() {
+    String flippedMap =
+        """
+        {"fiducials":[
+          {"family":"apriltag3_36h11_classic","id":1,"size":165.1,
+           "transform":[1,0,0,-2, 0,1,0,0, 0,0,1,0.5, 0,0,0,1],"unique":true}],
+         "type":"frc","fieldlength":16.0,"fieldwidth":8.0}
+        """;
+    String name = cameraName();
+    NetworkTableInstance nt = NetworkTableInstance.getDefault();
+    TelemetryRegistry.reset();
+    TelemetryRegistry.registerBackend("", new NetworkTablesTelemetryBackend(nt, "/Telemetry"));
+    Pose2d robotCentered = new Pose2d(-0.5, 0.25, Rotation2d.fromDegrees(180.0));
+    try (Limelight camera = new Limelight(name);
+        LimelightSim sim =
+            new LimelightSim(camera, LimelightHardware.LIMELIGHT_4)
+                .withCenteredOrigin(true)
+                .withPixelNoise(0)
+                .withFieldMap(FieldMap.fromString(flippedMap))
+                .withCameraPose(CAMERA_POSE)) {
+      Limelight.setSharedRobotOrientation(180.0);
+      nt.flushLocal();
+      sim.update(robotCentered);
+      sim.logTelemetry();
+      nt.flushLocal();
+      NetworkTable viz = nt.getTable("/Telemetry/limelight_sim/" + name);
+      Pose2d loggedRobot;
+      Pose3d[] loggedMap;
+      try (var robotSub = viz.getStructTopic("robotPose", Pose2d.struct).subscribe(Pose2d.ZERO);
+          var mapSub = viz.getStructArrayTopic("mapTags", Pose3d.struct).subscribe(new Pose3d[0])) {
+        loggedRobot = robotSub.get();
+        loggedMap = mapSub.get();
+      }
+      final PoseEstimate mt1 = camera.getPoseEstimate(PoseEstimateType.MT1_CENTERED);
+      final PoseEstimate mt2 = camera.getPoseEstimate(PoseEstimateType.MT2_CENTERED);
+      final Pose2d finalRobot = loggedRobot;
+      final Pose3d[] finalMap = loggedMap;
+      assertAll(
+          () -> assertArrayEquals(new int[] {1}, sim.getVisibleTagIds()),
+          () -> assertTrue(mt1.isValid()),
+          () -> assertEquals(-0.5, mt1.pose.getX(), EPSILON),
+          () -> assertEquals(0.25, mt1.pose.getY(), EPSILON),
+          () -> assertEquals(180.0, Math.abs(mt1.pose.getRotation().getDegrees()), EPSILON),
+          () -> assertTrue(mt2.isValid()),
+          () -> assertEquals(-0.5, mt2.pose.getX(), EPSILON),
+          () -> assertEquals(0.25, mt2.pose.getY(), EPSILON),
+          () -> assertEquals(-0.5, finalRobot.getX(), EPSILON),
+          () -> assertEquals(0.25, finalRobot.getY(), EPSILON),
+          () -> assertEquals(1, finalMap.length),
+          () -> assertEquals(-2.0, finalMap[0].getX(), EPSILON));
+    } finally {
+      Limelight.setSharedRobotOrientation(0);
+      TelemetryRegistry.reset();
+    }
+  }
+
   private static void stepFrame() {
     SimHooks.stepTiming(0.020);
   }

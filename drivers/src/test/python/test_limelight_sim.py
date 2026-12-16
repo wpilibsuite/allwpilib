@@ -32,5 +32,16 @@ def test_limelight_sim_api():
     ll_sim.with_telemetry_path("sim_py/test")
     ll_sim.log_telemetry()
 
+    centered_cam = limelight.Limelight("limelight-sim-py-centered")
+    centered_sim = (
+        sim.LimelightSim(centered_cam, sim.LimelightHardware.LIMELIGHT_4)
+        .with_centered_origin(True)
+        .with_pixel_noise(0.0)
+        .with_field_map(limelight.FieldMap.from_string(FIELD_MAP))
+        .with_camera_pose(Pose3d(0.0, 0.0, 0.5, Rotation3d()))
+    )
+    centered_sim.update(Pose2d(0.0, 0.0, Rotation2d()))
+    assert centered_sim.get_visible_tag_ids() == [1]
+
     with pytest.raises(ValueError):
         ll_sim.with_telemetry_path("")
