@@ -37,12 +37,15 @@ version_file = "wpilib_drivers/version.py"
 packages = ["wpilib_drivers"]
 
 [tool.semiwrap]
-update_init = ["wpilib_drivers wpilib_drivers._drivers"]
+update_init = [
+    "wpilib_drivers wpilib_drivers._drivers",
+    "wpilib_drivers.limelight wpilib_drivers._drivers.limelight",
+]
 
 [tool.semiwrap.name_transform]
 default = "snake_case"
 enum_value = "CAPS_CASE"
-known_words = ["3V3", "5V", "A301", "CAN", "CPU", "DS", "FMS", "FPGA", "HAL", "HTTP", "I2C", "IMU", "JNI", "JSON", "mDNS", "NT", "OpMode", "PCM", "PDH", "PDP", "PID", "POVs", "PWM", "RIO", "RPM", "SPI", "URI", "URL", "USB", "VIn"]
+known_words = ["2D", "3D", "3V3", "5V", "A301", "CAN", "CPU", "DS", "FMS", "FPGA", "FPS", "HAL", "HTTP", "I2C", "ID", "IMU", "JNI", "JSON", "LED", "MB", "mDNS", "MT1", "MT2", "NT", "OCR", "OpMode", "PCM", "PDH", "PDP", "PID", "POVs", "PWM", "RIO", "RPM", "SPI", "TX", "TY", "URI", "URL", "USB", "VIn", "XY"]
 
 [tool.semiwrap.extension_modules."wpilib_drivers._drivers"]
 name = "drivers"
@@ -53,6 +56,32 @@ depends = ["wpilib"]
 A301Error = "wpi/drivers/motor/A301Error.hpp"
 A301StatusSignal = "wpi/drivers/motor/A301StatusSignal.hpp"
 A301 = "wpi/drivers/motor/A301.hpp"
+LimelightBarcodeTarget = "wpi/drivers/vision/limelight/BarcodeTarget.hpp"
+LimelightCameraIntrinsics = "wpi/drivers/vision/limelight/CameraIntrinsics.hpp"
+LimelightClassifierTarget = "wpi/drivers/vision/limelight/ClassifierTarget.hpp"
+LimelightCounterTarget = "wpi/drivers/vision/limelight/CounterTarget.hpp"
+LimelightDetectorTarget = "wpi/drivers/vision/limelight/DetectorTarget.hpp"
+LimelightDownscaleOverride = "wpi/drivers/vision/limelight/DownscaleOverride.hpp"
+LimelightFiducialTarget = "wpi/drivers/vision/limelight/FiducialTarget.hpp"
+LimelightFieldMap = "wpi/drivers/vision/limelight/FieldMap.hpp"
+LimelightHardwareData = "wpi/drivers/vision/limelight/HardwareData.hpp"
+LimelightIMUData = "wpi/drivers/vision/limelight/IMUData.hpp"
+LimelightIMUMode = "wpi/drivers/vision/limelight/IMUMode.hpp"
+LimelightLEDMode = "wpi/drivers/vision/limelight/LEDMode.hpp"
+Limelight = "wpi/drivers/vision/limelight/Limelight.hpp"
+LimelightResults = "wpi/drivers/vision/limelight/LimelightResults.hpp"
+LimelightTarget = "wpi/drivers/vision/limelight/LimelightTarget.hpp"
+LimelightOCRTarget = "wpi/drivers/vision/limelight/OCRTarget.hpp"
+LimelightPipelineConfiguration = "wpi/drivers/vision/limelight/PipelineConfiguration.hpp"
+LimelightPipelineConfigurationOverrideState = "wpi/drivers/vision/limelight/PipelineConfigurationOverrideState.hpp"
+LimelightPoseEstimate = "wpi/drivers/vision/limelight/PoseEstimate.hpp"
+LimelightPoseEstimateConfig = "wpi/drivers/vision/limelight/PoseEstimateConfig.hpp"
+LimelightPoseEstimateType = "wpi/drivers/vision/limelight/PoseEstimateType.hpp"
+LimelightRetroTarget = "wpi/drivers/vision/limelight/RetroTarget.hpp"
+LimelightRewindData = "wpi/drivers/vision/limelight/RewindData.hpp"
+LimelightRobotOrientationData = "wpi/drivers/vision/limelight/RobotOrientationData.hpp"
+LimelightSharedMapState = "wpi/drivers/vision/limelight/SharedMapState.hpp"
+LimelightStatus = "wpi/drivers/vision/limelight/Status.hpp"
 GoBildaPinpoint = "wpi/drivers/odometry/GoBildaPinpoint.hpp"
 Koors40 = "wpi/drivers/motor/Koors40.hpp"
 PWMSparkFlex = "wpi/drivers/motor/PWMSparkFlex.hpp"
