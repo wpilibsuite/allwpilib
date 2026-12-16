@@ -107,8 +107,9 @@ class SimCamera {
 
   std::array<double, 2> PixelToDegrees(double u, double v) const {
     std::array<double, 3> ray = Unproject(u, v);
-    return {wpi::units::degree_t{wpi::units::radian_t{std::atan(-ray[1])}}.value(),
-            wpi::units::degree_t{wpi::units::radian_t{std::atan(ray[2])}}.value()};
+    return {
+        wpi::units::degree_t{wpi::units::radian_t{std::atan(-ray[1])}}.value(),
+        wpi::units::degree_t{wpi::units::radian_t{std::atan(ray[2])}}.value()};
   }
 
   double TxDegrees(const wpi::math::Translation3d& pointCameraSpace) const {
