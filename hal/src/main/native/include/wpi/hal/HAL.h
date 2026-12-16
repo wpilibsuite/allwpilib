@@ -96,6 +96,11 @@ HAL_Bool HAL_GetBrownedOut(int32_t* status);
 /**
  * Gets the number of times the system has been disabled due to communication
  * errors with the Driver Station.
+ *
+ * On Systemcore the count is kept by the communication daemon, so it persists
+ * across robot program restarts.
+ *
+ * @param[out] status the error code, or 0 for success
  * @return number of disables due to communication errors.
  */
 int32_t HAL_GetCommsDisableCount(int32_t* status);
