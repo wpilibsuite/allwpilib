@@ -1,0 +1,9 @@
+defaults:
+  subpackage: limelight
+
+classes:
+  wpi::limelight::BarcodeTarget:
+    force_no_trampoline: true
+    attributes:
+      family:
+      data:

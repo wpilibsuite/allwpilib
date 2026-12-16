@@ -1,0 +1,12 @@
+defaults:
+  subpackage: limelight
+
+classes:
+  wpi::limelight::RetroTarget:
+    force_no_trampoline: true
+    attributes:
+      cameraPoseTargetSpace:
+      targetPoseCameraSpace:
+      targetPoseRobotSpace:
+      robotPoseTargetSpace:
+      robotPoseFieldSpace:
