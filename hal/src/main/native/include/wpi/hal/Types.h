@@ -30,9 +30,9 @@ typedef HAL_Handle HAL_CounterHandle;
 
 typedef HAL_Handle HAL_DigitalHandle;
 
-typedef HAL_Handle HAL_EncoderHandle;
+typedef HAL_Handle HAL_QuadratureEncoderHandle;
 
-typedef HAL_Handle HAL_FPGAEncoderHandle;
+typedef HAL_Handle HAL_FPGAQuadratureEncoderHandle;
 
 typedef HAL_Handle HAL_GyroHandle;
 

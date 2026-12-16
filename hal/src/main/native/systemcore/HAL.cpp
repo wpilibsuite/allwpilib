@@ -52,7 +52,7 @@ void InitializeHAL() {
   InitializeCounter();
   InitializeDIO();
   InitializeDutyCycle();
-  InitializeEncoder();
+  InitializeQuadratureEncoder();
   InitializeI2C();
   InitializeIMU();
   InitializeMain();

@@ -19,7 +19,7 @@ extern void InitializeCounter();
 extern void InitializeDigitalInternal();
 extern void InitializeDIO();
 extern void InitializeDutyCycle();
-extern void InitializeEncoder();
+extern void InitializeQuadratureEncoder();
 extern void InitializeHAL();
 extern void InitializeI2C();
 extern void InitializeIMU();

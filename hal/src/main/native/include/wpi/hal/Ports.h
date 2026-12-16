@@ -63,7 +63,7 @@ int32_t HAL_GetNumPWMChannels(void);
  *
  * @return the number of quadrature encoders
  */
-int32_t HAL_GetNumEncoders(void);
+int32_t HAL_GetNumQuadratureEncoders(void);
 
 /**
  * Gets the number of interrupts in the current system.

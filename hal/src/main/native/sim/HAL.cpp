@@ -72,7 +72,7 @@ void InitializeHAL() {
   InitializeDutyCycleData();
   InitializeDIOData();
   InitializeDriverStationData();
-  InitializeEncoderData();
+  InitializeQuadratureEncoderData();
   InitializeIMUData();
   InitializeI2CData();
   InitializeCTREPCMData();
@@ -91,7 +91,7 @@ void InitializeHAL() {
   InitializeDIO();
   InitializeDutyCycle();
   InitializeDriverStation();
-  InitializeEncoder();
+  InitializeQuadratureEncoder();
   InitializeExtensions();
   InitializeI2C();
   InitializeMain();
