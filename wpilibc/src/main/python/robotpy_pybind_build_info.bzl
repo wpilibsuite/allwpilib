@@ -1376,9 +1376,7 @@ def wpilib_simulation_extension(srcs = [], header_to_dat_deps = [], extra_hdrs =
             header_root = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)",
             header_file = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)/wpi/simulation/CallbackStore.hpp",
             tmpl_class_names = [],
-            trampolines = [
-                ("wpi::sim::CallbackStore", "wpi__sim__CallbackStore.hpp"),
-            ],
+            trampolines = [],
         ),
         struct(
             class_name = "DCMotorSim",
