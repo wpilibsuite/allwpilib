@@ -42,14 +42,14 @@
     "commandversion": 3
   },
   {
-    "name": "Encoder",
+    "name": "Quadrature Encoder",
     "description": "View values from a quadrature encoder.",
     "tags": [
       "Hardware",
       "Encoder",
       "Telemetry"
     ],
-    "foldername": "encoder",
+    "foldername": "quadratureencoder",
     "gradlebase": "java",
     "robotclass": "Robot",
     "commandversion": 2

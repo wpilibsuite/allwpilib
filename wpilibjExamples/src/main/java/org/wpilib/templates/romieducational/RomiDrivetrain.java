@@ -6,7 +6,7 @@ package org.wpilib.templates.romieducational;
 
 import org.wpilib.drive.DifferentialDrive;
 import org.wpilib.drivers.motor.Spark;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 
 public class RomiDrivetrain {
   private static final double COUNTS_PER_REVOLUTION = 1440.0;
@@ -19,8 +19,8 @@ public class RomiDrivetrain {
 
   // The Romi has onboard encoders that are hardcoded
   // to use DIO pins 4/5 and 6/7 for the left and right
-  private final Encoder leftEncoder = new Encoder(4, 5);
-  private final Encoder rightEncoder = new Encoder(6, 7);
+  private final QuadratureEncoder leftEncoder = new QuadratureEncoder(4, 5);
+  private final QuadratureEncoder rightEncoder = new QuadratureEncoder(6, 7);
 
   // Set up the differential drive controller
   private final DifferentialDrive diffDrive =

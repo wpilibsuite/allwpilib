@@ -907,13 +907,13 @@ def wpilib_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], includ
             ],
         ),
         struct(
-            class_name = "Encoder",
-            yml_file = "semiwrap/Encoder.yml",
+            class_name = "QuadratureEncoder",
+            yml_file = "semiwrap/QuadratureEncoder.yml",
             header_root = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)",
-            header_file = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)/wpi/hardware/rotation/Encoder.hpp",
+            header_file = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)/wpi/hardware/rotation/QuadratureEncoder.hpp",
             tmpl_class_names = [],
             trampolines = [
-                ("wpi::Encoder", "wpi__Encoder.hpp"),
+                ("wpi::QuadratureEncoder", "wpi__QuadratureEncoder.hpp"),
             ],
         ),
         struct(
@@ -1466,16 +1466,6 @@ def wpilib_simulation_extension(srcs = [], header_to_dat_deps = [], extra_hdrs =
             ],
         ),
         struct(
-            class_name = "EncoderSim",
-            yml_file = "semiwrap/simulation/EncoderSim.yml",
-            header_root = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)",
-            header_file = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)/wpi/simulation/EncoderSim.hpp",
-            tmpl_class_names = [],
-            trampolines = [
-                ("wpi::sim::EncoderSim", "wpi__sim__EncoderSim.hpp"),
-            ],
-        ),
-        struct(
             class_name = "FlywheelSim",
             yml_file = "semiwrap/simulation/FlywheelSim.yml",
             header_root = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)",
@@ -1690,6 +1680,16 @@ def wpilib_simulation_extension(srcs = [], header_to_dat_deps = [], extra_hdrs =
             tmpl_class_names = [],
             trampolines = [
                 ("wpi::sim::PWMMotorControllerSim", "wpi__sim__PWMMotorControllerSim.hpp"),
+            ],
+        ),
+        struct(
+            class_name = "QuadratureEncoderSim",
+            yml_file = "semiwrap/simulation/QuadratureEncoderSim.yml",
+            header_root = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)",
+            header_file = "$(execpath //wpilibc:robotpy-native-wpilib.copy_headers)/wpi/simulation/QuadratureEncoderSim.hpp",
+            tmpl_class_names = [],
+            trampolines = [
+                ("wpi::sim::QuadratureEncoderSim", "wpi__sim__QuadratureEncoderSim.hpp"),
             ],
         ),
         struct(

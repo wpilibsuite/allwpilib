@@ -7,13 +7,13 @@
 #include <memory>
 #include <vector>
 
-#include "EncoderSimGui.hpp"
+#include "QuadratureEncoderSimGui.hpp"
 #include "wpi/glass/hardware/DIO.hpp"
-#include "wpi/glass/hardware/Encoder.hpp"
+#include "wpi/glass/hardware/QuadratureEncoder.hpp"
 #include "wpi/hal/Ports.h"
 #include "wpi/hal/simulation/DIOData.h"
 #include "wpi/hal/simulation/DutyCycleData.h"
-#include "wpi/hal/simulation/EncoderData.h"
+#include "wpi/hal/simulation/QuadratureEncoderData.h"
 #include "wpi/hal/simulation/SimDeviceData.h"
 #include "wpi/halsim/gui/HALDataSource.hpp"
 #include "wpi/halsim/gui/HALSimGui.hpp"
@@ -72,10 +72,14 @@ class DIOSimModel : public wpi::glass::DIOModel {
   }
 
   DutyCycleSimModel* GetDutyCycle() override { return m_dutyCycleSource; }
-  wpi::glass::EncoderModel* GetEncoder() override { return m_encoderSource; }
+  wpi::glass::QuadratureEncoderModel* GetQuadratureEncoder() override {
+    return m_encoderSource;
+  }
 
   void SetDutyCycle(DutyCycleSimModel* model) { m_dutyCycleSource = model; }
-  void SetEncoder(wpi::glass::EncoderModel* model) { m_encoderSource = model; }
+  void SetQuadratureEncoder(wpi::glass::QuadratureEncoderModel* model) {
+    m_encoderSource = model;
+  }
 
   bool IsInput() const override { return HALSIM_GetDIOIsInput(m_channel); }
 
@@ -87,7 +91,7 @@ class DIOSimModel : public wpi::glass::DIOModel {
   int32_t m_channel;
   DIOValueSource m_valueData;
   DutyCycleSimModel* m_dutyCycleSource = nullptr;
-  wpi::glass::EncoderModel* m_encoderSource = nullptr;
+  wpi::glass::QuadratureEncoderModel* m_encoderSource = nullptr;
 };
 
 class DIOsSimModel : public wpi::glass::DIOsModel {
@@ -121,7 +125,7 @@ void DIOsSimModel::Update() {
         model = std::make_unique<DIOSimModel>(i);
       }
       model->SetDutyCycle(nullptr);
-      model->SetEncoder(nullptr);
+      model->SetQuadratureEncoder(nullptr);
     } else {
       model.reset();
     }
@@ -143,16 +147,17 @@ void DIOsSimModel::Update() {
     }
   }
 
-  EncoderSimGui::GetEncodersModel().ForEachEncoder([&](auto& encoder, int i) {
-    int channel = encoder.GetChannelA();
-    if (channel >= 0 && channel < numDIO && m_dioModels[channel]) {
-      m_dioModels[channel]->SetEncoder(&encoder);
-    }
-    channel = encoder.GetChannelB();
-    if (channel >= 0 && channel < numDIO && m_dioModels[channel]) {
-      m_dioModels[channel]->SetEncoder(&encoder);
-    }
-  });
+  QuadratureEncoderSimGui::GetQuadratureEncodersModel()
+      .ForEachQuadratureEncoder([&](auto& encoder, int i) {
+        int channel = encoder.GetChannelA();
+        if (channel >= 0 && channel < numDIO && m_dioModels[channel]) {
+          m_dioModels[channel]->SetQuadratureEncoder(&encoder);
+        }
+        channel = encoder.GetChannelB();
+        if (channel >= 0 && channel < numDIO && m_dioModels[channel]) {
+          m_dioModels[channel]->SetQuadratureEncoder(&encoder);
+        }
+      });
 }
 
 void DIOsSimModel::ForEachDIO(

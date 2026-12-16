@@ -14,7 +14,7 @@ import org.wpilib.command2.SubsystemBase;
 import org.wpilib.command2.sysid.SysIdRoutine;
 import org.wpilib.drivers.motor.PWMSparkMax;
 import org.wpilib.examples.sysidroutine.Constants.ShooterConstants;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 import org.wpilib.math.controller.PIDController;
 import org.wpilib.math.controller.SimpleMotorFeedforward;
 import org.wpilib.system.RobotController;
@@ -27,8 +27,8 @@ public class Shooter extends SubsystemBase {
   private final PWMSparkMax feederMotor = new PWMSparkMax(ShooterConstants.FEEDER_MOTOR_PORT);
 
   // The shooter wheel encoder
-  private final Encoder shooterEncoder =
-      new Encoder(
+  private final QuadratureEncoder shooterEncoder =
+      new QuadratureEncoder(
           ShooterConstants.ENCODER_PORTS[0],
           ShooterConstants.ENCODER_PORTS[1],
           ShooterConstants.ENCODER_REVERSED);

@@ -19,15 +19,15 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include "wpi/hal/Encoder.h"
 #include "wpi/hal/HAL.h"
 #include "wpi/hal/Ports.h"
 #include "wpi/hal/Power.h"
+#include "wpi/hal/QuadratureEncoder.h"
 #include "wpi/hal/SimDevice.h"
 #include "wpi/hal/simulation/AnalogInData.h"
 #include "wpi/hal/simulation/DIOData.h"
 #include "wpi/hal/simulation/DriverStationData.h"
-#include "wpi/hal/simulation/EncoderData.h"
+#include "wpi/hal/simulation/QuadratureEncoderData.h"
 #include "wpi/hal/simulation/SimDeviceData.h"
 #include "wpi/hal/simulation/SystemcoreData.h"
 #include "wpi/halsim/xrp/HALSimXRP.hpp"
@@ -84,8 +84,8 @@ struct HALSimulationTest {
     for (int i = 0; i < HAL_GetNumAnalogInputs(); ++i) {
       HALSIM_ResetAnalogInData(i);
     }
-    for (int i = 0; i < HAL_GetNumEncoders(); ++i) {
-      HALSIM_ResetEncoderData(i);
+    for (int i = 0; i < HAL_GetNumQuadratureEncoders(); ++i) {
+      HALSIM_ResetQuadratureEncoderData(i);
     }
   }
 
@@ -95,19 +95,19 @@ struct HALSimulationTest {
   }
 };
 
-struct TestEncoder {
-  TestEncoder(int channelA, int channelB) {
+struct TestQuadratureEncoder {
+  TestQuadratureEncoder(int channelA, int channelB) {
     int32_t status = 0;
-    handle = HAL_InitializeEncoder(channelA, channelB, false,
-                                   HAL_ENCODER_4X_ENCODING, &status);
+    handle = HAL_InitializeQuadratureEncoder(
+        channelA, channelB, false, HAL_QUADRATURE_ENCODER_4X_ENCODING, &status);
     REQUIRE(status == 0);
-    index = HALSIM_FindEncoderForChannel(channelA);
+    index = HALSIM_FindQuadratureEncoderForChannel(channelA);
     REQUIRE(index >= 0);
   }
 
-  ~TestEncoder() { HAL_FreeEncoder(handle); }
+  ~TestQuadratureEncoder() { HAL_FreeQuadratureEncoder(handle); }
 
-  HAL_EncoderHandle handle;
+  HAL_QuadratureEncoderHandle handle;
   int index;
 };
 
@@ -245,32 +245,33 @@ TEST_CASE_METHOD(HALSimulationTest,
                  "XRP encoder update preserves count and signed period",
                  "[xrp]") {
   XRP xrp;
-  TestEncoder other{0, 1};
-  TestEncoder encoder{4, 5};
-  HALSIM_SetEncoderDistancePerPulse(encoder.index, 0.25);
+  TestQuadratureEncoder other{0, 1};
+  TestQuadratureEncoder encoder{4, 5};
+  HALSIM_SetQuadratureEncoderDistancePerPulse(encoder.index, 0.25);
   // Firmware encoding: count -42, period 500 us, reverse direction.
   std::array<uint8_t, 13> packet{0,    1,    0, 0, 1, 0xff, 0xff,
                                  0xff, 0xd6, 0, 0, 3, 0xe8};
   xrp.HandleXRPUpdate(packet);
-  CHECK(HALSIM_GetEncoderCount(encoder.index) == -42);
-  CHECK(HALSIM_GetEncoderRate(encoder.index) == Catch::Approx(-500.0));
-  CHECK_FALSE(HALSIM_GetEncoderDirection(encoder.index));
+  CHECK(HALSIM_GetQuadratureEncoderCount(encoder.index) == -42);
+  CHECK(HALSIM_GetQuadratureEncoderRate(encoder.index) ==
+        Catch::Approx(-500.0));
+  CHECK_FALSE(HALSIM_GetQuadratureEncoderDirection(encoder.index));
 
   packet[1] = 2;
   packet[12] = 0xe9;
   xrp.HandleXRPUpdate(packet);
-  CHECK(HALSIM_GetEncoderRate(encoder.index) == Catch::Approx(500.0));
-  CHECK(HALSIM_GetEncoderDirection(encoder.index));
+  CHECK(HALSIM_GetQuadratureEncoderRate(encoder.index) == Catch::Approx(500.0));
+  CHECK(HALSIM_GetQuadratureEncoderDirection(encoder.index));
 
   packet[1] = 3;
   for (int i = 9; i < 13; ++i) {
     packet[i] = 0xff;
   }
   xrp.HandleXRPUpdate(packet);
-  CHECK(HALSIM_GetEncoderCount(encoder.index) == -42);
-  CHECK(HALSIM_GetEncoderRate(encoder.index) == 0.0);
+  CHECK(HALSIM_GetQuadratureEncoderCount(encoder.index) == -42);
+  CHECK(HALSIM_GetQuadratureEncoderRate(encoder.index) == 0.0);
   int32_t status = 0;
-  CHECK(HAL_GetEncoderStopped(encoder.handle, &status));
+  CHECK(HAL_GetQuadratureEncoderStopped(encoder.handle, &status));
   CHECK(status == 0);
   for (uint8_t bit : {0, 1}) {
     ++packet[1];
@@ -278,7 +279,7 @@ TEST_CASE_METHOD(HALSimulationTest,
     packet[12] = bit;
     REQUIRE(xrp.HandleXRPUpdate(packet));
     CHECK_FALSE(xrp.GetDataSnapshot().status.encoders[0].value.periodValid);
-    CHECK(HALSIM_GetEncoderRate(encoder.index) == 0.0);
+    CHECK(HALSIM_GetQuadratureEncoderRate(encoder.index) == 0.0);
   }
 }
 
@@ -644,61 +645,63 @@ TEST_CASE_METHOD(HALSimulationTest,
                  "XRP encoder resets and reallocations preserve HAL counts",
                  "[xrp]") {
   XRP xrp;
-  auto packet = MakeStatus(1, STATUS_ENCODER_0, {0, 0, 0, 42, 0, 0, 3, 0xe9});
+  auto packet =
+      MakeStatus(1, STATUS_QUADRATURE_ENCODER_0, {0, 0, 0, 42, 0, 0, 3, 0xe9});
   {
     // Channel order can be reversed; HAL allocation index is independent of
     // the XRP encoder ID.
-    TestEncoder other{0, 1};
-    TestEncoder encoder{5, 4};
+    TestQuadratureEncoder other{0, 1};
+    TestQuadratureEncoder encoder{5, 4};
     REQUIRE(xrp.HandleXRPUpdate(packet));
-    CHECK(HALSIM_GetEncoderCount(encoder.index) == 42);
-    CHECK(HALSIM_GetEncoderCount(other.index) == 0);
+    CHECK(HALSIM_GetQuadratureEncoderCount(encoder.index) == 42);
+    CHECK(HALSIM_GetQuadratureEncoderCount(other.index) == 0);
     int32_t status = 0;
-    HAL_ResetEncoder(encoder.handle, &status);
+    HAL_ResetQuadratureEncoder(encoder.handle, &status);
     REQUIRE(status == 0);
-    CHECK(HALSIM_GetEncoderCount(encoder.index) == 0);
+    CHECK(HALSIM_GetQuadratureEncoderCount(encoder.index) == 0);
     packet[1] = 2;
     packet[8] = 50;
     REQUIRE(xrp.HandleXRPUpdate(packet));
-    CHECK(HALSIM_GetEncoderCount(encoder.index) == 8);
-    HAL_ResetEncoder(encoder.handle, &status);
+    CHECK(HALSIM_GetQuadratureEncoderCount(encoder.index) == 8);
+    HAL_ResetQuadratureEncoder(encoder.handle, &status);
     packet[1] = 3;
     packet[8] = 55;
     REQUIRE(xrp.HandleXRPUpdate(packet));
-    CHECK(HALSIM_GetEncoderCount(encoder.index) == 5);
+    CHECK(HALSIM_GetQuadratureEncoderCount(encoder.index) == 5);
   }
   {
-    TestEncoder unrelated{4, 6};
+    TestQuadratureEncoder unrelated{4, 6};
     packet[1] = 4;
     REQUIRE(xrp.HandleXRPUpdate(packet));
-    CHECK(HALSIM_GetEncoderCount(unrelated.index) == 0);
+    CHECK(HALSIM_GetQuadratureEncoderCount(unrelated.index) == 0);
   }
   {
-    TestEncoder replacement{4, 5};
+    TestQuadratureEncoder replacement{4, 5};
     packet[1] = 5;
     REQUIRE(xrp.HandleXRPUpdate(packet));
-    CHECK(HALSIM_GetEncoderCount(replacement.index) == 55);
+    CHECK(HALSIM_GetQuadratureEncoderCount(replacement.index) == 55);
   }
 }
 
 TEST_CASE_METHOD(HALSimulationTest,
                  "XRP maps all four encoder channel pairs to HAL", "[xrp]") {
   XRP xrp;
-  TestEncoder encoder3{11, 10};
-  TestEncoder encoder2{8, 9};
-  TestEncoder encoder1{7, 6};
-  TestEncoder encoder0{4, 5};
+  TestQuadratureEncoder encoder3{11, 10};
+  TestQuadratureEncoder encoder2{8, 9};
+  TestQuadratureEncoder encoder1{7, 6};
+  TestQuadratureEncoder encoder0{4, 5};
   auto packet = MakeStatus(
       1,
-      STATUS_ENCODER_0 | STATUS_ENCODER_1 | STATUS_ENCODER_2 | STATUS_ENCODER_3,
+      STATUS_QUADRATURE_ENCODER_0 | STATUS_QUADRATURE_ENCODER_1 |
+          STATUS_QUADRATURE_ENCODER_2 | STATUS_QUADRATURE_ENCODER_3,
       {0,    0,    0,    10,   0xff, 0xff, 0xff, 0xff, 0,    0,    0,
        20,   0xff, 0xff, 0xff, 0xff, 0,    0,    0,    30,   0xff, 0xff,
        0xff, 0xff, 0,    0,    0,    40,   0xff, 0xff, 0xff, 0xff});
   REQUIRE(xrp.HandleXRPUpdate(packet));
-  CHECK(HALSIM_GetEncoderCount(encoder0.index) == 10);
-  CHECK(HALSIM_GetEncoderCount(encoder1.index) == 20);
-  CHECK(HALSIM_GetEncoderCount(encoder2.index) == 30);
-  CHECK(HALSIM_GetEncoderCount(encoder3.index) == 40);
+  CHECK(HALSIM_GetQuadratureEncoderCount(encoder0.index) == 10);
+  CHECK(HALSIM_GetQuadratureEncoderCount(encoder1.index) == 20);
+  CHECK(HALSIM_GetQuadratureEncoderCount(encoder2.index) == 30);
+  CHECK(HALSIM_GetQuadratureEncoderCount(encoder3.index) == 40);
 }
 
 TEST_CASE_METHOD(HALSimulationTest,

@@ -4,18 +4,13 @@
 
 #pragma once
 
-#include <atomic>
+#if __has_include("../HALInitializer.hpp")
+#include "../HALInitializer.hpp"
+#else
+#include "../cpp/HALInitializer.hpp"
+#endif
 
 namespace wpi::hal::init {
-extern std::atomic_bool HAL_IsInitialized;
-extern void RunInitialize();
-inline void CheckInit() {
-  if (HAL_IsInitialized.load(std::memory_order_relaxed)) {
-    return;
-  }
-  RunInitialize();
-}
-
 extern void InitializeAddressableLEDData();
 extern void InitializeAnalogInData();
 extern void InitializeCanData();
@@ -24,7 +19,7 @@ extern void InitializeDutyCycleData();
 extern void InitializeDIOData();
 extern void InitializeDutyCycle();
 extern void InitializeDriverStationData();
-extern void InitializeEncoderData();
+extern void InitializeQuadratureEncoderData();
 extern void InitializeIMUData();
 extern void InitializeI2CData();
 extern void InitializeCTREPCMData();
@@ -40,7 +35,7 @@ extern void InitializeCAN();
 extern void InitializeCounter();
 extern void InitializeDigitalInternal();
 extern void InitializeDIO();
-extern void InitializeEncoder();
+extern void InitializeQuadratureEncoder();
 extern void InitializeExtensions();
 extern void InitializeHAL();
 extern void InitializeI2C();

@@ -1,0 +1,9 @@
+defaults:
+  subpackage: limelight
+
+classes:
+  wpi::limelight::RobotOrientationData:
+    attributes:
+      imuMode:
+      alpha:
+      interpolatedYaw:

@@ -31,8 +31,8 @@ class Drivetrain:
         self.right_leader = wpilib_drivers.PWMSparkMax(3)
         self.right_follower = wpilib_drivers.PWMSparkMax(4)
 
-        self.left_encoder = wpilib.Encoder(0, 1)
-        self.right_encoder = wpilib.Encoder(2, 3)
+        self.left_encoder = wpilib.QuadratureEncoder(0, 1)
+        self.right_encoder = wpilib.QuadratureEncoder(2, 3)
 
         self.left_pid_controller = wpimath.PIDController(8.5, 0, 0)
         self.right_pid_controller = wpimath.PIDController(8.5, 0, 0)
@@ -51,8 +51,12 @@ class Drivetrain:
         self.feedforward = wpimath.SimpleMotorFeedforwardMeters(1, 3)
 
         # Simulation classes help us simulate our robot
-        self.left_encoder_sim = wpilib.simulation.EncoderSim(self.left_encoder)
-        self.right_encoder_sim = wpilib.simulation.EncoderSim(self.right_encoder)
+        self.left_encoder_sim = wpilib.simulation.QuadratureEncoderSim(
+            self.left_encoder
+        )
+        self.right_encoder_sim = wpilib.simulation.QuadratureEncoderSim(
+            self.right_encoder
+        )
         self.imu_sim = wpilib.simulation.OnboardIMUSim()
         self.field_sim = wpilib.Field2d()
         self.drivetrain_system = wpimath.Models.differential_drive_from_sys_id(

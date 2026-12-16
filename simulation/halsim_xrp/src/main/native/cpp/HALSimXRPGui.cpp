@@ -611,11 +611,11 @@ static void InitializeDataSources() {
 
   for (size_t i = 0; i < sources.encoderCounts.size(); ++i) {
     InitializeSource(sources.encoderCounts[i],
-                     std::format("XRP/Status/Encoder/{}/Count", i),
-                     std::format("XRP Encoder {} Count", i));
+                     std::format("XRP/Status/QuadratureEncoder/{}/Count", i),
+                     std::format("XRP Quadrature Encoder {} Count", i));
     InitializeSource(sources.encoderPeriods[i],
-                     std::format("XRP/Status/Encoder/{}/Period", i),
-                     std::format("XRP Encoder {} Period", i));
+                     std::format("XRP/Status/QuadratureEncoder/{}/Period", i),
+                     std::format("XRP Quadrature Encoder {} Period", i));
   }
 
   for (size_t i = 0; i < sources.digitalInputs.size(); ++i) {
@@ -972,11 +972,11 @@ static void DrawStatusDataTable(const XRPStatusData& status) {
 
   for (size_t i = 0; i < status.encoders.size(); ++i) {
     const auto& encoder = status.encoders[i];
-    std::string countLabel = std::format("Encoder {} count", i);
+    std::string countLabel = std::format("Quadrature Encoder {} count", i);
     DrawDataRow(countLabel, encoder.present, encoder.lastUpdate,
                 sources.encoderCounts[i].source.get(),
                 [&] { return std::format("{}", encoder.value.count); });
-    std::string periodLabel = std::format("Encoder {} period", i);
+    std::string periodLabel = std::format("Quadrature Encoder {} period", i);
     DrawDataRow(
         periodLabel, encoder.present && encoder.value.periodValid,
         encoder.lastUpdate, sources.encoderPeriods[i].source.get(), [&] {

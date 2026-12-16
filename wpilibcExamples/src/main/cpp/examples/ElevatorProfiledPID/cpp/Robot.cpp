@@ -7,7 +7,7 @@
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
 #include "wpi/driverstation/Joystick.hpp"
 #include "wpi/framework/TimedRobot.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/math/controller/ElevatorFeedforward.hpp"
 #include "wpi/math/controller/ProfiledPIDController.hpp"
 #include "wpi/math/trajectory/TrapezoidProfile.hpp"
@@ -50,7 +50,7 @@ class Robot : public wpi::TimedRobot {
   static constexpr auto kV = 1.3_V / 1_mps;
 
   wpi::Joystick joystick{1};
-  wpi::Encoder encoder{2, 3};
+  wpi::QuadratureEncoder encoder{2, 3};
   wpi::PWMSparkMax motor{1};
 
   // Create a PID controller whose setpoint's change is subject to maximum

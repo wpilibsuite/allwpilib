@@ -1,5 +1,6 @@
 extra_includes:
 - pybind11/operators.h
+- wpystruct.h
 
 classes:
   wpi::util::Color8Bit:
@@ -44,3 +45,5 @@ inline_code: |
         "green=" + std::to_string(self->green) + ", "
         "blue=" + std::to_string(self->blue) + ")";
     });
+
+  SetupWPyStruct<wpi::util::Color8Bit>(cls_Color8Bit);
