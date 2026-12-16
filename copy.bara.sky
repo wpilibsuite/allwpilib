@@ -48,6 +48,18 @@ MOSTROBOTPY_PROJECTS = [
         has_tests = True,
     ),
     struct(
+        wpilib_name = "telemetry",
+        robotpy_name = "robotpy-telemetry",
+        native_robotpy_name = "robotpy-native-telemetry",
+        has_tests = True,
+    ),
+    struct(
+        wpilib_name = "tunables",
+        robotpy_name = "robotpy-tunables",
+        native_robotpy_name = "robotpy-native-tunables",
+        has_tests = True,
+    ),
+    struct(
         wpilib_name = "wpilibc",
         robotpy_name = "robotpy-wpilib",
         native_robotpy_name = "robotpy-native-wpilib",
@@ -100,6 +112,11 @@ MOSTROBOTPY_PROJECTS = [
 IGNORED_MOSTROBOTPY_PROJECTS = [
     "subprojects/robotpy-cscore",
 ]
+
+# Each direction records the last migrated revision under its own label so the
+# two migrations never pick up each other's history.
+MOSTROBOTPY_REV_ID = "Mostrobotpy-RevId"
+ALLWPILIB_REV_ID = "Allwpilib-RevId"
 
 # allwpilib -> mostrobotpy
 COMMANDS_GENERATION_SCRIPTS = [
@@ -174,7 +191,7 @@ def define_mostrobotpy_to_allwpilib():
 
         if project_info.native_robotpy_name:
             origin_files += glob([
-                "subprojects/" + project_info.native_robotpy_name + "/pyproject.toml",
+                "subprojects/" + project_info.native_robotpy_name + "/pyproject.in.toml",
             ], exclude = EXCLUDES)
 
             rename_transforms.append(core.replace(
@@ -187,15 +204,25 @@ def define_mostrobotpy_to_allwpilib():
         destination_files += glob([
             project_info.wpilib_name + "/src/main/python/**",
             project_info.wpilib_name + "/src/test/python/**",
-        ], exclude = [project_info.wpilib_name + "/src/main/python/examples/**"])
+        ], exclude = [
+            project_info.wpilib_name + "/src/main/python/BUILD.bazel",
+            project_info.wpilib_name + "/src/main/python/robotpy_pybind_build_info.bzl",
+            project_info.wpilib_name + "/src/main/python/examples/**",
+            project_info.wpilib_name + "/src/test/python/BUILD.bazel",
+            project_info.wpilib_name + "/src/test/python/robotpy_pybind_test_info.bzl",
+        ])
 
         if project_info.has_tests:
             transformations.append(core.move("subprojects/" + project_info.robotpy_name + "/tests", project_info.wpilib_name + "/src/test/python"))
         if project_info.native_robotpy_name:
-            transformations.append(core.move("subprojects/" + project_info.native_robotpy_name + "/pyproject.toml", "subprojects/" + project_info.native_robotpy_name + "/native-pyproject.toml"))
+            # TODO(pjreiniger) Actually generate the pyproject.toml
+            # buildifier: disable=list-append
+            destination_files += [project_info.wpilib_name + "/src/main/native/pyproject.toml"]
+            transformations.append(core.move("subprojects/" + project_info.native_robotpy_name + "/pyproject.in.toml", project_info.wpilib_name + "/src/main/native/pyproject.toml"))
         transformations.append(core.move("subprojects/" + project_info.robotpy_name, project_info.wpilib_name + "/src/main/python"))
-        if project_info.native_robotpy_name:
-            transformations.append(core.move("subprojects/" + project_info.native_robotpy_name + "/native-pyproject.toml", project_info.wpilib_name + "/src/main/python/native-pyproject.toml"))
+
+        # TODO(pjreiniger) Actually generate the pyproject.toml
+        transformations.append(core.move(project_info.wpilib_name + "/src/main/python/pyproject.in.toml", project_info.wpilib_name + "/src/main/python/pyproject.toml"))
 
         rename_transforms.append(core.replace(
             before = '"wpilib==${version}"',
@@ -217,6 +244,23 @@ def define_mostrobotpy_to_allwpilib():
 
         transformations = [core.transform(rename_transforms, noop_behavior = "IGNORE_NOOP", reversal = [])] + transformations
 
+    # TODO(pjreiniger) Actually generate the pyproject.toml
+    transformations.append(core.replace(
+        before = "project.entry-points.robotpy_cli",
+        after = 'project.entry-points."robotpy_cli.2027"',
+        paths = glob(["**/*.toml"]),
+    ))
+    transformations.append(core.replace(
+        before = "project.entry-points.robotpy_sim",
+        after = 'project.entry-points."robotpy_sim.2027"',
+        paths = glob(["**/*.toml"]),
+    ))
+    transformations.append(core.replace(
+        before = "known_words = []",
+        after = 'known_words = ["3V3", "5V", "CAN", "CPU", "DS", "FMS", "FPGA", "HAL", "HTTP", "I2C", "IMU", "JNI", "JSON", "mDNS", "NT", "OpMode", "PCM", "PDH", "PDP", "PID", "POVs", "PWM", "RIO", "SPI", "URI", "URL", "USB", "VIn"]',
+        paths = glob(["**/*.toml"]),
+    ))
+
     # Examples aren't as complicated
     origin_files += glob([
         "examples/robot/**",
@@ -231,13 +275,23 @@ def define_mostrobotpy_to_allwpilib():
 
     # Some tests seem to fail in mostrobotpy, but don't in allwpilib
     # We will leave them turned on in allwpilib, and mark them as xfail in mostrobotpy.
-    transformations.append(core.replace(
+    # No-op when no test is currently marked
+    transformations.append(core.transform([core.replace(
         before = '@pytest.mark.xfail(reason="wpilib bug")',
         after = '# @pytest.mark.xfail(reason="wpilib bug")',
         paths = glob(["**/src/test/python**/*.py"]),
+    )], noop_behavior = "IGNORE_NOOP"))
+
+    # Full message of each included mostrobotpy change (for PR merges, the body holds the PR title)
+    # instead of a truncated first line
+    transformations.append(metadata.squash_notes(
+        prefix = "[copybara] mostrobotpy to allwpilib\n\nIncludes:\n",
+        compact = False,
     ))
 
-    transformations.append(metadata.replace_message("[copybara] mostrobotpy to allwpilib"))
+    # Point PR references (e.g. "(#123)" or "Merge pull request #123") from mostrobotpy commit
+    # titles at mostrobotpy instead of allwpilib
+    transformations.append(metadata.scrubber("(^|[^\\w/])#(\\d+)\\b", replacement = "$1robotpy/mostrobotpy#$2"))
 
     core.workflow(
         name = "mostrobotpy_to_allwpilib",
@@ -254,12 +308,37 @@ def define_mostrobotpy_to_allwpilib():
         origin_files = origin_files,
         authoring = authoring.pass_thru("robotpy-bot <61093798+robotpy-bot@users.noreply.github.com>"),
         transformations = transformations,
+        custom_rev_id = MOSTROBOTPY_REV_ID,
+        # 3-way merge (origin, last imported origin, destination) instead of overwriting
+        # destination_files, so python edits made directly in allwpilib survive a
+        # mostrobotpy -> allwpilib sync that happens before they are synced back.
+        # The baseline is found via the MOSTROBOTPY_REV_ID label in allwpilib's history.
+        merge_import = core.merge_import_config(package_path = ""),
     )
 
 def define_allwpilib_to_mostrobotpy():
     ignored_project_exclude = [p + "/**" for p in IGNORED_MOSTROBOTPY_PROJECTS] + [p + "/examples/**" for p in IGNORED_MOSTROBOTPY_PROJECTS]
     origin_files = []
-    destination_files = glob(["**"], exclude = ["*", ".github/**", "docs/**", "**/.gitignore", "**/meson.build", "**/requirements.txt", "devtools/**", "examples/cscore/**", "examples/datalog/**", "examples/ntcore/**", "examples/wpinet/**", "examples/robot/.gitignore", "subprojects/robotpy-commands-v2/tools/hids/**", "examples/CONTRIBUTING.md", "examples/check_header.py", "**/run_tests.py", "subprojects/robotpy-native-wpihal/tests/test_imports.py", "subprojects/robotpy-native-halsim-gui/tests/test_imports.py"] + ignored_project_exclude)
+    destination_files = glob(["**"], exclude = [
+        "*",
+        ".github/**",
+        "docs/**",
+        "**/.gitignore",
+        "**/meson.build",
+        "**/requirements.txt",
+        "devtools/**",
+        "examples/cscore/**",
+        "examples/datalog/**",
+        "examples/ntcore/**",
+        "examples/wpinet/**",
+        "examples/robot/.gitignore",
+        "subprojects/robotpy-commands-v2/tools/hids/**",
+        "examples/CONTRIBUTING.md",
+        "examples/check_header.py",
+        "**/run_tests.py",
+        "subprojects/robotpy-native-wpihal/tests/test_imports.py",
+        "subprojects/robotpy-native-halsim-gui/tests/test_imports.py",
+    ] + ignored_project_exclude)
     transformations = []
 
     for project_info in MOSTROBOTPY_PROJECTS:
@@ -267,14 +346,25 @@ def define_allwpilib_to_mostrobotpy():
             project_info.wpilib_name + "/src/main/python/**",
             project_info.wpilib_name + "/src/test/python/**",
         ], exclude = [
+            project_info.wpilib_name + "/src/main/python/BUILD.bazel",
+            project_info.wpilib_name + "/src/main/python/robotpy_pybind_build_info.bzl",
             project_info.wpilib_name + "/src/main/python/examples/**",
+            project_info.wpilib_name + "/src/test/python/BUILD.bazel",
+            project_info.wpilib_name + "/src/test/python/robotpy_pybind_test_info.bzl",
         ])
 
         if project_info.has_tests:
             transformations.append(core.move(project_info.wpilib_name + "/src/test/python", "subprojects/" + project_info.robotpy_name + "/tests"))
         transformations.append(core.move(project_info.wpilib_name + "/src/main/python", "subprojects/" + project_info.robotpy_name))
+
+        # TODO(pjreiniger) Actually generate the pyproject.toml
+        transformations.append(core.move("subprojects/" + project_info.robotpy_name + "/pyproject.toml", "subprojects/" + project_info.robotpy_name + "/pyproject.in.toml"))
+
         if project_info.native_robotpy_name:
-            transformations.append(core.move("subprojects/" + project_info.robotpy_name + "/native-pyproject.toml", "subprojects/" + project_info.native_robotpy_name + "/pyproject.toml"))
+            # TODO(pjreiniger) Actually generate the pyproject.toml
+            # buildifier: disable=list-append
+            origin_files += [project_info.wpilib_name + "/src/main/native/pyproject.toml"]
+            transformations.append(core.move(project_info.wpilib_name + "/src/main/native/pyproject.toml", "subprojects/" + project_info.native_robotpy_name + "/pyproject.in.toml"))
 
     # Sync the commands generation scripts
     # buildifier: disable=list-append
@@ -296,29 +386,90 @@ def define_allwpilib_to_mostrobotpy():
 
     # Some tests seem to fail in mostrobotpy, but don't in allwpilib
     # We will leave them turned on in allwpilib, and mark them as xfail in mostrobotpy.
-    transformations.append(core.replace(
+    # No-op when no test is currently marked
+    transformations.append(core.transform([core.replace(
         before = '# @pytest.mark.xfail(reason="wpilib bug")',
         after = '@pytest.mark.xfail(reason="wpilib bug")',
         paths = glob(["**/tests**/*.py"]),
+    )], noop_behavior = "IGNORE_NOOP"))
+
+    # TODO(pjreiniger) Actually generate the pyproject.toml
+    transformations.append(core.replace(
+        before = 'project.entry-points."robotpy_cli.2027"',
+        after = "project.entry-points.robotpy_cli",
+        paths = glob(["**/*.toml"]),
+    ))
+    transformations.append(core.replace(
+        before = 'project.entry-points."robotpy_sim.2027"',
+        after = "project.entry-points.robotpy_sim",
+        paths = glob(["**/*.toml"]),
+    ))
+    transformations.append(core.replace(
+        before = 'known_words = ["3V3", "5V", "CAN", "CPU", "DS", "FMS", "FPGA", "HAL", "HTTP", "I2C", "IMU", "JNI", "JSON", "mDNS", "NT", "OpMode", "PCM", "PDH", "PDP", "PID", "POVs", "PWM", "RIO", "SPI", "URI", "URL", "USB", "VIn"]',
+        after = "known_words = []",
+        paths = glob(["**/*.toml"]),
     ))
 
-    transformations.append(metadata.replace_message("[copybara] allwpilib to mostrobotpy"))
+    # Point PR references (e.g. "(#123)") from allwpilib commit messages at allwpilib instead of
+    # mostrobotpy
+    pr_link_scrubber = metadata.scrubber("(^|[^\\w/])#(\\d+)\\b", replacement = "$1wpilibsuite/allwpilib#$2")
 
+    # There are two variants of this migration, picked by run_copybara.py --method. Both share
+    # everything that affects file contents (origin_files, destination_files, transformations) and
+    # the ALLWPILIB_REV_ID label, so they can be alternated: each one finds the last revision
+    # migrated by either, and a merge_import baseline matches what the iterative one wrote.
+    origin = git.origin(
+        url = "https://github.com/wpilibsuite/allwpilib.git",
+        ref = "main",
+    )
+    destination = git.github_destination(
+        url = "https://github.com/OVERRIDE_ME/OVERRIDE_ME",
+        fetch = "main",
+        # run_copybara.py overrides this with --git-destination-push
+        push = "copybara_allwpilib_to_mostrobotpy",
+    )
+    author = authoring.pass_thru("robotpy-bot <61093798+robotpy-bot@users.noreply.github.com>")
+
+    # One squashed commit listing the included allwpilib commits.
     core.workflow(
         name = "allwpilib_to_mostrobotpy",
-        origin = git.origin(
-            url = "https://github.com/wpilibsuite/allwpilib.git",
-            ref = "main",
-        ),
-        destination = git.github_destination(
-            url = "https://github.com/OVERRIDE_ME/OVERRIDE_ME",
-            fetch = "main",
-            push = "copybara_allwpilib_to_mostrobotpy",
-        ),
+        origin = origin,
+        destination = destination,
         destination_files = destination_files,
         origin_files = origin_files,
-        authoring = authoring.pass_thru("robotpy-bot <61093798+robotpy-bot@users.noreply.github.com>"),
-        transformations = transformations,
+        authoring = author,
+        transformations = transformations + [
+            metadata.squash_notes(prefix = "[copybara] allwpilib to mostrobotpy\n\nIncludes:\n"),
+            pr_link_scrubber,
+        ],
+        custom_rev_id = ALLWPILIB_REV_ID,
+        # 3-way merge (origin, last imported origin, destination) instead of overwriting
+        # destination_files, so edits made directly in mostrobotpy survive an
+        # allwpilib -> mostrobotpy sync that happens before they are synced back.
+        # The baseline is found via the ALLWPILIB_REV_ID label in mostrobotpy's history.
+        merge_import = core.merge_import_config(package_path = ""),
+    )
+
+    # One mostrobotpy commit per allwpilib commit (i.e. per allwpilib PR, since allwpilib squash
+    # merges) that touches origin_files, keeping its author and message. Commits that are empty
+    # after the transformations are skipped. mostrobotpy must merge the sync PR with a merge commit
+    # to keep them.
+    #
+    # ITERATIVE can't use merge_import: copybara passes it no baseline in this mode, so it would
+    # just warn and overwrite anyway. Each commit therefore overwrites destination_files, which
+    # reverts any mostrobotpy-only edits that haven't been synced to allwpilib yet. Only use this
+    # right after a mostrobotpy -> allwpilib sync has landed, so mostrobotpy matches allwpilib at
+    # the last migrated revision.
+    core.workflow(
+        name = "allwpilib_to_mostrobotpy_iterative",
+        origin = origin,
+        destination = destination,
+        destination_files = destination_files,
+        origin_files = origin_files,
+        authoring = author,
+        transformations = transformations + [pr_link_scrubber],
+        custom_rev_id = ALLWPILIB_REV_ID,
+        mode = "ITERATIVE",
     )
 
 define_mostrobotpy_to_allwpilib()

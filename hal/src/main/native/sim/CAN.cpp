@@ -4,13 +4,18 @@
 
 #include "wpi/hal/CAN.h"
 
-#include "../cpp/CANAPIInternal.hpp"
 #include "PortsInternal.hpp"
 #include "mockdata/CanDataInternal.hpp"
 #include "mockdata/SystemcoreDataInternal.hpp"
 #include "wpi/hal/ErrorHandling.hpp"
 #include "wpi/hal/Errors.h"
 #include "wpi/util/scope"
+
+#if __has_include("../CANAPIInternal.hpp")
+#include "../CANAPIInternal.hpp"
+#else
+#include "../cpp/CANAPIInternal.hpp"
+#endif
 
 using namespace wpi::hal;
 
@@ -34,15 +39,16 @@ namespace wpi::hal::init {
 void InitializeCAN() {}
 }  // namespace wpi::hal::init
 
-extern "C" {
-
-void HAL_CAN_SendMessage(int32_t busId, uint32_t messageId,
-                         const struct HAL_CANMessage* message, int32_t periodMs,
-                         int32_t* status) {
+void CanData::SendMessage(int32_t busId, uint32_t messageId,
+                          const struct HAL_CANMessage* message,
+                          int32_t periodMs, int32_t* status) {
   ++sendDepth;
   wpi::util::scope_exit finish{[] { --sendDepth; }};
-  SimCanData->sendMessage(busId, messageId, message, periodMs, status);
+  sendMessage(busId, messageId, message, periodMs, status);
 }
+
+extern "C" {
+
 void HAL_CAN_ReceiveMessage(int32_t busId, uint32_t messageId,
                             struct HAL_CANReceiveMessage* message,
                             int32_t* status) {

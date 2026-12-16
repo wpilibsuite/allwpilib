@@ -32,7 +32,11 @@
 #include "wpi/util/scope"
 
 #ifndef __FIRST_SYSTEMCORE__
+#if __has_include("sim/mockdata/CanDataInternal.hpp")
+#include "sim/mockdata/CanDataInternal.hpp"
+#else
 #include "../sim/mockdata/CanDataInternal.hpp"
+#endif
 #endif
 
 using namespace wpi::hal;
