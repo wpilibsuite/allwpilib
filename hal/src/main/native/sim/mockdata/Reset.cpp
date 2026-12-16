@@ -10,10 +10,10 @@
 #include "wpi/hal/simulation/DIOData.h"
 #include "wpi/hal/simulation/DriverStationData.h"
 #include "wpi/hal/simulation/DutyCycleData.h"
-#include "wpi/hal/simulation/EncoderData.h"
 #include "wpi/hal/simulation/I2CData.h"
 #include "wpi/hal/simulation/PWMData.h"
 #include "wpi/hal/simulation/PowerDistributionData.h"
+#include "wpi/hal/simulation/QuadratureEncoderData.h"
 #include "wpi/hal/simulation/REVPHData.h"
 #include "wpi/hal/simulation/SimDeviceData.h"
 #include "wpi/hal/simulation/SystemcoreData.h"
@@ -44,8 +44,8 @@ extern "C" void HALSIM_ResetAllSimData(void) {
     HALSIM_ResetDutyCycleData(i);
   }
 
-  for (int32_t i = 0; i < wpi::hal::NUM_ENCODERS; i++) {
-    HALSIM_ResetEncoderData(i);
+  for (int32_t i = 0; i < wpi::hal::NUM_QUADRATURE_ENCODERS; i++) {
+    HALSIM_ResetQuadratureEncoderData(i);
   }
 
   for (int32_t i = 0; i < wpi::hal::I2C_PORTS; i++) {

@@ -7,7 +7,7 @@
 #include <numbers>
 
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/math/controller/PIDController.hpp"
 #include "wpi/math/controller/ProfiledPIDController.hpp"
 #include "wpi/math/controller/SimpleMotorFeedforward.hpp"
@@ -39,8 +39,8 @@ class SwerveModule {
   wpi::PWMSparkMax driveMotor;
   wpi::PWMSparkMax turningMotor;
 
-  wpi::Encoder driveEncoder;
-  wpi::Encoder turningEncoder;
+  wpi::QuadratureEncoder driveEncoder;
+  wpi::QuadratureEncoder turningEncoder;
 
   wpi::math::PIDController drivePIDController{1.0, 0, 0};
   wpi::math::ProfiledPIDController<wpi::units::radians> turningPIDController{

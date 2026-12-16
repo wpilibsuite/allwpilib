@@ -250,9 +250,9 @@ A device name control packet must use only field bit 15. The payload may contain
 
 XRP status currently reports DIO 0, the user button. Analog values are scaled over `0` to `5 V`, where `0` is `0 V` and `65535` is `5 V`. Command ACKs use bit 12; result `0` is success and result `1` is rejected. Rename ACKs are sent alone; identify ACKs are appended to normal sensor status.
 
-#### Encoders
+#### Quadrature encoders
 
-Encoder IDs map to XRP encoders as follows:
+Encoder IDs map to XRP quadrature encoders as follows:
 
 | ID | Description |
 |----|-------------|

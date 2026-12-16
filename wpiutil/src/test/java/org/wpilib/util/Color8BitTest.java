@@ -7,9 +7,23 @@ package org.wpilib.util;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.nio.ByteBuffer;
 import org.junit.jupiter.api.Test;
 
 class Color8BitTest {
+  @Test
+  void testStruct() {
+    var color = new Color8Bit(0, 128, 255);
+    var buffer = ByteBuffer.allocate(Color8Bit.struct.getSize());
+    Color8Bit.struct.pack(buffer, color);
+
+    buffer.flip();
+    assertEquals(color.red, Byte.toUnsignedInt(buffer.get()));
+    assertEquals(color.green, Byte.toUnsignedInt(buffer.get()));
+    assertEquals(color.blue, Byte.toUnsignedInt(buffer.get()));
+    assertEquals(color, Color8Bit.struct.unpack(buffer.rewind()));
+  }
+
   @Test
   void testConstructDefault() {
     var color = new Color8Bit();

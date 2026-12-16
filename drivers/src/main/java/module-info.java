@@ -6,10 +6,14 @@
 module wpilib.drivers {
   requires transitive wpilib.core;
   requires transitive wpilib.math;
+  requires transitive wpilib.ntcore;
+  requires transitive wpilib.telemetry;
   requires transitive wpilib.units;
+  requires wpilib.annotation;
   requires wpilib.hal;
   requires wpilib.util;
 
   exports org.wpilib.drivers.motor;
   exports org.wpilib.drivers.odometry;
+  exports org.wpilib.drivers.vision.limelight;
 }

@@ -1,0 +1,20 @@
+defaults:
+  subpackage: limelight
+
+classes:
+  wpi::limelight::OCRTarget:
+    attributes:
+      valid:
+      regionId:
+      text:
+      confidence:
+      numericValue:
+      hasNumericValue:
+      digitCount:
+      unit:
+      isCounter:
+      ratePerMin:
+      alarmState:
+      alarmString:
+      boundingBox:
+      processingTime:
