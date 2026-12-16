@@ -64,6 +64,26 @@ TEST_CASE("TSP withholds the first estimate until fast samples agree",
   CHECK(model.rtt2 == 20us);
 }
 
+TEST_CASE("TSP acquisition distinguishes repeated receive times from rollback",
+          "[ntcore][clock-estimator]") {
+  ClockEstimator clock;
+  for (int i = 0; i < 7; ++i) {
+    CHECK_FALSE(clock.Update({START + i * 20ms, OFFSET, 0ns}));
+  }
+
+  SECTION("A cached NT timestamp counts only once") {
+    CHECK_FALSE(clock.Update({START + 120ms, OFFSET, 0ns}));
+    REQUIRE(clock.Update({START + 140ms, OFFSET, 0ns}));
+  }
+  SECTION("A local clock rollback requires a fresh burst") {
+    for (int i = 0; i < 7; ++i) {
+      CHECK_FALSE(clock.Update({START + i * 10ms, OFFSET, 0ns}));
+    }
+    REQUIRE(clock.Update({START + 70ms, OFFSET, 0ns}));
+  }
+  CHECK(clock.GetModel().state == State::TRACKING);
+}
+
 TEST_CASE("TSP never locks from scattered or obsolete measurements",
           "[ntcore][clock-estimator]") {
   ClockEstimator clock;

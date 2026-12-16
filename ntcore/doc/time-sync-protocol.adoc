@@ -220,7 +220,7 @@ The client sends the first ping immediately. During acquisition, it schedules th
 
 link:../src/main/native/cpp/net/ClockEstimator.cpp[ClockSample::Measure] assigns the sample to local time T4. It computes the offset with the signed integer midpoint of `T2 - T1` and `T3 - T4` to avoid overflowing their sum. The estimator rejects network RTTs above 100 ms throughout acquisition and tracking.
 
-. Keep a sliding window of eight samples within one second. Restart the window if receive times stop increasing.
+. Keep a sliding window of eight samples within one second. Ignore a repeated local receive time (T4). If T4 goes backwards, start a new window with that sample.
 . Sort the window by network RTT and take the five fastest samples. Select the sample with the median offset among those five.
 . Set the tolerance to the larger of 100 µs and half the minimum RTT. At least three of the five offsets, including the median, must agree with the median within that tolerance. Otherwise slide the window and try again.
 . Enter `TRACKING` at the newest T4 using the selected sample's offset and half RTT. Start with zero drift and zero pending correction. Keep the selected sample at its original T4 as the first point in the tracking fit.
