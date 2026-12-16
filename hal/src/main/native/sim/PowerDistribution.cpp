@@ -4,7 +4,7 @@
 
 #include "wpi/hal/PowerDistribution.h"
 
-#include "CANAPIInternal.hpp"
+#include "../cpp/CANAPIInternal.hpp"
 #include "HALInitializer.hpp"
 #include "PortsInternal.hpp"
 #include "mockdata/PowerDistributionDataInternal.hpp"

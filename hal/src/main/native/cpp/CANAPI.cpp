@@ -4,18 +4,24 @@
 
 #include "wpi/hal/CANAPI.h"
 
-#include <ctime>
+#include <cstring>
 #include <memory>
 
-#include "CANInternal.hpp"
+#include "CANAPIInternal.hpp"
 #include "HALInitializer.hpp"
-#include "PortsInternal.hpp"
 #include "wpi/hal/CAN.h"
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/handles/UnlimitedHandleResource.hpp"
 #include "wpi/util/DenseMap.hpp"
 #include "wpi/util/mutex.hpp"
 #include "wpi/util/timestamp.hpp"
+
+#ifdef __FIRST_SYSTEMCORE__
+#include "../systemcore/CANInternal.hpp"
+#include "../systemcore/PortsInternal.hpp"
+#else
+#include "../sim/PortsInternal.hpp"
+#endif
 
 using namespace wpi::hal;
 
@@ -53,11 +59,9 @@ static int32_t CreateCANId(CANStorage* storage, int32_t apiId) {
 }
 
 namespace {
+template <typename Send>
 void WriteCANPacketRepeatingImpl(HAL_CANHandle handle, int32_t apiId,
-                                 const HAL_CANMessage* message,
-                                 int32_t repeatMs,
-                                 CANPeriodicSendCallback callback, void* param,
-                                 int32_t* status) {
+                                 int32_t repeatMs, int32_t* status, Send send) {
   auto can = canHandles->Get(handle);
   if (!can) {
     *status = HAL_HANDLE_ERROR;
@@ -66,22 +70,33 @@ void WriteCANPacketRepeatingImpl(HAL_CANHandle handle, int32_t apiId,
   auto id = CreateCANId(can.get(), apiId);
 
   std::scoped_lock lock(can->periodicSendsMutex);
-  SendCANMessageWithPeriodicCallback(can->busId, id, message, repeatMs,
-                                     callback, param, status);
+  send(can->busId, id);
   can->periodicSends[apiId] = repeatMs;
 }
 }  // namespace
 
-namespace wpi::hal {
-void WriteCANPacketRepeatingWithCallback(HAL_CANHandle handle, int32_t apiId,
-                                         const HAL_CANMessage* message,
-                                         int32_t repeatMs,
-                                         CANPeriodicSendCallback callback,
-                                         void* param, int32_t* status) {
-  WriteCANPacketRepeatingImpl(handle, apiId, message, repeatMs, callback, param,
-                              status);
+#ifdef __FIRST_SYSTEMCORE__
+void wpi::hal::WriteCANPacketRepeatingWithCallback(
+    HAL_CANHandle handle, int32_t apiId, const HAL_CANMessage* message,
+    int32_t repeatMs, CANPeriodicSendCallback callback, void* param,
+    int32_t* status) {
+  WriteCANPacketRepeatingImpl(
+      handle, apiId, repeatMs, status, [&](int32_t busId, uint32_t id) {
+        SendCANMessageWithPeriodicCallback(busId, id, message, repeatMs,
+                                           callback, param, status);
+      });
 }
-}  // namespace wpi::hal
+#else
+int32_t wpi::hal::can::GetCANModuleFromHandle(HAL_CANHandle handle,
+                                              int32_t* status) {
+  auto can = canHandles->Get(handle);
+  if (!can) {
+    *status = HAL_HANDLE_ERROR;
+    return -1;
+  }
+  return can->deviceId;
+}
+#endif
 
 extern "C" {
 
@@ -149,8 +164,10 @@ void HAL_WriteCANPacket(HAL_CANHandle handle, int32_t apiId,
 void HAL_WriteCANPacketRepeating(HAL_CANHandle handle, int32_t apiId,
                                  const struct HAL_CANMessage* message,
                                  int32_t repeatMs, int32_t* status) {
-  WriteCANPacketRepeatingImpl(handle, apiId, message, repeatMs, nullptr,
-                              nullptr, status);
+  WriteCANPacketRepeatingImpl(
+      handle, apiId, repeatMs, status, [&](int32_t busId, uint32_t id) {
+        HAL_CAN_SendMessage(busId, id, message, repeatMs, status);
+      });
 }
 
 void HAL_WriteCANRTRFrame(HAL_CANHandle handle, int32_t apiId,
