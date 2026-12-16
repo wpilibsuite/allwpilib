@@ -14,6 +14,7 @@ package org.wpilib.drivers.range;
 import static org.wpilib.units.Units.Meters;
 import static org.wpilib.units.Units.Milliseconds;
 
+import java.util.concurrent.TimeUnit;
 import org.wpilib.hardware.bus.I2C;
 import org.wpilib.units.measure.Distance;
 import org.wpilib.units.measure.Time;
@@ -66,11 +67,8 @@ public class RevColorSensorV2 implements AutoCloseable {
   private static final int STATUS_COLOR_VALID = 0x01;
   private static final int STATUS_PROXIMITY_VALID = 0x02;
 
-  /**
-   * CONTROL proximity diode select field (bits 5:4), set to the value that measures proximity with
-   * the infrared diode. The other values of this field are reserved.
-   */
-  private static final int CONTROL_PDIODE_IR = 0x02 << 4;
+  /** The TMD3782 requires reserved bit 5 of CONTROL to be set. */
+  private static final int CONTROL_REQUIRED_BIT = 1 << 5;
 
   /** STATUS through the high byte of the proximity data, read as one block. */
   private static final int BULK_READ_LENGTH = 11;
@@ -368,6 +366,7 @@ public class RevColorSensorV2 implements AutoCloseable {
    * @throws IllegalStateException if this driver has been closed
    */
   public void setGain(Gain gain) {
+    requireOpen();
     m_gain = ErrorMessages.requireNonNullParam(gain, "gain", "setGain");
     reconfigure();
   }
@@ -398,6 +397,7 @@ public class RevColorSensorV2 implements AutoCloseable {
    * @throws IllegalStateException if this driver has been closed
    */
   public void setLedDrive(LedDrive ledDrive) {
+    requireOpen();
     m_ledDrive = ErrorMessages.requireNonNullParam(ledDrive, "ledDrive", "setLedDrive");
     reconfigure();
   }
@@ -429,6 +429,7 @@ public class RevColorSensorV2 implements AutoCloseable {
    * @throws IllegalStateException if this driver has been closed
    */
   public void setIntegrationTime(Time integrationTime) {
+    requireOpen();
     ErrorMessages.requireNonNullParam(integrationTime, "integrationTime", "setIntegrationTime");
     m_integrationTimeRegister = integrationTimeRegister(integrationTime.in(Milliseconds));
     reconfigure();
@@ -460,6 +461,7 @@ public class RevColorSensorV2 implements AutoCloseable {
    * @throws IllegalStateException if this driver has been closed
    */
   public void setProximityPulseCount(int proximityPulseCount) {
+    requireOpen();
     if (proximityPulseCount < 1 || proximityPulseCount > 255) {
       throw new IllegalArgumentException("proximityPulseCount must be between 1 and 255");
     }
@@ -530,13 +532,14 @@ public class RevColorSensorV2 implements AutoCloseable {
    * Returns the distance to the target measured by the infrared proximity channel, from the plastic
    * housing at the front of the sensor.
    *
-   * <p>Readings are most accurate perpendicular to the target surface; a cosine correction is
-   * usually appropriate otherwise. The usable range is roughly 1 to 10 cm, and this returns {@link
-   * Double#NaN} when the reflected light level is too low for the calibration curve, which is the
-   * case when the target is beyond that range.
+   * <p>Readings are most accurate perpendicular to the target surface. A cosine correction is
+   * usually appropriate otherwise. The calibration curve extrapolates beyond the sensor's
+   * approximate usable range of 1 to 10 cm, so a finite result can fall outside that range.
    *
-   * @return distance in meters, or {@link Double#NaN} if the target is out of range
+   * @return distance in meters, or {@link Double#NaN} when {@code rawProximity <= a}, where {@code
+   *     a} is the first calibration parameter (186.347 by default)
    * @throws IllegalStateException if this driver has been closed
+   * @see #setDistanceCalibration(double, double, double)
    */
   public double getDistanceMeters() {
     requireOpen();
@@ -555,7 +558,10 @@ public class RevColorSensorV2 implements AutoCloseable {
    * Returns the distance to the target measured by the infrared proximity channel, from the plastic
    * housing at the front of the sensor.
    *
-   * @return distance, or a measure of {@link Double#NaN} if the target is out of range
+   * <p>The calibration curve extrapolates outside the approximate usable range of 1 to 10 cm.
+   *
+   * @return distance, or a measure of {@link Double#NaN} when {@code rawProximity <= a}, where
+   *     {@code a} is the first calibration parameter (186.347 by default)
    * @throws IllegalStateException if this driver has been closed
    * @see #getDistanceMeters()
    */
@@ -769,7 +775,6 @@ public class RevColorSensorV2 implements AutoCloseable {
   }
 
   private void reconfigure() {
-    requireOpen();
     if (m_initialized) {
       configure();
     }
@@ -791,20 +796,14 @@ public class RevColorSensorV2 implements AutoCloseable {
   }
 
   /**
-   * Writes every CONTROL field explicitly rather than preserving the register's current contents.
-   * Disabling the sensor does not reset CONTROL, so a value retained from an earlier configuration
-   * could leave a reserved proximity diode or proximity gain selection in place, which changes
-   * every proximity reading and invalidates the distance calibration.
-   *
-   * <p>This covers all eight bits: the LED drive occupies bits 7:6, the proximity diode select bits
-   * 5:4, the proximity gain bits 3:2, and the color gain bits 1:0. The proximity gain is left as
-   * zero, selecting the 1x gain the distance calibration was fitted at and the only value this part
-   * defines.
+   * Writes the LED drive (bits 7:6) and color gain (bits 1:0). Disabling the sensor preserves
+   * CONTROL, so explicitly set bit 5 and clear reserved bits 3:2. Keep PSAT (bit 4) clear to report
+   * the proximity reading even when ambient light saturates the sensor.
    *
    * @return whether the write succeeded
    */
   private boolean writeControl() {
-    int control = m_ledDrive.m_value | CONTROL_PDIODE_IR | m_gain.m_value;
+    int control = m_ledDrive.m_value | CONTROL_REQUIRED_BIT | m_gain.m_value;
     return writeRegister(Register.CONTROL, control);
   }
 
@@ -890,9 +889,19 @@ public class RevColorSensorV2 implements AutoCloseable {
   }
 
   private static void delay(int milliseconds) {
-    try {
-      Thread.sleep(milliseconds);
-    } catch (InterruptedException e) {
+    // Finish the hardware delay before restoring the caller's interrupt status.
+    long remaining = TimeUnit.MILLISECONDS.toNanos(milliseconds);
+    long deadline = System.nanoTime() + remaining;
+    boolean interrupted = false;
+    while (remaining > 0) {
+      try {
+        TimeUnit.NANOSECONDS.sleep(remaining);
+      } catch (InterruptedException e) {
+        interrupted = true;
+      }
+      remaining = deadline - System.nanoTime();
+    }
+    if (interrupted) {
       Thread.currentThread().interrupt();
     }
   }

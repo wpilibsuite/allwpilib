@@ -293,13 +293,14 @@ class RevColorSensorV2 {
    * Returns the distance to the target measured by the infrared proximity
    * channel, from the plastic housing at the front of the sensor.
    *
-   * Readings are most accurate perpendicular to the target surface; a cosine
-   * correction is usually appropriate otherwise. The usable range is roughly
-   * 1 to 10 cm, and this returns NaN when the reflected light level is too low
-   * for the calibration curve, which is the case when the target is beyond that
-   * range.
+   * Readings are most accurate perpendicular to the target surface. A cosine
+   * correction is usually appropriate otherwise. The calibration curve
+   * extrapolates beyond the sensor's approximate usable range of 1 to 10 cm,
+   * so a finite result can fall outside that range.
    *
-   * @return Distance, or NaN if the target is out of range.
+   * @return Distance, or NaN when `rawProximity <= a`, where `a` is the first
+   *         calibration parameter (186.347 by default).
+   * @see SetDistanceCalibration()
    */
   wpi::units::meter_t GetDistance() const;
 
@@ -415,10 +416,8 @@ class RevColorSensorV2 {
   static constexpr int STATUS_COLOR_VALID = 0x01;
   static constexpr int STATUS_PROXIMITY_VALID = 0x02;
 
-  /// CONTROL proximity diode select field (bits 5:4), set to the value that
-  /// measures proximity with the infrared diode. The other values of this field
-  /// are reserved.
-  static constexpr int CONTROL_PDIODE_IR = 0x02 << 4;
+  /// The TMD3782 requires reserved bit 5 of CONTROL to be set.
+  static constexpr int CONTROL_REQUIRED_BIT = 1 << 5;
 
   /// STATUS through the high byte of the proximity data, read as one block.
   static constexpr int BULK_READ_LENGTH = 11;

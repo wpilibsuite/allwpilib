@@ -55,6 +55,7 @@ class RevColorSensorV2Test {
   private final I2CSim m_i2cSim = new I2CSim(I2C.Port.PORT_0.value);
   private final Map<Integer, byte[]> m_registerData = new HashMap<>();
   private final List<byte[]> m_writes = new ArrayList<>();
+  private final List<Long> m_enableWriteTimes = new ArrayList<>();
   private final List<Integer> m_readRegisters = new ArrayList<>();
   private final List<Integer> m_readCounts = new ArrayList<>();
 
@@ -84,6 +85,9 @@ class RevColorSensorV2Test {
               }
               m_selectedRegister = Byte.toUnsignedInt(buffer[0]);
               if (count > 1) {
+                if (m_selectedRegister == (Register.ENABLE.getAddress() | COMMAND_AUTO_INCREMENT)) {
+                  m_enableWriteTimes.add(System.nanoTime());
+                }
                 m_writes.add(Arrays.copyOf(buffer, count));
                 m_registerData.put(m_selectedRegister, Arrays.copyOfRange(buffer, 1, count));
               }
@@ -113,6 +117,14 @@ class RevColorSensorV2Test {
     assertThrows(IllegalStateException.class, sensor::getRawProximity);
     assertThrows(IllegalStateException.class, sensor::getDistanceMeters);
     assertThrows(IllegalStateException.class, () -> sensor.setGain(Gain.GAIN_16));
+    assertThrows(IllegalStateException.class, () -> sensor.setLedDrive(LedDrive.PERCENT_25));
+    assertThrows(IllegalStateException.class, () -> sensor.setIntegrationTime(Milliseconds.of(48)));
+    assertThrows(IllegalStateException.class, () -> sensor.setProximityPulseCount(32));
+
+    assertEquals(Gain.GAIN_4, sensor.getGain());
+    assertEquals(LedDrive.PERCENT_50, sensor.getLedDrive());
+    assertEquals(24.0, sensor.getIntegrationTime().in(Milliseconds), DELTA);
+    assertEquals(8, sensor.getProximityPulseCount());
 
     sensor.close();
   }
@@ -146,20 +158,38 @@ class RevColorSensorV2Test {
   }
 
   @Test
+  void preservesStartupDelaysAndInterruptStatus() {
+    Thread.currentThread().interrupt();
+    try (var sensor = new RevColorSensorV2(I2C.Port.PORT_0)) {
+      final long ready = System.nanoTime();
+      assertTrue(Thread.currentThread().isInterrupted());
+      assertEquals(DeviceStatus.READY, sensor.getDeviceStatus());
+
+      // ENABLE is written three times to disable, power on, then start measurements.
+      assertEquals(3, m_enableWriteTimes.size());
+      long powerOn = m_enableWriteTimes.get(1);
+      long measurementsEnabled = m_enableWriteTimes.get(2);
+      assertTrue(measurementsEnabled - powerOn >= 2_400_000, "2.4 ms power-on delay");
+      assertTrue(ready - measurementsEnabled >= 5_000_000, "5 ms settling delay");
+    } finally {
+      // Clear the interrupt before returning the thread to JUnit.
+      Thread.interrupted();
+    }
+  }
+
+  @Test
   void overwritesRetainedControlFields() {
-    // A retained proximity diode bit and proximity gain, as the sensor holds them across a
-    // program restart. Disabling the sensor does not reset this register, and preserving these
-    // bits would select a reserved diode and proximity gain instead of the calibrated ones.
+    // Simulate retained PSAT and reserved bits 3:2 with required bit 5 clear.
     setRegister(Register.CONTROL, new byte[] {0x1C});
 
     try (var sensor = new RevColorSensorV2(I2C.Port.PORT_0)) {
-      // Bits 7:6 LED drive (50%), 5:4 IR diode, 3:2 proximity gain 1x, 1:0 color gain (4x).
+      // 50% LED drive, bit 5 set, PSAT and bits 3:2 clear, 4x color gain.
       assertWrite(lastWriteTo(Register.CONTROL), Register.CONTROL, 0x61);
 
       sensor.setGain(Gain.GAIN_60);
       sensor.setLedDrive(LedDrive.PERCENT_12_5);
 
-      // The diode and proximity gain fields stay at their calibrated values.
+      // Changing drive and gain must preserve bit 5 and keep bits 4:2 clear.
       assertWrite(lastWriteTo(Register.CONTROL), Register.CONTROL, 0xE3);
     }
   }
@@ -276,14 +306,23 @@ class RevColorSensorV2Test {
   }
 
   @Test
-  void reportsOutOfRangeDistanceAsNaN() {
-    setRegister(Register.STATUS, statusBlock(STATUS_ALL_VALID, 0, 0, 0, 0, 100));
+  void extrapolatesDistanceAboveCalibrationCutoff() {
+    setRegister(Register.STATUS, statusBlock(STATUS_ALL_VALID, 0, 0, 0, 0, 186));
 
     try (var sensor = new RevColorSensorV2(I2C.Port.PORT_0)) {
       sensor.update();
 
       assertTrue(Double.isNaN(sensor.getDistanceMeters()));
       assertTrue(Double.isNaN(sensor.getDistance().magnitude()));
+
+      // A count just above the default cutoff of 186.347 extrapolates past 10 cm.
+      setRegister(Register.STATUS, statusBlock(STATUS_ALL_VALID, 0, 0, 0, 0, 187));
+      sensor.update();
+      assertEquals(2.152, sensor.getDistanceMeters(), 1e-3);
+      assertEquals(2.152, sensor.getDistance().in(Meters), 1e-3);
+
+      sensor.setDistanceCalibration(187, 100, 0);
+      assertTrue(Double.isNaN(sensor.getDistanceMeters()));
     }
   }
 

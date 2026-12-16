@@ -309,17 +309,11 @@ bool RevColorSensorV2::Configure() {
 }
 
 bool RevColorSensorV2::WriteControl() {
-  // Every CONTROL field is written explicitly rather than preserving the
-  // register's current contents. Disabling the sensor does not reset CONTROL,
-  // so a value retained from an earlier configuration could leave a reserved
-  // proximity diode or proximity gain selection in place, which changes every
-  // proximity reading and invalidates the distance calibration.
-  //
-  // This covers all eight bits: the LED drive occupies bits 7:6, the proximity
-  // diode select bits 5:4, the proximity gain bits 3:2, and the color gain bits
-  // 1:0. The proximity gain is left as zero, selecting the 1x gain the distance
-  // calibration was fitted at and the only value this part defines.
-  int control = static_cast<int>(m_ledDrive) | CONTROL_PDIODE_IR |
+  // Disabling the sensor preserves CONTROL. Write the LED drive (bits 7:6)
+  // and color gain (bits 1:0), set bit 5 and clear reserved bits 3:2. Keep
+  // PSAT (bit 4) clear to report the proximity reading even when ambient
+  // light saturates the sensor.
+  int control = static_cast<int>(m_ledDrive) | CONTROL_REQUIRED_BIT |
                 static_cast<int>(m_gain);
   return WriteRegister(Register::CONTROL, control);
 }

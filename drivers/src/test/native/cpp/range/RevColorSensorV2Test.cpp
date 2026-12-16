@@ -164,23 +164,19 @@ TEST_CASE_METHOD(ColorSensorTestFixture,
 TEST_CASE_METHOD(ColorSensorTestFixture,
                  "RevColorSensorV2 overwrites retained control fields",
                  "[drivers][rev-color-sensor-v2]") {
-  // A retained proximity diode bit and proximity gain, as the sensor holds them
-  // across a program restart. Disabling the sensor does not reset this
-  // register, and preserving these bits would select a reserved diode and
-  // proximity gain instead of the calibrated ones.
+  // Simulate retained PSAT and reserved bits 3:2 with required bit 5 clear.
   SetRegister(Register::CONTROL, {0x1C});
 
   wpi::RevColorSensorV2 sensor{wpi::I2C::Port::PORT_0};
 
-  // Bits 7:6 LED drive (50%), 5:4 IR diode, 3:2 proximity gain 1x, 1:0 color
-  // gain (4x).
+  // 50% LED drive, bit 5 set, PSAT and bits 3:2 clear, 4x color gain.
   CHECK(LastWriteTo(Register::CONTROL) ==
         RegisterWrite(Register::CONTROL, 0x61));
 
   sensor.SetGain(Gain::GAIN_60);
   sensor.SetLedDrive(LedDrive::PERCENT_12_5);
 
-  // The diode and proximity gain fields stay at their calibrated values.
+  // Changing drive and gain must preserve bit 5 and keep bits 4:2 clear.
   CHECK(LastWriteTo(Register::CONTROL) ==
         RegisterWrite(Register::CONTROL, 0xE3));
   CHECK(sensor.GetGain() == Gain::GAIN_60);
@@ -306,14 +302,23 @@ TEST_CASE_METHOD(ColorSensorTestFixture,
   CHECK(sensor.GetProximity() == Catch::Approx(rawOptical / 65535.0));
 }
 
-TEST_CASE_METHOD(ColorSensorTestFixture,
-                 "RevColorSensorV2 reports an out of range distance as NaN",
-                 "[drivers][rev-color-sensor-v2]") {
-  SetRegister(Register::STATUS, StatusBlock(STATUS_ALL_VALID, 0, 0, 0, 0, 100));
+TEST_CASE_METHOD(
+    ColorSensorTestFixture,
+    "RevColorSensorV2 extrapolates distance above the calibration cutoff",
+    "[drivers][rev-color-sensor-v2]") {
+  SetRegister(Register::STATUS, StatusBlock(STATUS_ALL_VALID, 0, 0, 0, 0, 186));
 
   wpi::RevColorSensorV2 sensor{wpi::I2C::Port::PORT_0};
   sensor.Update();
 
+  CHECK(std::isnan(sensor.GetDistance().value()));
+
+  // A count just above the default cutoff of 186.347 extrapolates past 10 cm.
+  SetRegister(Register::STATUS, StatusBlock(STATUS_ALL_VALID, 0, 0, 0, 0, 187));
+  sensor.Update();
+  CHECK(sensor.GetDistance().value() == Catch::Approx(2.152).margin(1e-3));
+
+  sensor.SetDistanceCalibration(187, 100, 0);
   CHECK(std::isnan(sensor.GetDistance().value()));
 }
 
