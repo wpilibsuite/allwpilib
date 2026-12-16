@@ -219,6 +219,8 @@ public class A301 implements MotorController, AutoCloseable {
   }
 
   private static final double DEFAULT_POSITION_SPEED = 0.0;
+  private static final int CAN_TX_QUEUE_FULL = 44086;
+  private static final int CAN_SOCKET_BUFFER_FULL = 44088;
 
   private final int m_handle;
   private final int m_busId;
@@ -639,15 +641,13 @@ public class A301 implements MotorController, AutoCloseable {
    */
   @Override
   public void setThrottle(double throttle) {
-    throwIfClosed();
-    m_setpoint = throttle;
     setSetpoint(ControlType.DUTY_CYCLE, throttle);
   }
 
   /**
-   * Returns the last commanded duty cycle.
+   * Returns the last accepted duty cycle or voltage normalized to 12 V.
    *
-   * @return last commanded duty cycle
+   * @return last accepted duty cycle
    */
   @Override
   public double getThrottle() {
@@ -663,8 +663,6 @@ public class A301 implements MotorController, AutoCloseable {
    */
   @Override
   public void setVoltage(double outputVolts) {
-    throwIfClosed();
-    m_setpoint = outputVolts / 12.0;
     setSetpoint(ControlType.VOLTAGE, outputVolts);
   }
 
@@ -927,10 +925,20 @@ public class A301 implements MotorController, AutoCloseable {
     return setSetpoint(controlType, setpoint, DEFAULT_POSITION_SPEED);
   }
 
-  private A301Error setSetpoint(ControlType controlType, double setpoint, double positionSpeed) {
+  // Keep the cache update in send order, including reentrant callbacks.
+  private synchronized A301Error setSetpoint(
+      ControlType controlType, double setpoint, double positionSpeed) {
     throwIfClosed();
-    return A301Error.fromHalStatus(
-        A301JNI.setSetpoint(m_handle, setpoint, controlType.m_value, positionSpeed));
+    int status = A301JNI.setSetpoint(m_handle, setpoint, controlType.m_value, positionSpeed);
+    // A queue warning can accompany a successfully scheduled timer.
+    if (status == 0 || status == CAN_TX_QUEUE_FULL || status == CAN_SOCKET_BUFFER_FULL) {
+      if (controlType == ControlType.DUTY_CYCLE) {
+        m_setpoint = setpoint;
+      } else if (controlType == ControlType.VOLTAGE) {
+        m_setpoint = setpoint / 12.0;
+      }
+    }
+    return A301Error.fromHalStatus(status);
   }
 
   private void throwIfClosed() {

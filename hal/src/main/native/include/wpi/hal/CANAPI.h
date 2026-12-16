@@ -38,7 +38,9 @@ HAL_CANHandle HAL_InitializeCAN(int32_t busId, HAL_CANManufacturer manufacturer,
                                 int32_t* status);
 
 /**
- * Frees a CAN device
+ * Frees a CAN device and stops its repeating packets. If another CAN handle
+ * has replaced a repeating packet on the same bus and ID, that packet
+ * continues to repeat.
  *
  * @param handle the CAN handle
  */
@@ -118,8 +120,9 @@ void HAL_ReadCANPacketNew(HAL_CANHandle handle, int32_t apiId,
                           int32_t* status);
 
 /**
- * Reads a CAN packet. The will continuously return the last packet received,
- * without accounting for packet age.
+ * Reads the latest CAN packet regardless of age. If no new packet is
+ * available, returns the cached packet. Other receive errors are reported
+ * even when a packet is cached.
  *
  * @param[in] handle    the CAN handle
  * @param[in] apiId     the ID to read (0-1023)
@@ -131,14 +134,14 @@ void HAL_ReadCANPacketLatest(HAL_CANHandle handle, int32_t apiId,
                              int32_t* status);
 
 /**
- * Reads a CAN packet. The will return the last packet received until the
- * packet is older then the requested timeout. Then it will return an error
- * code.
+ * Reads the latest CAN packet as in HAL_ReadCANPacketLatest(). Returns
+ * HAL_CAN_TIMEOUT if the packet is older than the requested timeout,
+ * including on the first read.
  *
  * @param[in] handle        the CAN handle
  * @param[in] apiId         the ID to read (0-1023)
  * @param[out] message      the message received.
- * @param[out] timeoutMs    the timeout time for the packet
+ * @param[in] timeoutMs     maximum packet age in milliseconds
  * @param[out] status       Error status variable. 0 on success.
  */
 void HAL_ReadCANPacketTimeout(HAL_CANHandle handle, int32_t apiId,

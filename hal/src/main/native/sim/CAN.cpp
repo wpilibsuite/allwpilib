@@ -9,8 +9,20 @@
 #include "mockdata/SystemcoreDataInternal.hpp"
 #include "wpi/hal/ErrorHandling.hpp"
 #include "wpi/hal/Errors.h"
+#include "wpi/util/scope"
 
 using namespace wpi::hal;
+
+static thread_local int sendDepth = 0;
+
+std::unique_lock<wpi::util::recursive_spinlock> CanData::LockReceive() {
+  // A receive callback can close a device and need the send lock to stop a
+  // timer. A send callback must never wait for that receive callback.
+  if (sendDepth != 0) {
+    return std::unique_lock{receiveMessage.GetMutex(), std::try_to_lock};
+  }
+  return std::unique_lock{receiveMessage.GetMutex()};
+}
 
 namespace wpi::hal::init {
 void InitializeCAN() {}
@@ -21,11 +33,18 @@ extern "C" {
 void HAL_CAN_SendMessage(int32_t busId, uint32_t messageId,
                          const struct HAL_CANMessage* message, int32_t periodMs,
                          int32_t* status) {
+  ++sendDepth;
+  wpi::util::scope_exit finish{[] { --sendDepth; }};
   SimCanData->sendMessage(busId, messageId, message, periodMs, status);
 }
 void HAL_CAN_ReceiveMessage(int32_t busId, uint32_t messageId,
                             struct HAL_CANReceiveMessage* message,
                             int32_t* status) {
+  auto lock = SimCanData->LockReceive();
+  if (!lock) {
+    *status = HAL_INCOMPATIBLE_STATE;
+    return;
+  }
   // Use a data size of 100 as call check. Difficult to add check to invoke
   // handler
   message->message.dataSize = 100;

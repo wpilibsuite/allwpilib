@@ -44,6 +44,8 @@ class HandleBase {
   static void ResetGlobalHandles();
 
  protected:
+  // Resources that depend on other handle tables cannot be opened mid-reset.
+  static bool IsResettingHandles();
   int16_t m_version = 0;
 };
 

@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <semaphore>
 #include <thread>
 #include <vector>
@@ -178,6 +179,41 @@ TEST_CASE("A301 initialization handles control frame errors", "[hal][a301]") {
   A301Handle queued{HAL_InitializeA301(0, 6, "A301Test", &status)};
   CHECK(status == HAL_WARN_CANSessionMux_TxQueueFull);
   CHECK(queued.handle != HAL_INVALID_HANDLE);
+}
+
+TEST_CASE("A301 rejects invalid floats before changing control modes",
+          "[hal][a301]") {
+  HAL_Initialize();
+  int32_t status = 0;
+  A301Handle motor{HAL_InitializeA301(0, 3, "A301Test", &status)};
+  REQUIRE(status == 0);
+  std::vector<SentFrame> frames;
+  auto callback = RecordSentFrames(frames);
+  for (double value :
+       {std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::infinity(), -1e100, 1e100}) {
+    CAPTURE(value);
+    HAL_SetA301Setpoint(motor.handle, value, HAL_A301_CONTROL_TYPE_VELOCITY,
+                        0.0, &status);
+    CHECK(status == HAL_PARAMETER_OUT_OF_RANGE);
+    HAL_SetA301Setpoint(motor.handle, 0.25,
+                        HAL_A301_CONTROL_TYPE_ABSOLUTE_POSITION, value,
+                        &status);
+    CHECK(status == HAL_PARAMETER_OUT_OF_RANGE);
+    HAL_SetA301RelativeEncoderPosition(motor.handle, value, &status);
+    CHECK(status == HAL_PARAMETER_OUT_OF_RANGE);
+    HAL_SetA301AbsoluteEncoderPosition(motor.handle, value, &status);
+    CHECK(status == HAL_PARAMETER_OUT_OF_RANGE);
+  }
+  HAL_SetA301Setpoint(motor.handle, 0.25,
+                      HAL_A301_CONTROL_TYPE_RELATIVE_POSITION, 1e-55, &status);
+  CHECK(status == HAL_PARAMETER_OUT_OF_RANGE);
+  CHECK(frames.empty());
+  HAL_SetA301Setpoint(motor.handle, 0.25, HAL_A301_CONTROL_TYPE_DUTY_CYCLE, 0.0,
+                      &status);
+  CHECK(status == 0);
+  REQUIRE(frames.size() == 1);
+  CHECK(frames[0].periodMs == 20);
 }
 
 TEST_CASE("A301 setpoint frames", "[hal][a301]") {
@@ -412,6 +448,85 @@ TEST_CASE("A301 send callbacks can read status and close the controller",
   CHECK(data.starts == 0);
 }
 
+TEST_CASE("A301 finishes closing after the last send callback", "[hal][a301]") {
+  HAL_Initialize();
+  enum class Trigger { kFree, kReset, kNestedSend, kStartup };
+  auto trigger = GENERATE(Trigger::kFree, Trigger::kReset, Trigger::kNestedSend,
+                          Trigger::kStartup);
+  CAPTURE(trigger);
+  int32_t status = 0;
+  A301Handle motor{HAL_INVALID_HANDLE};
+  if (trigger != Trigger::kStartup) {
+    motor.handle = HAL_InitializeA301(0, 5, "A301Test", &status);
+    REQUIRE(status == 0);
+  }
+
+  struct State {
+    Trigger trigger;
+    HAL_A301Handle handle;
+    bool closed = false;
+    int32_t lookupStatus = 0;
+    int32_t reopenStatus = 0;
+  } state{trigger, motor.handle};
+  CallbackHandle closeCallback{
+      HALSIM_RegisterCanSendMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t id,
+             const HAL_CANMessage*, int32_t periodMs, int32_t*) {
+            auto& state = *static_cast<State*>(param);
+            if (state.closed) {
+              return;
+            }
+            if (state.trigger == Trigger::kNestedSend && periodMs > 0) {
+              int32_t status = 0;
+              HAL_SetA301Inverted(state.handle, true, &status);
+              return;
+            }
+            if (periodMs <= 0 && id != (0x02035c40u | 5)) {
+              return;
+            }
+            state.closed = true;
+            if (state.trigger == Trigger::kReset ||
+                state.trigger == Trigger::kStartup) {
+              wpi::hal::HandleBase::ResetGlobalHandles();
+            } else {
+              HAL_FreeA301(state.handle);
+            }
+            // The old handle is invalid but the bus/device pair is reserved.
+            HAL_GetA301DeviceId(state.handle, &state.lookupStatus);
+            A301Handle early{
+                HAL_InitializeA301(0, 5, "A301Test", &state.reopenStatus)};
+            HAL_GetLastError(&state.reopenStatus);
+          },
+          &state),
+      HALSIM_CancelCanSendMessageCallback};
+
+  // A scheduler registered after the close callback still sees the send.
+  std::vector<SentFrame> frames;
+  auto scheduler = RecordSentFrames(frames);
+  if (trigger == Trigger::kStartup) {
+    motor.handle = HAL_InitializeA301(0, 5, "A301Test", &status);
+    CHECK(motor.handle == HAL_INVALID_HANDLE);
+  } else {
+    HAL_SetA301Setpoint(motor.handle, 125.0, HAL_A301_CONTROL_TYPE_VELOCITY,
+                        0.0, &status);
+  }
+  REQUIRE(state.closed);
+  CHECK(status == HAL_HANDLE_ERROR);
+  CHECK(state.lookupStatus == HAL_HANDLE_ERROR);
+  CHECK(state.reopenStatus == HAL_RESOURCE_IS_ALLOCATED);
+  uint32_t id = (trigger == Trigger::kStartup ? 0x02030080u : 0x02030000u) | 5;
+  REQUIRE(std::any_of(frames.begin(), frames.end(), [id](const auto& f) {
+    return f.messageId == id && f.periodMs > 0;
+  }));
+  auto last = std::find_if(frames.rbegin(), frames.rend(),
+                           [id](const auto& f) { return f.messageId == id; });
+  REQUIRE(last != frames.rend());
+  CHECK(last->periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING);
+  A301Handle replacement{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  REQUIRE(status == 0);
+  CHECK(replacement.handle != HAL_INVALID_HANDLE);
+}
+
 TEST_CASE("A301 periodic status cache preserves the newest valid sample",
           "[hal][a301]") {
   HAL_Initialize();
@@ -423,6 +538,7 @@ TEST_CASE("A301 periodic status cache preserves the newest valid sample",
     int64_t timestamp;
     float velocity;
     int32_t result = 0;
+    uint8_t size = 8;
   } sample{wpi::util::Now(), 80.0f};
   CallbackHandle receiveCallback{
       HALSIM_RegisterCanReceiveMessageCallback(
@@ -435,7 +551,7 @@ TEST_CASE("A301 periodic status cache preserves the newest valid sample",
             *status = sample.result;
             if (*status == 0) {
               message->timeStamp = sample.timestamp;
-              message->message.dataSize = 8;
+              message->message.dataSize = sample.size;
               StoreFloatLE(message->message.data, sample.velocity);
             }
           },
@@ -465,6 +581,11 @@ TEST_CASE("A301 periodic status cache preserves the newest valid sample",
     sample.result = HAL_ERR_CANSessionMux_NotInitialized;
     HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
     CHECK(status == HAL_ERR_CANSessionMux_NotInitialized);
+  }
+  SECTION("a short frame cannot replace a valid sample") {
+    sample.size = 4;
+    HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
+    CHECK(status == HAL_ERR_CANSessionMux_InvalidBuffer);
   }
 
   sample.result = HAL_ERR_CANSessionMux_MessageNotFound;
@@ -815,6 +936,44 @@ TEST_CASE("A301 rejects cached replies while simulation time is paused",
     HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
     CHECK(status == HAL_CAN_TIMEOUT);
   }
+}
+
+TEST_CASE("A301 propagates receive failures before and after a request",
+          "[hal][a301]") {
+  HAL_Initialize();
+  int32_t status = 0;
+  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  REQUIRE(status == 0);
+  enum class Failure { kFirstRead, kSecondRead, kAfterSend };
+  struct State {
+    Failure failure;
+    int reads = 0;
+  } state{
+      GENERATE(Failure::kFirstRead, Failure::kSecondRead, Failure::kAfterSend)};
+  CAPTURE(state.failure);
+  std::vector<SentFrame> frames;
+  auto send = RecordSentFrames(frames);
+  CallbackHandle receive{
+      HALSIM_RegisterCanReceiveMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t,
+             HAL_CANReceiveMessage* message, int32_t* status) {
+            auto& state = *static_cast<State*>(param);
+            if (++state.reads == 1 && state.failure == Failure::kSecondRead) {
+              message->message.dataSize = 1;
+              *status = 0;
+            } else if (state.reads == 1 &&
+                       state.failure == Failure::kAfterSend) {
+              *status = HAL_ERR_CANSessionMux_MessageNotFound;
+            } else {
+              *status = HAL_ERR_CANSessionMux_NotInitialized;
+            }
+          },
+          &state),
+      HALSIM_CancelCanReceiveMessageCallback};
+  HAL_GetA301Inverted(motor.handle, &status);
+  CHECK(status == HAL_ERR_CANSessionMux_NotInitialized);
+  CHECK(state.reads == (state.failure == Failure::kFirstRead ? 1 : 2));
+  CHECK(frames.size() == (state.failure == Failure::kAfterSend ? 1 : 0));
 }
 
 TEST_CASE("A301 waits for a fresh configuration reply", "[hal][a301]") {
@@ -1280,6 +1439,7 @@ TEST_CASE("A301 device ID detection", "[hal][a301]") {
     int32_t busId = -1;
     uint32_t messageId = 0;
     uint32_t messageIdMask = 0;
+    int samples = 0;
     std::chrono::steady_clock::time_point nextFrame{};
   } detection;
   CallbackHandle openCallback{
@@ -1308,7 +1468,24 @@ TEST_CASE("A301 device ID detection", "[hal][a301]") {
               *status = 0;
               return;
             }
-            messages[0].messageId = 0x0203b800u | 17;
+            // A simulated backend may also deliver frames outside the mask.
+            // Neither a request nor a malformed status identifies a motor.
+            messages[0].message.message.dataSize = 8;
+            switch (++data->samples) {
+              case 1:
+                messages[0].messageId = HAL_CAN_IS_FRAME_REMOTE | 0x0203b801u;
+                break;
+              case 2:
+                messages[0].messageId = 0x0203b802u;
+                messages[0].message.message.dataSize = 1;
+                break;
+              case 3:
+                messages[0].messageId = 0x0203b843u;
+                break;
+              default:
+                messages[0].messageId = 0x0203b800u | 17;
+                break;
+            }
             *messagesRead = 1;
             *status = HAL_ERR_CANSessionMux_SessionOverrun;
           },
@@ -1320,7 +1497,8 @@ TEST_CASE("A301 device ID detection", "[hal][a301]") {
   REQUIRE(status == 0);
   CHECK(detection.busId == 5);
   CHECK(detection.messageId == 0x0203b800);
-  CHECK(detection.messageIdMask == 0x1fffffc0);
+  CHECK(detection.messageIdMask == 0xffffffc0u);
+  CHECK(detection.samples == 4);
 
   // A reopened controller may retain the maximum status 0 period.
   detection.nextFrame =
@@ -1378,6 +1556,42 @@ TEST_CASE("A301 bus and device allocation", "[hal][a301]") {
   A301Handle second{HAL_InitializeA301(1, 3, "A301Test", &status)};
   REQUIRE(status == 0);
   CHECK(first.handle != second.handle);
+}
+
+TEST_CASE("A301 cannot open a new device from a global reset callback",
+          "[hal][a301]") {
+  HAL_Initialize();
+  int32_t status = 0;
+  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  REQUIRE(status == 0);
+  struct State {
+    bool attempted = false;
+    int32_t status = 0;
+    A301Handle nested{HAL_INVALID_HANDLE};
+  } state;
+  CallbackHandle callback{
+      HALSIM_RegisterCanSendMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t, const HAL_CANMessage*,
+             int32_t periodMs, int32_t*) {
+            auto& state = *static_cast<State*>(param);
+            if (periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING &&
+                !state.attempted) {
+              state.attempted = true;
+              state.nested.handle =
+                  HAL_InitializeA301(0, 6, "nested", &state.status);
+            }
+          },
+          &state),
+      HALSIM_CancelCanSendMessageCallback};
+  wpi::hal::HandleBase::ResetGlobalHandles();
+  REQUIRE(state.attempted);
+  CHECK(state.nested.handle == HAL_INVALID_HANDLE);
+  CHECK(state.status == HAL_HANDLE_ERROR);
+  A301Handle reopened{HAL_InitializeA301(0, 6, "A301Test", &status)};
+  REQUIRE(status == 0);
+  HAL_SetA301Setpoint(reopened.handle, 0.25, HAL_A301_CONTROL_TYPE_DUTY_CYCLE,
+                      0.0, &status);
+  CHECK(status == 0);
 }
 
 TEST_CASE("A301 allocation is released by a global handle reset",

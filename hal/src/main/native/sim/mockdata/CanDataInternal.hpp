@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <mutex>
+
 #include "wpi/hal/simulation/CanData.h"
 #include "wpi/hal/simulation/SimCallbackRegistry.hpp"
 
@@ -31,6 +33,7 @@ class CanData {
   SimCallbackRegistry<HAL_CAN_GetCANStatusCallback, GetGetCanStatusName>
       getCANStatus;
 
+  std::unique_lock<wpi::util::recursive_spinlock> LockReceive();
   void ResetData();
 };
 

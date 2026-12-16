@@ -5,13 +5,16 @@
 #include "wpi/hal/handles/HandlesInternal.hpp"
 
 #include <algorithm>
+#include <atomic>
 
 #include "wpi/util/SmallVector.hpp"
 #include "wpi/util/mutex.hpp"
+#include "wpi/util/scope"
 
 namespace wpi::hal {
 static wpi::util::SmallVector<HandleBase*, 32>* globalHandles = nullptr;
 static wpi::util::mutex globalHandleMutex;
+static std::atomic<int> activeResets{0};
 HandleBase::HandleBase() {
   static wpi::util::SmallVector<HandleBase*, 32> gH;
   std::scoped_lock lock(globalHandleMutex);
@@ -39,7 +42,13 @@ void HandleBase::ResetHandles() {
     m_version = 0;
   }
 }
+bool HandleBase::IsResettingHandles() {
+  return activeResets != 0;
+}
 void HandleBase::ResetGlobalHandles() {
+  // Callbacks may trigger another reset while the registry is unlocked.
+  ++activeResets;
+  wpi::util::scope_exit finish{[] { --activeResets; }};
   std::unique_lock lock(globalHandleMutex);
   for (auto&& i : *globalHandles) {
     if (i != nullptr) {

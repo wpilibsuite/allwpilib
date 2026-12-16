@@ -2,13 +2,22 @@
 // Open Source Software; you can modify and/or share it under the terms of
 // the WPILib BSD license file in the root directory of this project.
 
+#include <algorithm>
+#include <chrono>
 #include <cstring>
+#include <semaphore>
+#include <thread>
 #include <utility>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "wpi/hal/CANAPI.h"
+#include "wpi/hal/Errors.h"
+#include "wpi/hal/handles/HandlesInternal.hpp"
 #include "wpi/hal/simulation/CanData.h"
+#include "wpi/util/timestamp.hpp"
 
 namespace wpi::hal {
 static constexpr int32_t CAN_BUS_S0 = 0;
@@ -84,5 +93,308 @@ TEST_CASE("CANTest CanIdPacking", "[hal][can]") {
           (storePair.first & 0x00FF0000) >> 16);
   REQUIRE(static_cast<int32_t>(HAL_CANDeviceType::HAL_CAN_DEV_MISCELLANEOUS) ==
           (storePair.first & 0x1F000000) >> 24);
+}
+
+TEST_CASE("CAN handles cannot alias later allocations", "[hal][can]") {
+  int32_t status = 0;
+  CANTestStore first{0, 3, &status};
+  REQUIRE(status == 0);
+  auto stale = first.handle;
+  HAL_CleanCAN(stale);
+  // Reuse past the range of the eight-bit reset counter.
+  for (int i = 0; i < 256; ++i) {
+    CANTestStore temporary{0, 7, &status};
+    REQUIRE(temporary.handle != HAL_INVALID_HANDLE);
+  }
+  CANTestStore replacement{0, 7, &status};
+  REQUIRE(status == 0);
+  CHECK(stale != replacement.handle);
+  HAL_CANMessage message{};
+  HAL_WriteCANPacketRepeating(stale, 42, &message, 20, &status);
+  CHECK(status == HAL_HANDLE_ERROR);
+  HAL_CleanCAN(stale);
+  status = 0;
+  HAL_WriteCANPacket(replacement.handle, 42, &message, &status);
+  CHECK(status == 0);
+}
+
+TEST_CASE("CAN cleanup cancels only owned repeating frames", "[hal][can]") {
+  bool reset = GENERATE(false, true);
+  CAPTURE(reset);
+  int32_t status = 0;
+  CANTestStore first{0, 3, &status};
+  CANTestStore second{0, 3, &status};
+  REQUIRE(status == 0);
+  std::vector<int> stops;
+  CANSendCallbackStore callback{HALSIM_RegisterCanSendMessageCallback(
+      [](const char*, void* param, int32_t, uint32_t id, const HAL_CANMessage*,
+         int32_t periodMs, int32_t*) {
+        if (periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING) {
+          static_cast<std::vector<int>*>(param)->push_back((id >> 6) & 0x3ff);
+        }
+      },
+      &stops)};
+  HAL_CANMessage message{};
+  HAL_WriteCANPacketRepeating(first.handle, 1, &message, 20, &status);
+  HAL_WriteCANPacketRepeating(first.handle, 2, &message, 20, &status);
+  HAL_StopCANPacketRepeating(first.handle, 2, &status);
+  HAL_WriteCANPacket(first.handle, 3, &message, &status);
+  HAL_WriteCANPacketRepeating(first.handle, 4, &message, 20, &status);
+  HAL_WriteCANPacketRepeating(second.handle, 4, &message, 10, &status);
+  HAL_WriteCANRTRFrame(first.handle, 1, &message, &status);
+  REQUIRE(status == 0);
+  // Rejected writes must leave the existing timer with its original owner.
+  HAL_WriteCANPacketRepeating(second.handle, 1, &message, -2, &status);
+  CHECK(status == HAL_PARAMETER_OUT_OF_RANGE);
+  stops.clear();
+  if (reset) {
+    HandleBase::ResetGlobalHandles();
+    HAL_WriteCANPacket(first.handle, 1, &message, &status);
+    CHECK(status == HAL_HANDLE_ERROR);
+  } else {
+    HAL_CleanCAN(first.handle);
+    CHECK(stops == std::vector<int>{1});
+    HAL_CleanCAN(second.handle);
+  }
+  std::sort(stops.begin(), stops.end());
+  CHECK(stops == std::vector<int>{1, 4});
+}
+
+TEST_CASE("CAN cleanup during a send stops the timer after delivery",
+          "[hal][can]") {
+  int32_t status = 0;
+  CANTestStore device{0, 3, &status};
+  REQUIRE(status == 0);
+  struct State {
+    HAL_CANHandle handle;
+    bool reset;
+    bool closed = false;
+  } state{device.handle, GENERATE(false, true)};
+  CAPTURE(state.reset);
+  CANSendCallbackStore closer{HALSIM_RegisterCanSendMessageCallback(
+      [](const char*, void* param, int32_t, uint32_t, const HAL_CANMessage*,
+         int32_t periodMs, int32_t*) {
+        auto& state = *static_cast<State*>(param);
+        if (periodMs > 0 && !state.closed) {
+          state.closed = true;
+          if (state.reset) {
+            HandleBase::ResetGlobalHandles();
+          } else {
+            HAL_CleanCAN(state.handle);
+          }
+        }
+      },
+      &state)};
+  // A later callback still sees the original send after the close.
+  std::vector<int> periods;
+  CANSendCallbackStore scheduler{HALSIM_RegisterCanSendMessageCallback(
+      [](const char*, void* param, int32_t, uint32_t, const HAL_CANMessage*,
+         int32_t periodMs, int32_t*) {
+        static_cast<std::vector<int>*>(param)->push_back(periodMs);
+      },
+      &periods)};
+  HAL_CANMessage message{};
+  HAL_WriteCANPacketRepeating(device.handle, 42, &message, 20, &status);
+  CHECK(status == HAL_HANDLE_ERROR);
+  CHECK(periods == std::vector<int>{20, HAL_CAN_SEND_PERIOD_STOP_REPEATING});
+
+  periods.clear();
+  CANTestStore replacement{0, 3, &status};
+  HAL_WriteCANPacketRepeating(replacement.handle, 42, &message, 10, &status);
+  REQUIRE(status == 0);
+  HAL_CleanCAN(device.handle);
+  CHECK(periods == std::vector<int>{10});
+}
+
+TEST_CASE("CAN cleanup stops repeats while a read still holds the device",
+          "[hal][can]") {
+  int32_t status = 0;
+  CANTestStore device{0, 3, &status};
+  REQUIRE(status == 0);
+  struct State {
+    HAL_CANHandle handle;
+    bool reset;
+    int stops = 0;
+    int stopsDuringRead = 0;
+  } state{device.handle, GENERATE(false, true)};
+  CAPTURE(state.reset);
+  CANSendCallbackStore send{HALSIM_RegisterCanSendMessageCallback(
+      [](const char*, void* param, int32_t, uint32_t, const HAL_CANMessage*,
+         int32_t periodMs, int32_t*) {
+        if (periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING) {
+          ++static_cast<State*>(param)->stops;
+        }
+      },
+      &state)};
+  CANReceiveCallbackStore receive{HALSIM_RegisterCanReceiveMessageCallback(
+      [](const char*, void* param, int32_t, uint32_t,
+         HAL_CANReceiveMessage* message, int32_t* status) {
+        auto& state = *static_cast<State*>(param);
+        if (state.reset) {
+          HandleBase::ResetGlobalHandles();
+        } else {
+          HAL_CleanCAN(state.handle);
+        }
+        state.stopsDuringRead = state.stops;
+        message->message.dataSize = 1;
+        *status = 0;
+      },
+      &state)};
+  HAL_CANMessage message{};
+  HAL_WriteCANPacketRepeating(device.handle, 42, &message, 20, &status);
+  REQUIRE(status == 0);
+  HAL_CANReceiveMessage sample{};
+  HAL_ReadCANPacketLatest(device.handle, 42, &sample, &status);
+  CHECK(status == HAL_HANDLE_ERROR);
+  CHECK(state.stopsDuringRead == 1);
+  CHECK(state.stops == 1);
+}
+
+TEST_CASE("CAN receive cleanup and nested reads cannot block each other",
+          "[hal][can]") {
+  int32_t status = 0;
+  CANTestStore reader{0, 1, &status};
+  CANTestStore sender{0, 2, &status};
+  REQUIRE(status == 0);
+  struct State {
+    HAL_CANHandle reader;
+    HAL_CANHandle sender;
+    std::binary_semaphore receiving{0};
+    std::binary_semaphore sending{0};
+    std::binary_semaphore closed{0};
+    std::binary_semaphore finished{0};
+    int32_t nestedStatus = 0;
+    bool finishedDuringReceive = false;
+  } state{reader.handle, sender.handle};
+
+  CANReceiveCallbackStore receive{HALSIM_RegisterCanReceiveMessageCallback(
+      [](const char*, void* param, int32_t, uint32_t id, HAL_CANReceiveMessage*,
+         int32_t*) {
+        if ((id & 0x3f) != 1) {
+          return;
+        }
+        auto& state = *static_cast<State*>(param);
+        state.receiving.release();
+        if (state.sending.try_acquire_for(std::chrono::seconds{2})) {
+          // Closing a read-only handle doesn't need the send callback lock.
+          HAL_CleanCAN(state.reader);
+          state.closed.release();
+          state.finishedDuringReceive =
+              state.finished.try_acquire_for(std::chrono::seconds{2});
+        }
+      },
+      &state)};
+  CANSendCallbackStore send{HALSIM_RegisterCanSendMessageCallback(
+      [](const char*, void* param, int32_t, uint32_t, const HAL_CANMessage*,
+         int32_t, int32_t*) {
+        auto& state = *static_cast<State*>(param);
+        state.sending.release();
+        if (state.closed.try_acquire_for(std::chrono::seconds{2})) {
+          HAL_CANReceiveMessage sample{};
+          HAL_ReadCANPacketLatest(state.sender, 42, &sample,
+                                  &state.nestedStatus);
+          state.finished.release();
+        }
+      },
+      &state)};
+
+  int32_t readStatus = 0;
+  std::thread reading{[&] {
+    HAL_CANReceiveMessage sample{};
+    HAL_ReadCANPacketLatest(reader.handle, 42, &sample, &readStatus);
+  }};
+  bool receiving = state.receiving.try_acquire_for(std::chrono::seconds{2});
+  HAL_CANMessage message{};
+  HAL_WriteCANPacket(sender.handle, 42, &message, &status);
+  reading.join();
+  CHECK(receiving);
+  CHECK(status == 0);
+  CHECK(readStatus == HAL_HANDLE_ERROR);
+  CHECK(state.finishedDuringReceive);
+  CHECK(state.nestedStatus == HAL_INCOMPATIBLE_STATE);
+}
+
+TEST_CASE("CAN timeout checks the age of both new and cached packets",
+          "[hal][can]") {
+  int32_t status = 0;
+  CANTestStore device{0, 3, &status};
+  REQUIRE(status == 0);
+  bool delivered = false;
+  CANReceiveCallbackStore callback{HALSIM_RegisterCanReceiveMessageCallback(
+      [](const char*, void* param, int32_t, uint32_t,
+         HAL_CANReceiveMessage* message, int32_t* status) {
+        if (std::exchange(*static_cast<bool*>(param), true)) {
+          *status = HAL_ERR_CANSessionMux_MessageNotFound;
+          return;
+        }
+        message->timeStamp = wpi::util::Now() - 200'000'000;
+        message->message.dataSize = 1;
+        message->message.data[0] = 17;
+        *status = 0;
+      },
+      &delivered)};
+  HAL_CANReceiveMessage sample{};
+  HAL_ReadCANPacketTimeout(device.handle, 42, &sample, 100, &status);
+  CHECK(status == HAL_CAN_TIMEOUT);
+  HAL_ReadCANPacketTimeout(device.handle, 42, &sample, 100, &status);
+  CHECK(status == HAL_CAN_TIMEOUT);
+  HAL_ReadCANPacketLatest(device.handle, 42, &sample, &status);
+  REQUIRE(status == 0);
+  CHECK(sample.message.data[0] == 17);
+}
+
+TEST_CASE("CAN cache preserves delivery order and receive errors",
+          "[hal][can]") {
+  int32_t status = 0;
+  CANTestStore device{0, 3, &status};
+  REQUIRE(status == 0);
+  struct State {
+    HAL_CANHandle handle;
+    int64_t timestamp = wpi::util::Now();
+    int32_t error = 0;
+    int32_t nestedStatus = 0;
+    int delivery = 0;
+  } state{device.handle};
+  CANReceiveCallbackStore callback{HALSIM_RegisterCanReceiveMessageCallback(
+      [](const char*, void* param, int32_t, uint32_t,
+         HAL_CANReceiveMessage* message, int32_t* status) {
+        auto& s = *static_cast<State*>(param);
+        *status = s.error;
+        if (s.error != 0) {
+          return;
+        }
+        message->timeStamp = s.timestamp;
+        message->message.dataSize = 1;
+        message->message.data[0] = ++s.delivery;
+        if (s.delivery == 1) {
+          // A nested reader delivers a second packet in the same clock tick.
+          HAL_CANReceiveMessage nested{};
+          HAL_ReadCANPacketNew(s.handle, 42, &nested, &s.nestedStatus);
+        }
+      },
+      &state)};
+  HAL_CANReceiveMessage sample{};
+  HAL_ReadCANPacketLatest(device.handle, 42, &sample, &status);
+  REQUIRE(state.nestedStatus == 0);
+  REQUIRE(status == 0);
+  CHECK(sample.message.data[0] == 2);
+  --state.timestamp;
+  HAL_ReadCANPacketNew(device.handle, 42, &sample, &status);
+  REQUIRE(status == 0);
+  CHECK(sample.message.data[0] == 3);
+  state.error = HAL_ERR_CANSessionMux_NotInitialized;
+  HAL_ReadCANPacketLatest(device.handle, 42, &sample, &status);
+  CHECK(status == state.error);
+  status = 0;
+  HAL_ReadCANPacketTimeout(device.handle, 42, &sample, 1000, &status);
+  CHECK(status == state.error);
+  state.error = HAL_ERR_CANSessionMux_MessageNotFound;
+  status = 0;
+  HAL_ReadCANPacketNew(device.handle, 42, &sample, &status);
+  CHECK(status == state.error);
+  status = 0;
+  HAL_ReadCANPacketTimeout(device.handle, 42, &sample, 1000, &status);
+  REQUIRE(status == 0);
+  CHECK(sample.message.data[0] == 2);
 }
 }  // namespace wpi::hal

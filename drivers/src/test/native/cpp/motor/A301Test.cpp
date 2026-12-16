@@ -96,10 +96,49 @@ TEST_CASE("A301 reports failed commands that have no error return",
   HALSIM_CancelCanSendMessageCallback(callback);
   HALSIM_SetSendError(nullptr);
 
+  CHECK(motor.GetThrottle() == 0.0);
   CHECK(result == A301Error::kCANDisconnected);
   CHECK(errors == std::vector<int32_t>{
                       HAL_CAN_BUFFER_OVERRUN, HAL_CAN_BUFFER_OVERRUN,
                       HAL_CAN_BUFFER_OVERRUN, HAL_PARAMETER_OUT_OF_RANGE});
+}
+
+TEST_CASE("A301 caches only accepted throttle and voltage commands",
+          "[drivers][a301]") {
+  A301 motor{CANPort::CAN_S0, 31};
+  struct State {
+    A301& motor;
+    int sends = 0;
+    double afterRejection = 0.0;
+  } state{motor};
+  HALSIM_SetSendError([](HAL_Bool, int32_t, const WPI_String*,
+                         const WPI_String*, const WPI_String*,
+                         HAL_Bool) { return 0; });
+  auto callback = HALSIM_RegisterCanSendMessageCallback(
+      [](const char*, void* param, int32_t, uint32_t, const HAL_CANMessage*,
+         int32_t periodMs, int32_t* status) {
+        if (periodMs <= 0) {
+          return;
+        }
+        auto& state = *static_cast<State*>(param);
+        if (++state.sends == 1) {
+          state.motor.SetThrottle(0.75);
+          state.afterRejection = state.motor.GetThrottle();
+        } else {
+          *status = HAL_WARN_CANSessionMux_TxQueueFull;
+        }
+      },
+      &state);
+  motor.SetThrottle(0.25);
+  auto throttle = motor.GetThrottle();
+  motor.SetVoltage(wpi::units::volt_t{6.0});
+  HALSIM_CancelCanSendMessageCallback(callback);
+  HALSIM_SetSendError(nullptr);
+
+  CHECK(state.sends == 2);
+  CHECK(state.afterRejection == 0.0);
+  CHECK(throttle == 0.25);
+  CHECK(motor.GetThrottle() == 0.5);
 }
 
 TEST_CASE("A301 status signal maps HAL errors", "[drivers][a301]") {

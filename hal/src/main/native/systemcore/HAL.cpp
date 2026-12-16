@@ -47,8 +47,10 @@ void InitializeHAL() {
   InitializeAddressableLED();
   InitializeAnalogInput();
   InitializeCAN();
-  InitializeCANAPI();
+  // ResetGlobalHandles visits tables in registration order. A301 needs
+  // its CAN handles during reset to cancel the control frames.
   InitializeA301();
+  InitializeCANAPI();
   InitializeCounter();
   InitializeDIO();
   InitializeDutyCycle();

@@ -15,6 +15,7 @@ import org.wpilib.hardware.hal.A301FirmwareVersion;
 import org.wpilib.hardware.hal.A301JNI;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.hardware.hal.util.AllocationException;
+import org.wpilib.simulation.DriverStationSim;
 
 class A301Test {
   @BeforeAll
@@ -59,6 +60,24 @@ class A301Test {
       int status = A301JNI.setSetpoint(oldHandle, 80.0, A301JNI.CONTROL_TYPE_VELOCITY, 0.0);
       assertEquals(A301Error.HAL_ERROR, A301Error.fromHalStatus(status));
       assertEquals(A301Error.OK, replacement.setVelocity(0.0));
+    }
+  }
+
+  @Test
+  void rejectedCommandsPreserveTheLastAcceptedThrottle() {
+    // The void setters report the deliberately invalid inputs to the driver station.
+    DriverStationSim.setSendError(false);
+    try (var motor = new A301(CANPort.CAN_S0, 31)) {
+      motor.setThrottle(0.25);
+      motor.setVoltage(Double.NaN);
+      assertEquals(0.25, motor.getThrottle());
+      motor.setVoltage(6.0);
+      motor.setThrottle(Double.POSITIVE_INFINITY);
+      assertEquals(0.5, motor.getThrottle());
+      assertEquals(A301Error.PARAM_INVALID, motor.setCurrent(Double.MAX_VALUE));
+      assertEquals(A301Error.PARAM_INVALID, motor.setAbsolutePositionWithSpeed(0.25, 1e-55));
+    } finally {
+      DriverStationSim.setSendError(true);
     }
   }
 
