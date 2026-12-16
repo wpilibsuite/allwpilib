@@ -1,8 +1,10 @@
 defaults:
-  subpackage: limelight.sim
+  subpackage: limelight_sim
 
 classes:
   wpi::limelight::sim::LimelightSim:
+    enums:
+      Origin:
     methods:
       LimelightSim:
         overloads:
@@ -21,7 +23,7 @@ classes:
       WithFrameRate:
       WithDisconnections:
       SetConnected:
-      WithCenteredOrigin:
+      WithOrigin:
       WithTelemetryPath:
       LogTelemetry:
       LogTo:

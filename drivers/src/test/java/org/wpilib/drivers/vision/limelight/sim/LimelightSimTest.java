@@ -1075,7 +1075,7 @@ class LimelightSimTest {
     try (Limelight camera = new Limelight(name);
         LimelightSim sim =
             new LimelightSim(camera, LimelightHardware.LIMELIGHT_4)
-                .withCenteredOrigin(true)
+                .withOrigin(LimelightSim.Origin.CENTERED)
                 .withPixelNoise(0)
                 .withFieldMap(FieldMap.fromString(flippedMap))
                 .withCameraPose(CAMERA_POSE)) {
@@ -1109,6 +1109,26 @@ class LimelightSimTest {
           () -> assertEquals(0.25, finalRobot.getY(), EPSILON),
           () -> assertEquals(1, finalMap.length),
           () -> assertEquals(-2.0, finalMap[0].getX(), EPSILON));
+
+      // WPIRED origin accepts red-origin input poses and logs red-origin map tags.
+      sim.withOrigin(LimelightSim.Origin.WPIRED);
+      stepFrame();
+      sim.update(new Pose2d(8.5, 3.75, Rotation2d.fromDegrees(0.0)));
+      sim.logTelemetry();
+      nt.flushLocal();
+      final PoseEstimate redMt1 = camera.getPoseEstimate(PoseEstimateType.MT1_WPIRED);
+      Pose3d[] redMap;
+      try (var mapSub =
+          viz.getStructArrayTopic("mapTags", Pose3d.struct).subscribe(new Pose3d[0])) {
+        redMap = mapSub.get();
+      }
+      final Pose3d[] finalRedMap = redMap;
+      assertAll(
+          () -> assertArrayEquals(new int[] {1}, sim.getVisibleTagIds()),
+          () -> assertTrue(redMt1.isValid()),
+          () -> assertEquals(8.5, redMt1.pose.getX(), EPSILON),
+          () -> assertEquals(3.75, redMt1.pose.getY(), EPSILON),
+          () -> assertEquals(10.0, finalRedMap[0].getX(), EPSILON));
     } finally {
       Limelight.setSharedRobotOrientation(0);
       TelemetryRegistry.reset();

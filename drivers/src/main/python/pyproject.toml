@@ -40,7 +40,7 @@ packages = ["wpilib_drivers"]
 update_init = [
     "wpilib_drivers wpilib_drivers._drivers",
     "wpilib_drivers.limelight wpilib_drivers._drivers.limelight",
-    "wpilib_drivers.limelight.sim wpilib_drivers._drivers.limelight.sim",
+    "wpilib_drivers.limelight.sim wpilib_drivers._drivers.limelight_sim",
 ]
 
 [tool.semiwrap.name_transform]

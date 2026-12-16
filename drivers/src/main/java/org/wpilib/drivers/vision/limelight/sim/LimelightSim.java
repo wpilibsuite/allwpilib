@@ -48,6 +48,16 @@ import org.wpilib.telemetry.TelemetryTable;
  * deterministically. Only AprilTag pipelines are simulated; other pipeline types report no targets.
  */
 public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
+  /** Field coordinate origin used by {@link #update} and {@link #logTelemetry()}. */
+  public enum Origin {
+    /** WPI Blue alliance origin (default). */
+    WPIBLUE,
+    /** WPI Red alliance origin. */
+    WPIRED,
+    /** Field-center origin. */
+    CENTERED
+  }
+
   private static final double TAG_HALF_SIZE_FALLBACK = 0.1651 / 2;
   private static final double AMBIGUITY_GAIN = 0.35;
   private static final double FLIP_THRESHOLD = 0.2;
@@ -121,7 +131,7 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
   private double reconnectSeconds = 2.0;
   private double disconnectedUntilSeconds = Double.NEGATIVE_INFINITY;
   private boolean connected = true;
-  private boolean centeredOrigin;
+  private Origin origin = Origin.WPIBLUE;
 
   private boolean warnedNoMap;
   private boolean warnedNoCameraPose;
@@ -365,15 +375,16 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
   }
 
   /**
-   * Configures whether {@link #update} and {@link #logTelemetry()} use field-centered coordinates
-   * instead of WPI Blue origin.
+   * Sets the field coordinate origin used by {@link #update} and {@link #logTelemetry()} (default
+   * {@link Origin#WPIBLUE}).
    *
-   * @param centered True for field-centered origin, false for WPI Blue origin (default).
+   * @param origin Field coordinate origin.
    * @return This instance for chaining.
    */
-  public LimelightSim withCenteredOrigin(boolean centered) {
-    if (this.centeredOrigin != centered) {
-      this.centeredOrigin = centered;
+  public LimelightSim withOrigin(Origin origin) {
+    Objects.requireNonNull(origin, "origin");
+    if (this.origin != origin) {
+      this.origin = origin;
       this.poseHistory.clear();
       this.cachedVizMap = null;
     }
@@ -427,8 +438,8 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
   }
 
   /**
-   * Advances the simulation with the true 2D robot pose (WPI Blue origin by default, or
-   * field-centered when {@link #withCenteredOrigin(boolean)} is enabled).
+   * Advances the simulation with the true 2D robot pose in the configured {@link Origin} (default
+   * {@link Origin#WPIBLUE}).
    *
    * @param robotPose True 2D robot pose.
    */
@@ -438,8 +449,8 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
   }
 
   /**
-   * Advances the simulation with the true 3D robot pose (WPI Blue origin by default, or
-   * field-centered when {@link #withCenteredOrigin(boolean)} is enabled).
+   * Advances the simulation with the true 3D robot pose in the configured {@link Origin} (default
+   * {@link Origin#WPIBLUE}).
    *
    * @param robotPose True 3D robot pose.
    */
@@ -488,7 +499,7 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
     double captureSeconds =
         nowSeconds - (frame.captureLatencyMs + frame.targetingLatencyMs) / 1000.0;
     Pose3d sampledPose = poseHistory.getSample(captureSeconds).orElse(robotPose);
-    frame.robotPoseCenter = centeredOrigin ? sampledPose : blueToCenter(sampledPose);
+    frame.robotPoseCenter = toCenter(sampledPose);
     frame.cameraPoseRobot = cameraRobot;
     frame.pipelineIndex = pipelineIndex;
     frame.pipelineType = pipeline.type;
@@ -1101,16 +1112,32 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
         center.getRotation());
   }
 
-  private Pose3d blueToRed(Pose3d blue) {
+  private Pose3d toCenter(Pose3d pose) {
+    return switch (origin) {
+      case WPIBLUE -> blueToCenter(pose);
+      case WPIRED -> centerToRed(pose);
+      case CENTERED -> pose;
+    };
+  }
+
+  private Pose3d fromCenter(Pose3d center) {
+    return switch (origin) {
+      case WPIBLUE -> centerToBlue(center);
+      case WPIRED -> centerToRed(center);
+      case CENTERED -> center;
+    };
+  }
+
+  private Pose3d centerToRed(Pose3d center) {
     if (fieldMap == null) {
-      return blue;
+      return center;
     }
     return new Pose3d(
         new Translation3d(
-            fieldMap.fieldLengthMeters - blue.getX(),
-            fieldMap.fieldWidthMeters - blue.getY(),
-            blue.getZ()),
-        blue.getRotation().rotateBy(new Rotation3d(0, 0, Math.PI)));
+            fieldMap.fieldLengthMeters / 2 - center.getX(),
+            fieldMap.fieldWidthMeters / 2 - center.getY(),
+            center.getZ()),
+        center.getRotation().rotateBy(new Rotation3d(0, 0, Math.PI)));
   }
 
   private static boolean allowedByOverride(double[] filter, int id) {
@@ -1149,14 +1176,12 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
     w.entry("pTYPE", frame.pipelineType);
     w.entry("stdev_mt1", valid ? frame.mt1StdDevs : new double[6]);
     w.entry("stdev_mt2", valid ? frame.mt2StdDevs : new double[6]);
-    Pose3d blueMt1 = valid ? centerToBlue(frame.mt1PoseCenter) : null;
-    Pose3d blueMt2 = valid ? centerToBlue(frame.mt2PoseCenter) : null;
     w.entry("botpose", poseArray(valid ? frame.mt1PoseCenter : null));
-    w.entry("botpose_wpiblue", poseArray(blueMt1));
-    w.entry("botpose_wpired", poseArray(valid ? blueToRed(blueMt1) : null));
+    w.entry("botpose_wpiblue", poseArray(valid ? centerToBlue(frame.mt1PoseCenter) : null));
+    w.entry("botpose_wpired", poseArray(valid ? centerToRed(frame.mt1PoseCenter) : null));
     w.entry("botpose_orb", poseArray(valid ? frame.mt2PoseCenter : null));
-    w.entry("botpose_orb_wpiblue", poseArray(blueMt2));
-    w.entry("botpose_orb_wpired", poseArray(valid ? blueToRed(blueMt2) : null));
+    w.entry("botpose_orb_wpiblue", poseArray(valid ? centerToBlue(frame.mt2PoseCenter) : null));
+    w.entry("botpose_orb_wpired", poseArray(valid ? centerToRed(frame.mt2PoseCenter) : null));
     w.entry("botpose_tagcount", (long) frame.observations.size());
     w.entry("botpose_span", frame.span);
     w.entry("botpose_avgdist", frame.avgDistance);
@@ -1268,13 +1293,9 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
     table.log("mapTagIds", vizMapTagIds);
   }
 
-  private Pose3d vizPose(Pose3d center) {
-    return centeredOrigin ? center : centerToBlue(center);
-  }
-
   private void updateVisualizationState(Frame frame) {
     refreshMapVisualization();
-    Pose3d robotViz = vizPose(frame.robotPoseCenter);
+    Pose3d robotViz = fromCenter(frame.robotPoseCenter);
     vizCameraPose =
         robotViz.transformBy(
             new Transform3d(
@@ -1282,7 +1303,7 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
     Pose3d[] tags = new Pose3d[frame.observations.size()];
     long[] ids = new long[frame.observations.size()];
     for (int i = 0; i < tags.length; i++) {
-      tags[i] = vizPose(frame.observations.get(i).tag.poseFieldCenter());
+      tags[i] = fromCenter(frame.observations.get(i).tag.poseFieldCenter());
       ids[i] = frame.observations.get(i).tag.id();
     }
     vizVisibleTags = tags;
@@ -1305,7 +1326,7 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
     Pose3d[] poses = new Pose3d[fieldMap.tags.size()];
     long[] ids = new long[poses.length];
     for (int i = 0; i < poses.length; i++) {
-      poses[i] = vizPose(fieldMap.tags.get(i).poseFieldCenter());
+      poses[i] = fromCenter(fieldMap.tags.get(i).poseFieldCenter());
       ids[i] = fieldMap.tags.get(i).id();
     }
     vizMapTags = poses;

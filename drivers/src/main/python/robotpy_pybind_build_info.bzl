@@ -585,7 +585,7 @@ def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_
     make_pyi(
         name = "wpilib_drivers._drivers.make_pyi",
         package_name = "wpilib_drivers._drivers",
-        output_files = [["wpilib_drivers/_drivers/__init__.pyi", "wpilib_drivers/_drivers/__init__.pyi"], ["wpilib_drivers/_drivers/limelight.pyi", "wpilib_drivers/_drivers/limelight.pyi"], ["wpilib_drivers/_drivers/limelight.sim.pyi", "wpilib_drivers/_drivers/limelight.sim.pyi"]],
+        output_files = [["wpilib_drivers/_drivers/__init__.pyi", "wpilib_drivers/_drivers/__init__.pyi"], ["wpilib_drivers/_drivers/limelight.pyi", "wpilib_drivers/_drivers/limelight.pyi"], ["wpilib_drivers/_drivers/limelight_sim.pyi", "wpilib_drivers/_drivers/limelight_sim.pyi"]],
         module_files = [["wpilib_drivers", "wpilib_drivers/__init__.py"], ["wpilib_drivers._init__drivers", "wpilib_drivers/_init__drivers.py"], ["wpilib_drivers._drivers", "wpilib_drivers/_drivers"]],
         package_srcs = extra_pyi_srcs,
         runner = ":{}.make_pyi_runner".format(name),

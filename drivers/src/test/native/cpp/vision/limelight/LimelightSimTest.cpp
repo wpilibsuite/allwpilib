@@ -1071,7 +1071,7 @@ TEST_CASE_METHOD(LimelightSimFixture,
   } resetGuard;
   Limelight camera{name};
   LimelightSim sim{camera, LimelightHardware::LIMELIGHT_4};
-  sim.WithCenteredOrigin(true)
+  sim.WithOrigin(LimelightSim::Origin::CENTERED)
       .WithPixelNoise(0.0)
       .WithFieldMap(FieldMap::FromString(kFlippedMap))
       .WithCameraPose(kCameraPose);
@@ -1105,4 +1105,18 @@ TEST_CASE_METHOD(LimelightSimFixture,
   CHECK(loggedRobot.Y().value() == Catch::Approx(0.25).margin(kEps));
   REQUIRE(loggedMap.size() == 1u);
   CHECK(loggedMap[0].X().value() == Catch::Approx(-2.0).margin(kEps));
+
+  sim.WithOrigin(LimelightSim::Origin::WPIRED);
+  StepFrame();
+  sim.Update(wpi::math::Pose2d{8.5_m, 3.75_m, wpi::math::Rotation2d{0_deg}});
+  sim.LogTelemetry();
+  nt.FlushLocal();
+  PoseEstimate redMt1 = camera.GetPoseEstimate(PoseEstimateType::MT1_WPIRED);
+  CHECK(sim.GetVisibleTagIds() == std::vector<int>{1});
+  REQUIRE(redMt1.IsValid());
+  CHECK(redMt1.pose.X().value() == Catch::Approx(8.5).margin(kEps));
+  CHECK(redMt1.pose.Y().value() == Catch::Approx(3.75).margin(kEps));
+  std::vector<wpi::math::Pose3d> redMap = mapSub.Get();
+  REQUIRE(redMap.size() == 1u);
+  CHECK(redMap[0].X().value() == Catch::Approx(10.0).margin(kEps));
 }

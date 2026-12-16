@@ -35,7 +35,7 @@ def test_limelight_sim_api():
     centered_cam = limelight.Limelight("limelight-sim-py-centered")
     centered_sim = (
         sim.LimelightSim(centered_cam, sim.LimelightHardware.LIMELIGHT_4)
-        .with_centered_origin(True)
+        .with_origin(sim.LimelightSim.Origin.CENTERED)
         .with_pixel_noise(0.0)
         .with_field_map(limelight.FieldMap.from_string(FIELD_MAP))
         .with_camera_pose(Pose3d(0.0, 0.0, 0.5, Rotation3d()))

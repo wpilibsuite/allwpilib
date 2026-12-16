@@ -236,8 +236,7 @@ struct LimelightSim::Impl {
     wpi::math::Pose3d sampledPose =
         m_poseHistory.Sample(wpi::units::second_t{captureSeconds})
             .value_or(robotPose);
-    frame.robotPoseCenter =
-        m_centeredOrigin ? sampledPose : BlueToCenter(sampledPose);
+    frame.robotPoseCenter = ToCenter(sampledPose);
     frame.cameraPoseRobot = cameraRobot;
     frame.pipelineIndex = pipelineIndex;
     frame.pipelineType = pipeline.type;
@@ -839,18 +838,42 @@ struct LimelightSim::Impl {
         center.Rotation()};
   }
 
-  wpi::math::Pose3d BlueToRed(const wpi::math::Pose3d& blue) const {
+  wpi::math::Pose3d ToCenter(const wpi::math::Pose3d& pose) const {
+    switch (m_origin) {
+      case Origin::WPIBLUE:
+        return BlueToCenter(pose);
+      case Origin::WPIRED:
+        return CenterToRed(pose);
+      case Origin::CENTERED:
+        return pose;
+    }
+    return pose;
+  }
+
+  wpi::math::Pose3d FromCenter(const wpi::math::Pose3d& center) const {
+    switch (m_origin) {
+      case Origin::WPIBLUE:
+        return CenterToBlue(center);
+      case Origin::WPIRED:
+        return CenterToRed(center);
+      case Origin::CENTERED:
+        return center;
+    }
+    return center;
+  }
+
+  wpi::math::Pose3d CenterToRed(const wpi::math::Pose3d& center) const {
     if (!m_fieldMap) {
-      return blue;
+      return center;
     }
     return wpi::math::Pose3d{
         wpi::math::Translation3d{
-            wpi::units::meter_t{m_fieldMap->fieldLengthMeters -
-                                blue.X().value()},
-            wpi::units::meter_t{m_fieldMap->fieldWidthMeters -
-                                blue.Y().value()},
-            blue.Z()},
-        blue.Rotation().RotateBy(wpi::math::Rotation3d{
+            wpi::units::meter_t{m_fieldMap->fieldLengthMeters / 2.0 -
+                                center.X().value()},
+            wpi::units::meter_t{m_fieldMap->fieldWidthMeters / 2.0 -
+                                center.Y().value()},
+            center.Z()},
+        center.Rotation().RotateBy(wpi::math::Rotation3d{
             wpi::units::radian_t{0.0}, wpi::units::radian_t{0.0},
             wpi::units::radian_t{std::numbers::pi}})};
   }
@@ -937,8 +960,8 @@ struct LimelightSim::Impl {
     if (valid) {
       blueMt1 = CenterToBlue(frame.mt1PoseCenter);
       blueMt2 = CenterToBlue(frame.mt2PoseCenter);
-      redMt1 = BlueToRed(blueMt1);
-      redMt2 = BlueToRed(blueMt2);
+      redMt1 = CenterToRed(frame.mt1PoseCenter);
+      redMt2 = CenterToRed(frame.mt2PoseCenter);
     }
     w.Entry("botpose", PoseArray(valid ? &frame.mt1PoseCenter : nullptr));
     w.Entry("botpose_wpiblue", PoseArray(valid ? &blueMt1 : nullptr));
@@ -1051,13 +1074,9 @@ struct LimelightSim::Impl {
     table.Log("mapTagIds", std::span<const int64_t>{m_vizMapTagIds});
   }
 
-  wpi::math::Pose3d VizPose(const wpi::math::Pose3d& center) const {
-    return m_centeredOrigin ? center : CenterToBlue(center);
-  }
-
   void UpdateVisualizationState(const Frame& frame) {
     RefreshMapVisualization();
-    wpi::math::Pose3d robotViz = VizPose(frame.robotPoseCenter);
+    wpi::math::Pose3d robotViz = FromCenter(frame.robotPoseCenter);
     m_vizCameraPose = robotViz.TransformBy(wpi::math::Transform3d{
         frame.cameraPoseRobot.Translation(), frame.cameraPoseRobot.Rotation()});
     m_vizVisibleTags.clear();
@@ -1065,7 +1084,7 @@ struct LimelightSim::Impl {
     m_vizVisibleTags.reserve(frame.observations.size());
     m_vizVisibleTagIds.reserve(frame.observations.size());
     for (const Observation& o : frame.observations) {
-      m_vizVisibleTags.push_back(VizPose(o.tag.poseFieldCenter));
+      m_vizVisibleTags.push_back(FromCenter(o.tag.poseFieldCenter));
       m_vizVisibleTagIds.push_back(o.tag.id);
     }
     m_vizRobotPose = robotViz.ToPose2d();
@@ -1085,7 +1104,7 @@ struct LimelightSim::Impl {
     m_vizMapTags.reserve(m_fieldMap->tags.size());
     m_vizMapTagIds.reserve(m_fieldMap->tags.size());
     for (const detail::SimTag& tag : m_fieldMap->tags) {
-      m_vizMapTags.push_back(VizPose(tag.poseFieldCenter));
+      m_vizMapTags.push_back(FromCenter(tag.poseFieldCenter));
       m_vizMapTagIds.push_back(tag.id);
     }
   }
@@ -1148,7 +1167,7 @@ struct LimelightSim::Impl {
   double m_reconnectSeconds = 2.0;
   double m_disconnectedUntilSeconds = -std::numeric_limits<double>::infinity();
   bool m_connected = true;
-  bool m_centeredOrigin = false;
+  Origin m_origin = Origin::WPIBLUE;
 
   bool m_warnedNoMap = false;
   bool m_warnedNoCameraPose = false;
@@ -1273,9 +1292,9 @@ void LimelightSim::SetConnected(bool connected) {
   }
 }
 
-LimelightSim& LimelightSim::WithCenteredOrigin(bool centered) {
-  if (m_impl->m_centeredOrigin != centered) {
-    m_impl->m_centeredOrigin = centered;
+LimelightSim& LimelightSim::WithOrigin(Origin origin) {
+  if (m_impl->m_origin != origin) {
+    m_impl->m_origin = origin;
     m_impl->m_poseHistory.Clear();
     m_impl->m_cachedVizMap.reset();
   }

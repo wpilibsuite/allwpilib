@@ -36,6 +36,16 @@ namespace wpi::limelight::sim {
  */
 class WPILIB_DLLEXPORT LimelightSim : public wpi::telemetry::TelemetryLoggable {
  public:
+  /** Field coordinate origin used by Update() and LogTelemetry(). */
+  enum class Origin {
+    /** WPI Blue alliance origin (default). */
+    WPIBLUE,
+    /** WPI Red alliance origin. */
+    WPIRED,
+    /** Field-center origin. */
+    CENTERED
+  };
+
   /** Creates a simulated camera matching an existing Limelight instance. */
   LimelightSim(const Limelight& camera, const LimelightHardware& hardware);
 
@@ -94,10 +104,10 @@ class WPILIB_DLLEXPORT LimelightSim : public wpi::telemetry::TelemetryLoggable {
   void SetConnected(bool connected);
 
   /**
-   * Configures whether Update() and LogTelemetry() use field-centered
-   * coordinates instead of WPI Blue origin (default false).
+   * Sets the field coordinate origin used by Update() and LogTelemetry()
+   * (default Origin::WPIBLUE).
    */
-  LimelightSim& WithCenteredOrigin(bool centered);
+  LimelightSim& WithOrigin(Origin origin);
 
   /**
    * Sets the telemetry path used by LogTelemetry() (default
@@ -114,12 +124,12 @@ class WPILIB_DLLEXPORT LimelightSim : public wpi::telemetry::TelemetryLoggable {
   /** Logs visualization topics to the given telemetry table. */
   void LogTo(wpi::telemetry::TelemetryTable& table) const override;
 
-  /** Advances the simulation with the true 2D robot pose (WPI Blue origin by
-   * default, or field-centered when WithCenteredOrigin(true) is set). */
+  /** Advances the simulation with the true 2D robot pose in the configured
+   * Origin (default Origin::WPIBLUE). */
   void Update(const wpi::math::Pose2d& robotPose);
 
-  /** Advances the simulation with the true 3D robot pose (WPI Blue origin by
-   * default, or field-centered when WithCenteredOrigin(true) is set). */
+  /** Advances the simulation with the true 3D robot pose in the configured
+   * Origin (default Origin::WPIBLUE). */
   void Update(const wpi::math::Pose3d& robotPose);
 
   /** Returns the tag IDs visible in the most recent simulated frame. */

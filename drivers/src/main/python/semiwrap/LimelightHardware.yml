@@ -1,5 +1,5 @@
 defaults:
-  subpackage: limelight.sim
+  subpackage: limelight_sim
 
 classes:
   wpi::limelight::sim::LimelightHardware:
