@@ -1135,6 +1135,111 @@ class LimelightSimTest {
     }
   }
 
+  @Test
+  void orientationInterpolatesAtCaptureTimeAndLongLatencyRetainsHistory() {
+    String name = cameraName();
+    NetworkTableInstance nt = NetworkTableInstance.getDefault();
+    try (Limelight camera = new Limelight(name);
+        LimelightSim sim =
+            new LimelightSim(camera, LimelightHardware.LIMELIGHT_4)
+                .withSeed(1)
+                .withPixelNoise(0.0)
+                .withCaptureLatencyMillis(200, 200)
+                .withTargetingLatencyMillis(400, 400)
+                .withFrameRateHz(50.0)
+                .withFieldMap(FieldMap.fromString(FIELD_MAP))
+                .withCameraPose(CAMERA_POSE)) {
+      for (int step = 0; step <= 40; step++) {
+        if (step > 0) {
+          stepFrame();
+        }
+        double t = step * 0.020;
+        double x = 7.0 + t;
+        double yawDeg = -10.0 + 25.0 * t;
+        Limelight.setSharedRobotOrientation(yawDeg);
+        nt.flushLocal();
+        sim.update(new Pose2d(x, 4.0, Rotation2d.fromDegrees(yawDeg)));
+        nt.flushLocal();
+      }
+      LimelightResults results = camera.getLatestResults();
+      PoseEstimate mt2 = camera.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE);
+      // Latest t = 0.80 s; capture timestamp = 0.20 s -> x = 7.20 m, yaw = -5.0 deg.
+      assertAll(
+          () -> assertTrue(mt2.isValid()),
+          () -> assertEquals(7.20, mt2.pose.getX(), 1e-3),
+          () -> assertEquals(4.0, mt2.pose.getY(), 1e-3),
+          () -> assertEquals(-5.0, mt2.pose.getRotation().getDegrees(), 1e-3),
+          () -> assertEquals(-5.0, results.imu.robotYawDegrees, 1e-3));
+    } finally {
+      Limelight.setSharedRobotOrientation(0);
+    }
+  }
+
+  @Test
+  void fiducialPixelCoordinatesNoisyCornersAndWideFovPinhole() {
+    String name = cameraName();
+    NetworkTableInstance nt = NetworkTableInstance.getDefault();
+    try (Limelight camera = new Limelight(name);
+        LimelightSim sim =
+            new LimelightSim(camera, LimelightHardware.LIMELIGHT_4)
+                .withSeed(7)
+                .withPixelNoise(0.0)
+                .withPipeline(
+                    0,
+                    PipelineConfiguration.fromString(
+                        "{\"pipeline_type\":\"pipe_fiducial\",\"send_corners\":1}"))
+                .withFieldMap(FieldMap.fromString(FIELD_MAP))
+                .withCameraPose(CAMERA_POSE)) {
+      sim.update(ROBOT_AT_CENTER);
+      nt.flushLocal();
+      LimelightResults clean = camera.getLatestResults();
+      assertEquals(1, clean.fiducialTargets.length);
+      double[][] cleanCorners = clean.fiducialTargets[0].corners;
+      assertAll(
+          () -> assertEquals(639.5, clean.fiducialTargets[0].txPixels, 1e-2),
+          () -> assertEquals(399.5, clean.fiducialTargets[0].tyPixels, 1e-2),
+          () -> assertEquals(4, cleanCorners.length));
+
+      sim.withPixelNoise(3.0);
+      stepFrame();
+      sim.update(ROBOT_AT_CENTER);
+      nt.flushLocal();
+      double[][] noisyCorners = camera.getLatestResults().fiducialTargets[0].corners;
+      double maxDiff = 0.0;
+      for (int i = 0; i < 4; i++) {
+        maxDiff =
+            Math.max(
+                maxDiff,
+                Math.hypot(
+                    noisyCorners[i][0] - cleanCorners[i][0],
+                    noisyCorners[i][1] - cleanCorners[i][1]));
+      }
+      assertTrue(maxDiff > 0.1, "expected corner noise, got maxDiff=" + maxDiff);
+    }
+
+    // Distortion-free 160-degree camera sees an edge tag past r = 4 (at (1, 5, 0) in camera frame).
+    String edgeTagMap =
+        """
+        {"fiducials":[
+          {"family":"apriltag3_36h11_classic","id":1,"size":165.1,
+           "transform":[-1,0,0,1, 0,-1,0,5, 0,0,1,0.5, 0,0,0,1],
+           "unique":true}],
+         "type":"frc","fieldlength":16.0,"fieldwidth":8.0}
+        """;
+    try (Limelight wideCam = new Limelight(cameraName());
+        LimelightSim wideSim =
+            new LimelightSim(wideCam, new LimelightHardware(1280, 800, 160.0, 90.0))
+                .withPixelNoise(0.0)
+                .withMaxRangeMeters(10.0)
+                .withMaxViewAngleDegrees(89.0)
+                .withFieldMap(FieldMap.fromString(edgeTagMap))
+                .withCameraPose(CAMERA_POSE)) {
+      wideSim.update(ROBOT_AT_CENTER);
+      nt.flushLocal();
+      assertArrayEquals(new int[] {1}, wideSim.getVisibleTagIds());
+    }
+  }
+
   private static void stepFrame() {
     SimHooks.stepTiming(0.020);
   }

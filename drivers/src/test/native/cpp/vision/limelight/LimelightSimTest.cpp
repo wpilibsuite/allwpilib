@@ -4,6 +4,7 @@
 
 #include "wpi/drivers/vision/limelight/sim/LimelightSim.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -1119,4 +1120,102 @@ TEST_CASE_METHOD(LimelightSimFixture,
   std::vector<wpi::math::Pose3d> redMap = mapSub.Get();
   REQUIRE(redMap.size() == 1u);
   CHECK(redMap[0].X().value() == Catch::Approx(10.0).margin(kEps));
+}
+
+TEST_CASE_METHOD(LimelightSimFixture,
+                 "LimelightSimTest.OrientationInterpolatesAndLongLatency",
+                 "[LimelightSimTest]") {
+  std::string name = SimCameraName();
+  auto nt = wpi::nt::NetworkTableInstance::GetDefault();
+  struct ResetGuard {
+    ~ResetGuard() { Limelight::SetSharedRobotOrientation(0_deg); }
+  } resetGuard;
+  Limelight camera{name};
+  LimelightSim sim{camera, LimelightHardware::LIMELIGHT_4};
+  sim.WithSeed(1)
+      .WithPixelNoise(0.0)
+      .WithCaptureLatency(200_ms, 200_ms)
+      .WithTargetingLatency(400_ms, 400_ms)
+      .WithFrameRate(50_Hz)
+      .WithFieldMap(FieldMap::FromString(kFieldMap))
+      .WithCameraPose(kCameraPose);
+
+  for (int step = 0; step <= 40; ++step) {
+    if (step > 0) {
+      StepFrame();
+    }
+    double t = step * 0.020;
+    double x = 7.0 + t;
+    double yawDeg = -10.0 + 25.0 * t;
+    Limelight::SetSharedRobotOrientation(wpi::units::degree_t{yawDeg});
+    nt.FlushLocal();
+    sim.Update(
+        wpi::math::Pose2d{wpi::units::meter_t{x}, 4.0_m,
+                          wpi::math::Rotation2d{wpi::units::degree_t{yawDeg}}});
+    nt.FlushLocal();
+  }
+  LimelightResults results = camera.GetLatestResults();
+  PoseEstimate mt2 = camera.GetPoseEstimate(PoseEstimateType::MT2_WPIBLUE);
+  REQUIRE(mt2.IsValid());
+  CHECK(mt2.pose.X().value() == Catch::Approx(7.20).margin(1e-3));
+  CHECK(mt2.pose.Y().value() == Catch::Approx(4.0).margin(1e-3));
+  CHECK(mt2.pose.Rotation().Degrees().value() ==
+        Catch::Approx(-5.0).margin(1e-3));
+  CHECK(results.imu.robotYaw.value() == Catch::Approx(-5.0).margin(1e-3));
+}
+
+TEST_CASE_METHOD(LimelightSimFixture,
+                 "LimelightSimTest.PixelCoordsNoisyCornersAndWideFov",
+                 "[LimelightSimTest]") {
+  std::string name = SimCameraName();
+  auto nt = wpi::nt::NetworkTableInstance::GetDefault();
+  Limelight camera{name};
+  LimelightSim sim{camera, LimelightHardware::LIMELIGHT_4};
+  sim.WithSeed(7)
+      .WithPixelNoise(0.0)
+      .WithPipeline(
+          0, PipelineConfiguration::FromString(
+                 R"({"pipeline_type":"pipe_fiducial","send_corners":1})"))
+      .WithFieldMap(FieldMap::FromString(kFieldMap))
+      .WithCameraPose(kCameraPose);
+
+  sim.Update(kRobotAtCenter);
+  nt.FlushLocal();
+  LimelightResults clean = camera.GetLatestResults();
+  REQUIRE(clean.fiducialTargets.size() == 1u);
+  CHECK(clean.fiducialTargets[0].txPixels == Catch::Approx(639.5).margin(1e-2));
+  CHECK(clean.fiducialTargets[0].tyPixels == Catch::Approx(399.5).margin(1e-2));
+  const auto cleanCorners = clean.fiducialTargets[0].corners;
+  REQUIRE(cleanCorners.size() == 4u);
+
+  sim.WithPixelNoise(3.0);
+  StepFrame();
+  sim.Update(kRobotAtCenter);
+  nt.FlushLocal();
+  const auto noisyCorners =
+      camera.GetLatestResults().fiducialTargets[0].corners;
+  REQUIRE(noisyCorners.size() == 4u);
+  double maxDiff = 0.0;
+  for (size_t i = 0; i < 4; ++i) {
+    maxDiff =
+        std::max(maxDiff, std::hypot(noisyCorners[i][0] - cleanCorners[i][0],
+                                     noisyCorners[i][1] - cleanCorners[i][1]));
+  }
+  CHECK(maxDiff > 0.1);
+
+  constexpr const char* kEdgeTagMap =
+      "{\"fiducials\":[{\"family\":\"apriltag3_36h11_classic\",\"id\":1,"
+      "\"size\":165.1,\"transform\":[-1,0,0,1,0,-1,0,5,0,0,1,0.5,0,0,0,1],"
+      "\"unique\":true}],\"type\":\"frc\",\"fieldlength\":16.0,"
+      "\"fieldwidth\":8.0}";
+  Limelight wideCam{SimCameraName()};
+  LimelightSim wideSim{wideCam, LimelightHardware{1280, 800, 160_deg, 90_Hz}};
+  wideSim.WithPixelNoise(0.0)
+      .WithMaxRange(10.0_m)
+      .WithMaxViewAngle(89_deg)
+      .WithFieldMap(FieldMap::FromString(kEdgeTagMap))
+      .WithCameraPose(kCameraPose);
+  wideSim.Update(kRobotAtCenter);
+  nt.FlushLocal();
+  CHECK(wideSim.GetVisibleTagIds() == std::vector<int>{1});
 }
