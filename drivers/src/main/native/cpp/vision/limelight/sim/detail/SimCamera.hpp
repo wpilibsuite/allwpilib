@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <span>
 
@@ -145,6 +146,10 @@ class SimCamera {
 
  private:
   double ComputeMaxMonotonicR2() const {
+    if (m_k1 == 0.0 && m_k2 == 0.0 && m_p1 == 0.0 && m_p2 == 0.0 &&
+        m_k3 == 0.0) {
+      return std::numeric_limits<double>::infinity();
+    }
     constexpr double kMaxR = 4.0;
     constexpr double kStep = 0.01;
     for (double r = kStep; r <= kMaxR; r += kStep) {

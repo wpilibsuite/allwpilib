@@ -50,6 +50,9 @@ final class SimCamera {
 
   // Largest undistorted r^2 where radial distortion stays strictly increasing and positive.
   private double computeMaxMonotonicR2() {
+    if (k1 == 0.0 && k2 == 0.0 && p1 == 0.0 && p2 == 0.0 && k3 == 0.0) {
+      return Double.POSITIVE_INFINITY;
+    }
     double maxR = 4.0;
     double step = 0.01;
     for (double r = step; r <= maxR; r += step) {
