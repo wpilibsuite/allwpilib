@@ -122,7 +122,7 @@ class ClientImpl final : private ServerMessageHandler {
   static constexpr uint32_t RTT_INTERVAL_MS = 3000;
   uint64_t m_nextPingTimeMs{0};
   uint64_t m_pongTimeMs{0};
-  std::chrono::nanoseconds m_rtt2 = std::chrono::nanoseconds::max();
+  std::chrono::nanoseconds m_rtt2 = (std::chrono::nanoseconds::max)();
   bool m_webSocketTimeSync{false};
   bool m_hasSynced{false};
 

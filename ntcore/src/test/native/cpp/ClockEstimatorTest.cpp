@@ -18,6 +18,7 @@ using State = ClockModel::State;
 
 static constexpr nanoseconds START{(int64_t{1} << 54) + 123};
 static constexpr auto OFFSET = -1s - 123ns;
+static constexpr auto MAX_OFFSET = (nanoseconds::max)();
 
 static ClockEstimator Locked() {
   ClockEstimator clock;
@@ -36,10 +37,9 @@ TEST_CASE("TSP subtracts server processing and validates all four times",
   CHECK(m->rtt == 46ns);
   CHECK(m->time == 2046ns);
   CHECK(ClockSample::Measure(10, 10, 10, 10)->offset == 0ns);
-  CHECK(ClockSample::Measure(0, INT64_MAX, INT64_MAX, 0)->offset ==
-        nanoseconds::max());
+  CHECK(ClockSample::Measure(0, INT64_MAX, INT64_MAX, 0)->offset == MAX_OFFSET);
   CHECK(ClockSample::Measure(INT64_MAX, 0, 0, INT64_MAX)->offset ==
-        -nanoseconds::max());
+        -MAX_OFFSET);
   CHECK_FALSE(ClockSample::Measure(20, 10, 10, 19));
   CHECK_FALSE(ClockSample::Measure(20, 10, 9, 21));
   CHECK_FALSE(ClockSample::Measure(20, 10, 12, 21));
@@ -103,10 +103,10 @@ TEST_CASE("TSP rounds the combined drift and slew and saturates offsets",
   CHECK(model.OffsetAt(START + 500ms) == 501ns);
   CHECK(model.OffsetAt(START + 2s) == 2us + 1ns);
 
-  model.offset = nanoseconds::max() - 1ns;
-  CHECK(model.OffsetAt(START + 1s) == nanoseconds::max());
-  model.offset = -nanoseconds::max();
-  CHECK(model.OffsetAt(START - 1s) == -nanoseconds::max());
+  model.offset = MAX_OFFSET - 1ns;
+  CHECK(model.OffsetAt(START + 1s) == MAX_OFFSET);
+  model.offset = -MAX_OFFSET;
+  CHECK(model.OffsetAt(START - 1s) == -MAX_OFFSET);
 }
 
 TEST_CASE("TSP holds over brief loss and requires a fresh burst after expiry",
@@ -138,7 +138,7 @@ TEST_CASE("TSP holds over brief loss and requires a fresh burst after expiry",
 TEST_CASE("TSP rejects isolated errors and invalidates sustained clock steps",
           "[ntcore][clock-estimator]") {
   auto clock = Locked();
-  CHECK_FALSE(clock.Update({START + 250ms, nanoseconds::max(), 40us}));
+  CHECK_FALSE(clock.Update({START + 250ms, MAX_OFFSET, 40us}));
   CHECK(clock.Update({START + 500ms, OFFSET, 40us}));
   for (int i = 3; i <= 5; ++i) {
     REQUIRE(clock.GetModel().IsValid());
