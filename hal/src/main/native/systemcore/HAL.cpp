@@ -209,8 +209,15 @@ HAL_Bool HAL_GetBrownedOut(int32_t* status) {
 
 int32_t HAL_GetCommsDisableCount(int32_t* status) {
   wpi::hal::init::CheckInit();
-  *status = HAL_HANDLE_ERROR;
-  return 0;
+  int32_t count = 0;
+  MRC_Status mrcStatus = MRC_Systemcore_GetCommsDisableCount(&count);
+  // Return without an error while waiting for the first reading.
+  if (mrcStatus != MRC_STATUS_SUCCESS && mrcStatus != MRC_STATUS_NO_VALUE) {
+    *status = HAL_INCOMPATIBLE_STATE;
+    return 0;
+  }
+  *status = HAL_SUCCESS;
+  return count;
 }
 
 HAL_Bool HAL_GetRSLState(int32_t* status) {
