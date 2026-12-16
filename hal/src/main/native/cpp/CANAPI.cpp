@@ -120,6 +120,11 @@ class CANHandles final : public HandleBase {
     return it->second;
   }
 
+  bool IsOpen(HAL_CANHandle handle) {
+    std::scoped_lock lock{m_mutex};
+    return m_handles.contains(handle);
+  }
+
   void Free(HAL_CANHandle handle) {
     std::shared_ptr<CANStorage> can;
     {
@@ -164,13 +169,15 @@ class CANHandles final : public HandleBase {
 
 CANHandles* canHandles;
 
+// The backend reports whether it applied the requested timer change.
+// A transmit error alone doesn't tell us which handle owns the timer.
 template <typename Send>
-void SendPacket(HAL_CANHandle handle, int32_t apiId,
+bool SendPacket(HAL_CANHandle handle, int32_t apiId,
                 const HAL_CANMessage* message, int32_t periodMs,
                 int32_t* status, Send send, bool remote = false) {
   auto can = canHandles->Get(handle, status);
   if (!can) {
-    return;
+    return false;
   }
   // Reject invalid requests before changing ownership of an existing timer.
   if (!message || message->dataSize > sizeof(message->data) ||
@@ -178,7 +185,7 @@ void SendPacket(HAL_CANHandle handle, int32_t apiId,
       (can->busId >= NUM_SYSTEMCORE_CAN_BUSES &&
        (message->flags & (HAL_CAN_FD_DATALENGTH | HAL_CAN_FD_BITRATESWITCH)))) {
     *status = HAL_PARAMETER_OUT_OF_RANGE;
-    return;
+    return false;
   }
   auto id = can->MessageId(apiId);
   if (remote) {
@@ -193,42 +200,37 @@ void SendPacket(HAL_CANHandle handle, int32_t apiId,
   }
   if (can->closed) {
     *status = HAL_HANDLE_ERROR;
-    return;
+    return false;
   }
   // A recursive write to this ID could outlive a stop from another callback.
   auto it = bus.owners.find(id);
   if (it != bus.owners.end() && it->second == HAL_INVALID_HANDLE) {
     *status = HAL_INCOMPATIBLE_STATE;
-    return;
+    return false;
   }
+  auto previous = it == bus.owners.end() ? HAL_INVALID_HANDLE : it->second;
   bus.owners[id] = HAL_INVALID_HANDLE;
   *status = 0;
-  send(can->busId, id);
-  // Systemcore may install the timer even when the first transmit fails.
-  // A close during the send must cancel it after the final callback runs.
-  if (periodMs > 0) {
-    if (can->closed) {
-      bus.Stop(can->busId, id);
-    } else {
-      bus.owners[id] = handle;
-    }
-  } else {
+  bool accepted = send(can->busId, id);
+  auto owner = previous;
+  if (accepted) {
+    owner = periodMs > 0 ? handle : HAL_INVALID_HANDLE;
+  }
+  if (owner == HAL_INVALID_HANDLE) {
     bus.owners.erase(id);
+  } else if (owner == handle ? can->closed.load()
+                             : !canHandles->IsOpen(owner)) {
+    // A callback closed the owner while this ID was busy. Finish the
+    // cancellation after the last callback, even on a rejected replacement.
+    bus.Stop(can->busId, id);
+  } else {
+    bus.owners[id] = owner;
   }
   if (can->closed) {
     *status = HAL_HANDLE_ERROR;
+    return false;
   }
-}
-
-void WritePacket(HAL_CANHandle handle, int32_t apiId,
-                 const HAL_CANMessage* message, int32_t periodMs,
-                 int32_t* status, bool remote = false) {
-  SendPacket(
-      handle, apiId, message, periodMs, status,
-      [&](int32_t busId, uint32_t id) {
-        HAL_CAN_SendMessage(busId, id, message, periodMs, status);
-      },
-      remote);
+  return accepted && periodMs > 0;
 }
 
 void ReadPacket(HAL_CANHandle handle, int32_t apiId,
@@ -313,20 +315,30 @@ void wpi::hal::can::ReadCANPacketTimeout(HAL_CANHandle handle, int32_t apiId,
   }
 }
 
-bool wpi::hal::can::WriteCANPacketRepeating(HAL_CANHandle handle, int32_t apiId,
-                                            const HAL_CANMessage* message,
-                                            int32_t repeatMs, int32_t* status) {
+bool wpi::hal::can::WriteCANPacket(HAL_CANHandle handle, int32_t apiId,
+                                   const HAL_CANMessage* message,
+                                   int32_t periodMs, int32_t* status,
+                                   bool remote, int64_t* sendTime) {
+  return SendPacket(
+      handle, apiId, message, periodMs, status,
+      [&](int32_t busId, uint32_t id) {
 #ifdef __FIRST_SYSTEMCORE__
-  return WriteCANPacketRepeatingWithCallback(handle, apiId, message, repeatMs,
-                                             nullptr, nullptr, status);
+        return SendCANMessageWithPeriodicCallback(
+            busId, id, message, periodMs, nullptr, nullptr, status, sendTime);
 #else
-  WritePacket(handle, apiId, message, repeatMs, status);
-  // Simulation callbacks only provide a status. Queue warnings still
-  // represent accepted commands.
-  return repeatMs > 0 &&
-         (*status == 0 || *status == HAL_WARN_CANSessionMux_TxQueueFull ||
-          *status == HAL_WARN_CANSessionMux_SocketBufferFull);
+        if (sendTime) {
+          *sendTime = wpi::util::Now();
+        }
+        HAL_CAN_SendMessage(busId, id, message, periodMs, status);
+        // Simulation only reports a status. A queue warning can accompany
+        // a successfully scheduled repeating frame.
+        return *status == 0 ||
+               (periodMs > 0 &&
+                (*status == HAL_WARN_CANSessionMux_TxQueueFull ||
+                 *status == HAL_WARN_CANSessionMux_SocketBufferFull));
 #endif
+      },
+      remote);
 }
 
 #ifdef __FIRST_SYSTEMCORE__
@@ -334,13 +346,12 @@ bool wpi::hal::WriteCANPacketRepeatingWithCallback(
     HAL_CANHandle handle, int32_t apiId, const HAL_CANMessage* message,
     int32_t repeatMs, CANPeriodicSendCallback callback, void* param,
     int32_t* status) {
-  bool scheduled = false;
-  SendPacket(handle, apiId, message, repeatMs, status,
-             [&](int32_t busId, uint32_t id) {
-               scheduled = SendCANMessageWithPeriodicCallback(
-                   busId, id, message, repeatMs, callback, param, status);
-             });
-  return scheduled;
+  return SendPacket(handle, apiId, message, repeatMs, status,
+                    [&](int32_t busId, uint32_t id) {
+                      return SendCANMessageWithPeriodicCallback(
+                          busId, id, message, repeatMs, callback, param,
+                          status);
+                    });
 }
 #else
 int32_t wpi::hal::can::GetCANModuleFromHandle(HAL_CANHandle handle,
@@ -374,26 +385,27 @@ void HAL_CleanCAN(HAL_CANHandle handle) {
 
 void HAL_WriteCANPacket(HAL_CANHandle handle, int32_t apiId,
                         const HAL_CANMessage* message, int32_t* status) {
-  WritePacket(handle, apiId, message, HAL_CAN_SEND_PERIOD_NO_REPEAT, status);
+  can::WriteCANPacket(handle, apiId, message, HAL_CAN_SEND_PERIOD_NO_REPEAT,
+                      status);
 }
 
 void HAL_WriteCANPacketRepeating(HAL_CANHandle handle, int32_t apiId,
                                  const HAL_CANMessage* message,
                                  int32_t repeatMs, int32_t* status) {
-  can::WriteCANPacketRepeating(handle, apiId, message, repeatMs, status);
+  can::WriteCANPacket(handle, apiId, message, repeatMs, status);
 }
 
 void HAL_WriteCANRTRFrame(HAL_CANHandle handle, int32_t apiId,
                           const HAL_CANMessage* message, int32_t* status) {
-  WritePacket(handle, apiId, message, HAL_CAN_SEND_PERIOD_NO_REPEAT, status,
-              true);
+  can::WriteCANPacket(handle, apiId, message, HAL_CAN_SEND_PERIOD_NO_REPEAT,
+                      status, true);
 }
 
 void HAL_StopCANPacketRepeating(HAL_CANHandle handle, int32_t apiId,
                                 int32_t* status) {
   HAL_CANMessage message{};
-  WritePacket(handle, apiId, &message, HAL_CAN_SEND_PERIOD_STOP_REPEATING,
-              status);
+  can::WriteCANPacket(handle, apiId, &message,
+                      HAL_CAN_SEND_PERIOD_STOP_REPEATING, status);
 }
 
 void HAL_ReadCANPacketNew(HAL_CANHandle handle, int32_t apiId,

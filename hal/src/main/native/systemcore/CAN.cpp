@@ -486,8 +486,10 @@ bool SendCANMessageWithPeriodicCallback(int32_t busId, uint32_t messageId,
                                         const HAL_CANMessage* message,
                                         int32_t periodMs,
                                         CANPeriodicSendCallback callback,
-                                        void* callbackParam, int32_t* status) {
-  *status = 0;
+                                        void* callbackParam, int32_t* status,
+                                        int64_t* sendTime) {
+  // ExecSync can return without dispatching if the loop is unavailable.
+  *status = HAL_ERR_CANSessionMux_NotInitialized;
 
   if (busId < 0 || busId >= wpi::hal::NUM_CAN_BUSES) {
     *status = HAL_PARAMETER_OUT_OF_RANGE;
@@ -508,35 +510,28 @@ bool SendCANMessageWithPeriodicCallback(int32_t busId, uint32_t messageId,
 
   messageId = MapMessageIdToSocketCan(messageId);
 
-  if (periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING) {
-    canState->writeLoopRunner.ExecSync(
-        [messageId, busId, status](wpi::net::uv::Loop&) {
-          *status = canState->RemovePeriodic(busId, messageId);
-        });
-    return false;
-  }
-
-  canfd_frame frame = MakeSocketCanFrame(messageId, *message);
-
-  if (periodMs == HAL_CAN_SEND_PERIOD_NO_REPEAT) {
-    canState->writeLoopRunner.ExecSync([messageId, busId, &frame, callback,
-                                        callbackParam,
-                                        status](wpi::net::uv::Loop&) {
+  bool accepted = false;
+  canState->writeLoopRunner.ExecSync([=, &accepted](wpi::net::uv::Loop& loop) {
+    if (periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING) {
+      *status = canState->RemovePeriodic(busId, messageId);
+      accepted = true;
+      return;
+    }
+    auto frame = MakeSocketCanFrame(messageId, *message);
+    if (periodMs == HAL_CAN_SEND_PERIOD_NO_REPEAT) {
       canState->RemovePeriodic(busId, messageId);
+      accepted = true;
+      if (sendTime) {
+        *sendTime = wpi::util::Now();
+      }
       *status = canState->SendFrameWithCallback(busId, frame, callback,
                                                 callbackParam);
-    });
-    return false;
-  }
-
-  bool scheduled = false;
-  canState->writeLoopRunner.ExecSync([busId, periodMs, &frame, callback,
-                                      callbackParam, &scheduled,
-                                      status](wpi::net::uv::Loop& loop) {
-    scheduled = canState->AddOrUpdatePeriodic(loop, busId, periodMs, frame,
-                                              callback, callbackParam, status);
+      return;
+    }
+    accepted = canState->AddOrUpdatePeriodic(loop, busId, periodMs, frame,
+                                             callback, callbackParam, status);
   });
-  return scheduled;
+  return accepted;
 }
 }  // namespace wpi::hal
 

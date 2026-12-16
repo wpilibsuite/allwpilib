@@ -266,7 +266,7 @@ int32_t ReadPacket(const A301Obj& a301, uint32_t id,
 // The CAN handle owns the repeating frames and their cancellation.
 // Returns whether a repeating payload was scheduled.
 bool SendFrame(A301Obj& a301, uint32_t id, const HAL_CANMessage& message,
-               int32_t periodMs, int32_t* status) {
+               int32_t periodMs, int32_t* status, int64_t* sendTime = nullptr) {
   ++a301.sendDepth;
   wpi::util::scope_exit finish{[&] {
     if (--a301.sendDepth == 0 && a301.deferredFree != HAL_INVALID_HANDLE) {
@@ -275,30 +275,23 @@ bool SendFrame(A301Obj& a301, uint32_t id, const HAL_CANMessage& message,
       gA301Handles->FinishFree(handle, a301);
     }
   }};
-  if (periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING) {
-    HAL_StopCANPacketRepeating(a301.canHandle, ApiId(id), status);
-  } else if (periodMs > 0) {
-    return can::WriteCANPacketRepeating(a301.canHandle, ApiId(id), &message,
-                                        periodMs, status);
-  } else if (id & HAL_CAN_IS_FRAME_REMOTE) {
-    HAL_WriteCANRTRFrame(a301.canHandle, ApiId(id), &message, status);
-  } else {
-    HAL_WriteCANPacket(a301.canHandle, ApiId(id), &message, status);
-  }
-  return false;
+  return can::WriteCANPacket(a301.canHandle, ApiId(id), &message, periodMs,
+                             status, (id & HAL_CAN_IS_FRAME_REMOTE) != 0,
+                             sendTime);
 }
 
 // Serialize sends with free without blocking status reads.
 bool WritePacket(A301Obj& a301, uint32_t id, const uint8_t* data, uint8_t size,
                  int32_t* status,
-                 int32_t periodMs = HAL_CAN_SEND_PERIOD_NO_REPEAT) {
+                 int32_t periodMs = HAL_CAN_SEND_PERIOD_NO_REPEAT,
+                 int64_t* sendTime = nullptr) {
   auto message = MakeMessage(data, size);
   std::scoped_lock lock{a301.sendMutex};
   if (a301.closed) {
     *status = HAL_HANDLE_ERROR;
     return false;
   }
-  bool scheduled = SendFrame(a301, id, message, periodMs, status);
+  bool scheduled = SendFrame(a301, id, message, periodMs, status, sendTime);
   if (a301.closed) {
     *status = HAL_HANDLE_ERROR;
     return false;

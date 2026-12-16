@@ -160,6 +160,57 @@ TEST_CASE("CAN cleanup cancels only owned repeating frames", "[hal][can]") {
   CHECK(stops == std::vector<int>{1, 4});
 }
 
+TEST_CASE("CAN rejected writes preserve the previous timer owner",
+          "[hal][can]") {
+  int32_t status = 0;
+  CANTestStore first{0, 3, &status};
+  CANTestStore second{0, 3, &status};
+  REQUIRE(status == 0);
+  int period = GENERATE(HAL_CAN_SEND_PERIOD_STOP_REPEATING,
+                        HAL_CAN_SEND_PERIOD_NO_REPEAT, 10);
+  struct State {
+    HAL_CANHandle owner;
+    bool closeDuringWrite;
+    bool reject = false;
+    int stops = 0;
+  } state{first.handle, GENERATE(false, true)};
+  CAPTURE(period, state.closeDuringWrite);
+  CANSendCallbackStore callback{HALSIM_RegisterCanSendMessageCallback(
+      [](const char*, void* param, int32_t, uint32_t, const HAL_CANMessage*,
+         int32_t periodMs, int32_t* status) {
+        auto& state = *static_cast<State*>(param);
+        if (std::exchange(state.reject, false)) {
+          if (state.closeDuringWrite) {
+            HAL_CleanCAN(state.owner);
+          }
+          *status = HAL_ERR_CANSessionMux_NotInitialized;
+        } else if (periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING) {
+          ++state.stops;
+        }
+      },
+      &state)};
+
+  HAL_CANMessage message{};
+  HAL_WriteCANPacketRepeating(first.handle, 42, &message, 20, &status);
+  REQUIRE(status == 0);
+  state.reject = true;
+  if (period == HAL_CAN_SEND_PERIOD_STOP_REPEATING) {
+    HAL_StopCANPacketRepeating(first.handle, 42, &status);
+  } else if (period == HAL_CAN_SEND_PERIOD_NO_REPEAT) {
+    HAL_WriteCANPacket(second.handle, 42, &message, &status);
+  } else {
+    HAL_WriteCANPacketRepeating(second.handle, 42, &message, period, &status);
+  }
+  CHECK(status == (state.closeDuringWrite && period < 0
+                       ? HAL_HANDLE_ERROR
+                       : HAL_ERR_CANSessionMux_NotInitialized));
+  CHECK(state.stops == (state.closeDuringWrite ? 1 : 0));
+  HAL_CleanCAN(second.handle);
+  CHECK(state.stops == (state.closeDuringWrite ? 1 : 0));
+  HAL_CleanCAN(first.handle);
+  CHECK(state.stops == 1);
+}
+
 TEST_CASE("CAN cleanup during a send stops the timer after delivery",
           "[hal][can]") {
   int32_t status = 0;
