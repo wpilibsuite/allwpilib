@@ -533,6 +533,14 @@ def generate_pybind_build_file(
             has_semiwrap_files = True
             break
 
+    update_init = projectcfg.update_init
+
+    tool_helper_loads = []
+    if update_init:
+        tool_helper_loads.append("create_imports")
+    if has_semiwrap_files:
+        tool_helper_loads += ["scan_headers", "update_yaml_files"]
+
     with open(output_file, "w", newline="\n") as f:
         f.write(
             template.render(
@@ -552,6 +560,8 @@ def generate_pybind_build_file(
                 version_file=version_file,
                 has_external_python_deps=has_external_python_deps,
                 has_semiwrap_files=has_semiwrap_files,
+                update_init=update_init,
+                tool_helper_loads=tool_helper_loads,
             )
             + "\n"
         )
