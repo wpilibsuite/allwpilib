@@ -66,7 +66,7 @@ wpi::cmd::CommandPtr autos::ComplexAuto(DriveSubsystem* drive,
           // desired value
           [drive] {
             return drive->GetAverageEncoderDistance() <=
-                   AUTO_BACKUP_DISTANCE_INCHES;
+                   -AUTO_BACKUP_DISTANCE_INCHES;
           },
           // Requires the drive subsystem
           {drive})

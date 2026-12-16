@@ -5,10 +5,10 @@
 #
 
 import math
+from typing import override
 
 import commands2
 import wpilib
-import wpiutil
 import xrp
 
 
@@ -27,8 +27,8 @@ class Drivetrain(commands2.Subsystem):
 
         # The XRP has onboard encoders that are hardcoded
         # to use DIO pins 4/5 and 6/7 for the left and right
-        self.left_encoder = wpilib.Encoder(4, 5)
-        self.right_encoder = wpilib.Encoder(6, 7)
+        self.left_encoder = wpilib.QuadratureEncoder(4, 5)
+        self.right_encoder = wpilib.QuadratureEncoder(6, 7)
 
         # Set up the differential drive controller
         self.drive = wpilib.DifferentialDrive(
@@ -107,5 +107,6 @@ class Drivetrain(commands2.Subsystem):
         """Reset the gyro"""
         self.gyro.reset()
 
+    @override
     def periodic(self) -> None:
         """This method will be called once per scheduler run"""

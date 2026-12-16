@@ -26,7 +26,7 @@ class Arm:
 
         # Standard classes for controlling our arm
         self.controller = wpimath.PIDController(self.arm_kp, 0, 0)
-        self.encoder = wpilib.Encoder(
+        self.encoder = wpilib.QuadratureEncoder(
             Constants.ENCODER_A_CHANNEL, Constants.ENCODER_B_CHANNEL
         )
         self.motor = wpilib_drivers.PWMSparkMax(Constants.MOTOR_PORT)
@@ -47,7 +47,7 @@ class Arm:
             0,
             [Constants.ARM_ENCODER_DIST_PER_PULSE, 0.0],
         )
-        self.encoder_sim = wpilib.simulation.EncoderSim(self.encoder)
+        self.encoder_sim = wpilib.simulation.QuadratureEncoderSim(self.encoder)
 
         # Create a Mechanism2d display of an Arm with a fixed ArmTower and moving Arm.
         self.mech2d = wpilib.Mechanism2d(60, 60)
@@ -85,8 +85,8 @@ class Arm:
         # Finally, we set our simulated encoder's readings and simulated battery voltage
         self.encoder_sim.set_distance(self.arm_sim.get_angle())
         # SimBattery estimates loaded battery voltages
-        wpilib.simulation.RoboRioSim.set_vin_voltage(
-            wpilib.simulation.BatterySim.calculate([self.arm_sim.get_current_draw()])
+        wpilib.simulation.SystemcoreSim.set_vin_voltage(
+            wpilib.simulation.BatterySim.calculate([self.arm_sim.get_supply_current()])
         )
 
         # Update the Mechanism Arm angle based on the simulated arm angle

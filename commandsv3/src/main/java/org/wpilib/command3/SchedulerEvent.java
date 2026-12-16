@@ -4,7 +4,9 @@
 
 package org.wpilib.command3;
 
+import java.util.List;
 import java.util.function.Consumer;
+import org.wpilib.command3.Scheduler.ScheduleResult;
 import org.wpilib.system.RobotController;
 
 /**
@@ -13,6 +15,8 @@ import org.wpilib.system.RobotController;
  * Interrupted a command being interrupted by another}. Event listeners can be registered with a
  * scheduler via {@link Scheduler#addEventListener(Consumer)}. All events have a timestamp to
  * indicate when the event occurred.
+ *
+ * <p>This class is provided by the Commands v3 VendorDep
  */
 public sealed interface SchedulerEvent {
   /**
@@ -85,5 +89,15 @@ public sealed interface SchedulerEvent {
    * @param timestampNanos When the command was interrupted
    */
   record Interrupted(Command command, Command interrupter, long timestampNanos)
+      implements SchedulerEvent {}
+
+  /**
+   * An event marking when a child command could not be forked.
+   *
+   * @param command The command attempting to fork the child commands
+   * @param failures The reasons the child commands could not be forked
+   * @param timestampNanos When the child commands were attempted to be forked
+   */
+  record ForkFailure(Command command, List<ScheduleResult.Failure> failures, long timestampNanos)
       implements SchedulerEvent {}
 }

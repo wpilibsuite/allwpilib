@@ -23,6 +23,7 @@
 #include <format>
 #include <memory>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -302,11 +303,15 @@ static bool IsVideoCaptureDevice(const char* cpath) {
 
 static int GetDeviceNum(const char* cpath) {
   fs::path path{cpath};
+  std::error_code ec;
 
   // it might be a symlink; if so, find the symlink target (e.g. /dev/videoN),
   // add that to the list and make it the keypath
-  if (fs::is_symlink(path)) {
-    path = fs::canonical(path);
+  if (fs::is_symlink(path, ec)) {
+    path = fs::canonical(path, ec);
+  }
+  if (ec) {
+    return -1;
   }
 
   std::string fn = path.filename();
@@ -357,7 +362,10 @@ UsbCameraImpl::UsbCameraImpl(std::string_view name, wpi::util::Logger& logger,
 }
 
 UsbCameraImpl::~UsbCameraImpl() {
-  m_active = false;
+  {
+    std::scoped_lock lock(m_mutex);
+    m_active = false;
+  }
 
   // Just in case anyone is waiting...
   m_responseCv.notify_all();
@@ -1460,8 +1468,7 @@ bool UsbCameraImpl::CacheProperties(CS_Status* status) const {
 }
 
 void UsbCameraImpl::SetQuirks() {
-  wpi::util::SmallString<128> descbuf;
-  std::string_view desc = GetDescription(descbuf);
+  std::string desc = GetDescription();
   m_lifecam_exposure = wpi::util::ends_with(desc, "LifeCam HD-3000") ||
                        wpi::util::ends_with(desc, "LifeCam Cinema (TM)");
   m_ov9281_exposure = wpi::util::contains(desc, "OV9281");
@@ -1725,9 +1732,9 @@ std::vector<UsbCameraInfo> EnumerateUsbCameras(CS_Status* status) {
       UsbCameraInfo info;
       info.dev = dev;
 
-      wpi::util::SmallString<32> path{"/dev/"};
+      std::string path{"/dev/"};
       path += fname;
-      info.path = path.str();
+      info.path = path;
 
       if (!IsVideoCaptureDevice(path.c_str())) {
         continue;

@@ -105,6 +105,18 @@ class MrcLibDs {
    * @return 0 on success, non-zero on error
    */
   virtual int32_t writeDisplayAnsi(const struct WPI_String* line) = 0;
+
+  virtual void reportUsage(const struct WPI_String* resource,
+                           const struct WPI_String* data) = 0;
+
+  virtual int32_t publishCanVersion(uint8_t busId, uint32_t deviceId,
+                                    const struct WPI_String* name,
+                                    const struct WPI_String* version) = 0;
+
+  virtual int32_t publishVersion(const struct WPI_String* name,
+                                 const struct WPI_String* version) = 0;
+
+  virtual int32_t publishWpilibVersion(const struct WPI_String* version) = 0;
 };
 
 MrcLibDs* GetMrcLibDs();

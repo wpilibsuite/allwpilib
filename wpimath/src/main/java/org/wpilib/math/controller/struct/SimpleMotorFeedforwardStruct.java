@@ -21,12 +21,12 @@ public final class SimpleMotorFeedforwardStruct implements Struct<SimpleMotorFee
 
   @Override
   public int getSize() {
-    return DOUBLE_SIZE * 4;
+    return DOUBLE_SIZE * 3;
   }
 
   @Override
   public String getSchema() {
-    return "double ks;double kv;double ka;double dt";
+    return "double ks;double kv;double ka";
   }
 
   @Override
@@ -34,8 +34,7 @@ public final class SimpleMotorFeedforwardStruct implements Struct<SimpleMotorFee
     double ks = bb.getDouble();
     double kv = bb.getDouble();
     double ka = bb.getDouble();
-    double dt = bb.getDouble();
-    return new SimpleMotorFeedforward(ks, kv, ka, dt);
+    return new SimpleMotorFeedforward(ks, kv, ka);
   }
 
   @Override
@@ -43,6 +42,5 @@ public final class SimpleMotorFeedforwardStruct implements Struct<SimpleMotorFee
     bb.putDouble(value.getKs());
     bb.putDouble(value.getKv());
     bb.putDouble(value.getKa());
-    bb.putDouble(value.getDt());
   }
 }

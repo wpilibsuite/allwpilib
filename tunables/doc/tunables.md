@@ -104,6 +104,22 @@ public abstract class TunableBase {
 }
 ```
 
+### Tune Revision
+
+Every tunable has a non-consuming tune revision, read with `TunableRegistry.getTuneRevision(tunable)`. A newly constructed tunable starts at revision zero. The revision advances once for each tuning input that a backend successfully applies, including accepted inputs that produce the same stored value after clamping, canonicalization, or retained-value reconciliation. Invalid inputs rejected by the backend, writes to immutable tunables, direct local `set()` calls, assignment, in-place mutation, getter refreshes, ordinary publication, backend migration, and unpublish/republish operations do not advance it. If a robust publication applies a retained remote value during initial publication, that applied input does advance the revision.
+
+The revision belongs to the tunable instance and is shared by every publication alias for that instance. A complex tunable's revision also advances when a backend applies tuning input to one of its published child tunables. Reads have no side effects, so independent observers can save and compare the same current token. Treat the value as a 64-bit equality token and compare a saved value with `!=`; code should not rely on ordering, nonnegative signed interpretation, or indefinite monotonic range. The getter follows the same threading model as the rest of the tunable API and does not make tunable access thread-safe.
+
+```java
+long seenRevision = TunableRegistry.getTuneRevision(driveGain);
+
+// Later, normally after TunableRegistry.update()
+if (TunableRegistry.getTuneRevision(driveGain) != seenRevision) {
+  seenRevision = TunableRegistry.getTuneRevision(driveGain);
+  rebuildController(driveGain.get());
+}
+```
+
 ### Tunable\<T\>
 
 `Tunable<T>` is a generic tunable for a simple value type. It extends `TunableBase` and implements both `Supplier<T>` and `Consumer<T>`.
@@ -379,7 +395,10 @@ public final class Selectable<V> implements ComplexTunable {
   public void clear() {...}
 
   // registers a listener that is called when the selection changes
-  public void onChange(Consumer<V> listener) {...}
+  public void onChange(BiConsumer<String, V> listener) {...}
+
+  // returns the currently selected value's name, or the default if no selection has been made
+  public String getSelectedName() {...}
 
   // returns the currently selected value, or the default if no selection has been made
   public V getSelected() {...}
@@ -395,7 +414,7 @@ Example usage for autonomous selection:
 Selectable<Command> autoChooser = new Selectable<>();
 autoChooser.addDefault("Drive Straight", new DriveStraightCommand(robot));
 autoChooser.add("Score Preload", new ScorePreloadCommand(robot));
-autoChooser.onChange(command -> System.out.println("Auto selected: " + command.getName()));
+autoChooser.onChange((_, command) -> System.out.println("Auto selected: " + command.getName()));
 Tunables.publish("auto", autoChooser);
 ```
 
@@ -488,6 +507,7 @@ public final class TunableRegistry {
   public static void update() {...}
 
   // backend helpers for update cycle ordering
+  public static void recordTuneApplied(TunableBase tunable) {...}
   public static void resetChangedAfterUpdate(TunableBase tunable) {...}
   public static void runAfterUpdate(Runnable callback) {...}
   public static void updateComplexIfNeeded(ComplexTunable tunable) {...}
@@ -532,6 +552,8 @@ The standard production backend is `NetworkTablesTunableBackend`, registered by 
 Custom backend implementations can use `org.wpilib.tunable.util.PathUtil` for path normalization and descendant checks. `normalizePrefix()` preserves a trailing slash for `removePrefix()` descendant-only matching; registry backend registration uses its own normalization so `/foo` and `/foo/` register the same backend prefix.
 
 `markDirty()` is called when a tunable with change-notification support is modified locally; backends can use this to avoid polling unchanged `GET_ON_CHANGE` values. Backends should call `resetChangedAfterUpdate()` after publishing a changed value so all registered backends can observe the changed flag during the same registry update, and should use `runAfterUpdate()` for non-throwing callbacks that react to tuned values.
+
+Backends should call `recordTuneApplied()` immediately after they successfully apply a tuning input and before scheduling the corresponding `onTune` callback. This keeps `TunableRegistry.getTuneRevision()` independent from callbacks, so tunables without a config or `onTune` handler still report remote tuning.
 
 Warning handlers installed with `setReportWarning()` must not throw.
 
@@ -718,16 +740,16 @@ This publishes to normalized paths `/arm/pivot/maxSpeed` and `/arm/pivot/maxAcce
 Use `Selectable<Command>` for the same autonomous-chooser workflow teams previously used with `SendableChooser`.
 
 ```java
-public final class RobotContainer {
+public final class Robot extends TimedRobot {
   private final DriveSubsystem m_drive = new DriveSubsystem();
   private final Selectable<Command> m_autoChooser = new Selectable<>();
   private String m_selectedAutoName = "Leave Community";
 
-  public RobotContainer() {
+  public Robot() {
     m_autoChooser.addDefault("Leave Community", new DriveDistance(m_drive, 3.0));
     m_autoChooser.add("Score And Leave", new ScoreAndLeave(m_drive));
     m_autoChooser.add("Do Nothing", Commands.none());
-    m_autoChooser.onChange(command -> m_selectedAutoName = command.getName());
+    m_autoChooser.onChange((_, command) -> m_selectedAutoName = command.getName());
 
     Tunables.publish("Auto", m_autoChooser);
   }
@@ -759,7 +781,7 @@ public final class DriveSubsystem extends SubsystemBase {
     m_driveMode.addDefault("Field Relative", DriveMode.FIELD_RELATIVE);
     m_driveMode.add("Robot Relative", DriveMode.ROBOT_RELATIVE);
     m_driveMode.add("Precision", DriveMode.PRECISION);
-    m_driveMode.onChange(this::setDriveMode);
+    m_driveMode.onChange((_, mode) -> setDriveMode(mode));
 
     Tunables.publish("Drive/mode", m_driveMode);
   }
@@ -912,7 +934,7 @@ public void robotPeriodic() {
 private final SendableChooser<Command> m_autoChooser =
     new SendableChooser<>();
 
-public RobotContainer() {
+public Robot() {
   m_autoChooser.setDefaultOption(
       "Leave Community", new DriveDistance(m_drive, 3.0));
   m_autoChooser.addOption("Score And Leave", new ScoreAndLeave(m_drive));
@@ -930,7 +952,7 @@ public Command getAutonomousCommand() {
 private final Selectable<Command> m_autoChooser =
     new Selectable<>();
 
-public RobotContainer() {
+public Robot() {
   m_autoChooser.addDefault(
       "Leave Community", new DriveDistance(m_drive, 3.0));
   m_autoChooser.add("Score And Leave", new ScoreAndLeave(m_drive));
@@ -950,7 +972,7 @@ The same pattern works for non-command options:
 private final SendableChooser<String> m_driveModeChooser =
     new SendableChooser<>();
 
-public RobotContainer() {
+public Robot() {
   m_driveModeChooser.setDefaultOption("Field Relative", "field");
   m_driveModeChooser.addOption("Robot Relative", "robot");
   SmartDashboard.putData("Drive Mode", m_driveModeChooser);
@@ -967,7 +989,7 @@ public void teleopPeriodic() {
 private final Selectable<DriveMode> m_driveMode =
     new Selectable<>();
 
-public RobotContainer() {
+public Robot() {
   m_driveMode.addDefault("Field Relative", DriveMode.FIELD_RELATIVE);
   m_driveMode.add("Robot Relative", DriveMode.ROBOT_RELATIVE);
   Tunables.publish("Drive/mode", m_driveMode);

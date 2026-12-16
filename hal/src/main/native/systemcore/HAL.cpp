@@ -7,19 +7,23 @@
 #include <dlfcn.h>
 #include <signal.h>  // linux for kill
 #include <sys/prctl.h>
-#include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
+#include <string_view>
 
 #include "CANInternal.hpp"
 #include "HALInitializer.hpp"
 #include "HALInternal.hpp"
 #include "SystemServerInternal.hpp"
+#include "mrclib/MrcString.hpp"
 #include "mrclib/Systemcore.h"
 #include "wpi/hal/CAN.h"
 #include "wpi/hal/Errors.h"
+#include "wpi/util/MemoryBuffer.hpp"
 #include "wpi/util/StringExtras.hpp"
 #include "wpi/util/mutex.hpp"
 #include "wpi/util/timestamp.hpp"
@@ -28,6 +32,7 @@ using namespace wpi::hal;
 
 static int64_t dsStartTime;
 
+// -1 means the team number has not been successfully read from mrclib yet.
 static int32_t teamNumber = -1;
 
 using namespace wpi::hal;
@@ -46,7 +51,7 @@ void InitializeHAL() {
   InitializeCounter();
   InitializeDIO();
   InitializeDutyCycle();
-  InitializeEncoder();
+  InitializeQuadratureEncoder();
   InitializeI2C();
   InitializeIMU();
   InitializeMain();
@@ -67,6 +72,25 @@ int64_t GetDSInitializeTime() {
 }
 
 }  // namespace wpi::hal
+
+namespace {
+std::string ReadSerialNumber(void) {
+  constexpr std::string_view serialNumberPath =
+      "/sys/firmware/devicetree/base/serial-number";
+  constexpr size_t maxSerialNumberLength = 16;
+
+  auto fileBuffer = wpi::util::MemoryBuffer::GetFile(serialNumberPath);
+  if (!fileBuffer) {
+    return {};
+  }
+
+  const auto chars = (*fileBuffer)->GetCharBuffer();
+  std::string_view sv{chars.data(),
+                      std::min(chars.size(), maxSerialNumberLength)};
+  sv = sv.substr(0, sv.find('\0'));
+  return std::string{sv};
+}
+}  // namespace
 
 extern "C" {
 
@@ -134,46 +158,29 @@ HAL_RuntimeType HAL_GetRuntimeType(void) {
 }
 
 void HAL_GetSerialNumber(struct WPI_String* serialNumber) {
-  const char* serialNum = std::getenv("serialnum");
-  if (!serialNum) {
-    serialNum = "";
-  }
-  size_t len = std::strlen(serialNum);
-  auto write = WPI_AllocateString(serialNumber, len);
-  std::memcpy(write, serialNum, len);
-}
-
-void HAL_GetComments(struct WPI_String* comments) {
-  comments->len = 0;
-  comments->str = nullptr;
-}
-
-void InitializeTeamNumber(void) {
-  char hostnameBuf[25];
-  auto status = gethostname(hostnameBuf, sizeof(hostnameBuf));
-  if (status != 0) {
-    teamNumber = 0;
-    return;
-  }
-
-  std::string_view hostname{hostnameBuf, sizeof(hostnameBuf)};
-
-  // hostname is frc-{TEAM}-roborio
-  // Split string around '-' (max of 2 splits), take the second element
-  teamNumber = 0;
-  int i = 0;
-  wpi::util::split(hostname, '-', 2, false, [&](auto part) {
-    if (i == 1) {
-      teamNumber = wpi::util::parse_integer<int32_t>(part, 10).value_or(0);
-    }
-    ++i;
-  });
+  static const std::string serialNumberCache = ReadSerialNumber();
+  auto write = WPI_AllocateString(serialNumber, serialNumberCache.length());
+  serialNumberCache.copy(write, serialNumberCache.length());
 }
 
 int32_t HAL_GetTeamNumber(void) {
-  if (teamNumber == -1) {
-    InitializeTeamNumber();
+  if (teamNumber != -1) {
+    return teamNumber;
   }
+
+  MRC_String mrcTeamNumber;
+  MRC_Status mrcStatus = MRC_Systemcore_GetTeamNumber(&mrcTeamNumber);
+  if (mrcStatus != MRC_STATUS_SUCCESS) {
+    // The team number has not been published yet. Don't cache the failure, so
+    // a later call can pick it up once it becomes available.
+    return 0;
+  }
+
+  teamNumber = wpi::util::parse_integer<int32_t>(
+                   mrclib::to_string_view(&mrcTeamNumber), 10)
+                   .value_or(0);
+  MRC_FreeString(&mrcTeamNumber);
+
   return teamNumber;
 }
 
@@ -202,8 +209,15 @@ HAL_Bool HAL_GetBrownedOut(int32_t* status) {
 
 int32_t HAL_GetCommsDisableCount(int32_t* status) {
   wpi::hal::init::CheckInit();
-  *status = HAL_HANDLE_ERROR;
-  return 0;
+  int32_t count = 0;
+  MRC_Status mrcStatus = MRC_Systemcore_GetCommsDisableCount(&count);
+  // Return without an error while waiting for the first reading.
+  if (mrcStatus != MRC_STATUS_SUCCESS && mrcStatus != MRC_STATUS_NO_VALUE) {
+    *status = HAL_INCOMPATIBLE_STATE;
+    return 0;
+  }
+  *status = HAL_SUCCESS;
+  return count;
 }
 
 HAL_Bool HAL_GetRSLState(int32_t* status) {

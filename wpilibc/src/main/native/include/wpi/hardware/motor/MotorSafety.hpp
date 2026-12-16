@@ -19,7 +19,9 @@ namespace wpi {
  * class initiates a comparison of these timers to the timeout values for any
  * actuator with safety enabled every 5 received packets (100ms nominal).
  *
- * The subclass should call Feed() whenever the motor value is updated.
+ * Subclasses should enable safety only once their callbacks are ready, call
+ * Feed() whenever the motor value is updated, and call UnregisterMotorSafety()
+ * at the start of their destructor.
  */
 class MotorSafety {
  public:
@@ -92,6 +94,14 @@ class MotorSafety {
    */
   static void CheckMotors();
 
+ protected:
+  /**
+   * Removes this object from periodic checks and waits for any check in
+   * progress. Call this before destroying state used by StopMotor() or
+   * GetDescription(). Calling it more than once is safe.
+   */
+  void UnregisterMotorSafety();
+
   /**
    * Called to stop the motor when the timeout expires.
    */
@@ -113,7 +123,7 @@ class MotorSafety {
   // True if motor safety is enabled for this motor
   bool m_enabled = false;
 
-  // The FPGA clock value when the motor has expired
+  // The monotonic clock value when the motor has expired
   wpi::units::second_t m_stopTime = Timer::GetMonotonicTimestamp();
 
   mutable wpi::util::mutex m_thisMutex;

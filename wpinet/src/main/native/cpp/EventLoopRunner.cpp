@@ -9,7 +9,6 @@
 
 #include "wpi/net/uv/AsyncFunction.hpp"
 #include "wpi/net/uv/Loop.hpp"
-#include "wpi/util/SmallVector.hpp"
 #include "wpi/util/condition_variable.hpp"
 #include "wpi/util/mutex.hpp"
 
@@ -82,7 +81,7 @@ void EventLoopRunner::ExecSync(LoopFunc func) {
     }
   }
   if (f.valid()) {
-    f.wait();
+    f.get();
   }
 }
 

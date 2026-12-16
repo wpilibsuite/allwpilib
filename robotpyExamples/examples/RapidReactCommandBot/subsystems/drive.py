@@ -4,7 +4,7 @@
 # the WPILib BSD license file in the root directory of this project.
 #
 
-from typing import Callable
+from collections.abc import Callable
 
 from commands2 import Command, Subsystem
 import wpilib
@@ -33,14 +33,14 @@ class Drive(Subsystem):
         self.drive = wpilib.DifferentialDrive(self.left_leader, self.right_leader)
 
         # The left-side drive encoder
-        self.left_encoder = wpilib.Encoder(
+        self.left_encoder = wpilib.QuadratureEncoder(
             DriveConstants.LEFT_ENCODER_PORTS[0],
             DriveConstants.LEFT_ENCODER_PORTS[1],
             DriveConstants.LEFT_ENCODER_REVERSED,
         )
 
         # The right-side drive encoder
-        self.right_encoder = wpilib.Encoder(
+        self.right_encoder = wpilib.QuadratureEncoder(
             DriveConstants.RIGHT_ENCODER_PORTS[0],
             DriveConstants.RIGHT_ENCODER_PORTS[1],
             DriveConstants.RIGHT_ENCODER_REVERSED,

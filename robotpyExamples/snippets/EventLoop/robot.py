@@ -5,6 +5,8 @@
 # the WPILib BSD license file in the root directory of this project.
 #
 
+from typing import override
+
 import wpilib
 import wpilib_drivers
 import wpimath
@@ -18,7 +20,7 @@ class MyRobot(wpilib.TimedRobot):
         super().__init__()
 
         self.shooter = wpilib_drivers.PWMSparkMax(0)
-        self.shooter_encoder = wpilib.Encoder(0, 1)
+        self.shooter_encoder = wpilib.QuadratureEncoder(0, 1)
         self.controller = wpimath.PIDController(0.3, 0, 0)
         self.feedforward = wpimath.SimpleMotorFeedforwardMeters(0.1, 0.065)
 
@@ -85,6 +87,7 @@ class MyRobot(wpilib.TimedRobot):
             lambda: self.kicker.set_throttle(0.0)
         )
 
+    @override
     def robot_periodic(self) -> None:
         # poll all the bindings
         self.loop.poll()

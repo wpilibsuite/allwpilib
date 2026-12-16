@@ -8,26 +8,26 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include "motorcontrol/TestPWMMotorController.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/math/controller/PIDController.hpp"
 #include "wpi/math/system/Models.hpp"
 #include "wpi/simulation/BatterySim.hpp"
-#include "wpi/simulation/EncoderSim.hpp"
-#include "wpi/simulation/RoboRioSim.hpp"
+#include "wpi/simulation/QuadratureEncoderSim.hpp"
+#include "wpi/simulation/SystemcoreSim.hpp"
 #include "wpi/system/RobotController.hpp"
 
 TEST_CASE("DCMotorSimTest VoltageSteadyState", "[wpilibc][simulation]") {
-  wpi::math::DCMotor gearbox = wpi::math::DCMotor::NEO(1);
-  auto plant = wpi::math::Models::SingleJointedArmFromPhysicalConstants(
-      wpi::math::DCMotor::NEO(1), wpi::units::kilogram_square_meter_t{0.0005},
+  wpi::math::DCMotor gearbox = wpi::math::DCMotor::Neo(1);
+  auto plant = wpi::math::Models::AngularPositionFromPhysicalConstants(
+      wpi::math::DCMotor::Neo(1), wpi::units::kilogram_square_meter_t{0.0005},
       1.0);
   wpi::sim::DCMotorSim sim{plant, gearbox};
 
-  wpi::Encoder encoder{0, 1};
-  wpi::sim::EncoderSim encoderSim{encoder};
+  wpi::QuadratureEncoder encoder{0, 1};
+  wpi::sim::QuadratureEncoderSim encoderSim{encoder};
   wpi::TestPWMMotorController motor{0};
 
-  wpi::sim::RoboRioSim::ResetData();
+  wpi::sim::SystemcoreSim::ResetData();
   encoderSim.ResetData();
 
   // Spin-up
@@ -36,8 +36,8 @@ TEST_CASE("DCMotorSimTest VoltageSteadyState", "[wpilibc][simulation]") {
     motor.SetVoltage(12_V);
 
     // Then, SimulationPeriodic runs
-    wpi::sim::RoboRioSim::SetVInVoltage(
-        wpi::sim::BatterySim::Calculate({sim.GetCurrentDraw()}));
+    wpi::sim::SystemcoreSim::SetVInVoltage(
+        wpi::sim::BatterySim::Calculate({sim.GetSupplyCurrent()}));
     sim.SetInputVoltage(motor.GetThrottle() *
                         wpi::RobotController::GetBatteryVoltage());
     sim.Update(20_ms);
@@ -53,8 +53,8 @@ TEST_CASE("DCMotorSimTest VoltageSteadyState", "[wpilibc][simulation]") {
     motor.SetVoltage(0_V);
 
     // Then, SimulationPeriodic runs
-    wpi::sim::RoboRioSim::SetVInVoltage(
-        wpi::sim::BatterySim::Calculate({sim.GetCurrentDraw()}));
+    wpi::sim::SystemcoreSim::SetVInVoltage(
+        wpi::sim::BatterySim::Calculate({sim.GetSupplyCurrent()}));
     sim.SetInputVoltage(motor.GetThrottle() *
                         wpi::RobotController::GetBatteryVoltage());
     sim.Update(20_ms);
@@ -65,19 +65,19 @@ TEST_CASE("DCMotorSimTest VoltageSteadyState", "[wpilibc][simulation]") {
 }
 
 TEST_CASE("DCMotorSimTest PositionFeedbackControl", "[wpilibc][simulation]") {
-  wpi::math::DCMotor gearbox = wpi::math::DCMotor::NEO(1);
-  auto plant = wpi::math::Models::SingleJointedArmFromPhysicalConstants(
-      wpi::math::DCMotor::NEO(1), wpi::units::kilogram_square_meter_t{0.0005},
+  wpi::math::DCMotor gearbox = wpi::math::DCMotor::Neo(1);
+  auto plant = wpi::math::Models::AngularPositionFromPhysicalConstants(
+      wpi::math::DCMotor::Neo(1), wpi::units::kilogram_square_meter_t{0.0005},
       1.0);
   wpi::sim::DCMotorSim sim{plant, gearbox};
 
   wpi::math::PIDController controller{0.04, 0.0, 0.001};
 
-  wpi::Encoder encoder{0, 1};
-  wpi::sim::EncoderSim encoderSim{encoder};
+  wpi::QuadratureEncoder encoder{0, 1};
+  wpi::sim::QuadratureEncoderSim encoderSim{encoder};
   wpi::TestPWMMotorController motor{0};
 
-  wpi::sim::RoboRioSim::ResetData();
+  wpi::sim::SystemcoreSim::ResetData();
   encoderSim.ResetData();
 
   for (int i = 0; i < 140; i++) {
@@ -85,8 +85,8 @@ TEST_CASE("DCMotorSimTest PositionFeedbackControl", "[wpilibc][simulation]") {
     motor.SetThrottle(controller.Calculate(encoder.GetDistance(), 750));
 
     // Then, SimulationPeriodic runs
-    wpi::sim::RoboRioSim::SetVInVoltage(
-        wpi::sim::BatterySim::Calculate({sim.GetCurrentDraw()}));
+    wpi::sim::SystemcoreSim::SetVInVoltage(
+        wpi::sim::BatterySim::Calculate({sim.GetSupplyCurrent()}));
     sim.SetInputVoltage(motor.GetThrottle() *
                         wpi::RobotController::GetBatteryVoltage());
     sim.Update(20_ms);

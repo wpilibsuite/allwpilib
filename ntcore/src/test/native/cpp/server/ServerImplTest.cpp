@@ -12,10 +12,12 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "../MockAssertions.hpp"
 #include "../MockLogger.hpp"
@@ -25,6 +27,7 @@
 #include "../net/MockWireConnection.hpp"
 #include "Handle.hpp"
 #include "net/Message.hpp"
+#include "net/WireDecoder.hpp"
 #include "net/WireEncoder.hpp"
 #include "wpi/nt/ntcore_c.h"
 #include "wpi/nt/ntcore_cpp.hpp"
@@ -186,6 +189,63 @@ static std::vector<uint8_t> EncodeServerBinary(const T& msgs) {
   return data;
 }
 
+static std::pair<int, Value> DecodeServerBinary1(
+    std::span<const uint8_t> data) {
+  int id = 0;
+  Value value;
+  std::string error;
+  bool decoded = net::WireDecodeBinary(&data, &id, &value, &error, 0);
+  UNSCOPED_INFO(error);
+  REQUIRE(decoded);
+  REQUIRE(data.empty());
+  return {id, value};
+}
+
+static void ProcessPublish(server::ServerImpl& server, int clientId, int pubuid,
+                           std::string_view name) {
+  std::vector<net::ClientMessage> msgs;
+  msgs.emplace_back(net::ClientMessage{net::PublishMsg{
+      pubuid, std::string{name}, "double", wpi::util::json::object(), {}}});
+  server.ProcessIncomingText(clientId, EncodeText(msgs));
+}
+
+static void ProcessUnpublish(server::ServerImpl& server, int clientId,
+                             int pubuid) {
+  server.ProcessIncomingText(
+      clientId,
+      EncodeText(std::vector{net::ClientMessage{net::UnpublishMsg{pubuid}}}));
+}
+
+static void ProcessSubscribe(server::ServerImpl& server, int clientId,
+                             int subuid, std::vector<std::string> topicNames,
+                             const PubSubOptions& options) {
+  std::vector<net::ClientMessage> msgs;
+  msgs.emplace_back(net::ClientMessage{
+      net::SubscribeMsg{subuid, std::move(topicNames), options}});
+  server.ProcessIncomingText(clientId, EncodeText(msgs));
+}
+
+static void ProcessUnsubscribe(server::ServerImpl& server, int clientId,
+                               int subuid) {
+  std::vector<net::ClientMessage> msgs;
+  msgs.emplace_back(net::ClientMessage{net::UnsubscribeMsg{subuid}});
+  server.ProcessIncomingText(clientId, EncodeText(msgs));
+}
+
+static void ProcessValue(server::ServerImpl& server, int clientId, int pubuid,
+                         const Value& value) {
+  std::vector<net::ClientMessage> msgs;
+  msgs.emplace_back(net::ClientMessage{net::ClientValueMsg{pubuid, value}});
+  server.ProcessIncomingBinary(clientId, EncodeServerBinary(msgs));
+}
+
+static void DrainAndClear(server::ServerImpl& server,
+                          net::MockWireConnection& wire, uint64_t curTimeMs) {
+  server.SendAllOutgoing(curTimeMs, true);
+  wire.writeTextCalls.clear();
+  wire.writeBinaryCalls.clear();
+}
+
 TEST_CASE_METHOD(ServerImplTest, "ServerImplTest PublishLocal",
                  "[ntcore][server]") {
   // publish before client connect
@@ -244,8 +304,7 @@ TEST_CASE_METHOD(ServerImplTest, "ServerImplTest PublishLocal",
   CHECK(local.announceCalls[2].name == "test3");
   CHECK(local.announceCalls[2].pubuid == std::optional<int>{pubuid3});
 
-  REQUIRE(setPeriodic.calls.size() == 1u);
-  CHECK(setPeriodic.calls[0] == 100u);
+  CHECK(setPeriodic.calls == std::vector<uint32_t>{200, 100});
   CheckWireConnectionCounts(wire, {.sendPing = 1,
                                    .ready = 2,
                                    .writeText = 3,
@@ -320,7 +379,7 @@ TEST_CASE_METHOD(ServerImplTest, "ServerImplTest ClientSubTopicOnlyThenValue",
   CheckCallOrder<net::MockServerMessageHandler::AnnounceCall>(local.calls);
   CHECK(local.announceCalls[0].name == "test");
   CHECK(local.announceCalls[0].pubuid == std::optional<int>{pubuid});
-  CHECK(setPeriodic.calls == std::vector<uint32_t>{100, 100});
+  CHECK(setPeriodic.calls == std::vector<uint32_t>{200, 100, 100});
   CheckWireConnectionCounts(wire, {.sendPing = 1,
                                    .ready = 2,
                                    .writeText = 1,
@@ -408,6 +467,153 @@ TEST_CASE_METHOD(ServerImplTest, "ServerImplTest ClientDisconnectUnpublish",
   CHECK(wire.writeTextCalls[0] ==
         EncodeText1(net::ServerMessage{net::AnnounceMsg{
             "test", 8, "double", 1, wpi::util::json::object()}}));
+}
+
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest DisconnectDuringUnannounce",
+                 "[ntcore][server]") {
+  server.SetLocal(&local, &queue);
+  net::MockWireConnection wire;
+  SetPeriodicRecorder setPeriodic;
+  auto [name, id] = server.AddClient("reader", "connInfo", true, wire,
+                                     setPeriodic.AsStdFunction());
+
+  ProcessSubscribe(server, id, 1, {"test"}, {});
+
+  queue.msgs.emplace_back(net::ClientMessage{
+      net::PublishMsg{1, "test", "double", wpi::util::json::object(), {}}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+
+  wire.writeTextCalls.clear();
+  wire.onFlush = [&] {
+    server.RemoveClient(id);
+    return -1;
+  };
+
+  queue.msgs.emplace_back(net::ClientMessage{net::UnpublishMsg{1}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+  REQUIRE(wire.writeTextCalls.size() == 1);
+  CHECK(wire.writeTextCalls[0].contains("\"unannounce\""));
+  CHECK(wire.sendTextCalls.empty());
+
+  queue.msgs.emplace_back(net::ClientMessage{
+      net::PublishMsg{2, "test", "double", wpi::util::json::object(), {}}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+  CheckServerMessageCounts(local, {.announce = 2, .unannounce = 1});
+  CHECK(local.unannounceCalls[0].name == "test");
+}
+
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest DisconnectDuringAnnounce",
+                 "[ntcore][server]") {
+  server.SetLocal(&local, &queue);
+  queue.msgs.emplace_back(
+      net::ClientMessage{net::SubscribeMsg{1, {"test"}, {}}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+
+  net::MockWireConnection reader;
+  net::MockWireConnection publisher;
+  auto [readerName, readerId] =
+      server.AddClient("reader", "reader", true, reader, [](uint32_t) {});
+  auto [pubName, pubId] =
+      server.AddClient("pub", "pub", false, publisher, [](uint32_t) {});
+  ProcessSubscribe(server, readerId, 1, {"test"}, {});
+
+  // CreateTopic() announces the topic before attaching its first publisher.
+  reader.onWriteText = [&](std::string_view) {
+    server.RemoveClient(readerId);
+    return -1;
+  };
+  ProcessPublish(server, pubId, 1, "test");
+  REQUIRE(reader.writeTextCalls.size() == 1);
+  ProcessValue(server, pubId, 1, Value::MakeDouble(42));
+  CheckServerMessageCounts(local, {.announce = 1, .setValue = 1});
+  CHECK(local.setValueCalls[0].value.GetDouble() == 42);
+}
+
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest DisconnectDuringRemoveClient",
+                 "[ntcore][server]") {
+  server.SetLocal(&local, &queue);
+  queue.msgs.emplace_back(
+      net::ClientMessage{net::SubscribeMsg{1, {"a", "b"}, {}}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+
+  net::MockWireConnection reader;
+  net::MockWireConnection publisher;
+  auto [readerName, readerId] =
+      server.AddClient("reader", "reader", true, reader, [](uint32_t) {});
+  auto [pubName, pubId] =
+      server.AddClient("pub", "pub", false, publisher, [](uint32_t) {});
+  ProcessPublish(server, pubId, 1, "a");
+  ProcessPublish(server, pubId, 2, "b");
+  ProcessSubscribe(server, readerId, 1, {"a", "b"}, {});
+
+  // A failed unannounce must not delete the remaining topics in the batch.
+  reader.writeTextCalls.clear();
+  reader.onWriteText = [&](std::string_view) {
+    server.RemoveClient(readerId);
+    return -1;
+  };
+  server.RemoveClient(pubId);
+  REQUIRE(reader.writeTextCalls.size() == 1);
+  CheckServerMessageCounts(local, {.announce = 2, .unannounce = 2});
+  CHECK(local.unannounceCalls[0].name != local.unannounceCalls[1].name);
+}
+
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest DisconnectDuringPublishReply",
+                 "[ntcore][server]") {
+  server.SetLocal(&local, &queue);
+  queue.msgs.emplace_back(
+      net::ClientMessage{net::SubscribeMsg{1, {"a", "b"}, {}}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+
+  net::MockWireConnection publisher;
+  auto [name, id] =
+      server.AddClient("pub", "pub", true, publisher, [](uint32_t) {});
+  publisher.onFlush = [&] {
+    server.RemoveClient(id);
+    return -1;
+  };
+
+  // The first reply fails. Don't process the rest of this client's batch.
+  std::vector<net::ClientMessage> msgs;
+  msgs.emplace_back(net::ClientMessage{
+      net::PublishMsg{1, "a", "double", wpi::util::json::object(), {}}});
+  msgs.emplace_back(net::ClientMessage{
+      net::PublishMsg{2, "b", "double", wpi::util::json::object(), {}}});
+  CHECK_FALSE(server.ProcessIncomingText(id, EncodeText(msgs)));
+  CHECK(publisher.sendTextCalls.empty());
+  CheckServerMessageCounts(local, {.announce = 1, .unannounce = 1});
+  CHECK(local.unannounceCalls[0].name == "a");
+}
+
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest DisconnectDuringClientsUpdate",
+                 "[ntcore][server]") {
+  server.SetLocal(&local, &queue);
+  queue.msgs.emplace_back(
+      net::ClientMessage{net::SubscribeMsg{1, {"$clients"}, {}}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+
+  net::MockWireConnection reader;
+  auto [name, id] =
+      server.AddClient("reader", "reader", true, reader, [](uint32_t) {});
+  ProcessSubscribe(server, id, 1, {"$clients"}, {});
+  net::MockWireConnection replacement;
+  int replacementId = -1;
+  reader.onSendBinary = [&] {
+    server.RemoveClient(id);
+    replacementId = server
+                        .AddClient("replacement", "replacement", false,
+                                   replacement, [](uint32_t) {})
+                        .second;
+    server.ConnectionsChanged({});
+  };
+  server.ConnectionsChanged({ConnectionInfo{}});
+
+  // Both snapshots must arrive in order, regardless of subscriber order.
+  REQUIRE(reader.sendBinaryCalls.size() == 1);
+  CHECK(replacementId != id);
+  REQUIRE(local.setValueCalls.size() == 2);
+  CHECK(local.setValueCalls[0].value.GetRaw().size() > 1);
+  CHECK(local.setValueCalls[1].value.GetRaw().size() == 1);
 }
 
 TEST_CASE_METHOD(ServerImplTest, "ServerImplTest ZeroTimestampNegativeTime",
@@ -566,6 +772,257 @@ TEST_CASE_METHOD(ServerImplTest,
       net::MockWireConnection::FlushCall>(wire.calls);
 }
 
+TEST_CASE_METHOD(
+    ServerImplTest,
+    "ServerImplTest ReplacingSendAllSubscriptionRestoresCoalescing",
+    "[ntcore][server]") {
+  net::MockWireConnection pubWire;
+  net::MockWireConnection subWire;
+  pubWire.version = 0x0400;
+  subWire.version = 0x0400;
+  SetPeriodicRecorder pubSetPeriodic;
+  SetPeriodicRecorder subSetPeriodic;
+
+  auto [pubName, pubId] = server.AddClient("pub", "pub", false, pubWire,
+                                           pubSetPeriodic.AsStdFunction());
+  auto [subName, subId] = server.AddClient("sub", "sub", false, subWire,
+                                           subSetPeriodic.AsStdFunction());
+
+  constexpr int pubuid = 1;
+  constexpr int subuid = 1;
+  ProcessPublish(server, pubId, pubuid, "topic");
+  ProcessSubscribe(server, subId, subuid, {"topic"},
+                   PubSubOptions{.sendAll = true});
+  DrainAndClear(server, subWire, 5);
+
+  ProcessSubscribe(server, subId, subuid, {"topic"}, PubSubOptions{});
+  DrainAndClear(server, subWire, 10);
+
+  ProcessValue(server, pubId, pubuid, Value::MakeDouble(1.0, 10'000));
+  ProcessValue(server, pubId, pubuid, Value::MakeDouble(2.0, 20'000));
+  server.SendAllOutgoing(15, true);
+
+  REQUIRE(subWire.writeBinaryCalls.size() == 1u);
+  auto [topicId, value] = DecodeServerBinary1(subWire.writeBinaryCalls[0]);
+  CHECK(topicId >= 0);
+  CHECK(value.time() == 20'000);
+  CHECK(value.GetDouble() == 2.0);
+}
+
+TEST_CASE_METHOD(
+    ServerImplTest,
+    "ServerImplTest RemovingSendAllSubscriptionLeavesNormalCoalescing",
+    "[ntcore][server]") {
+  net::MockWireConnection pubWire;
+  net::MockWireConnection subWire;
+  pubWire.version = 0x0400;
+  subWire.version = 0x0400;
+  SetPeriodicRecorder pubSetPeriodic;
+  SetPeriodicRecorder subSetPeriodic;
+
+  auto [pubName, pubId] = server.AddClient("pub", "pub", false, pubWire,
+                                           pubSetPeriodic.AsStdFunction());
+  auto [subName, subId] = server.AddClient("sub", "sub", false, subWire,
+                                           subSetPeriodic.AsStdFunction());
+
+  constexpr int pubuid = 1;
+  constexpr int normalSubuid = 1;
+  constexpr int allSubuid = 2;
+  ProcessPublish(server, pubId, pubuid, "topic");
+  ProcessSubscribe(server, subId, normalSubuid, {"topic"}, PubSubOptions{});
+  ProcessSubscribe(server, subId, allSubuid, {"topic"},
+                   PubSubOptions{.sendAll = true});
+  DrainAndClear(server, subWire, 5);
+
+  ProcessUnsubscribe(server, subId, allSubuid);
+  DrainAndClear(server, subWire, 10);
+
+  ProcessValue(server, pubId, pubuid, Value::MakeDouble(1.0, 10'000));
+  ProcessValue(server, pubId, pubuid, Value::MakeDouble(2.0, 20'000));
+  server.SendAllOutgoing(15, true);
+
+  REQUIRE(subWire.writeBinaryCalls.size() == 1u);
+  auto [topicId, value] = DecodeServerBinary1(subWire.writeBinaryCalls[0]);
+  CHECK(topicId >= 0);
+  CHECK(value.time() == 20'000);
+  CHECK(value.GetDouble() == 2.0);
+}
+
+TEST_CASE_METHOD(
+    ServerImplTest,
+    "ServerImplTest RemovingFinalValueSubscriptionStopsFutureDelivery",
+    "[ntcore][server]") {
+  net::MockWireConnection pubWire;
+  net::MockWireConnection subWire;
+  pubWire.version = 0x0400;
+  subWire.version = 0x0400;
+  SetPeriodicRecorder pubSetPeriodic;
+  SetPeriodicRecorder subSetPeriodic;
+
+  auto [pubName, pubId] = server.AddClient("pub", "pub", false, pubWire,
+                                           pubSetPeriodic.AsStdFunction());
+  auto [subName, subId] = server.AddClient("sub", "sub", false, subWire,
+                                           subSetPeriodic.AsStdFunction());
+
+  constexpr int pubuid = 1;
+  constexpr int subuid = 1;
+  ProcessPublish(server, pubId, pubuid, "topic");
+  ProcessSubscribe(server, subId, subuid, {"topic"}, PubSubOptions{});
+  DrainAndClear(server, subWire, 5);
+
+  ProcessValue(server, pubId, pubuid, Value::MakeDouble(1.0, 10'000));
+  ProcessUnsubscribe(server, subId, subuid);
+  server.SendAllOutgoing(10, true);
+
+  REQUIRE(subWire.writeBinaryCalls.size() == 1u);
+  auto [topicId, value] = DecodeServerBinary1(subWire.writeBinaryCalls[0]);
+  CHECK(topicId >= 0);
+  CHECK(value.time() == 10'000);
+  CHECK(value.GetDouble() == 1.0);
+  subWire.writeBinaryCalls.clear();
+
+  ProcessValue(server, pubId, pubuid, Value::MakeDouble(2.0, 20'000));
+  server.SendAllOutgoing(15, true);
+  CHECK(subWire.writeBinaryCalls.empty());
+}
+
+TEST_CASE_METHOD(ServerImplTest,
+                 "ServerImplTest "
+                 "ReplacingValueSubscriptionWithTopicsOnlyStopsFutureDelivery",
+                 "[ntcore][server]") {
+  net::MockWireConnection pubWire;
+  net::MockWireConnection subWire;
+  pubWire.version = 0x0400;
+  subWire.version = 0x0400;
+  SetPeriodicRecorder pubSetPeriodic;
+  SetPeriodicRecorder subSetPeriodic;
+
+  auto [pubName, pubId] = server.AddClient("pub", "pub", false, pubWire,
+                                           pubSetPeriodic.AsStdFunction());
+  auto [subName, subId] = server.AddClient("sub", "sub", false, subWire,
+                                           subSetPeriodic.AsStdFunction());
+
+  constexpr int pubuid = 1;
+  constexpr int subuid = 1;
+  ProcessPublish(server, pubId, pubuid, "topic");
+  ProcessSubscribe(server, subId, subuid, {"topic"}, PubSubOptions{});
+  DrainAndClear(server, subWire, 5);
+
+  ProcessSubscribe(server, subId, subuid, {"topic"},
+                   PubSubOptions{.topicsOnly = true});
+  DrainAndClear(server, subWire, 10);
+
+  ProcessValue(server, pubId, pubuid, Value::MakeDouble(1.0, 10'000));
+  ProcessValue(server, pubId, pubuid, Value::MakeDouble(2.0, 20'000));
+  server.SendAllOutgoing(15, true);
+
+  CHECK(subWire.writeBinaryCalls.empty());
+}
+
+TEST_CASE_METHOD(
+    ServerImplTest,
+    "ServerImplTest ReplacingSubscriptionTopicSelectionStopsOldTopicDelivery",
+    "[ntcore][server]") {
+  net::MockWireConnection pubWire;
+  net::MockWireConnection subWire;
+  pubWire.version = 0x0400;
+  subWire.version = 0x0400;
+  SetPeriodicRecorder pubSetPeriodic;
+  SetPeriodicRecorder subSetPeriodic;
+
+  auto [pubName, pubId] = server.AddClient("pub", "pub", false, pubWire,
+                                           pubSetPeriodic.AsStdFunction());
+  auto [subName, subId] = server.AddClient("sub", "sub", false, subWire,
+                                           subSetPeriodic.AsStdFunction());
+
+  constexpr int pubuid = 1;
+  constexpr int subuid = 1;
+  ProcessPublish(server, pubId, pubuid, "old");
+  ProcessSubscribe(server, subId, subuid, {"old"}, PubSubOptions{});
+  DrainAndClear(server, subWire, 5);
+
+  ProcessSubscribe(server, subId, subuid, {"new"}, PubSubOptions{});
+  DrainAndClear(server, subWire, 10);
+
+  ProcessValue(server, pubId, pubuid, Value::MakeDouble(1.0, 10'000));
+  ProcessValue(server, pubId, pubuid, Value::MakeDouble(2.0, 20'000));
+  server.SendAllOutgoing(15, true);
+
+  CHECK(subWire.writeBinaryCalls.empty());
+}
+
+TEST_CASE_METHOD(
+    ServerImplTest,
+    "ServerImplTest RemainingOverlappingSendAllSubscriptionKeepsAll",
+    "[ntcore][server]") {
+  net::MockWireConnection pubWire;
+  net::MockWireConnection subWire;
+  pubWire.version = 0x0400;
+  subWire.version = 0x0400;
+  SetPeriodicRecorder pubSetPeriodic;
+  SetPeriodicRecorder subSetPeriodic;
+
+  auto [pubName, pubId] = server.AddClient("pub", "pub", false, pubWire,
+                                           pubSetPeriodic.AsStdFunction());
+  auto [subName, subId] = server.AddClient("sub", "sub", false, subWire,
+                                           subSetPeriodic.AsStdFunction());
+
+  constexpr int pubuid = 1;
+  constexpr int exactSubuid = 1;
+  constexpr int prefixSubuid = 2;
+  ProcessPublish(server, pubId, pubuid, "topic");
+  ProcessSubscribe(server, subId, exactSubuid, {"topic"},
+                   PubSubOptions{.sendAll = true});
+  ProcessSubscribe(server, subId, prefixSubuid, {"top"},
+                   PubSubOptions{.sendAll = true, .prefixMatch = true});
+  DrainAndClear(server, subWire, 5);
+
+  ProcessUnsubscribe(server, subId, exactSubuid);
+  DrainAndClear(server, subWire, 10);
+
+  ProcessValue(server, pubId, pubuid, Value::MakeDouble(1.0, 10'000));
+  ProcessValue(server, pubId, pubuid, Value::MakeDouble(2.0, 20'000));
+  server.SendAllOutgoing(15, true);
+
+  REQUIRE(subWire.writeBinaryCalls.size() == 2u);
+  auto [topicId0, value0] = DecodeServerBinary1(subWire.writeBinaryCalls[0]);
+  auto [topicId1, value1] = DecodeServerBinary1(subWire.writeBinaryCalls[1]);
+  CHECK(topicId0 == topicId1);
+  CHECK(value0.time() == 10'000);
+  CHECK(value0.GetDouble() == 1.0);
+  CHECK(value1.time() == 20'000);
+  CHECK(value1.GetDouble() == 2.0);
+}
+
+TEST_CASE_METHOD(ServerImplTest,
+                 "ServerImplTest LocalUnsubscribeStopsFutureDelivery",
+                 "[ntcore][server]") {
+  server.SetLocal(&local, &queue);
+
+  net::MockWireConnection pubWire;
+  pubWire.version = 0x0400;
+  SetPeriodicRecorder pubSetPeriodic;
+
+  auto [pubName, pubId] = server.AddClient("pub", "pub", false, pubWire,
+                                           pubSetPeriodic.AsStdFunction());
+
+  constexpr int pubuid = 1;
+  constexpr int subuid = 1;
+  ProcessPublish(server, pubId, pubuid, "topic");
+  queue.msgs.emplace_back(
+      net::ClientMessage{net::SubscribeMsg{subuid, {"topic"}, {}}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+  local.calls.clear();
+  local.setValueCalls.clear();
+
+  queue.msgs.emplace_back(net::ClientMessage{net::UnsubscribeMsg{subuid}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+
+  ProcessValue(server, pubId, pubuid, Value::MakeDouble(1.0, 10'000));
+
+  CHECK(local.setValueCalls.empty());
+}
+
 TEST_CASE_METHOD(ServerImplTest, "ServerImplTest InvalidPubUid",
                  "[ntcore][server]") {
   server.SetLocal(&local, &queue);
@@ -601,6 +1058,237 @@ TEST_CASE_METHOD(ServerImplTest,
   logger.CheckMessage(NT_LOG_WARNING,
                       "client 1 publish of reserved topic '$clients' ignored");
   CHECK(wire.writeTextCalls.empty());
+}
+
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest AcksOnlyPropertyRequester",
+                 "[ntcore][server]") {
+  net::MockWireConnection publisher;
+  net::MockWireConnection subscriber;
+  auto pubId =
+      server.AddClient("pub", "", false, publisher, [](uint32_t) {}).second;
+  auto subId =
+      server.AddClient("sub", "", false, subscriber, [](uint32_t) {}).second;
+  ProcessPublish(server, pubId, 1, "topic");
+  ProcessSubscribe(server, subId, 1, {"topic"}, {});
+
+  auto update = wpi::util::json::object("unit", "m");
+  server.ProcessIncomingText(
+      subId, EncodeText(std::vector{
+                 net::ClientMessage{net::SetPropertiesMsg{"topic", update}}}));
+  server.SendAllOutgoing(100, false);
+
+  REQUIRE(subscriber.writeTextCalls.size() == 2);
+  CHECK(subscriber.writeTextCalls.back() ==
+        EncodeText1(net::ServerMessage{
+            net::PropertiesUpdateMsg{"topic", update, true}}));
+  REQUIRE(publisher.writeTextCalls.size() == 2);
+  CHECK(publisher.writeTextCalls.back() ==
+        EncodeText1(net::ServerMessage{
+            net::PropertiesUpdateMsg{"topic", update, false}}));
+}
+
+TEST_CASE_METHOD(ServerImplTest,
+                 "ServerImplTest DuplicatePubUidKeepsOriginalTopic",
+                 "[ntcore][server]") {
+  server.SetLocal(&local, &queue);
+  queue.msgs.emplace_back(
+      net::ClientMessage{net::SubscribeMsg{1, {"original", "other"}, {}}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+
+  net::MockWireConnection wire;
+  auto [name, id] = server.AddClient("pub", "", false, wire, [](uint32_t) {});
+  ProcessPublish(server, id, 1, "original");
+  ProcessPublish(server, id, 1, "other");
+  ProcessValue(server, id, 1, Value::MakeDouble(42));
+  server.SendOutgoing(id, 100);
+
+  logger.CheckMessage(NT_LOG_WARNING, "client 1 duplicate publish of pubuid 1");
+  REQUIRE(wire.writeTextCalls.size() == 1);
+  CHECK(wire.writeTextCalls[0].contains("\"original\""));
+  CheckServerMessageCounts(local, {.announce = 1, .setValue = 1});
+  CHECK(local.announceCalls[0].name == "original");
+  CHECK(local.setValueCalls[0].value.GetDouble() == 42);
+
+  // A repeat for the same topic still gets its publish reply.
+  ProcessPublish(server, id, 1, "original");
+  server.SendOutgoing(id, 200);
+  REQUIRE(wire.writeTextCalls.size() == 2);
+  CHECK(wire.writeTextCalls[1] == wire.writeTextCalls[0]);
+}
+
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest ReservesLocalMetaTopicNames",
+                 "[ntcore][server]") {
+  server.SetLocal(&local, &queue);
+  queue.msgs.emplace_back(net::ClientMessage{
+      net::PublishMsg{1, "$pub$/a", "msgpack", wpi::util::json::object(), {}}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+  logger.CheckMessage(NT_LOG_WARNING,
+                      "client 0 publish of reserved topic '$pub$/a' ignored");
+  REQUIRE(local.announceCalls.empty());
+
+  // Only the server owns the meta-topic, even when it already exists.
+  queue.msgs.emplace_back(net::ClientMessage{
+      net::PublishMsg{2, "/a", "double", wpi::util::json::object(), {}}});
+  queue.msgs.emplace_back(net::ClientMessage{
+      net::PublishMsg{3, "$sub$/a", "msgpack", wpi::util::json::object(), {}}});
+  queue.msgs.emplace_back(net::ClientMessage{net::UnpublishMsg{2}});
+  queue.msgs.emplace_back(net::ClientMessage{net::UnpublishMsg{1}});
+  queue.msgs.emplace_back(net::ClientMessage{net::UnpublishMsg{3}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+  REQUIRE(local.announceCalls.size() == 1);
+  CHECK(local.announceCalls[0].name == "/a");
+}
+
+TEST_CASE_METHOD(ServerImplTest,
+                 "ServerImplTest PublisherTimerWithoutSubscriptions",
+                 "[ntcore][server]") {
+  net::MockWireConnection wire;
+  SetPeriodicRecorder setPeriodic;
+  auto [name, id] =
+      server.AddClient("pub", "", false, wire, setPeriodic.AsStdFunction());
+  ProcessPublish(server, id, 1, "topic");
+
+  REQUIRE(setPeriodic.calls == std::vector<uint32_t>{200});
+  server.SendOutgoing(id, setPeriodic.calls.back());
+  REQUIRE(wire.writeTextCalls.size() == 1);
+  CHECK(wire.writeTextCalls[0].contains("\"pubuid\":1"));
+  CHECK(wire.sendPingCalls == std::vector<uint64_t>{200});
+
+  // Slow subscriptions and removing the last one must still allow pings.
+  ProcessSubscribe(server, id, 1, {"topic"}, {.periodic = 2.0});
+  CHECK(setPeriodic.calls.back() == 200);
+  ProcessSubscribe(server, id, 2, {"topic"}, {.periodic = 0.02});
+  CHECK(setPeriodic.calls.back() == 20);
+  ProcessUnsubscribe(server, id, 2);
+  CHECK(setPeriodic.calls.back() == 200);
+  ProcessUnsubscribe(server, id, 1);
+  CHECK(setPeriodic.calls.back() == 200);
+  server.SendOutgoing(id, 400);
+  CHECK(wire.sendPingCalls == std::vector<uint64_t>{200, 400});
+}
+
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest LoopbackClientPingTimer",
+                 "[ntcore][server]") {
+  net::MockWireConnection wire;
+  SetPeriodicRecorder setPeriodic;
+  auto [name, id] =
+      server.AddClient("loopback", "", true, wire, setPeriodic.AsStdFunction());
+  REQUIRE(setPeriodic.calls == std::vector<uint32_t>{200});
+  server.SendOutgoing(id, setPeriodic.calls.back());
+  CHECK(wire.sendPingCalls == std::vector<uint64_t>{200});
+}
+
+TEST_CASE_METHOD(ServerImplTest,
+                 "ServerImplTest UnsubscribedQueuesDrainWithoutFlush",
+                 "[ntcore][server]") {
+  net::MockWireConnection publisher;
+  net::MockWireConnection subscriber;
+  auto pubId =
+      server.AddClient("pub", "", false, publisher, [](uint32_t) {}).second;
+  auto subId =
+      server.AddClient("sub", "", false, subscriber, [](uint32_t) {}).second;
+
+  // The first batch sets the next deadline for the queue shared by topics
+  // with no remaining subscriptions. The second batch must still drain.
+  for (int i = 1; i <= 2; ++i) {
+    auto name = std::to_string(i);
+    ProcessSubscribe(server, subId, i, {name}, {.periodic = 10.0});
+    ProcessPublish(server, pubId, i, name);
+    ProcessValue(server, pubId, i, Value::MakeDouble(i));
+    ProcessUnsubscribe(server, subId, i);
+    server.SendOutgoing(subId, i * 200);
+
+    REQUIRE(subscriber.writeTextCalls.size() == static_cast<size_t>(i));
+    REQUIRE(subscriber.writeBinaryCalls.size() == static_cast<size_t>(i));
+    auto [id, value] = DecodeServerBinary1(subscriber.writeBinaryCalls.back());
+    CHECK(value.GetDouble() == i);
+  }
+}
+
+TEST_CASE_METHOD(ServerImplTest,
+                 "ServerImplTest UnannouncesToAllAnnouncedClients",
+                 "[ntcore][server]") {
+  net::MockWireConnection publisher;
+  net::MockWireConnection subscriber;
+  net::MockWireConnection unrelated;
+  auto pubId =
+      server.AddClient("pub", "", false, publisher, [](uint32_t) {}).second;
+  auto subId =
+      server.AddClient("sub", "", false, subscriber, [](uint32_t) {}).second;
+  server.AddClient("other", "", false, unrelated, [](uint32_t) {});
+
+  ProcessPublish(server, pubId, 1, "topic");
+  ProcessSubscribe(server, subId, 1, {"topic"}, {});
+  ProcessUnsubscribe(server, subId, 1);
+  ProcessUnpublish(server, pubId, 1);
+  server.SendAllOutgoing(200, false);
+
+  REQUIRE(publisher.writeTextCalls.size() == 2);
+  REQUIRE(subscriber.writeTextCalls.size() == 2);
+  CHECK(publisher.writeTextCalls[1].contains("\"unannounce\""));
+  CHECK(subscriber.writeTextCalls[1] == publisher.writeTextCalls[1]);
+  CHECK(unrelated.writeTextCalls.empty());
+}
+
+TEST_CASE_METHOD(ServerImplTest,
+                 "ServerImplTest ReusedTopicIdPreservesWireOrder",
+                 "[ntcore][server]") {
+  net::MockWireConnection publisher;
+  net::MockWireConnection subscriber;
+  subscriber.version = 0x0400;  // Keep ping traffic out of the call order.
+  auto pubId =
+      server.AddClient("pub", "", false, publisher, [](uint32_t) {}).second;
+  auto subId =
+      server.AddClient("sub", "", false, subscriber, [](uint32_t) {}).second;
+  ProcessSubscribe(server, subId, 1, {"old"}, {.periodic = 1.0});
+  ProcessSubscribe(server, subId, 2, {"new"}, {.periodic = 0.02});
+  ProcessPublish(server, pubId, 1, "old");
+  server.SendOutgoing(subId, 100);
+  REQUIRE(subscriber.writeTextCalls.size() == 1);
+  subscriber.calls.clear();
+
+  ProcessValue(server, pubId, 1, Value::MakeDouble(1.0, 10'000));
+  bool unsubscribe = GENERATE(false, true);
+  CAPTURE(unsubscribe);
+  if (unsubscribe) {
+    ProcessUnsubscribe(server, subId, 1);
+  }
+  ProcessUnpublish(server, pubId, 1);
+
+  // Each deletion frees a topic and two meta-topics. Fill the 16-slot
+  // freelist so the next publish reuses the old topic's ID.
+  for (int i = 0; i < 5; ++i) {
+    ProcessPublish(server, pubId, 1, "filler");
+    ProcessUnpublish(server, pubId, 1);
+  }
+  ProcessPublish(server, pubId, 1, "new");
+  ProcessValue(server, pubId, 1, Value::MakeDouble(2.0, 20'000));
+  server.SendOutgoing(subId, 200);
+
+  using Wire = net::MockWireConnection;
+  CheckCallOrder<Wire::ReadyCall, Wire::WriteBinaryCall, Wire::WriteTextCall,
+                 Wire::WriteTextCall, Wire::WriteBinaryCall, Wire::FlushCall>(
+      subscriber.calls);
+  REQUIRE(subscriber.writeBinaryCalls.size() == 2);
+  auto [id, oldValue] = DecodeServerBinary1(subscriber.writeBinaryCalls[0]);
+  auto [newId, newValue] = DecodeServerBinary1(subscriber.writeBinaryCalls[1]);
+  CHECK(newId == id);
+  CHECK(oldValue.GetDouble() == 1.0);
+  CHECK(newValue.GetDouble() == 2.0);
+  REQUIRE(subscriber.writeTextCalls.size() == 3);
+  CHECK(subscriber.writeTextCalls[1] ==
+        EncodeText1(net::ServerMessage{net::UnannounceMsg{"old", id}}));
+  CHECK(subscriber.writeTextCalls[2] ==
+        EncodeText1(net::ServerMessage{net::AnnounceMsg{
+            "new", id, "double", std::nullopt, wpi::util::json::object()}}));
+
+  ProcessValue(server, pubId, 1, Value::MakeDouble(3.0, 30'000));
+  server.SendOutgoing(subId, 220);
+  REQUIRE(subscriber.writeBinaryCalls.size() == 3);
+  auto [laterId, laterValue] =
+      DecodeServerBinary1(subscriber.writeBinaryCalls[2]);
+  CHECK(laterId == id);
+  CHECK(laterValue.GetDouble() == 3.0);
 }
 
 }  // namespace wpi::nt

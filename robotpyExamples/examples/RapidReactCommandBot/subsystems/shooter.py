@@ -22,7 +22,7 @@ class Shooter(Subsystem):
         self.feeder_motor = wpilib_drivers.PWMSparkMax(
             ShooterConstants.FEEDER_MOTOR_PORT
         )
-        self.shooter_encoder = wpilib.Encoder(
+        self.shooter_encoder = wpilib.QuadratureEncoder(
             ShooterConstants.ENCODER_PORTS[0],
             ShooterConstants.ENCODER_PORTS[1],
             ShooterConstants.ENCODER_REVERSED,

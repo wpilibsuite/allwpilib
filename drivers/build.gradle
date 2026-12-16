@@ -16,8 +16,10 @@ apply from: "${rootDir}/shared/libmrclib.gradle"
 
 dependencies {
     implementation project(':hal')
-    implementation project(':telemetry')
     implementation project(':tunables')
+    implementation project(':wpiannotations')
+    api project(':ntcore')
+    api project(':telemetry')
     api project(':wpilibj')
     api project(':wpimath')
     api project(':wpiunits')

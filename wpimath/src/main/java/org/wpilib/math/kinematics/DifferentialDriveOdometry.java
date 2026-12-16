@@ -38,7 +38,7 @@ public class DifferentialDriveOdometry extends Odometry<DifferentialDriveWheelPo
         gyroAngle,
         new DifferentialDriveWheelPositions(leftDistance, rightDistance),
         initialPose);
-    UsageReporting.reportUsage("DifferentialDriveOdometry", "");
+    UsageReporting.reportUsage("Odometry", "DifferentialDriveOdometry");
   }
 
   /**

@@ -8,34 +8,20 @@
 
 #include <algorithm>
 #include <cctype>
-#include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <string>
-#include <thread>
-#include <utility>
 
 #define SDL_MAIN_HANDLED
-#include <IconsFontAwesome6.h>
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <imgui.h>
-#include <imgui_DroidSans.h>
-#include <imgui_FiraCodeRetina.h>
-#include <imgui_FontAwesomeSolid.h>
-#include <imgui_ProggyDotted.h>
-#include <imgui_RobotoBold.h>
-#include <imgui_RobotoCondensedBold.h>
-#include <imgui_RobotoCondensedLight.h>
-#include <imgui_RobotoCondensedRegular.h>
-#include <imgui_RobotoLight.h>
-#include <imgui_RobotoRegular.h>
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_sdlgpu3.h>
 #include <imgui_impl_sdlrenderer3.h>
-#include <imgui_internal.h>
 #include <implot.h>
 #include <stb_image.h>
 
@@ -43,9 +29,13 @@
 
 using namespace wpi::gui;
 
-namespace wpi {
+#ifdef __APPLE__
+namespace wpi::gui {
+void ConfigureMetalSwapchain(SDL_Window* window);
+}  // namespace wpi::gui
+#endif
 
-Context* gui::gContext;
+namespace wpi {
 
 namespace {
 enum class RendererBackend { NONE, GPU, SDL_RENDERER };
@@ -55,11 +45,20 @@ struct RendererContext {
   uint32_t textureTransferBufferSize = 0;
   SDL_Renderer* sdlRenderer = nullptr;
   RendererBackend backend = RendererBackend::NONE;
+  SDL_GPUPresentMode presentMode = SDL_GPU_PRESENTMODE_VSYNC;
+  bool vsync = false;
   bool gpuWindowClaimed = false;
   bool imguiRendererInitialized = false;
 };
 
 RendererContext gRendererContext;
+
+struct GPUFrame {
+  SDL_GPUCommandBuffer* commandBuffer = nullptr;
+  SDL_GPUTexture* swapchainTexture = nullptr;
+  uint32_t swapchainWidth = 0;
+  uint32_t swapchainHeight = 0;
+};
 
 constexpr const char* WPIGUI_FORCE_RENDERER_ENV = "WPIGUI_FORCE_RENDERER";
 constexpr const char* WPIGUI_SDL_GPU_DEBUG_ENV = "WPIGUI_SDL_GPU_DEBUG";
@@ -159,17 +158,28 @@ static bool ShouldUse2DRenderer(RendererPreference rendererPreference) {
   return rendererPreference == RendererPreference::PREFER_2D;
 }
 
-static void Update2DRendererVSync() {
-  if (!gRendererContext.sdlRenderer) {
-    return;
-  }
-
-  SDL_SetRenderVSync(gRendererContext.sdlRenderer, gContext->fps == 0 ? 1 : 0);
+static void Set2DRendererVSync(bool vsync) {
+  SDL_SetRenderVSync(gRendererContext.sdlRenderer, vsync ? 1 : 0);
+  gRendererContext.vsync = vsync;
 }
 
-static void SetFPSInternal(int fps) {
-  gContext->fps = fps;
-  Update2DRendererVSync();
+static double GetFrameRateLimit() {
+  if (gContext->fps != 0 || gRendererContext.backend != RendererBackend::GPU ||
+      gRendererContext.presentMode != SDL_GPU_PRESENTMODE_MAILBOX) {
+    return gContext->fps;
+  }
+
+  // Mailbox can render faster than the display refreshes. Query each frame to
+  // follow changes to the window's display and its refresh rate.
+  SDL_DisplayID display = SDL_GetDisplayForWindow(gContext->window);
+  const SDL_DisplayMode* mode =
+      display ? SDL_GetCurrentDisplayMode(display) : nullptr;
+  if (mode && mode->refresh_rate > 0.0f && std::isfinite(mode->refresh_rate)) {
+    // Leave some headroom for timer jitter when pacing independently of vblank.
+    return mode->refresh_rate * 1.05;
+  }
+
+  return 60.0 * 1.05;  // fallback
 }
 
 static SDL_GPUTextureFormat SDLGPUTextureFormat(PixelFormat format) {
@@ -484,6 +494,12 @@ static bool TryInitGPURenderer() {
     return false;
   }
 
+  // Try to limit queued frames to reduce input-to-display latency.
+  if (!SDL_SetGPUAllowedFramesInFlight(gContext->gpuDevice, 1)) {
+    std::fprintf(stderr, "SDL_SetGPUAllowedFramesInFlight failed: %s\n",
+                 SDL_GetError());
+  }
+
   if (!SDL_ClaimWindowForGPUDevice(gContext->gpuDevice, gContext->window)) {
     std::fprintf(stderr, "SDL_ClaimWindowForGPUDevice failed: %s\n",
                  SDL_GetError());
@@ -491,9 +507,30 @@ static bool TryInitGPURenderer() {
     return false;
   }
   gRendererContext.gpuWindowClaimed = true;
-  SDL_SetGPUSwapchainParameters(gContext->gpuDevice, gContext->window,
-                                SDL_GPU_SWAPCHAINCOMPOSITION_SDR,
-                                SDL_GPU_PRESENTMODE_VSYNC);
+
+  // Mailbox presents the newest frame without queuing older frames for display.
+  // Claiming the window already creates an SDR VSync swapchain.
+  SDL_GPUPresentMode presentMode = SDL_GPU_PRESENTMODE_VSYNC;
+  if (SDL_WindowSupportsGPUPresentMode(gContext->gpuDevice, gContext->window,
+                                       SDL_GPU_PRESENTMODE_MAILBOX)) {
+    if (SDL_SetGPUSwapchainParameters(gContext->gpuDevice, gContext->window,
+                                      SDL_GPU_SWAPCHAINCOMPOSITION_SDR,
+                                      SDL_GPU_PRESENTMODE_MAILBOX)) {
+      presentMode = SDL_GPU_PRESENTMODE_MAILBOX;
+    } else if (!SDL_SetGPUSwapchainParameters(gContext->gpuDevice,
+                                              gContext->window,
+                                              SDL_GPU_SWAPCHAINCOMPOSITION_SDR,
+                                              SDL_GPU_PRESENTMODE_VSYNC)) {
+      std::fprintf(stderr, "SDL_SetGPUSwapchainParameters failed: %s\n",
+                   SDL_GetError());
+      ShutdownGPURenderer();
+      return false;
+    }
+  }
+
+#ifdef __APPLE__
+  ConfigureMetalSwapchain(gContext->window);
+#endif
 
   if (!ImGui_ImplSDL3_InitForSDLGPU(gContext->window)) {
     ShutdownGPURenderer();
@@ -506,7 +543,7 @@ static bool TryInitGPURenderer() {
       SDL_GetGPUSwapchainTextureFormat(gContext->gpuDevice, gContext->window);
   initInfo.MSAASamples = SDL_GPU_SAMPLECOUNT_1;
   initInfo.SwapchainComposition = SDL_GPU_SWAPCHAINCOMPOSITION_SDR;
-  initInfo.PresentMode = SDL_GPU_PRESENTMODE_VSYNC;
+  initInfo.PresentMode = presentMode;
   if (!ImGui_ImplSDLGPU3_Init(&initInfo)) {
     ImGui_ImplSDL3_Shutdown();
     ShutdownGPURenderer();
@@ -514,6 +551,7 @@ static bool TryInitGPURenderer() {
   }
 
   gRendererContext.imguiRendererInitialized = true;
+  gRendererContext.presentMode = presentMode;
   gRendererContext.backend = RendererBackend::GPU;
   return true;
 }
@@ -532,7 +570,7 @@ static bool TryInit2DRenderer() {
     return false;
   }
 
-  Update2DRendererVSync();
+  Set2DRendererVSync(gContext->fps == 0);
 
   if (!ImGui_ImplSDL3_InitForSDLRenderer(gContext->window,
                                          gRendererContext.sdlRenderer)) {
@@ -564,58 +602,38 @@ static void NewRendererFrame() {
   }
 }
 
-static void BuildImGuiFrame() {
-  ImGui_ImplSDL3_NewFrame();
-  // Start the Dear ImGui frame
-  ImGui::NewFrame();
-
-  for (size_t i = 0; i < gContext->earlyExecutors.size(); ++i) {
-    auto& execute = gContext->earlyExecutors[i];
-    if (execute) {
-      execute();
-    }
+static GPUFrame AcquireGPUFrame() {
+  GPUFrame frame;
+  frame.commandBuffer = SDL_AcquireGPUCommandBuffer(gContext->gpuDevice);
+  if (!frame.commandBuffer) {
+    return frame;
   }
 
-  for (size_t i = 0; i < gContext->lateExecutors.size(); ++i) {
-    auto& execute = gContext->lateExecutors[i];
-    if (execute) {
-      execute();
-    }
+  if (!SDL_WaitAndAcquireGPUSwapchainTexture(
+          frame.commandBuffer, gContext->window, &frame.swapchainTexture,
+          &frame.swapchainWidth, &frame.swapchainHeight)) {
+    SDL_CancelGPUCommandBuffer(frame.commandBuffer);
+    return {};
   }
-
-  // Rendering
-  ImGui::Render();
+  return frame;
 }
 
-static void RenderGPUFrame(ImDrawData* drawData) {
-  bool isMinimized =
-      drawData->DisplaySize.x <= 0.0f || drawData->DisplaySize.y <= 0.0f;
-  if (isMinimized) {
+static void RenderGPUFrame(ImDrawData* drawData, const GPUFrame& frame) {
+  if (!frame.commandBuffer) {
     return;
   }
 
-  SDL_GPUCommandBuffer* commandBuffer =
-      SDL_AcquireGPUCommandBuffer(gContext->gpuDevice);
-  if (!commandBuffer) {
-    return;
-  }
-
-  SDL_GPUTexture* swapchainTexture = nullptr;
-  uint32_t swapchainWidth = 0;
-  uint32_t swapchainHeight = 0;
-  if (!SDL_WaitAndAcquireGPUSwapchainTexture(commandBuffer, gContext->window,
-                                             &swapchainTexture, &swapchainWidth,
-                                             &swapchainHeight)) {
-    SDL_CancelGPUCommandBuffer(commandBuffer);
-    return;
-  }
-
-  if (swapchainTexture) {
-    UpdateFramebufferScale(drawData, swapchainWidth, swapchainHeight);
-    ImGui_ImplSDLGPU3_PrepareDrawData(drawData, commandBuffer);
+  // Acquired images must be submitted even if event processing minimized the
+  // window. A null drawData clears and presents the image without drawing UI.
+  if (frame.swapchainTexture) {
+    if (drawData) {
+      UpdateFramebufferScale(drawData, frame.swapchainWidth,
+                             frame.swapchainHeight);
+      ImGui_ImplSDLGPU3_PrepareDrawData(drawData, frame.commandBuffer);
+    }
 
     SDL_GPUColorTargetInfo targetInfo = {};
-    targetInfo.texture = swapchainTexture;
+    targetInfo.texture = frame.swapchainTexture;
     targetInfo.clear_color =
         SDL_FColor{gContext->clearColor.x, gContext->clearColor.y,
                    gContext->clearColor.z, gContext->clearColor.w};
@@ -625,20 +643,33 @@ static void RenderGPUFrame(ImDrawData* drawData) {
     targetInfo.layer_or_depth_plane = 0;
     targetInfo.cycle = false;
     SDL_GPURenderPass* renderPass =
-        SDL_BeginGPURenderPass(commandBuffer, &targetInfo, 1, nullptr);
+        SDL_BeginGPURenderPass(frame.commandBuffer, &targetInfo, 1, nullptr);
 
-    ImGui_ImplSDLGPU3_RenderDrawData(drawData, commandBuffer, renderPass);
+    if (drawData) {
+      ImGui_ImplSDLGPU3_RenderDrawData(drawData, frame.commandBuffer,
+                                       renderPass);
+    }
 
     SDL_EndGPURenderPass(renderPass);
   }
 
   ImGuiIO& io = ImGui::GetIO();
-  if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
+  if (drawData && (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable)) {
     ImGui::UpdatePlatformWindows();
     ImGui::RenderPlatformWindowsDefault();
   }
 
-  SDL_SubmitGPUCommandBuffer(commandBuffer);
+  for (auto&& execute : gContext->preSwapExecutors) {
+    if (execute) {
+      execute();
+    }
+  }
+  SDL_SubmitGPUCommandBuffer(frame.commandBuffer);
+  for (auto&& execute : gContext->postSwapExecutors) {
+    if (execute) {
+      execute();
+    }
+  }
 }
 
 static void Render2DFrame(ImDrawData* drawData) {
@@ -651,7 +682,22 @@ static void Render2DFrame(ImDrawData* drawData) {
                               gContext->clearColor.z, gContext->clearColor.w);
   SDL_RenderClear(gRendererContext.sdlRenderer);
   ImGui_ImplSDLRenderer3_RenderDrawData(drawData, gRendererContext.sdlRenderer);
+  for (auto&& execute : gContext->preSwapExecutors) {
+    if (execute) {
+      execute();
+    }
+  }
+  // A GUI extension can change the shared FPS setting during this frame.
+  bool vsync = gContext->fps == 0;
+  if (vsync != gRendererContext.vsync) {
+    Set2DRendererVSync(vsync);
+  }
   SDL_RenderPresent(gRendererContext.sdlRenderer);
+  for (auto&& execute : gContext->postSwapExecutors) {
+    if (execute) {
+      execute();
+    }
+  }
 }
 
 static bool InitRenderer(SDL_WindowFlags windowFlags,
@@ -681,21 +727,24 @@ static bool InitRenderer(SDL_WindowFlags windowFlags,
   return true;
 }
 
-static void RenderFrame(bool skipRender) {
+static void RenderFrame(bool skipRender, const GPUFrame& gpuFrame) {
   NewRendererFrame();
+  ImGui_ImplSDL3_NewFrame();
   BuildImGuiFrame();
 
-  if (skipRender) {
-    return;
-  }
-
   ImDrawData* drawData = ImGui::GetDrawData();
+  if (skipRender || drawData->DisplaySize.x <= 0.0f ||
+      drawData->DisplaySize.y <= 0.0f) {
+    drawData = nullptr;
+  }
   switch (gRendererContext.backend) {
     case RendererBackend::GPU:
-      RenderGPUFrame(drawData);
+      RenderGPUFrame(drawData, gpuFrame);
       break;
     case RendererBackend::SDL_RENDERER:
-      Render2DFrame(drawData);
+      if (drawData) {
+        Render2DFrame(drawData);
+      }
       break;
     default:
       break;
@@ -762,165 +811,20 @@ static void HandleWindowEvent(const SDL_WindowEvent& event) {
   }
 }
 
-static void* IniReadOpen(ImGuiContext* ctx, ImGuiSettingsHandler* handler,
-                         const char* name) {
-  if (std::strcmp(name, "GLOBAL") != 0) {
-    return nullptr;
-  }
-  return static_cast<SavedSettings*>(gContext);
-}
-
-static void IniReadLine(ImGuiContext* ctx, ImGuiSettingsHandler* handler,
-                        void* entry, const char* lineStr) {
-  auto impl = static_cast<SavedSettings*>(entry);
-  const char* value = std::strchr(lineStr, '=');
-  if (!value) {
-    return;
-  }
-  ++value;
-  int num = std::atoi(value);
-  if (std::strncmp(lineStr, "width=", 6) == 0) {
-    impl->width = num;
-    impl->loadedWidthHeight = true;
-  } else if (std::strncmp(lineStr, "height=", 7) == 0) {
-    impl->height = num;
-    impl->loadedWidthHeight = true;
-  } else if (std::strncmp(lineStr, "maximized=", 10) == 0) {
-    impl->maximized = num;
-  } else if (std::strncmp(lineStr, "xpos=", 5) == 0) {
-    impl->xPos = num;
-  } else if (std::strncmp(lineStr, "ypos=", 5) == 0) {
-    impl->yPos = num;
-  } else if (std::strncmp(lineStr, "userScaling=", 12) == 0) {
-    impl->userScale = num;
-  } else if (std::strncmp(lineStr, "style=", 6) == 0) {
-    impl->style = num;
-  } else if (std::strncmp(lineStr, "font=", 5) == 0) {
-    impl->defaultFontName = &lineStr[5];
-  } else if (std::strncmp(lineStr, "fps=", 4) == 0) {
-    impl->fps = num;
-  }
-}
-
-static void IniWriteAll(ImGuiContext* ctx, ImGuiSettingsHandler* handler,
-                        ImGuiTextBuffer* out_buf) {
-  if (!gContext) {
-    return;
-  }
-  out_buf->appendf(
-      "[MainWindow][GLOBAL]\nwidth=%d\nheight=%d\nmaximized=%d\n"
-      "xpos=%d\nypos=%d\nuserScaling=%d\nstyle=%d\nfont=%s\nfps=%d\n\n",
-      gContext->width, gContext->height, gContext->maximized ? 1 : 0,
-      gContext->xPos, gContext->yPos, gContext->userScale, gContext->style,
-      gContext->defaultFontName.c_str(), gContext->fps);
-}
-
-void gui::CreateContext() {
-  gContext = new Context;
-  AddDefaultFont("Proggy Dotted",
-                 [](ImGuiIO& io, float size, const ImFontConfig* cfg) {
-                   return ImGui::AddFontProggyDotted(io, size, cfg);
-                 });
-  AddDefaultFont("Droid Sans",
-                 [](ImGuiIO& io, float size, const ImFontConfig* cfg) {
-                   return ImGui::AddFontDroidSans(io, size, cfg);
-                 });
-  AddDefaultFont("Fira Code Retina",
-                 [](ImGuiIO& io, float size, const ImFontConfig* cfg) {
-                   return ImGui::AddFontFiraCodeRetina(io, size, cfg);
-                 });
-  AddDefaultFont("Roboto Light",
-                 [](ImGuiIO& io, float size, const ImFontConfig* cfg) {
-                   return ImGui::AddFontRobotoLight(io, size, cfg);
-                 });
-  AddDefaultFont("Roboto Regular",
-                 [](ImGuiIO& io, float size, const ImFontConfig* cfg) {
-                   return ImGui::AddFontRobotoRegular(io, size, cfg);
-                 });
-  AddDefaultFont("Roboto Bold",
-                 [](ImGuiIO& io, float size, const ImFontConfig* cfg) {
-                   return ImGui::AddFontRobotoBold(io, size, cfg);
-                 });
-  AddDefaultFont("Roboto Condensed Light",
-                 [](ImGuiIO& io, float size, const ImFontConfig* cfg) {
-                   return ImGui::AddFontRobotoCondensedLight(io, size, cfg);
-                 });
-  AddDefaultFont("Roboto Condensed Regular",
-                 [](ImGuiIO& io, float size, const ImFontConfig* cfg) {
-                   return ImGui::AddFontRobotoCondensedRegular(io, size, cfg);
-                 });
-  AddDefaultFont("Roboto Condensed Bold",
-                 [](ImGuiIO& io, float size, const ImFontConfig* cfg) {
-                   return ImGui::AddFontRobotoCondensedBold(io, size, cfg);
-                 });
-}
-
 void gui::DestroyContext() {
   ShutdownRenderer();
   delete gContext;
   gContext = nullptr;
 }
 
-Context* gui::GetCurrentContext() {
-  return gContext;
-}
-
-void gui::SetCurrentContext(Context* context) {
-  gContext = context;
-}
-
-ImFont* Context::FontMaker::GetFont() const {
-  if (!font) {
-    auto& io = ImGui::GetIO();
-
-    ImFontConfig cfg;
-    std::snprintf(cfg.Name, sizeof(cfg.Name), "%s", name.c_str());
-    font = func(io, 0, &cfg);
-
-    // Merge font awesome solid
-    ImFontConfig icons_cfg;
-    icons_cfg.MergeMode = true;
-    icons_cfg.PixelSnapH = true;
-    ImGui::AddFontFontAwesomeSolid(io, 0, &icons_cfg);
-  }
-  return font;
-}
-
-static bool SetDefaultFontByName(const std::string& name) {
-  for (auto&& makeFont : gContext->makeFonts) {
-    if (makeFont.GetName() == name) {
-      ImGui::GetIO().FontDefault = makeFont.GetFont();
-      gContext->defaultFontName = makeFont.GetName();
-      return true;
-    }
-  }
-  return false;
-}
-
-static void LoadDefaultFont() {
-  if (!SetDefaultFontByName(gContext->defaultFontName) &&
-      !gContext->makeFonts.empty()) {
-    auto& makeFont = gContext->makeFonts.front();
-    ImGui::GetIO().FontDefault = makeFont.GetFont();
-    gContext->defaultFontName = makeFont.GetName();
-  }
-}
-
-static void UpdateFontScale() {
-  // Scale based on OS window content scaling
-  float windowScale = 1.0;
+static float GetWindowContentScale() {
+  // ImGui handles framebuffer pixel density separately.
   if (gContext->window) {
-    windowScale = SDL_GetWindowDisplayScale(gContext->window);
-    if (windowScale <= 0.0f) {
-      windowScale = 1.0f;
-    }
+    float scale =
+        SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(gContext->window));
+    return scale <= 0.0f ? 1.0f : scale;
   }
-  float fontScale = gContext->userScale / 100.0 * windowScale;
-  if (fontScale < 0.5) {
-    fontScale = 0.5;
-  }
-  ImGui::GetStyle().FontSizeBase = 10;
-  ImGui::GetStyle().FontScaleDpi = fontScale;
+  return 1.0f;
 }
 
 static void ShutdownGuiSystem(bool deleteSettingsFile) {
@@ -987,41 +891,7 @@ bool gui::Initialize(const char* title, int width, int height,
     return false;
   }
 
-  // Setup Dear ImGui context
-  IMGUI_CHECKVERSION();
-  ImGui::CreateContext();
-  ImPlot::CreateContext();
-  ImGuiIO& io = ImGui::GetIO();
-  io.ConfigFlags |= configFlags;
-
-  // Hook ini handler to save settings
-  ImGuiSettingsHandler iniHandler;
-  iniHandler.TypeName = "MainWindow";
-  iniHandler.TypeHash = ImHashStr(iniHandler.TypeName);
-  iniHandler.ReadOpenFn = IniReadOpen;
-  iniHandler.ReadLineFn = IniReadLine;
-  iniHandler.WriteAllFn = IniWriteAll;
-  ImGui::GetCurrentContext()->SettingsHandlers.push_back(iniHandler);
-
-  if (gContext->loadSettings) {
-    gContext->loadSettings();
-    io.IniFilename = nullptr;
-  } else {
-    io.IniFilename = gContext->iniPath.c_str();
-  }
-
-  for (auto&& initialize : gContext->initializers) {
-    if (initialize) {
-      initialize();
-    }
-  }
-
-  // Load INI file
-  if (gContext->loadIniSettings) {
-    gContext->loadIniSettings();
-  } else if (io.IniFilename) {
-    ImGui::LoadIniSettingsFromDisk(io.IniFilename);
-  }
+  InitializeImGui(configFlags);
 
   // Set initial window settings
   if (gContext->width == 0 || gContext->height == 0) {
@@ -1070,9 +940,9 @@ bool gui::Initialize(const char* title, int width, int height,
   if (!gContext->loadedWidthHeight) {
     // force user scale if window scale is smaller
     if (windowScale <= 0.5) {
-      gContext->userScale = 0;
+      gContext->userScale = 50;
     } else if (windowScale <= 0.75) {
-      gContext->userScale = 1;
+      gContext->userScale = 75;
     }
     if (windowScale != 1.0) {
       for (auto&& func : gContext->windowScalers) {
@@ -1085,6 +955,8 @@ bool gui::Initialize(const char* title, int width, int height,
     CleanupFailedInitialize();
     return false;
   }
+
+  SetDefaultFontByName(gContext->defaultFontName);
 
   // Update window settings
   if (gContext->xPos != -1 && gContext->yPos != -1) {
@@ -1149,137 +1021,10 @@ bool gui::Initialize(const char* title, int width, int height,
   SetStyle(static_cast<Style>(gContext->style));
 
   // Load Fonts
-  UpdateFontScale();
+  UpdateFontScale(GetWindowContentScale());
   LoadDefaultFont();
 
   return true;
-}
-
-static void AppendCoalescedMouseMotionWheelEvents(
-    ImVector<ImGuiInputEvent>& output, const ImGuiInputEvent* begin,
-    const ImGuiInputEvent* end, int maxTrickledSegments, bool* changed) {
-  // Count contiguous runs of mouse position and wheel events. ImGui already
-  // processes repeated events of the same type in one frame, but alternating
-  // runs are what get trickled across frames.
-  int segments = 0;
-  ImGuiInputEventType lastType = ImGuiInputEventType_None;
-  for (const ImGuiInputEvent* event = begin; event != end; ++event) {
-    if (event->Type != lastType) {
-      ++segments;
-      lastType = event->Type;
-    }
-  }
-
-  if (segments <= maxTrickledSegments) {
-    for (const ImGuiInputEvent* event = begin; event != end; ++event) {
-      output.push_back(*event);
-    }
-    return;
-  }
-
-  *changed = true;
-
-  // Preserve the coarse ordering ImGui needs to target wheel input: the latest
-  // cursor position before scrolling, the summed wheel delta, and the latest
-  // cursor position after scrolling. Button, key, text, and other events split
-  // mouse groups before this point, so transition trickling remains intact.
-  ImGuiInputEvent motionBeforeWheel;
-  ImGuiInputEvent wheel;
-  ImGuiInputEvent motionAfterWheel;
-  bool hasMotionBeforeWheel = false;
-  bool hasWheel = false;
-  bool hasMotionAfterWheel = false;
-
-  for (const ImGuiInputEvent* event = begin; event != end; ++event) {
-    if (event->Type == ImGuiInputEventType_MousePos) {
-      if (hasWheel) {
-        motionAfterWheel = *event;
-        hasMotionAfterWheel = true;
-      } else {
-        motionBeforeWheel = *event;
-        hasMotionBeforeWheel = true;
-      }
-    } else if (hasWheel) {
-      wheel.MouseWheel.WheelX += event->MouseWheel.WheelX;
-      wheel.MouseWheel.WheelY += event->MouseWheel.WheelY;
-      wheel.MouseWheel.MouseSource = event->MouseWheel.MouseSource;
-    } else {
-      wheel = *event;
-      hasWheel = true;
-    }
-  }
-
-  if (hasWheel) {
-    if (hasMotionBeforeWheel) {
-      output.push_back(motionBeforeWheel);
-    }
-    output.push_back(wheel);
-    if (hasMotionAfterWheel) {
-      output.push_back(motionAfterWheel);
-    }
-  } else if (hasMotionBeforeWheel) {
-    output.push_back(motionBeforeWheel);
-  }
-}
-
-constexpr int FALLBACK_MOUSE_MOTION_WHEEL_FPS = 30;
-
-static void CoalesceQueuedMouseMotionWheelEvents(double framePeriod) {
-  ImGuiContext* context = ImGui::GetCurrentContext();
-  if (!context) {
-    return;
-  }
-
-  ImVector<ImGuiInputEvent>& queue = context->InputEventsQueue;
-  ImVector<ImGuiInputEvent> coalesced;
-  coalesced.reserve(queue.Size);
-
-  // ImGui trickles alternating mouse motion and wheel inputs across frames to
-  // preserve ordering. That is usually useful, but a high-rate scroll wheel
-  // plus mouse movement can create enough alternating segments for the GUI to
-  // lag behind visible input. Keep exact ordering while the backlog is small,
-  // then coalesce once the queued mouse-only stream would take noticeably long
-  // to trickle at the measured frame rate.
-  constexpr int COALESCED_MOUSE_MOTION_WHEEL_SEGMENTS = 3;
-  constexpr int MAX_MOUSE_MOTION_WHEEL_TRICKLE_LATENCY_MS = 150;
-
-  if (framePeriod <= 0.0) {
-    framePeriod = 1.0 / FALLBACK_MOUSE_MOTION_WHEEL_FPS;
-  }
-  int maxTrickledSegments =
-      static_cast<int>(MAX_MOUSE_MOTION_WHEEL_TRICKLE_LATENCY_MS / 1000.0 /
-                       framePeriod) +
-      1;
-  maxTrickledSegments =
-      std::max(COALESCED_MOUSE_MOTION_WHEEL_SEGMENTS, maxTrickledSegments);
-  bool changed = false;
-
-  // Only coalesce contiguous mouse motion/wheel groups. Other input events stay
-  // as ordering barriers so quick clicks, shortcuts, and text editing keep
-  // ImGui's normal trickling behavior.
-  for (int i = 0; i < queue.Size;) {
-    if (queue[i].Type != ImGuiInputEventType_MousePos &&
-        queue[i].Type != ImGuiInputEventType_MouseWheel) {
-      coalesced.push_back(queue[i]);
-      ++i;
-      continue;
-    }
-
-    int groupStart = i;
-    do {
-      ++i;
-    } while (i < queue.Size &&
-             (queue[i].Type == ImGuiInputEventType_MousePos ||
-              queue[i].Type == ImGuiInputEventType_MouseWheel));
-
-    AppendCoalescedMouseMotionWheelEvents(coalesced, queue.Data + groupStart,
-                                          queue.Data + i, maxTrickledSegments,
-                                          &changed);
-  }
-
-  if (changed) {
-    queue.swap(coalesced);
-  }
 }
 
 static void ProcessImGuiSDLEvent(const SDL_Event& event) {
@@ -1304,12 +1049,21 @@ static void ProcessImGuiSDLEvent(const SDL_Event& event) {
 void gui::Main() {
   // Main loop
   double previousStartTime = 0.0;
+  double nextFrameTime = 0.0;
+  double previousFps = 0.0;
   while (!gContext->exit) {
     double startTime = GetTime();
-    double framePeriod = previousStartTime > 0.0
-                             ? startTime - previousStartTime
-                             : 1.0 / FALLBACK_MOUSE_MOTION_WHEEL_FPS;
+    double framePeriod =
+        previousStartTime > 0.0 ? startTime - previousStartTime : 0.0;
     previousStartTime = startTime;
+
+    // Acquire before polling: Vulkan can block on image availability even
+    // after SDL_WaitForGPUSwapchain() has finished waiting for GPU fences.
+    GPUFrame gpuFrame;
+    if (gRendererContext.backend == RendererBackend::GPU &&
+        (SDL_GetWindowFlags(gContext->window) & SDL_WINDOW_MINIMIZED) == 0) {
+      gpuFrame = AcquireGPUFrame();
+    }
 
     // Poll and handle events (inputs, window resize, etc.)
     SDL_Event event;
@@ -1338,8 +1092,8 @@ void gui::Main() {
         (SDL_GetWindowFlags(gContext->window) & SDL_WINDOW_MINIMIZED) != 0;
 
     gContext->isRendering = true;
-    UpdateFontScale();
-    RenderFrame(windowMinimized);
+    UpdateFontScale(GetWindowContentScale());
+    RenderFrame(windowMinimized, gpuFrame);
     gContext->isRendering = false;
 
     auto& io = ImGui::GetIO();
@@ -1353,14 +1107,27 @@ void gui::Main() {
     }
 
     if (windowMinimized) {
+      previousFps = 0.0;
       SDL_Delay(10);
-    } else if (gContext->fps != 0) {
-      // if FPS limiting, sleep until next frame time
-      double sleepTime = (1.0 / gContext->fps) - (GetTime() - startTime);
-      if (sleepTime > 1e-6) {
-        std::this_thread::sleep_for(
-            std::chrono::microseconds(static_cast<int64_t>(sleepTime * 1e6)));
+    } else if (double fps = GetFrameRateLimit(); fps > 0.0) {
+      if (fps != previousFps) {
+        nextFrameTime = startTime;
+        previousFps = fps;
       }
+      // Advance the deadline so sleep overshoot doesn't accumulate.
+      nextFrameTime += 1.0 / fps;
+      double now = GetTime();
+      if (nextFrameTime < now) {
+        // Drop overdue deadlines to avoid a burst of catch-up frames.
+        nextFrameTime = now;
+      }
+      // Sleep before the next frame's acquisition and input polling.
+      double sleepTime = nextFrameTime - now;
+      if (sleepTime > 1e-6) {
+        SDL_DelayPrecise(static_cast<Uint64>(sleepTime * SDL_NS_PER_SECOND));
+      }
+    } else {
+      previousFps = 0.0;
     }
   }
 
@@ -1453,61 +1220,6 @@ void gui::DeleteTexture(ImTextureID texture) {
   }
 }
 
-void gui::Exit() {
-  if (!gContext) {
-    return;
-  }
-  gContext->exit = true;
-}
-
-void gui::AddInit(std::function<void()> initialize) {
-  if (initialize) {
-    gContext->initializers.emplace_back(std::move(initialize));
-  }
-}
-
-void gui::AddWindowScaler(std::function<void(float scale)> windowScaler) {
-  if (windowScaler) {
-    gContext->windowScalers.emplace_back(std::move(windowScaler));
-  }
-}
-
-void gui::AddExit(std::function<void()> shutdown) {
-  if (shutdown) {
-    gContext->exitHandlers.emplace_back(std::move(shutdown));
-  }
-}
-
-void gui::AddEarlyExecute(std::function<void()> execute) {
-  if (execute) {
-    gContext->earlyExecutors.emplace_back(std::move(execute));
-  }
-}
-
-void gui::AddLateExecute(std::function<void()> execute) {
-  if (execute) {
-    gContext->lateExecutors.emplace_back(std::move(execute));
-  }
-}
-
-void gui::AddEventHandler(std::function<void(SDL_Event& event)> handler) {
-  if (handler) {
-    gContext->eventHandlers.emplace_back(std::move(handler));
-  }
-}
-
-void gui::ConfigureCustomSaveSettings(std::function<void()> load,
-                                      std::function<void()> loadIni,
-                                      std::function<void(bool)> save) {
-  gContext->loadSettings = load;
-  gContext->loadIniSettings = loadIni;
-  gContext->saveSettings = save;
-}
-
-SDL_Window* gui::GetSystemWindow() {
-  return gContext->window;
-}
-
 bool gui::AddIcon(const unsigned char* data, int len) {
   // Load from memory
   int width;
@@ -1542,158 +1254,25 @@ bool gui::AddIcon(const unsigned char* data, int len) {
   return true;
 }
 
-void gui::AddDefaultFont(
-    const char* name,
-    std::function<ImFont*(ImGuiIO& io, float size, const ImFontConfig* cfg)>
-        makeFont) {
-  if (makeFont) {
-    gContext->makeFonts.emplace_back(name, std::move(makeFont));
-  }
-}
-
-// https://github.com/ocornut/imgui/issues/707#issuecomment-917151020
-static void StyleColorsDeepDark() {
-  ImVec4* colors = ImGui::GetStyle().Colors;
-  colors[ImGuiCol_Text] = ImVec4(1.00f, 1.00f, 1.00f, 1.00f);
-  colors[ImGuiCol_TextDisabled] = ImVec4(0.50f, 0.50f, 0.50f, 1.00f);
-  colors[ImGuiCol_WindowBg] = ImVec4(0.10f, 0.10f, 0.10f, 1.00f);
-  colors[ImGuiCol_ChildBg] = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
-  colors[ImGuiCol_PopupBg] = ImVec4(0.19f, 0.19f, 0.19f, 0.92f);
-  colors[ImGuiCol_Border] = ImVec4(0.19f, 0.19f, 0.19f, 0.29f);
-  colors[ImGuiCol_BorderShadow] = ImVec4(0.00f, 0.00f, 0.00f, 0.24f);
-  colors[ImGuiCol_FrameBg] = ImVec4(0.05f, 0.05f, 0.05f, 0.54f);
-  colors[ImGuiCol_FrameBgHovered] = ImVec4(0.19f, 0.19f, 0.19f, 0.54f);
-  colors[ImGuiCol_FrameBgActive] = ImVec4(0.20f, 0.22f, 0.23f, 1.00f);
-  colors[ImGuiCol_TitleBg] = ImVec4(0.00f, 0.00f, 0.00f, 1.00f);
-  colors[ImGuiCol_TitleBgActive] = ImVec4(0.06f, 0.06f, 0.06f, 1.00f);
-  colors[ImGuiCol_TitleBgCollapsed] = ImVec4(0.00f, 0.00f, 0.00f, 1.00f);
-  colors[ImGuiCol_MenuBarBg] = ImVec4(0.14f, 0.14f, 0.14f, 1.00f);
-  colors[ImGuiCol_ScrollbarBg] = ImVec4(0.05f, 0.05f, 0.05f, 0.54f);
-  colors[ImGuiCol_ScrollbarGrab] = ImVec4(0.34f, 0.34f, 0.34f, 0.54f);
-  colors[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.40f, 0.40f, 0.40f, 0.54f);
-  colors[ImGuiCol_ScrollbarGrabActive] = ImVec4(0.56f, 0.56f, 0.56f, 0.54f);
-  colors[ImGuiCol_CheckMark] = ImVec4(0.33f, 0.67f, 0.86f, 1.00f);
-  colors[ImGuiCol_SliderGrab] = ImVec4(0.34f, 0.34f, 0.34f, 0.54f);
-  colors[ImGuiCol_SliderGrabActive] = ImVec4(0.56f, 0.56f, 0.56f, 0.54f);
-  colors[ImGuiCol_Button] = ImVec4(0.05f, 0.05f, 0.05f, 0.54f);
-  colors[ImGuiCol_ButtonHovered] = ImVec4(0.19f, 0.19f, 0.19f, 0.54f);
-  colors[ImGuiCol_ButtonActive] = ImVec4(0.20f, 0.22f, 0.23f, 1.00f);
-  colors[ImGuiCol_Header] = ImVec4(0.00f, 0.00f, 0.00f, 0.52f);
-  colors[ImGuiCol_HeaderHovered] = ImVec4(0.00f, 0.00f, 0.00f, 0.36f);
-  colors[ImGuiCol_HeaderActive] = ImVec4(0.20f, 0.22f, 0.23f, 0.33f);
-  colors[ImGuiCol_Separator] = ImVec4(0.28f, 0.28f, 0.28f, 0.29f);
-  colors[ImGuiCol_SeparatorHovered] = ImVec4(0.44f, 0.44f, 0.44f, 0.29f);
-  colors[ImGuiCol_SeparatorActive] = ImVec4(0.40f, 0.44f, 0.47f, 1.00f);
-  colors[ImGuiCol_ResizeGrip] = ImVec4(0.28f, 0.28f, 0.28f, 0.29f);
-  colors[ImGuiCol_ResizeGripHovered] = ImVec4(0.44f, 0.44f, 0.44f, 0.29f);
-  colors[ImGuiCol_ResizeGripActive] = ImVec4(0.40f, 0.44f, 0.47f, 1.00f);
-  colors[ImGuiCol_Tab] = ImVec4(0.00f, 0.00f, 0.00f, 0.52f);
-  colors[ImGuiCol_TabHovered] = ImVec4(0.14f, 0.14f, 0.14f, 1.00f);
-  colors[ImGuiCol_TabActive] = ImVec4(0.20f, 0.20f, 0.20f, 0.36f);
-  colors[ImGuiCol_TabUnfocused] = ImVec4(0.00f, 0.00f, 0.00f, 0.52f);
-  colors[ImGuiCol_TabUnfocusedActive] = ImVec4(0.14f, 0.14f, 0.14f, 1.00f);
-  colors[ImGuiCol_DockingPreview] = ImVec4(0.33f, 0.67f, 0.86f, 1.00f);
-  colors[ImGuiCol_DockingEmptyBg] = ImVec4(0.00f, 0.00f, 0.00f, 1.00f);
-  colors[ImGuiCol_PlotLines] = ImVec4(1.00f, 0.00f, 0.00f, 1.00f);
-  colors[ImGuiCol_PlotLinesHovered] = ImVec4(1.00f, 0.00f, 0.00f, 1.00f);
-  colors[ImGuiCol_PlotHistogram] = ImVec4(1.00f, 0.00f, 0.00f, 1.00f);
-  colors[ImGuiCol_PlotHistogramHovered] = ImVec4(1.00f, 0.00f, 0.00f, 1.00f);
-  colors[ImGuiCol_TableHeaderBg] = ImVec4(0.00f, 0.00f, 0.00f, 0.52f);
-  colors[ImGuiCol_TableBorderStrong] = ImVec4(0.00f, 0.00f, 0.00f, 0.52f);
-  colors[ImGuiCol_TableBorderLight] = ImVec4(0.28f, 0.28f, 0.28f, 0.29f);
-  colors[ImGuiCol_TableRowBg] = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
-  colors[ImGuiCol_TableRowBgAlt] = ImVec4(1.00f, 1.00f, 1.00f, 0.06f);
-  colors[ImGuiCol_TextSelectedBg] = ImVec4(0.20f, 0.22f, 0.23f, 1.00f);
-  colors[ImGuiCol_DragDropTarget] = ImVec4(0.33f, 0.67f, 0.86f, 1.00f);
-  colors[ImGuiCol_NavHighlight] = ImVec4(1.00f, 1.00f, 1.00f, 1.00f);
-  colors[ImGuiCol_NavWindowingHighlight] = ImVec4(1.00f, 1.00f, 1.00f, 0.70f);
-  colors[ImGuiCol_NavWindowingDimBg] = ImVec4(0.15f, 0.15f, 0.15f, 0.20f);
-  colors[ImGuiCol_ModalWindowDimBg] = ImVec4(0.15f, 0.15f, 0.15f, 0.35f);
-
-  ImGuiStyle& style = ImGui::GetStyle();
-  style.WindowPadding = ImVec2(8.00f, 8.00f);
-  style.FramePadding = ImVec2(5.00f, 2.00f);
-  style.CellPadding = ImVec2(6.00f, 6.00f);
-  style.ItemSpacing = ImVec2(6.00f, 6.00f);
-  style.ItemInnerSpacing = ImVec2(6.00f, 6.00f);
-  style.TouchExtraPadding = ImVec2(0.00f, 0.00f);
-  style.IndentSpacing = 25;
-  style.ScrollbarSize = 15;
-  style.GrabMinSize = 10;
-  style.WindowBorderSize = 1;
-  style.ChildBorderSize = 1;
-  style.PopupBorderSize = 1;
-  style.FrameBorderSize = 1;
-  style.TabBorderSize = 1;
-  style.WindowRounding = 7;
-  style.ChildRounding = 4;
-  style.FrameRounding = 3;
-  style.PopupRounding = 4;
-  style.ScrollbarRounding = 9;
-  style.GrabRounding = 3;
-  style.LogSliderDeadzone = 4;
-  style.TabRounding = 4;
-}
-
-void gui::SetStyle(Style style) {
-  gContext->style = static_cast<int>(style);
-  switch (style) {
-    case Style::CLASSIC:
-      ImGui::StyleColorsClassic();
-      break;
-    case Style::DARK:
-      ImGui::StyleColorsDark();
-      break;
-    case Style::LIGHT:
-      ImGui::StyleColorsLight();
-      break;
-    case Style::DEEP_DARK:
-      StyleColorsDeepDark();
-      break;
-  }
-}
-
-void gui::SetFPS(int fps) {
-  SetFPSInternal(fps);
-}
-
-void gui::SetClearColor(ImVec4 color) {
-  gContext->clearColor = color;
-}
-
-std::string gui::GetPlatformSaveFileDir() {
-#if defined(_MSC_VER)
-  const char* env = std::getenv("APPDATA");
-  if (env) {
-    return env + std::string("/");
-  }
-#elif defined(__APPLE__)
-  const char* env = std::getenv("HOME");
-  if (env) {
-    return env + std::string("/Library/Preferences/");
-  }
-#else
-  const char* xdg = std::getenv("XDG_CONFIG_HOME");
-  const char* env = std::getenv("HOME");
-  if (xdg) {
-    return xdg + std::string("/");
-  } else if (env) {
-    return env + std::string("/.config/");
-  }
-#endif
-  return "";
-}
-
-void gui::ConfigurePlatformSaveFile(const std::string& name) {
-  gContext->iniPath = GetPlatformSaveFileDir() + name;
-}
-
 void gui::EmitRendererInfo() {
   switch (gRendererContext.backend) {
     case RendererBackend::GPU: {
       const char* rendererName = SDL_GetGPUDeviceDriver(gContext->gpuDevice);
       ImGui::Text("Renderer: 3D (%s)",
                   rendererName && *rendererName ? rendererName : "unknown");
+      const char* presentModeName = "unknown";
+      switch (gRendererContext.presentMode) {
+        case SDL_GPU_PRESENTMODE_VSYNC:
+          presentModeName = "VSync";
+          break;
+        case SDL_GPU_PRESENTMODE_IMMEDIATE:
+          presentModeName = "Immediate";
+          break;
+        case SDL_GPU_PRESENTMODE_MAILBOX:
+          presentModeName = "Mailbox";
+          break;
+      }
+      ImGui::Text("Presentation mode: %s", presentModeName);
       break;
     }
     case RendererBackend::SDL_RENDERER: {
@@ -1706,80 +1285,6 @@ void gui::EmitRendererInfo() {
     default:
       ImGui::Text("Renderer: unavailable");
       break;
-  }
-}
-
-void gui::EmitViewMenu() {
-  if (ImGui::BeginMenu("View")) {
-    if (ImGui::BeginMenu("Style")) {
-      bool selected;
-      selected = gContext->style == static_cast<int>(Style::CLASSIC);
-      if (ImGui::MenuItem("Classic", nullptr, &selected, true)) {
-        SetStyle(Style::CLASSIC);
-      }
-      selected = gContext->style == static_cast<int>(Style::DARK);
-      if (ImGui::MenuItem("Dark", nullptr, &selected, true)) {
-        SetStyle(Style::DARK);
-      }
-      selected = gContext->style == static_cast<int>(Style::LIGHT);
-      if (ImGui::MenuItem("Light", nullptr, &selected, true)) {
-        SetStyle(Style::LIGHT);
-      }
-      selected = gContext->style == static_cast<int>(Style::DEEP_DARK);
-      if (ImGui::MenuItem("Deep Dark", nullptr, &selected, true)) {
-        SetStyle(Style::DEEP_DARK);
-      }
-      ImGui::EndMenu();
-    }
-
-    if (ImGui::BeginMenu("Font")) {
-      for (auto&& makeFont : gContext->makeFonts) {
-        auto& name = makeFont.GetName();
-        bool selected = gContext->defaultFontName == name;
-        if (ImGui::MenuItem(name.c_str(), nullptr, &selected)) {
-          SetDefaultFontByName(name);
-        }
-      }
-      ImGui::EndMenu();
-    }
-
-    if (ImGui::BeginMenu("Zoom")) {
-      for (int i = 50; i <= 200; i += 25) {
-        char label[20];
-        std::snprintf(label, sizeof(label), "%d%%", i);
-        bool selected = gContext->userScale == i;
-        if (ImGui::MenuItem(label, nullptr, &selected)) {
-          gContext->userScale = i;
-        }
-      }
-      ImGui::EndMenu();
-    }
-
-    if (ImGui::BeginMenu("Frame Rate")) {
-      bool selected;
-      selected = gContext->fps == 0;
-      if (ImGui::MenuItem("vsync", nullptr, &selected)) {
-        SetFPSInternal(0);
-      }
-      selected = gContext->fps == 30;
-      if (ImGui::MenuItem("30 fps", nullptr, &selected)) {
-        SetFPSInternal(30);
-      }
-      selected = gContext->fps == 60;
-      if (ImGui::MenuItem("60 fps", nullptr, &selected)) {
-        SetFPSInternal(60);
-      }
-      selected = gContext->fps == 120;
-      if (ImGui::MenuItem("120 fps", nullptr, &selected)) {
-        SetFPSInternal(120);
-      }
-      ImGui::EndMenu();
-    }
-
-    if (!gContext->saveSettings) {
-      ImGui::MenuItem("Reset UI on Exit?", nullptr, &gContext->resetOnExit);
-    }
-    ImGui::EndMenu();
   }
 }
 
@@ -1851,23 +1356,6 @@ bool gui::CreateTextureFromImage(const unsigned char* data, int len,
   stbi_image_free(imgData);
 
   return true;
-}
-
-void gui::MaxFit(ImVec2* min, ImVec2* max, float width, float height) {
-  float destWidth = max->x - min->x;
-  float destHeight = max->y - min->y;
-  if (width == 0 || height == 0) {
-    return;
-  }
-  if (destWidth * height > destHeight * width) {
-    float outputWidth = width * destHeight / height;
-    min->x += (destWidth - outputWidth) / 2;
-    max->x -= (destWidth - outputWidth) / 2;
-  } else {
-    float outputHeight = height * destWidth / width;
-    min->y += (destHeight - outputHeight) / 2;
-    max->y -= (destHeight - outputHeight) / 2;
-  }
 }
 
 }  // namespace wpi

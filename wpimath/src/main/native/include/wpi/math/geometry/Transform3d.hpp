@@ -18,6 +18,10 @@
 #include "wpi/units/length.hpp"
 #include "wpi/util/SymbolExports.hpp"
 
+namespace wpi::util {
+class json;
+}  // namespace wpi::util
+
 namespace wpi::math {
 
 class Pose3d;
@@ -207,6 +211,12 @@ class WPILIB_DLLEXPORT Transform3d final {
   Translation3d m_translation;
   Rotation3d m_rotation;
 };
+
+WPILIB_DLLEXPORT
+void to_json(wpi::util::json& json, const Transform3d& transform);
+
+WPILIB_DLLEXPORT
+void from_json(const wpi::util::json& json, Transform3d& transform);
 
 }  // namespace wpi::math
 

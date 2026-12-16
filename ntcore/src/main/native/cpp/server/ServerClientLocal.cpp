@@ -38,7 +38,7 @@ void ServerClientLocal::SendValue(ServerTopic* topic, const Value& value,
 void ServerClientLocal::SendAnnounce(ServerTopic* topic,
                                      std::optional<int> pubuid) {
   if (m_local) {
-    auto& sent = m_announceSent[topic];
+    auto& sent = topic->clients[this].announced;
     // Allow publish-triggered announcements (with pubuid) even if a
     // subscription-triggered announcement was already sent, as the spec
     // requires the server to respond to publish messages with an announcement
@@ -55,11 +55,6 @@ void ServerClientLocal::SendAnnounce(ServerTopic* topic,
 
 void ServerClientLocal::SendUnannounce(ServerTopic* topic) {
   if (m_local) {
-    auto& sent = m_announceSent[topic];
-    if (!sent) {
-      return;
-    }
-    sent = false;
     m_local->ServerUnannounce(topic->name, topic->localTopic);
   }
 }
@@ -68,9 +63,6 @@ void ServerClientLocal::SendPropertiesUpdate(ServerTopic* topic,
                                              const wpi::util::json& update,
                                              bool ack) {
   if (m_local) {
-    if (!m_announceSent.lookup(topic)) {
-      return;
-    }
     m_local->ServerPropertiesUpdate(topic->name, update, ack);
   }
 }

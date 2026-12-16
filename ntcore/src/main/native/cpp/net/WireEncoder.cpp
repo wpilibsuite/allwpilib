@@ -259,8 +259,9 @@ bool wpi::nt::net::WireEncodeBinary(wpi::util::raw_ostream& os, int id,
     case NT_RAW: {
       auto v = value.GetRaw();
       mpack_write_u8(&writer, 5);
-      mpack_write_bin(&writer, reinterpret_cast<const char*>(v.data()),
-                      v.size());
+      // MPack calls memcpy even for an empty binary value.
+      auto data = reinterpret_cast<const char*>(v.data());
+      mpack_write_bin(&writer, v.empty() ? "" : data, v.size());
       break;
     }
     case NT_BOOLEAN_ARRAY: {

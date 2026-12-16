@@ -13,7 +13,6 @@
 #include <string>
 #include <system_error>
 #include <utility>
-#include <vector>
 
 #include "IConnectionList.hpp"
 #include "InstanceImpl.hpp"
@@ -27,10 +26,8 @@
 #include "wpi/net/uv/Work.hpp"
 #include "wpi/net/uv/util.hpp"
 #include "wpi/util/MemoryBuffer.hpp"
-#include "wpi/util/SmallString.hpp"
 #include "wpi/util/StringExtras.hpp"
 #include "wpi/util/fs.hpp"
-#include "wpi/util/mutex.hpp"
 #include "wpi/util/raw_ostream.hpp"
 #include "wpi/util/timestamp.h"
 
@@ -54,8 +51,6 @@ class NetworkServer::ServerConnection {
     m_info.remote_port = port;
   }
 
-  int GetClientId() const { return m_clientId; }
-
  protected:
   void SetupOutgoingTimer();
   void UpdateOutgoingTimer(uint32_t repeatMs);
@@ -66,6 +61,7 @@ class NetworkServer::ServerConnection {
   std::string m_connInfo;
   wpi::util::Logger& m_logger;
   int m_clientId;
+  int m_connHandle;
 
  private:
   std::shared_ptr<uv::Timer> m_outgoingTimer;
@@ -104,10 +100,8 @@ void NetworkServer::ServerConnection::SetupOutgoingTimer() {
 
 void NetworkServer::ServerConnection::UpdateOutgoingTimer(uint32_t repeatMs) {
   DEBUG4("Setting periodic timer to {}", repeatMs);
-  if (repeatMs == UINT32_MAX) {
-    m_outgoingTimer->Stop();
-  } else if (!m_outgoingTimer->IsActive() ||
-             uv::Timer::Time{repeatMs} != m_outgoingTimer->GetRepeat()) {
+  if (!m_outgoingTimer->IsActive() ||
+      uv::Timer::Time{repeatMs} != m_outgoingTimer->GetRepeat()) {
     m_outgoingTimer->Start(uv::Timer::Time{repeatMs},
                            uv::Timer::Time{repeatMs});
   }
@@ -116,10 +110,10 @@ void NetworkServer::ServerConnection::UpdateOutgoingTimer(uint32_t repeatMs) {
 void NetworkServer::ServerConnection::ConnectionClosed() {
   // don't call back into m_server if it's being destroyed
   if (!m_outgoingTimer->IsLoopClosing()) {
-    uv::Timer::SingleShot(m_outgoingTimer->GetLoopRef(), uv::Timer::Time{0},
-                          [client = m_server.m_serverImpl.RemoveClient(
-                               m_clientId)]() mutable { client.reset(); });
-    m_server.RemoveConnection(this);
+    m_server.m_serverImpl.RemoveClient(m_clientId);
+    m_server.m_connList.RemoveConnection(m_connHandle);
+    m_server.m_serverImpl.ConnectionsChanged(
+        m_server.m_connList.GetConnections());
   }
   m_outgoingTimer->Close();
 }
@@ -169,11 +163,10 @@ void NetworkServer::ServerConnection4::ProcessWsUpgrade() {
   }
   DEBUG4("path: '{}'", path);
 
-  wpi::util::SmallString<128> nameBuf;
-  std::string_view name;
+  std::string name;
   bool err = false;
   if (auto uri = wpi::util::remove_prefix(path, "/nt/")) {
-    name = wpi::net::UnescapeURI(*uri, nameBuf, &err);
+    name = wpi::net::UnescapeURI(*uri, &err);
   }
   if (err || name.empty()) {
     INFO("invalid path '{}' (from {}), must match /nt/[clientId], closing",
@@ -223,12 +216,13 @@ void NetworkServer::ServerConnection4::ProcessWsUpgrade() {
 
     bool local = wpi::util::starts_with(m_info.remote_ip, "127.");
     std::string dedupName;
+    SetupOutgoingTimer();
     std::tie(dedupName, m_clientId) = m_server.m_serverImpl.AddClient(
         name, m_connInfo, local, *m_wire,
         [this](uint32_t repeatMs) { UpdateOutgoingTimer(repeatMs); });
     INFO("CONNECTED NT4 client '{}' (from {})", dedupName, m_connInfo);
     m_info.remote_id = dedupName;
-    m_server.AddConnection(this, m_info);
+    m_connHandle = m_server.m_connList.AddConnection(m_info);
     m_websocket->closed.connect([this](uint16_t, std::string_view reason) {
       auto realReason = m_wire->GetDisconnectReason();
       INFO("DISCONNECTED NT4 client '{}' (from {}): {}", m_info.remote_id,
@@ -246,7 +240,8 @@ void NetworkServer::ServerConnection4::ProcessWsUpgrade() {
       }
     });
 
-    SetupOutgoingTimer();
+    m_server.m_serverImpl.ConnectionsChanged(
+        m_server.m_connList.GetConnections());
   });
 }
 
@@ -283,6 +278,8 @@ NetworkServer::~NetworkServer() {
   m_loopRunner.ExecAsync([this](uv::Loop&) { m_shutdown = true; });
   m_localStorage.ClearNetwork();
   m_connList.ClearConnections();
+  // shut down loop here to avoid race
+  m_loopRunner.Stop();
 }
 
 void NetworkServer::FlushLocal() {
@@ -306,12 +303,12 @@ void NetworkServer::LoadPersistent() {
   // check if SavePersistent was interrupted and left a backup file;
   // if so, try to restore it
   auto bak = std::format("{}.bck", m_persistentFilename);
-  if (!fs::exists(m_persistentFilename) && fs::exists(bak)) {
+  std::error_code ec;
+  if (!fs::exists(m_persistentFilename, ec) && fs::exists(bak, ec)) {
     INFO(
         "restoring persistent file from backup '{}', since original '{}' is "
         "missing",
         bak, m_persistentFilename);
-    std::error_code ec;
     fs::rename(bak, m_persistentFilename, ec);
     if (ec.value() != 0) {
       INFO("failed to restore backup: {}", ec.message());
@@ -355,7 +352,7 @@ void NetworkServer::SavePersistent(std::string_view filename,
   os << data;
   os.close();
   if (os.has_error()) {
-    fs::remove(tmp);
+    fs::remove(tmp, ec);
     return;
   }
 
@@ -495,23 +492,5 @@ void NetworkServer::Init() {
     DEBUG4("NetworkServer initDone()");
     m_initDone(announcingmDNS);
     m_initDone = nullptr;
-  }
-}
-
-void NetworkServer::AddConnection(ServerConnection* conn,
-                                  const ConnectionInfo& info) {
-  std::scoped_lock lock{m_mutex};
-  m_connections.emplace_back(Connection{conn, m_connList.AddConnection(info)});
-  m_serverImpl.ConnectionsChanged(m_connList.GetConnections());
-}
-
-void NetworkServer::RemoveConnection(ServerConnection* conn) {
-  std::scoped_lock lock{m_mutex};
-  auto it = std::find_if(m_connections.begin(), m_connections.end(),
-                         [=](auto&& c) { return c.conn == conn; });
-  if (it != m_connections.end()) {
-    m_connList.RemoveConnection(it->connHandle);
-    m_connections.erase(it);
-    m_serverImpl.ConnectionsChanged(m_connList.GetConnections());
   }
 }

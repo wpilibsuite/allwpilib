@@ -22,10 +22,10 @@ class Drivetrain:
         self.back_left_motor = wpilib_drivers.PWMSparkMax(3)
         self.back_right_motor = wpilib_drivers.PWMSparkMax(4)
 
-        self.front_left_encoder = wpilib.Encoder(0, 1)
-        self.front_right_encoder = wpilib.Encoder(2, 3)
-        self.back_left_encoder = wpilib.Encoder(4, 5)
-        self.back_right_encoder = wpilib.Encoder(6, 7)
+        self.front_left_encoder = wpilib.QuadratureEncoder(0, 1)
+        self.front_right_encoder = wpilib.QuadratureEncoder(2, 3)
+        self.back_left_encoder = wpilib.QuadratureEncoder(4, 5)
+        self.back_right_encoder = wpilib.QuadratureEncoder(6, 7)
 
         self.front_left_location = wpimath.Translation2d(0.381, 0.381)
         self.front_right_location = wpimath.Translation2d(0.381, -0.381)
@@ -53,6 +53,7 @@ class Drivetrain:
         # Gains are for example purposes only - must be determined for your own robot!
         self.feedforward = wpimath.SimpleMotorFeedforwardMeters(1, 3)
 
+        # Start facing the blue alliance wall so yaw zero aligns with field +X.
         self.imu.reset_yaw()
 
         # We need to invert one side of the drivetrain so that positive voltages

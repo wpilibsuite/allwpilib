@@ -27,14 +27,6 @@ std::string RobotController::GetSerialNumber() {
   return ret;
 }
 
-std::string RobotController::GetComments() {
-  WPI_String comments;
-  HAL_GetComments(&comments);
-  std::string ret{wpi::util::to_string_view(&comments)};
-  WPI_FreeString(&comments);
-  return ret;
-}
-
 int32_t RobotController::GetTeamNumber() {
   return HAL_GetTeamNumber();
 }
@@ -90,13 +82,6 @@ bool RobotController::IsSystemTimeValid() {
   int32_t status = 0;
   bool retVal = HAL_GetSystemTimeValid(&status);
   WPILIB_CheckErrorStatus(status, "IsSystemTimeValid");
-  return retVal;
-}
-
-double RobotController::GetInputVoltage() {
-  int32_t status = 0;
-  double retVal = HAL_GetVinVoltage(&status);
-  WPILIB_CheckErrorStatus(status, "GetInputVoltage");
   return retVal;
 }
 
@@ -169,4 +154,25 @@ CANStatus RobotController::GetCANStatus(CANPort busId) {
   return {percentBusUtilization, static_cast<int>(busOffCount),
           static_cast<int>(txFullCount), static_cast<int>(receiveErrorCount),
           static_cast<int>(transmitErrorCount)};
+}
+
+static_assert(static_cast<int>(CANBusMode::UNKNOWN) ==
+              HAL_CAN_BUS_MODE_UNKNOWN);
+static_assert(static_cast<int>(CANBusMode::CLASSIC) ==
+              HAL_CAN_BUS_MODE_CLASSIC);
+static_assert(static_cast<int>(CANBusMode::FD_5M) == HAL_CAN_BUS_MODE_FD_5M);
+static_assert(static_cast<int>(CANBusMode::OTHER) == HAL_CAN_BUS_MODE_OTHER);
+
+void RobotController::SetCANBusMode(CANPort busId, CANBusMode mode) {
+  int32_t status = 0;
+  HAL_CAN_SetBusMode(static_cast<int>(busId), static_cast<HAL_CANBusMode>(mode),
+                     &status);
+  WPILIB_CheckErrorStatus(status, "SetCANBusMode");
+}
+
+CANBusMode RobotController::GetCANBusMode(CANPort busId) {
+  int32_t status = 0;
+  auto mode = HAL_CAN_GetBusMode(static_cast<int>(busId), &status);
+  WPILIB_CheckErrorStatus(status, "GetCANBusMode");
+  return static_cast<CANBusMode>(mode);
 }

@@ -8,7 +8,7 @@
 
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
 #include "wpi/hardware/imu/OnboardIMU.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/math/controller/PIDController.hpp"
 #include "wpi/math/controller/SimpleMotorFeedforward.hpp"
 #include "wpi/math/estimator/MecanumDrivePoseEstimator.hpp"
@@ -50,10 +50,10 @@ class Drivetrain {
   wpi::PWMSparkMax backLeftMotor{3};
   wpi::PWMSparkMax backRightMotor{4};
 
-  wpi::Encoder frontLeftEncoder{0, 1};
-  wpi::Encoder frontRightEncoder{2, 3};
-  wpi::Encoder backLeftEncoder{4, 5};
-  wpi::Encoder backRightEncoder{6, 7};
+  wpi::QuadratureEncoder frontLeftEncoder{0, 1};
+  wpi::QuadratureEncoder frontRightEncoder{2, 3};
+  wpi::QuadratureEncoder backLeftEncoder{4, 5};
+  wpi::QuadratureEncoder backRightEncoder{6, 7};
 
   wpi::math::Translation2d frontLeftLocation{0.381_m, 0.381_m};
   wpi::math::Translation2d frontRightLocation{0.381_m, -0.381_m};
@@ -80,5 +80,6 @@ class Drivetrain {
   // robot!
   wpi::math::MecanumDrivePoseEstimator poseEstimator{
       kinematics,          imu.GetRotation2d(), GetCurrentWheelDistances(),
-      wpi::math::Pose2d{}, {0.1, 0.1, 0.1},     {0.1, 0.1, 0.1}};
+      wpi::math::Pose2d{},  // Field center, facing the blue alliance wall.
+      {0.1, 0.1, 0.1},     {0.1, 0.1, 0.1}};
 };

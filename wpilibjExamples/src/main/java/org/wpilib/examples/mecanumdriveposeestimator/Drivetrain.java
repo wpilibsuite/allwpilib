@@ -4,9 +4,11 @@
 
 package org.wpilib.examples.mecanumdriveposeestimator;
 
+import static org.wpilib.math.util.UnitConversions.degreesToRadians;
+
 import org.wpilib.drivers.motor.PWMSparkMax;
 import org.wpilib.hardware.imu.OnboardIMU;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 import org.wpilib.math.controller.PIDController;
 import org.wpilib.math.controller.SimpleMotorFeedforward;
 import org.wpilib.math.estimator.MecanumDrivePoseEstimator;
@@ -17,7 +19,6 @@ import org.wpilib.math.kinematics.MecanumDriveKinematics;
 import org.wpilib.math.kinematics.MecanumDriveWheelPositions;
 import org.wpilib.math.kinematics.MecanumDriveWheelVelocities;
 import org.wpilib.math.linalg.VecBuilder;
-import org.wpilib.math.util.Units;
 import org.wpilib.system.Timer;
 
 /** Represents a mecanum drive style drivetrain. */
@@ -30,10 +31,10 @@ public class Drivetrain {
   private final PWMSparkMax backLeftMotor = new PWMSparkMax(3);
   private final PWMSparkMax backRightMotor = new PWMSparkMax(4);
 
-  private final Encoder frontLeftEncoder = new Encoder(0, 1);
-  private final Encoder frontRightEncoder = new Encoder(2, 3);
-  private final Encoder backLeftEncoder = new Encoder(4, 5);
-  private final Encoder backRightEncoder = new Encoder(6, 7);
+  private final QuadratureEncoder frontLeftEncoder = new QuadratureEncoder(0, 1);
+  private final QuadratureEncoder frontRightEncoder = new QuadratureEncoder(2, 3);
+  private final QuadratureEncoder backLeftEncoder = new QuadratureEncoder(4, 5);
+  private final QuadratureEncoder backRightEncoder = new QuadratureEncoder(6, 7);
 
   private final Translation2d frontLeftLocation = new Translation2d(0.381, 0.381);
   private final Translation2d frontRightLocation = new Translation2d(0.381, -0.381);
@@ -58,9 +59,9 @@ public class Drivetrain {
           kinematics,
           imu.getRotation2d(),
           getCurrentWheelDistances(),
-          Pose2d.ZERO,
-          VecBuilder.fill(0.05, 0.05, Units.degreesToRadians(5)),
-          VecBuilder.fill(0.5, 0.5, Units.degreesToRadians(30)));
+          Pose2d.ZERO, // Field center, facing the blue alliance wall.
+          VecBuilder.fill(0.05, 0.05, degreesToRadians(5)),
+          VecBuilder.fill(0.5, 0.5, degreesToRadians(30)));
 
   // Gains are for example purposes only - must be determined for your own robot!
   private final SimpleMotorFeedforward feedforward = new SimpleMotorFeedforward(1, 3);

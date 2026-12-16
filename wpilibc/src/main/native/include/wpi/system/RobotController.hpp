@@ -9,6 +9,7 @@
 #include <functional>
 #include <string>
 
+#include "wpi/hardware/bus/CANBusMode.hpp"
 #include "wpi/hardware/bus/CANPort.hpp"
 #include "wpi/units/temperature.hpp"
 #include "wpi/units/voltage.hpp"
@@ -28,22 +29,11 @@ class RobotController {
   RobotController() = delete;
 
   /**
-   * Return the serial number of the roboRIO.
+   * Return the serial number of the Systemcore.
    *
-   * @return The serial number of the roboRIO.
+   * @return The serial number of the Systemcore.
    */
   static std::string GetSerialNumber();
-
-  /**
-   * Return the comments from the roboRIO web interface.
-   *
-   * The comments string is cached after the first call to this function on the
-   * RoboRIO - restart the robot code to reload the comments string after
-   * changing it in the web interface.
-   *
-   * @return The comments from the roboRIO web interface.
-   */
-  static std::string GetComments();
 
   /**
    * Returns the team number configured for the robot controller.
@@ -85,12 +75,12 @@ class RobotController {
   static wpi::units::volt_t GetBatteryVoltage();
 
   /**
-   * Check if the FPGA outputs are enabled.
+   * Check if the outputs are enabled.
    *
    * The outputs may be disabled if the robot is disabled or e-stopped, the
-   * watchdog has expired, or if the roboRIO browns out.
+   * watchdog has expired, or if the Systemcore browns out.
    *
-   * @return True if the FPGA outputs are enabled.
+   * @return True if the outputs are enabled.
    */
   static bool IsSysActive();
 
@@ -121,13 +111,6 @@ class RobotController {
    * @return True if the system time is valid, false otherwise
    */
   static bool IsSystemTimeValid();
-
-  /**
-   * Get the input voltage to the robot controller.
-   *
-   * @return The controller input voltage value in Volts
-   */
-  static double GetInputVoltage();
 
   /**
    * Get the voltage of the 3.3V rail.
@@ -198,6 +181,26 @@ class RobotController {
    * @return The status of the CAN bus
    */
   static CANStatus GetCANStatus(CANPort busId);
+
+  /**
+   * Set the mode of a Systemcore CAN bus and wait for the bus to come back up.
+   *
+   * Call this at startup, before using devices on the bus. Buses start on
+   * classic CAN every boot. Reports an error if the bus is owned by a device
+   * or a vendor library.
+   *
+   * @param busId The bus ID (CAN_S0 to CAN_S4).
+   * @param mode CANBusMode::CLASSIC or CANBusMode::FD_5M
+   */
+  static void SetCANBusMode(CANPort busId, CANBusMode mode);
+
+  /**
+   * Get the mode of a Systemcore CAN bus.
+   *
+   * @param busId The bus ID (CAN_S0 to CAN_S4).
+   * @return The mode of the CAN bus
+   */
+  static CANBusMode GetCANBusMode(CANPort busId);
 
  private:
   static std::function<int64_t()> m_timeSource;

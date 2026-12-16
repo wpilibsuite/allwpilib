@@ -65,13 +65,6 @@ const char* HAL_GetErrorMessage(int32_t code);
 void HAL_GetSerialNumber(struct WPI_String* serialNumber);
 
 /**
- * Returns the comments from the Systemcore web interface.
- *
- * @param[out] comments The comments string. Free with WPI_FreeString
- */
-void HAL_GetComments(struct WPI_String* comments);
-
-/**
  * Returns the team number configured for the robot controller.
  * @return team number, or 0 if not found.
  */
@@ -103,6 +96,11 @@ HAL_Bool HAL_GetBrownedOut(int32_t* status);
 /**
  * Gets the number of times the system has been disabled due to communication
  * errors with the Driver Station.
+ *
+ * On Systemcore the count is kept by the communication daemon, so it persists
+ * across robot program restarts.
+ *
+ * @param[out] status the error code, or 0 for success
  * @return number of disables due to communication errors.
  */
 int32_t HAL_GetCommsDisableCount(int32_t* status);

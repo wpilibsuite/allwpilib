@@ -259,6 +259,122 @@ TEST_CASE("NetworkOutgoingQueueTest NormalValueShrinkUpdatesTotalSize",
   CHECK(value2.GetDouble() == 3.0);
 }
 
+TEST_CASE(
+    "NetworkOutgoingQueueTest "
+    "NormalValueShrinkBelowBackpressureUpdatesTotalSize",
+    "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  NetworkOutgoingQueue<ServerMessage> queue{wire, false};
+
+  queue.SendValue(
+      1, Value::MakeRaw(std::vector<uint8_t>(1100 * 1024, 'x'), 10'000),
+      ValueSendMode::NORMAL);
+  queue.SendValue(1, Value::MakeRaw(std::vector<uint8_t>(32, 'y'), 20'000),
+                  ValueSendMode::NORMAL);
+  queue.SendValue(1, Value::MakeRaw(std::vector<uint8_t>(32, 'z'), 30'000),
+                  ValueSendMode::ALL);
+  queue.SendValue(1, Value::MakeRaw(std::vector<uint8_t>(32, 'w'), 40'000),
+                  ValueSendMode::ALL);
+
+  queue.SendOutgoing(5, true);
+
+  REQUIRE(wire.binaryWrites.size() == 3u);
+
+  auto [id0, value0] = DecodeBinary(wire.binaryWrites[0]);
+  CHECK(id0 == 1);
+  CHECK(value0.time() == 20'000);
+  CHECK(value0.GetRaw().size() == 32u);
+
+  auto [id1, value1] = DecodeBinary(wire.binaryWrites[1]);
+  CHECK(id1 == 1);
+  CHECK(value1.time() == 30'000);
+  CHECK(value1.GetRaw().size() == 32u);
+
+  auto [id2, value2] = DecodeBinary(wire.binaryWrites[2]);
+  CHECK(id2 == 1);
+  CHECK(value2.time() == 40'000);
+  CHECK(value2.GetRaw().size() == 32u);
+}
+
+TEST_CASE("NetworkOutgoingQueueTest NormalValueGrowThenDrainClearsTotalSize",
+          "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  NetworkOutgoingQueue<ServerMessage> queue{wire, false};
+
+  queue.SendValue(1, Value::MakeRaw(std::vector<uint8_t>(32, 'x'), 10'000),
+                  ValueSendMode::NORMAL);
+  queue.SendValue(1, Value::MakeRaw(std::vector<uint8_t>(4096, 'y'), 20'000),
+                  ValueSendMode::NORMAL);
+  queue.SendOutgoing(5, true);
+
+  wire.binaryWrites.clear();
+
+  queue.SendValue(1, Value::MakeRaw(std::vector<uint8_t>(32, 'z'), 30'000),
+                  ValueSendMode::ALL);
+  queue.SendValue(1, Value::MakeRaw(std::vector<uint8_t>(32, 'w'), 40'000),
+                  ValueSendMode::ALL);
+  queue.SendOutgoing(10, true);
+
+  REQUIRE(wire.binaryWrites.size() == 2u);
+
+  auto [id0, value0] = DecodeBinary(wire.binaryWrites[0]);
+  CHECK(id0 == 1);
+  CHECK(value0.time() == 30'000);
+  CHECK(value0.GetRaw().size() == 32u);
+
+  auto [id1, value1] = DecodeBinary(wire.binaryWrites[1]);
+  CHECK(id1 == 1);
+  CHECK(value1.time() == 40'000);
+  CHECK(value1.GetRaw().size() == 32u);
+}
+
+TEST_CASE(
+    "NetworkOutgoingQueueTest NormalValueGrowAcrossBackpressureLimitCoalesces",
+    "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  NetworkOutgoingQueue<ServerMessage> queue{wire, false};
+
+  queue.SendValue(1, Value::MakeRaw(std::vector<uint8_t>(32, 'x'), 10'000),
+                  ValueSendMode::NORMAL);
+  queue.SendValue(
+      1, Value::MakeRaw(std::vector<uint8_t>(1024 * 1024, 'y'), 20'000),
+      ValueSendMode::NORMAL);
+  queue.SendValue(1, Value::MakeRaw(std::vector<uint8_t>(64, 'z'), 30'000),
+                  ValueSendMode::ALL);
+
+  queue.SendOutgoing(5, true);
+
+  REQUIRE(wire.binaryWrites.size() == 1u);
+
+  auto [id, value] = DecodeBinary(wire.binaryWrites[0]);
+  CHECK(id == 1);
+  CHECK(value.time() == 30'000);
+  CHECK(value.GetRaw().size() == 64u);
+}
+
+TEST_CASE("NetworkOutgoingQueueTest OlderNormalValueDoesNotChangeTotalSize",
+          "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  NetworkOutgoingQueue<ServerMessage> queue{wire, false};
+
+  queue.SendValue(
+      1, Value::MakeRaw(std::vector<uint8_t>(1100 * 1024, 'x'), 20'000),
+      ValueSendMode::NORMAL);
+  queue.SendValue(1, Value::MakeRaw(std::vector<uint8_t>(32, 'y'), 10'000),
+                  ValueSendMode::NORMAL);
+  queue.SendValue(1, Value::MakeRaw(std::vector<uint8_t>(64, 'z'), 30'000),
+                  ValueSendMode::ALL);
+
+  queue.SendOutgoing(5, true);
+
+  REQUIRE(wire.binaryWrites.size() == 1u);
+
+  auto [id, value] = DecodeBinary(wire.binaryWrites[0]);
+  CHECK(id == 1);
+  CHECK(value.time() == 30'000);
+  CHECK(value.GetRaw().size() == 64u);
+}
+
 TEST_CASE("NetworkOutgoingQueueTest NormalValueReplacesAfterPeriodChange",
           "[ntcore][network-outgoing-queue]") {
   RecordingWireConnection wire;
@@ -472,6 +588,94 @@ TEST_CASE("NetworkOutgoingQueueTest LocalQueueSendsImmediately",
   REQUIRE(wire.binarySends.size() == 1u);
   CHECK(wire.textWrites.empty());
   CHECK(wire.binaryWrites.empty());
+}
+
+TEST_CASE("NetworkOutgoingQueueTest PeriodChangeDoesNotMergeReusedIdValues",
+          "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  NetworkOutgoingQueue<ServerMessage> queue{wire, false};
+
+  // The old topic has reverted to the default queue after unsubscribe.
+  queue.SendValue(1, Value::MakeDouble(1.0, 10'000), ValueSendMode::NORMAL);
+  queue.SendMessage(1, UnannounceMsg{"old", 1});
+  queue.EraseId(1);
+
+  // Publish the new topic, then subscribe before either topic has drained.
+  queue.SendMessage(
+      1, AnnounceMsg{"new", 1, "double", 2, wpi::util::json::object()});
+  queue.SetPeriod(1, 20);
+  queue.SendValue(1, Value::MakeDouble(2.0, 20'000), ValueSendMode::NORMAL);
+  queue.SendValue(1, Value::MakeDouble(3.0, 30'000), ValueSendMode::NORMAL);
+  queue.SendOutgoing(100, false);
+
+  REQUIRE(wire.binaryWrites.size() == 2);
+  CHECK(DecodeBinary(wire.binaryWrites[0]).second.GetDouble() == 1.0);
+  CHECK(DecodeBinary(wire.binaryWrites[1]).second.GetDouble() == 3.0);
+}
+
+TEST_CASE("NetworkOutgoingQueueTest PeriodChangePreservesOtherValuePositions",
+          "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  NetworkOutgoingQueue<ServerMessage> queue{wire, false};
+  queue.SendValue(1, Value::MakeDouble(1.0, 10'000), ValueSendMode::NORMAL);
+  queue.SendValue(2, Value::MakeDouble(2.0, 20'000), ValueSendMode::NORMAL);
+  queue.SetPeriod(1, 20);
+  queue.SendValue(2, Value::MakeDouble(3.0, 30'000), ValueSendMode::NORMAL);
+  queue.SendOutgoing(100, false);
+
+  REQUIRE(wire.binaryWrites.size() == 2);
+  for (auto&& data : wire.binaryWrites) {
+    auto [id, value] = DecodeBinary(data);
+    CHECK(value.GetDouble() == (id == 1 ? 1.0 : 3.0));
+  }
+}
+
+TEST_CASE("NetworkOutgoingQueueTest ReuseAfterPartialWriteUsesDefaultPeriod",
+          "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  NetworkOutgoingQueue<ServerMessage> queue{wire, false};
+  queue.SetPeriod(1, 1000);
+  queue.SendValue(1, Value::MakeDouble(1.0, 10'000), ValueSendMode::NORMAL);
+  queue.SendMessage(1, UnannounceMsg{"old", 1});
+  queue.EraseId(1);
+
+  // Accept the value but leave the unannounce queued.
+  wire.textWriteReturns = {1};
+  queue.SendOutgoing(5, false);
+  REQUIRE(wire.textWrites.size() == 1);
+  CHECK(wire.textWrites[0].contains("\"unannounce\""));
+
+  // A publish reply has no subscription to explicitly set its period.
+  queue.SendMessage(
+      1, AnnounceMsg{"new", 1, "double", 2, wpi::util::json::object()});
+  queue.SendOutgoing(10, false);
+  REQUIRE(wire.textWrites.size() == 3);
+  CHECK(wire.textWrites[1] == wire.textWrites[0]);
+  CHECK(wire.textWrites[2].contains("\"new\""));
+
+  queue.SendMessage(1, UnannounceMsg{"new", 1});
+  queue.EraseId(1);
+  queue.SendOutgoing(110, false);
+  REQUIRE(wire.textWrites.size() == 4);
+  CHECK(wire.textWrites.back().contains("\"unannounce\""));
+}
+
+TEST_CASE("NetworkOutgoingQueueTest ReusedPublisherIdKeepsUnpublishFirst",
+          "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  NetworkOutgoingQueue<ClientMessage> queue{wire, false};
+  queue.SetPeriod(1, 1000);
+  queue.SendMessage(1, Publish(1, "old"));
+  queue.SendOutgoing(5, false);
+
+  queue.SendMessage(1, UnpublishMsg{1});
+  queue.EraseId(1);
+  queue.SetPeriod(1, 20);
+  queue.SendMessage(1, Publish(1, "new"));
+  queue.SendOutgoing(25, false);
+  REQUIRE(wire.textWrites.size() == 3);
+  CHECK(wire.textWrites[1].contains("\"unpublish\""));
+  CHECK(wire.textWrites[2].contains("\"new\""));
 }
 
 }  // namespace wpi::nt::net

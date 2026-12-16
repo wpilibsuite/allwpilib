@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <memory>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -27,6 +28,7 @@ struct Counts {
   std::atomic<uint32_t> periodic{0};
   std::atomic<uint32_t> end{0};
   std::atomic<uint32_t> destructed{0};
+  std::vector<std::string_view> teardownEvents;
 };
 
 class LifecycleOpMode : public wpi::OpMode {
@@ -35,12 +37,19 @@ class LifecycleOpMode : public wpi::OpMode {
     m_counts.constructed++;
   }
 
-  ~LifecycleOpMode() override { m_counts.destructed++; }
+  ~LifecycleOpMode() override {
+    m_counts.teardownEvents.emplace_back("destroy");
+    m_counts.destructed++;
+  }
 
   void DisabledPeriodic() override { m_counts.disabledPeriodic++; }
   void Start() override { m_counts.start++; }
   void Periodic() override { m_counts.periodic++; }
-  void End() override { m_counts.end++; }
+  void End() override {
+    m_counts.teardownEvents.emplace_back("end");
+    m_counts.end++;
+  }
+  void Close() override { m_counts.teardownEvents.emplace_back("close"); }
 
  private:
   Counts& m_counts;
@@ -59,7 +68,8 @@ class CallbackOpMode : public wpi::OpMode {
   explicit CallbackOpMode(std::atomic<uint32_t>& callbackCount)
       : m_callbackCount(callbackCount) {}
 
-  std::vector<wpi::internal::PeriodicPriorityQueue::Callback> GetCallbacks() {
+  std::vector<wpi::internal::PeriodicPriorityQueue::Callback> GetCallbacks()
+      override {
     std::vector<wpi::internal::PeriodicPriorityQueue::Callback> callbacks;
     callbacks.emplace_back([&count = m_callbackCount] { count++; },
                            std::chrono::nanoseconds{0}, 20_ms);
@@ -123,10 +133,13 @@ TEST_CASE_METHOD(OpModeLifecycleTest, "OpModeLifecycleTest EnabledTransition",
   // 2. Transition to enabled
   wpi::sim::DriverStationSim::SetEnabled(true);
   wpi::sim::DriverStationSim::NotifyNewData();
-  wpi::sim::StepTiming(
-      40_ms);  // Step twice like Java test to get periodic callback
+  // Start and Periodic both run on the enabling tick.
+  wpi::sim::StepTiming(20_ms);
   CHECK(counts.start.load() == 1u);
   CHECK(counts.periodic.load() == 1u);
+  wpi::sim::StepTiming(20_ms);
+  CHECK(counts.start.load() == 1u);
+  CHECK(counts.periodic.load() == 2u);
 
   // 3. Transition to disabled
   wpi::sim::DriverStationSim::SetEnabled(false);
@@ -137,6 +150,8 @@ TEST_CASE_METHOD(OpModeLifecycleTest, "OpModeLifecycleTest EnabledTransition",
 
   robot.EndCompetition();
   robotThread.join();
+  CHECK(counts.teardownEvents ==
+        std::vector<std::string_view>{"end", "close", "destroy"});
 }
 
 TEST_CASE_METHOD(OpModeLifecycleTest,
@@ -165,10 +180,14 @@ TEST_CASE_METHOD(OpModeLifecycleTest,
       MakeOpModeId(wpi::RobotMode::TELEOPERATED, "OpMode1"));
   wpi::sim::DriverStationSim::SetEnabled(true);
   wpi::sim::DriverStationSim::NotifyNewData();
-  wpi::sim::StepTiming(40_ms);  // Need two iterations for periodic callback
+  wpi::sim::StepTiming(20_ms);
   CHECK(counts1.constructed.load() == 1u);
   CHECK(counts1.start.load() == 1u);
   CHECK(counts1.periodic.load() == 1u);
+  wpi::sim::StepTiming(20_ms);
+  CHECK(counts1.constructed.load() == 1u);
+  CHECK(counts1.start.load() == 1u);
+  CHECK(counts1.periodic.load() == 2u);
 
   // 2. Switch to OpMode2 while enabled. Selecting a different opmode while
   // enabled disables the robot first, so the DS sends disabled + new opmode.
@@ -188,10 +207,15 @@ TEST_CASE_METHOD(OpModeLifecycleTest,
   // reconstructed.
   wpi::sim::DriverStationSim::SetEnabled(true);
   wpi::sim::DriverStationSim::NotifyNewData();
-  wpi::sim::StepTiming(40_ms);
+  wpi::sim::StepTiming(20_ms);
   CHECK(counts2.constructed.load() == 1u);
   CHECK(counts2.start.load() == 1u);
   CHECK(counts2.periodic.load() == 1u);
+  wpi::sim::StepTiming(20_ms);
+  CHECK(counts2.constructed.load() == 1u);
+  CHECK(counts2.start.load() == 1u);
+  CHECK(counts2.periodic.load() == 2u);
+  CHECK(counts1.periodic.load() == 2u);
 
   robot.EndCompetition();
   robotThread.join();
@@ -239,6 +263,9 @@ TEST_CASE_METHOD(OpModeLifecycleTest,
 
   robot.EndCompetition();
   robotThread.join();
+  CHECK(counts1.teardownEvents ==
+        std::vector<std::string_view>{"close", "destroy"});
+  CHECK(counts2.teardownEvents.empty());
 }
 
 TEST_CASE_METHOD(OpModeLifecycleTest,
@@ -297,14 +324,19 @@ TEST_CASE_METHOD(OpModeLifecycleTest, "OpModeLifecycleTest InitialEnabledState",
       MakeOpModeId(wpi::RobotMode::TELEOPERATED, "TestOpMode"));
   wpi::sim::DriverStationSim::SetEnabled(true);
   wpi::sim::DriverStationSim::NotifyNewData();
-  wpi::sim::StepTiming(40_ms);  // Step twice to get periodic callback
+  wpi::sim::StepTiming(20_ms);
 
   // Should construct, call disabledPeriodic once (since it's a new opmode),
-  // then start and periodic
+  // then start and periodic, all on the first tick.
   CHECK(counts.constructed.load() == 1u);
   CHECK(counts.disabledPeriodic.load() == 1u);
   CHECK(counts.start.load() == 1u);
   CHECK(counts.periodic.load() == 1u);
+  wpi::sim::StepTiming(20_ms);
+  CHECK(counts.constructed.load() == 1u);
+  CHECK(counts.disabledPeriodic.load() == 1u);
+  CHECK(counts.start.load() == 1u);
+  CHECK(counts.periodic.load() == 2u);
 
   robot.EndCompetition();
   robotThread.join();

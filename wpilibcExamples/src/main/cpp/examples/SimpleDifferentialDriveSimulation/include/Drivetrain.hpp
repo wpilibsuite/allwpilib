@@ -8,14 +8,15 @@
 
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
 #include "wpi/hardware/imu/OnboardIMU.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/math/controller/PIDController.hpp"
 #include "wpi/math/controller/SimpleMotorFeedforward.hpp"
 #include "wpi/math/kinematics/DifferentialDriveKinematics.hpp"
 #include "wpi/math/kinematics/DifferentialDriveOdometry.hpp"
 #include "wpi/math/system/Models.hpp"
 #include "wpi/simulation/DifferentialDrivetrainSim.hpp"
-#include "wpi/simulation/EncoderSim.hpp"
+#include "wpi/simulation/OnboardIMUSim.hpp"
+#include "wpi/simulation/QuadratureEncoderSim.hpp"
 #include "wpi/smartdashboard/Field2d.hpp"
 #include "wpi/units/angular_velocity.hpp"
 #include "wpi/units/length.hpp"
@@ -60,6 +61,7 @@ class Drivetrain {
       const wpi::math::DifferentialDriveWheelVelocities& velocities);
   void Drive(wpi::units::meters_per_second_t xVelocity,
              wpi::units::radians_per_second_t rot);
+  void Stop();
   void UpdateOdometry();
   void ResetOdometry(const wpi::math::Pose2d& pose);
 
@@ -78,8 +80,8 @@ class Drivetrain {
   wpi::PWMSparkMax rightLeader{3};
   wpi::PWMSparkMax rightFollower{4};
 
-  wpi::Encoder leftEncoder{0, 1};
-  wpi::Encoder rightEncoder{2, 3};
+  wpi::QuadratureEncoder leftEncoder{0, 1};
+  wpi::QuadratureEncoder rightEncoder{2, 3};
 
   wpi::math::PIDController leftPIDController{8.5, 0.0, 0.0};
   wpi::math::PIDController rightPIDController{8.5, 0.0, 0.0};
@@ -97,8 +99,9 @@ class Drivetrain {
       1_V, 3_V / 1_mps};
 
   // Simulation classes help us simulate our robot
-  wpi::sim::EncoderSim leftEncoderSim{leftEncoder};
-  wpi::sim::EncoderSim rightEncoderSim{rightEncoder};
+  wpi::sim::QuadratureEncoderSim leftEncoderSim{leftEncoder};
+  wpi::sim::QuadratureEncoderSim rightEncoderSim{rightEncoder};
+  wpi::sim::OnboardIMUSim imuSim;
   wpi::Field2d fieldSim;
   wpi::math::LinearSystem<2, 2, 2> drivetrainSystem =
       wpi::math::Models::DifferentialDriveFromSysId(

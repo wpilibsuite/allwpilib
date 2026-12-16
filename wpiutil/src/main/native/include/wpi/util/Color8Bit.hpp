@@ -131,3 +131,5 @@ class Color8Bit {
 };
 
 }  // namespace wpi::util
+
+#include "wpi/util/struct/Color8BitStruct.hpp"

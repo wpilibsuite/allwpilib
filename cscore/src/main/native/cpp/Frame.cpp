@@ -216,6 +216,9 @@ Image* Frame::ConvertImpl(Image* image, wpi::util::PixelFormat pixelFormat,
   // still need to do this (unless it was already a JPEG, in which case we
   // would have returned above).
   if (cur->pixelFormat == wpi::util::PixelFormat::MJPEG) {
+    if (pixelFormat == wpi::util::PixelFormat::GRAY) {
+      return ConvertMJPEGToGray(cur);
+    }
     cur = ConvertMJPEGToBGR(cur);
     if (pixelFormat == wpi::util::PixelFormat::BGR) {
       return cur;
@@ -764,7 +767,11 @@ Image* Frame::GetImageImpl(int width, int height,
   // still need to do this (unless the width/height/compression were the same,
   // in which case we already returned the existing JPEG above).
   if (cur->pixelFormat == wpi::util::PixelFormat::MJPEG) {
-    cur = ConvertMJPEGToBGR(cur);
+    if (pixelFormat == wpi::util::PixelFormat::GRAY) {
+      cur = ConvertMJPEGToGray(cur);
+    } else {
+      cur = ConvertMJPEGToBGR(cur);
+    }
   }
 
   // Resize

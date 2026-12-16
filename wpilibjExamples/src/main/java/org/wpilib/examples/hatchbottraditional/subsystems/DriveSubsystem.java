@@ -8,45 +8,40 @@ import org.wpilib.command2.SubsystemBase;
 import org.wpilib.drive.DifferentialDrive;
 import org.wpilib.drivers.motor.PWMSparkMax;
 import org.wpilib.examples.hatchbottraditional.Constants.DriveConstants;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 import org.wpilib.telemetry.TelemetryTable;
 
 public class DriveSubsystem extends SubsystemBase {
   // The motors on the left side of the drive.
-  private final PWMSparkMax leftLeader = new PWMSparkMax(DriveConstants.LEFT_MOTOR1_PORT);
-  private final PWMSparkMax leftFollower = new PWMSparkMax(DriveConstants.LEFT_MOTOR2_PORT);
+  private final PWMSparkMax left1 = new PWMSparkMax(DriveConstants.LEFT_MOTOR1_PORT);
 
   // The motors on the right side of the drive.
-  private final PWMSparkMax rightLeader = new PWMSparkMax(DriveConstants.RIGHT_MOTOR1_PORT);
-  private final PWMSparkMax rightFollower = new PWMSparkMax(DriveConstants.RIGHT_MOTOR2_PORT);
+  private final PWMSparkMax right1 = new PWMSparkMax(DriveConstants.RIGHT_MOTOR1_PORT);
 
   // The robot's drive
   private final DifferentialDrive drive =
-      new DifferentialDrive(leftLeader::setThrottle, rightLeader::setThrottle);
+      new DifferentialDrive(left1::setThrottle, right1::setThrottle);
 
   // The left-side drive encoder
-  private final Encoder leftEncoder =
-      new Encoder(
+  private final QuadratureEncoder leftEncoder =
+      new QuadratureEncoder(
           DriveConstants.LEFT_ENCODER_PORTS[0],
           DriveConstants.LEFT_ENCODER_PORTS[1],
           DriveConstants.LEFT_ENCODER_REVERSED);
 
   // The right-side drive encoder
-  private final Encoder rightEncoder =
-      new Encoder(
+  private final QuadratureEncoder rightEncoder =
+      new QuadratureEncoder(
           DriveConstants.RIGHT_ENCODER_PORTS[0],
           DriveConstants.RIGHT_ENCODER_PORTS[1],
           DriveConstants.RIGHT_ENCODER_REVERSED);
 
   /** Creates a new DriveSubsystem. */
   public DriveSubsystem() {
-    leftLeader.addFollower(leftFollower);
-    rightLeader.addFollower(rightFollower);
-
     // We need to invert one side of the drivetrain so that positive voltages
     // result in both sides moving forward. Depending on how your robot's
     // gearbox is constructed, you might have to invert the left side instead.
-    rightLeader.setInverted(true);
+    right1.setInverted(true);
 
     // Sets the distance per pulse for the encoders
     leftEncoder.setDistancePerPulse(DriveConstants.ENCODER_DISTANCE_PER_PULSE);

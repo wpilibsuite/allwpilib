@@ -204,14 +204,29 @@ class WPILIB_DLLEXPORT Ellipse2d final {
     auto x = rotPoint.X() - m_center.X();
     auto y = rotPoint.Y() - m_center.Y();
 
-    // NOLINTNEXTLINE (bugprone-integer-division)
+    // NOLINTNEXTLINE(bugprone-integer-division)
     return (x * x) / (m_xSemiAxis * m_xSemiAxis) +
-           // NOLINTNEXTLINE (bugprone-integer-division)
+           // NOLINTNEXTLINE(bugprone-integer-division)
            (y * y) / (m_ySemiAxis * m_ySemiAxis);
   }
 };
 
+WPILIB_DLLEXPORT
+void to_json(wpi::util::json& json, const Ellipse2d& ellipse);
+
 }  // namespace wpi::math
+
+namespace wpi::util {
+
+template <typename T>
+struct json_serializer;
+
+template <>
+struct WPILIB_DLLEXPORT json_serializer<wpi::math::Ellipse2d> {
+  static wpi::math::Ellipse2d from(const json& json);
+};
+
+}  // namespace wpi::util
 
 #include "wpi/math/shape/proto/Ellipse2dProto.hpp"
 #include "wpi/math/shape/struct/Ellipse2dStruct.hpp"

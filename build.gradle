@@ -12,18 +12,15 @@ plugins {
     id 'base'
     id 'idea'
     id 'visual-studio'
+    id 'maven-publish'
 
     alias(libs.plugins.wpilib.versioning)
     alias(libs.plugins.wpilib.repositories)
-    // NativeUtils and GradleVsCode are on the classpath for buildSrc, which doesn't carry version information.
-    // We're forced to use the string-based syntax here instead.
+    alias(libs.plugins.wpilib.gradle.jni)
+    // NativeUtils and GradleVsCode versions are set in buildSrc/build.gradle.
     id 'org.wpilib.NativeUtils' apply false
     id 'org.wpilib.GradleVsCode' apply false
-    // alias(libs.plugins.wpilib.native.utils) apply false
-    // alias(libs.plugins.wpilib.gradle.vscode)
-    alias(libs.plugins.wpilib.gradle.jni)
 
-    alias(libs.plugins.build.shadow) apply false
     alias(libs.plugins.lint.errorprone) apply false
     alias(libs.plugins.lint.spotbugs) apply false
     alias(libs.plugins.lint.spotless) apply false
@@ -74,11 +71,12 @@ def mrclibVersionConfiguration = configurations.create('mrclibVersion') {
 }
 
 dependencies {
-    add(mrclibVersionConfiguration.name, 'org.wpilib.mrclib:mrclib-cpp:+:windowsx86-64@zip')
+    def requestedVersion = providers.gradleProperty('mrclibVersion').getOrElse('+')
+    add(mrclibVersionConfiguration.name, "org.wpilib.mrclib:mrclib-cpp:${requestedVersion}:windowsx86-64@zip")
 }
 
 tasks.register('updateMrclibVersion') {
-    description = 'Updates the version catalog to the latest available mrclib version'
+    description = 'Updates the version catalog to the latest mrclib version or the one specified with -PmrclibVersion=<version>'
     group = 'WPILib'
 
     doLast {
@@ -87,7 +85,7 @@ tasks.register('updateMrclibVersion') {
             throw new GradleException("Expected one mrclib artifact, but resolved ${resolvedArtifacts.size()}")
         }
         def resolvedArtifact = resolvedArtifacts.iterator().next()
-        def latestVersion = resolvedArtifact.moduleVersion.id.version
+        def resolvedVersion = resolvedArtifact.moduleVersion.id.version
         def versionCatalog = file('gradle/libs.versions.toml')
         def versionCatalogText = versionCatalog.getText('UTF-8')
         def mrclibVersionRegex = ~/(?m)^mrclib\s*=\s*"[^"]*"\s*$/
@@ -97,10 +95,10 @@ tasks.register('updateMrclibVersion') {
         }
 
         versionCatalog.setText(
-            mrclibVersionRegex.matcher(versionCatalogText).replaceFirst("mrclib = \"${latestVersion}\""),
+            mrclibVersionRegex.matcher(versionCatalogText).replaceFirst("mrclib = \"${resolvedVersion}\""),
             'UTF-8'
         )
-        logger.lifecycle("Updated mrclib to ${latestVersion}")
+        logger.lifecycle("Updated mrclib to ${resolvedVersion}")
 
         def pythonCommand = System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('windows')
             ? ['python']
@@ -172,6 +170,18 @@ def versionCatalogZip = tasks.register('versionCatalogZip', Zip) {
 
 copyAllOutputs.dependsOn versionCatalogZip
 
+publishing {
+    publications {
+        versionCatalog(MavenPublication) {
+            artifact(versionCatalogZip)
+
+            groupId = 'org.wpilib'
+            artifactId = 'wpilib-versions'
+            version = wpilibVersioning.version.get()
+        }
+    }
+}
+
 subprojects {
     apply plugin: 'eclipse'
     apply plugin: 'idea'
@@ -197,7 +207,17 @@ subprojects {
             "-Xlint:-serial",
             // ignore unclaimed annotation warning from annotation processing
             "-Xlint:-processing",
+            "-Xlint:-preview",
+            // ignore modules requiring automatic library modules
+            "-Xlint:-requires-automatic",
+            "-Xlint:-requires-transitive-automatic",
+            // Java modules warn about module names with trailing digits
+            "-Xlint:-module",
+            "-Xlint:-classfile",
+            // ignore warnings for classes missing explicit constructors
+            "-Xlint:-missing-explicit-ctor",
         ]
+        options.incremental = false
     }
     // Enables UTF-8 support in Javadoc, disables 4 MB of fonts being added to every Javadoc JAR, add our styles
     tasks.withType(Javadoc).configureEach {

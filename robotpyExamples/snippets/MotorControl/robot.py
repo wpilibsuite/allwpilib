@@ -5,6 +5,8 @@
 # the WPILib BSD license file in the root directory of this project.
 #
 
+from typing import override
+
 import telemetry
 import wpilib
 import wpilib_drivers
@@ -14,7 +16,7 @@ import math
 
 class MyRobot(wpilib.TimedRobot):
     """
-    This sample program shows how to control a motor using a joystick. In the operator control part
+    This sample program shows how to control a motor using a joystick. In the teleoperated part
     of the program, the joystick is read and the value is written to the motor.
 
     Joystick analog values range from -1 to 1 and motor controller inputs also range from -1 to 1
@@ -39,7 +41,9 @@ class MyRobot(wpilib.TimedRobot):
 
         self.motor = wpilib_drivers.PWMSparkMax(self.MOTOR_PORT)
         self.joystick = wpilib.Joystick(self.JOYSTICK_PORT)
-        self.encoder = wpilib.Encoder(self.ENCODER_PORT_A, self.ENCODER_PORT_B)
+        self.encoder = wpilib.QuadratureEncoder(
+            self.ENCODER_PORT_A, self.ENCODER_PORT_B
+        )
         # Use set_distance_per_pulse to set the multiplier for get_distance
         # This is set up assuming a 6 inch wheel with a 360 CPR encoder.
         self.encoder.set_distance_per_pulse((math.pi * 6) / 360.0)
@@ -53,9 +57,11 @@ class MyRobot(wpilib.TimedRobot):
         self.motor.set_expiration(0.1)
         self.motor.feed()
 
+    @override
     def robot_periodic(self):
         """The robot_periodic function is called every control packet no matter the robot mode."""
-        telemetry.log("Encoder", self.encoder.get_distance())
+        telemetry.log("QuadratureEncoder", self.encoder.get_distance())
 
+    @override
     def teleop_periodic(self):
         self.motor.set_throttle(self.joystick.get_y())

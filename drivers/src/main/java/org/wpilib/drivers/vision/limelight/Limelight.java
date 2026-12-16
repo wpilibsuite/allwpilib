@@ -1,0 +1,1275 @@
+// Copyright (c) FIRST and other WPILib contributors.
+// Open Source Software; you can modify and/or share it under the terms of
+// the WPILib BSD license file in the root directory of this project.
+
+package org.wpilib.drivers.vision.limelight;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.Locale;
+import java.util.Objects;
+import org.wpilib.driverstation.DriverStationErrors;
+import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Quaternion;
+import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Transform3d;
+import org.wpilib.math.geometry.Translation3d;
+import org.wpilib.networktables.DoubleArrayEntry;
+import org.wpilib.networktables.DoubleArrayPublisher;
+import org.wpilib.networktables.DoubleEntry;
+import org.wpilib.networktables.DoublePublisher;
+import org.wpilib.networktables.IntegerPublisher;
+import org.wpilib.networktables.IntegerSubscriber;
+import org.wpilib.networktables.NetworkTable;
+import org.wpilib.networktables.NetworkTableInstance;
+import org.wpilib.networktables.NetworkTablesJNI;
+import org.wpilib.networktables.PubSubOption;
+import org.wpilib.networktables.RawSubscriber;
+import org.wpilib.networktables.StringPublisher;
+import org.wpilib.networktables.TimestampedRaw;
+import org.wpilib.system.Filesystem;
+import org.wpilib.telemetry.Telemetry;
+import org.wpilib.telemetry.TelemetryLoggable;
+import org.wpilib.telemetry.TelemetryTable;
+import org.wpilib.util.UsageReporting;
+
+/**
+ * Interface to one Limelight camera or Systemcore vision instance over NetworkTables. All 3D data
+ * uses right-handed NWU (x forward, y left, z up). Use from a single thread (the robot loop).
+ */
+public class Limelight implements AutoCloseable, TelemetryLoggable {
+  static final int[] REJECTION_FLAGS = {
+    PoseEstimateConfig.REJECT_TAG_COUNT,
+    PoseEstimateConfig.REJECT_AMBIGUITY,
+    PoseEstimateConfig.REJECT_TAG_DISTANCE,
+    PoseEstimateConfig.REJECT_TAG_AREA,
+    PoseEstimateConfig.REJECT_FIELD_BOUNDS,
+    PoseEstimateConfig.REJECT_DECODE_ERROR,
+    PoseEstimateConfig.REJECT_NONFINITE,
+    PoseEstimateConfig.REJECT_NO_TIMESTAMP,
+    PoseEstimateConfig.REJECT_MISSING_POSE,
+    PoseEstimateConfig.REJECT_BAD_METADATA,
+    PoseEstimateConfig.REJECT_NO_FIELDED_TAGS,
+    PoseEstimateConfig.REJECT_STALE
+  };
+  static final String[] REJECTION_NAMES = {
+    "TAG_COUNT",
+    "AMBIGUITY",
+    "TAG_DISTANCE",
+    "TAG_AREA",
+    "FIELD_BOUNDS",
+    "DECODE_ERROR",
+    "NONFINITE",
+    "NO_TIMESTAMP",
+    "MISSING_POSE",
+    "BAD_METADATA",
+    "NO_FIELDED_TAGS",
+    "STALE"
+  };
+
+  /** Default stale frame threshold in seconds. */
+  public static final double STALE_FRAME_SECONDS = 0.25;
+
+  // NetworkTables timestamp ticks per second (nanoseconds).
+  static final double NT_TICKS_PER_SECOND = 1.0e9;
+
+  /** Highest camera protocol version ("protover") this library supports. */
+  public static final int SUPPORTED_PROTOCOL_VERSION = 1;
+
+  /** Maximum size in bytes of a pipeline configuration override. */
+  public static final int MAX_PIPELINE_CONFIGURATION_OVERRIDE_BYTES = 4096;
+
+  /** Maximum size in bytes of a shared field map. */
+  public static final int MAX_SHARED_MAP_BYTES = 262144;
+
+  /** Systemcore USB port 0 vision instance name. */
+  public static final String SYSTEMCORE_USB0 = "limelightsc0";
+
+  /** Systemcore USB port 1 vision instance name. */
+  public static final String SYSTEMCORE_USB1 = "limelightsc1";
+
+  /** Systemcore USB port 2 vision instance name. */
+  public static final String SYSTEMCORE_USB2 = "limelightsc2";
+
+  /** Systemcore USB port 3 vision instance name. */
+  public static final String SYSTEMCORE_USB3 = "limelightsc3";
+
+  private final String name;
+  private final RawSubscriber resultsSubscriber;
+  private final IntegerSubscriber protocolVersionSubscriber;
+
+  private final DoublePublisher pipelinePublisher;
+  private final StringPublisher codePipelinePublisher;
+  private final IntegerPublisher codePipelineEnablePublisher;
+  private final DoublePublisher priorityIdPublisher;
+  private final DoublePublisher ledModePublisher;
+  private final DoubleArrayPublisher cropPublisher;
+  private final DoubleArrayPublisher keystonePublisher;
+  private final DoubleArrayPublisher fiducialOffsetPublisher;
+  private final DoubleArrayPublisher robotOrientationPublisher;
+  private final IntegerPublisher ignoreSharedOrientationPublisher;
+  private final DoublePublisher imuModePublisher;
+  private final DoublePublisher imuAssistAlphaPublisher;
+  private final DoublePublisher throttlePublisher;
+  private final DoubleArrayPublisher fiducialIdFiltersPublisher;
+  private final DoublePublisher fiducialDownscalePublisher;
+  private final DoubleArrayPublisher cameraPosePublisher;
+  private final DoubleArrayPublisher llrobotPublisher;
+  private final DoublePublisher rewindEnablePublisher;
+  private final DoubleEntry snapshotEntry;
+  private final DoubleEntry resetCounterEntry;
+  private final DoubleArrayEntry captureRewindEntry;
+
+  private LimelightResults latestResults;
+  private long lastDecodedTimestamp = -1;
+
+  private double staleFrameSeconds = STALE_FRAME_SECONDS;
+  private boolean protocolWarningPrinted;
+
+  private PoseEstimateConfig megaTag1Config = PoseEstimateConfig.defaultMT1();
+  private PoseEstimateConfig megaTag2Config = PoseEstimateConfig.defaultMT2();
+  private String telemetryPath;
+  private final PoseTelemetrySlot[] poseSlots =
+      new PoseTelemetrySlot[PoseEstimateType.values().length];
+  private final long[] rejectionTotals = new long[REJECTION_FLAGS.length];
+  private long processedTotal;
+  private long acceptedTotal;
+  private long rejectedTotal;
+
+  private static final class SharedPublishers {
+    private static StringPublisher mapPublisher;
+    private static DoubleArrayPublisher orientationPublisher;
+
+    static synchronized StringPublisher map() {
+      if (mapPublisher == null || !mapPublisher.isValid()) {
+        mapPublisher =
+            NetworkTableInstance.getDefault()
+                .getTable("limelightshared")
+                .getStringTopic("map_set")
+                .publish();
+      }
+      return mapPublisher;
+    }
+
+    static synchronized DoubleArrayPublisher orientation() {
+      if (orientationPublisher == null || !orientationPublisher.isValid()) {
+        orientationPublisher =
+            NetworkTableInstance.getDefault()
+                .getTable("limelightshared")
+                .getDoubleArrayTopic("robot_orientation_set")
+                .publish();
+      }
+      return orientationPublisher;
+    }
+  }
+
+  private static final class PoseTelemetrySlot {
+    boolean fromLive;
+    double receiveTimestampSeconds;
+    Pose2d[] accepted = new Pose2d[0];
+    Pose2d[] rejected = new Pose2d[0];
+    Pose3d[] cameraPoses = new Pose3d[0];
+    String rejectionReasons = "";
+
+    void clear() {
+      fromLive = false;
+      receiveTimestampSeconds = 0;
+      accepted = new Pose2d[0];
+      rejected = new Pose2d[0];
+      cameraPoses = new Pose3d[0];
+      rejectionReasons = "";
+    }
+  }
+
+  /** Creates an interface to the default "limelight" camera. */
+  public Limelight() {
+    this("limelight");
+  }
+
+  /**
+   * Creates an interface to the camera with the given NetworkTables name.
+   *
+   * @param name Camera NetworkTables name.
+   */
+  public Limelight(String name) {
+    if (name == null || name.isEmpty()) {
+      name = "limelight";
+    }
+    this.name = name;
+    this.telemetryPath = "limelight/" + name;
+    UsageReporting.reportUsage("Limelight", name);
+    this.latestResults = new LimelightResults();
+    this.latestResults.fromLiveSubscriber = true;
+    NetworkTable table = NetworkTableInstance.getDefault().getTable(name);
+    this.resultsSubscriber =
+        table
+            .getRawTopic("results_msgpack")
+            .subscribe(
+                "msgpack",
+                new byte[0],
+                PubSubOption.periodic(0.005),
+                PubSubOption.SEND_ALL,
+                PubSubOption.pollStorage(20));
+    this.protocolVersionSubscriber = table.getIntegerTopic("protover").subscribe(0);
+    this.pipelinePublisher = table.getDoubleTopic("pipeline").publish();
+    this.codePipelinePublisher = table.getStringTopic("codepipeline_set").publish();
+    this.codePipelineEnablePublisher = table.getIntegerTopic("codepipeline_enable_set").publish();
+    this.priorityIdPublisher = table.getDoubleTopic("priorityid").publish();
+    this.ledModePublisher = table.getDoubleTopic("ledMode").publish();
+    this.cropPublisher = table.getDoubleArrayTopic("crop").publish();
+    this.keystonePublisher = table.getDoubleArrayTopic("keystone_set").publish();
+    this.fiducialOffsetPublisher = table.getDoubleArrayTopic("fiducial_offset_set").publish();
+    this.robotOrientationPublisher = table.getDoubleArrayTopic("robot_orientation_set").publish();
+    this.ignoreSharedOrientationPublisher =
+        table.getIntegerTopic("robot_orientation_ignoreshared_set").publish();
+    this.imuModePublisher = table.getDoubleTopic("imumode_set").publish();
+    this.imuAssistAlphaPublisher = table.getDoubleTopic("imuassistalpha_set").publish();
+    this.throttlePublisher = table.getDoubleTopic("throttle_set").publish();
+    this.fiducialIdFiltersPublisher =
+        table.getDoubleArrayTopic("fiducial_id_filters_set").publish();
+    this.fiducialDownscalePublisher = table.getDoubleTopic("fiducial_downscale_set").publish();
+    this.cameraPosePublisher = table.getDoubleArrayTopic("camerapose_robotspace_set").publish();
+    this.llrobotPublisher = table.getDoubleArrayTopic("llrobot").publish();
+    this.rewindEnablePublisher = table.getDoubleTopic("rewind_enable_set").publish();
+    this.snapshotEntry = table.getDoubleTopic("snapshot").getEntry(0);
+    this.resetCounterEntry = table.getDoubleTopic("reset_counter_set").getEntry(0);
+    this.captureRewindEntry = table.getDoubleArrayTopic("capture_rewind").getEntry(new double[0]);
+  }
+
+  /**
+   * Creates an interface and overrides the camera pose in robot space.
+   *
+   * @param name Camera NetworkTables name.
+   * @param cameraPoseRobotSpace Camera pose in robot space.
+   */
+  public Limelight(String name, Pose3d cameraPoseRobotSpace) {
+    this(name);
+    if (cameraPoseRobotSpace != null) {
+      cameraPosePublisher.set(
+          new double[] {
+            cameraPoseRobotSpace.getX(),
+            cameraPoseRobotSpace.getY(),
+            cameraPoseRobotSpace.getZ(),
+            Math.toDegrees(cameraPoseRobotSpace.getRotation().getX()),
+            Math.toDegrees(cameraPoseRobotSpace.getRotation().getY()),
+            Math.toDegrees(cameraPoseRobotSpace.getRotation().getZ())
+          });
+      NetworkTableInstance.getDefault().flush();
+    }
+  }
+
+  /**
+   * Creates an interface and overrides the camera pose in robot space (meters, degrees).
+   *
+   * @param name Camera NetworkTables name.
+   * @param forward Forward offset in meters.
+   * @param left Left offset in meters.
+   * @param up Up offset in meters.
+   * @param rollDegrees Roll in degrees.
+   * @param pitchDegrees Pitch in degrees.
+   * @param yawDegrees Yaw in degrees.
+   */
+  public Limelight(
+      String name,
+      double forward,
+      double left,
+      double up,
+      double rollDegrees,
+      double pitchDegrees,
+      double yawDegrees) {
+    this(name);
+    cameraPosePublisher.set(
+        new double[] {forward, left, up, rollDegrees, pitchDegrees, yawDegrees});
+    NetworkTableInstance.getDefault().flush();
+  }
+
+  /**
+   * Sets the maximum frame age in seconds before {@link #getStatus} reports {@link Status#STALE}.
+   *
+   * @param seconds Stale threshold in seconds.
+   * @return This instance for chaining.
+   */
+  public Limelight withStaleFrameThreshold(double seconds) {
+    this.staleFrameSeconds = Math.max(0.01, seconds);
+    return this;
+  }
+
+  /**
+   * Sets filtering and standard-deviation config for MegaTag1 estimates (null restores defaults).
+   *
+   * @param config MegaTag1 pose estimate configuration.
+   * @return This instance for chaining.
+   */
+  public Limelight withPoseEstimateConfigMT1(PoseEstimateConfig config) {
+    this.megaTag1Config = config != null ? config : PoseEstimateConfig.defaultMT1();
+    return this;
+  }
+
+  /**
+   * Sets filtering and standard-deviation config for MegaTag2 estimates (null restores defaults).
+   *
+   * @param config MegaTag2 pose estimate configuration.
+   * @return This instance for chaining.
+   */
+  public Limelight withPoseEstimateConfigMT2(PoseEstimateConfig config) {
+    this.megaTag2Config = config != null ? config : PoseEstimateConfig.defaultMT2();
+    return this;
+  }
+
+  /**
+   * Sets the telemetry path used by {@link #logTelemetry()} (default {@code limelight/<name>}).
+   *
+   * @param path Telemetry path.
+   * @return This instance for chaining.
+   * @throws NullPointerException if {@code path} is null.
+   * @throws IllegalArgumentException if {@code path} is empty.
+   */
+  public Limelight withTelemetryPath(String path) {
+    Objects.requireNonNull(path, "path");
+    if (path.isEmpty()) {
+      throw new IllegalArgumentException("Telemetry path must not be empty");
+    }
+    this.telemetryPath = path;
+    return this;
+  }
+
+  /** Logs this camera to WPILib {@link Telemetry} under its configured telemetry path. */
+  public void logTelemetry() {
+    Telemetry.log(telemetryPath, this);
+  }
+
+  @Override
+  public void logTo(TelemetryTable table) {
+    Status status = getLatestResults().status;
+    boolean connected = status == Status.OK || status == Status.DECODE_ERROR;
+    table.log("connected", connected);
+    table.log("customCalibration", latestResults.intrinsics.customCalibration);
+    table.log("status", status.toString());
+
+    boolean anyPose = false;
+    PoseEstimateType[] types = PoseEstimateType.values();
+    for (int i = 0; i < poseSlots.length; i++) {
+      PoseTelemetrySlot slot = poseSlots[i];
+      if (slot == null) {
+        continue;
+      }
+      anyPose = true;
+      TelemetryTable typeTable = table.getTable(types[i].name());
+      typeTable.log("accepted", slot.accepted, Pose2d.struct);
+      typeTable.log("rejected", slot.rejected, Pose2d.struct);
+      typeTable.log("cameraPose_fieldspace", slot.cameraPoses, Pose3d.struct);
+      typeTable.log("rejectionReasons", slot.rejectionReasons);
+    }
+    if (anyPose) {
+      TelemetryTable fieldTable = table.getTable("Field");
+      fieldTable.setType("Field2d");
+      for (int i = 0; i < poseSlots.length; i++) {
+        PoseTelemetrySlot slot = poseSlots[i];
+        if (slot == null) {
+          continue;
+        }
+        String typeName = types[i].name();
+        fieldTable.log(name + "-" + typeName, slot.accepted, Pose2d.struct);
+        fieldTable.log(name + "-" + typeName + "-rejected", slot.rejected, Pose2d.struct);
+      }
+    }
+    if (processedTotal > 0) {
+      TelemetryTable countsTable = table.getTable("counts");
+      countsTable.log("processed", processedTotal);
+      countsTable.log("accepted", acceptedTotal);
+      countsTable.log("rejected", rejectedTotal);
+      for (int i = 0; i < REJECTION_FLAGS.length; i++) {
+        countsTable.log(REJECTION_NAMES[i], rejectionTotals[i]);
+      }
+    }
+  }
+
+  /**
+   * Returns the camera NetworkTables name.
+   *
+   * @return Camera NetworkTables name.
+   */
+  public String getName() {
+    return name;
+  }
+
+  /**
+   * Returns the camera protocol version, or 0 if unknown.
+   *
+   * @return Camera protocol version.
+   */
+  public int getProtocolVersion() {
+    return (int) protocolVersionSubscriber.get();
+  }
+
+  // ---- Results ----
+
+  /**
+   * Returns the latest decoded results envelope, caching until a new frame arrives.
+   *
+   * @return Latest decoded results.
+   */
+  public LimelightResults getLatestResults() {
+    warnIfProtocolNewer();
+    TimestampedRaw raw = resultsSubscriber.getAtomic();
+    if (raw.timestamp != 0 && raw.timestamp != lastDecodedTimestamp) {
+      latestResults = decodeFrame(raw.value, raw.timestamp);
+      lastDecodedTimestamp = raw.timestamp;
+    }
+    latestResults.status = computeStatus(latestResults);
+    publishHealthTelemetry();
+    return latestResults;
+  }
+
+  private void warnIfProtocolNewer() {
+    long version = protocolVersionSubscriber.get();
+    if (version > SUPPORTED_PROTOCOL_VERSION && !protocolWarningPrinted) {
+      protocolWarningPrinted = true;
+      reportWarning(
+          "Limelight - "
+              + name
+              + ": camera protocol version "
+              + version
+              + " is newer than this library supports ("
+              + SUPPORTED_PROTOCOL_VERSION
+              + "). Update the Limelight library. Results may be missing or wrong.");
+    }
+  }
+
+  /**
+   * Decodes raw MessagePack bytes without a receive timestamp (errors are reported in {@link
+   * LimelightResults#error}).
+   *
+   * @param envelope Raw MessagePack results payload.
+   * @return Decoded results.
+   */
+  // Every decoder failure, including index and cast errors, becomes results.error.
+  @SuppressWarnings("PMD.AvoidCatchingGenericException")
+  public static LimelightResults decode(byte[] envelope) {
+    LimelightResults results = new LimelightResults();
+    long start = System.nanoTime();
+    try {
+      ResultsDecoder.decodeResults(new MsgPackReader(envelope), results);
+    } catch (RuntimeException e) {
+      results = new LimelightResults();
+      results.error = "llmsgpack decode error: " + e.getMessage();
+    }
+    results.status = results.error.isEmpty() ? Status.OK : Status.DECODE_ERROR;
+    results.parseLatencyMillis = (System.nanoTime() - start) / 1.0e6;
+    return results;
+  }
+
+  /**
+   * Decodes raw MessagePack bytes with its NetworkTables receive timestamp.
+   *
+   * @param envelope Raw MessagePack results payload
+   * @param receiveTimestampNanos NetworkTables receive time in nanoseconds
+   * @return Decoded results
+   */
+  public static LimelightResults decode(byte[] envelope, long receiveTimestampNanos) {
+    LimelightResults results = decode(envelope);
+    results.receiveTimestampSeconds = receiveTimestampNanos / NT_TICKS_PER_SECOND;
+    return results;
+  }
+
+  private static LimelightResults decodeFrame(byte[] envelope, long receiveTimestampNanos) {
+    LimelightResults results = decode(envelope, receiveTimestampNanos);
+    results.fromLiveSubscriber = true;
+    return results;
+  }
+
+  /**
+   * Returns the current camera health status.
+   *
+   * @return Camera health status.
+   */
+  public Status getStatus() {
+    return getLatestResults().status;
+  }
+
+  private Status computeStatus() {
+    return computeStatus(latestResults);
+  }
+
+  private Status computeStatus(LimelightResults results) {
+    if (results.receiveTimestampSeconds == 0) {
+      return Status.NO_DATA;
+    }
+    if (results.getAgeSeconds() > staleFrameSeconds) {
+      return Status.STALE;
+    }
+    if (!results.error.isEmpty()) {
+      return Status.DECODE_ERROR;
+    }
+    return Status.OK;
+  }
+
+  /**
+   * Returns true if the camera has sent a fresh frame within the stale threshold.
+   *
+   * @return True if connected.
+   */
+  public boolean isConnected() {
+    Status status = getStatus();
+    return status == Status.OK || status == Status.DECODE_ERROR;
+  }
+
+  /** Closes NetworkTables subscriptions, publishers, and telemetry topics. */
+  @Override
+  public void close() {
+    resultsSubscriber.close();
+    protocolVersionSubscriber.close();
+    pipelinePublisher.close();
+    codePipelinePublisher.close();
+    codePipelineEnablePublisher.close();
+    priorityIdPublisher.close();
+    ledModePublisher.close();
+    cropPublisher.close();
+    keystonePublisher.close();
+    fiducialOffsetPublisher.close();
+    robotOrientationPublisher.close();
+    ignoreSharedOrientationPublisher.close();
+    imuModePublisher.close();
+    imuAssistAlphaPublisher.close();
+    throttlePublisher.close();
+    fiducialIdFiltersPublisher.close();
+    fiducialDownscalePublisher.close();
+    cameraPosePublisher.close();
+    llrobotPublisher.close();
+    rewindEnablePublisher.close();
+    snapshotEntry.close();
+    resetCounterEntry.close();
+    captureRewindEntry.close();
+  }
+
+  // ---- Pose Estimates ----
+
+  private static double[] reportedStdDevs(LimelightResults results, PoseEstimateType type) {
+    return switch (type) {
+      case MT1_WPIBLUE, MT1_WPIRED, MT1_CENTERED -> results.stdDevsMT1;
+      case MT2_WPIBLUE, MT2_WPIRED, MT2_CENTERED -> results.stdDevsMT2;
+    };
+  }
+
+  private PoseEstimateConfig configFor(PoseEstimateType type) {
+    return switch (type) {
+      case MT1_WPIBLUE, MT1_WPIRED, MT1_CENTERED -> megaTag1Config;
+      case MT2_WPIBLUE, MT2_WPIRED, MT2_CENTERED -> megaTag2Config;
+    };
+  }
+
+  /**
+   * Returns the pose estimate of the given type from the newest frame. This getter can return the
+   * same frame more than once; prefer {@link #readAcceptedPoseEstimates(PoseEstimateType)} for
+   * pose-estimator fusion.
+   *
+   * @param type Pose estimate type.
+   * @return Filtered pose estimate.
+   */
+  public PoseEstimate getPoseEstimate(PoseEstimateType type) {
+    return getPoseEstimate(type, getLatestResults());
+  }
+
+  /**
+   * Builds and filters a pose estimate of the given type from one results envelope.
+   *
+   * @param type Pose estimate type.
+   * @param results Decoded results envelope.
+   * @return Filtered pose estimate.
+   */
+  public PoseEstimate getPoseEstimate(PoseEstimateType type, LimelightResults results) {
+    Objects.requireNonNull(type, "type");
+    Objects.requireNonNull(results, "results");
+    PoseEstimate estimate = new PoseEstimate();
+    estimate.type = type;
+    estimate.frameIndex = results.frameIndex;
+    estimate.latencyMillis = results.captureLatencyMillis + results.targetingLatencyMillis;
+    estimate.timestampSeconds = results.receiveTimestampSeconds - (estimate.latencyMillis / 1000.0);
+    estimate.reportedTagCount = results.reportedTagCount;
+    estimate.fieldedTagCount = countFieldedFiducials(results.fiducialTargets);
+    estimate.tagSpanMeters = results.tagSpanMeters;
+    estimate.avgTagDistanceMeters = results.avgTagDistanceMeters;
+    estimate.avgTagAreaPercent = results.avgTagAreaPercent;
+    estimate.reportedStdDevs = reportedStdDevs(results, type);
+    estimate.rawFiducials = results.fiducialTargets;
+
+    if (!results.error.isEmpty()) {
+      estimate.rejectionFlags |= PoseEstimateConfig.REJECT_DECODE_ERROR;
+    }
+    if (results.receiveTimestampSeconds <= 0
+        || estimate.timestampSeconds <= 0
+        || results.captureLatencyMillis < 0
+        || results.targetingLatencyMillis < 0) {
+      estimate.rejectionFlags |= PoseEstimateConfig.REJECT_NO_TIMESTAMP;
+    }
+    if (results.fromLiveSubscriber
+        && results.receiveTimestampSeconds > 0
+        && results.getAgeSeconds() > staleFrameSeconds) {
+      estimate.rejectionFlags |= PoseEstimateConfig.REJECT_STALE;
+    }
+    if (estimate.fieldedTagCount == 0 && estimate.rawFiducials.length > 0) {
+      estimate.rejectionFlags |= PoseEstimateConfig.REJECT_NO_FIELDED_TAGS;
+    }
+
+    // A missing pose or the all-zero sentinel means no estimate.
+    Pose3d pose3d = results.getRobotPose(type);
+    if (pose3d.equals(Pose3d.ZERO)) {
+      estimate.rejectionFlags |= PoseEstimateConfig.REJECT_MISSING_POSE;
+      publishPoseTelemetry(estimate, results);
+      return estimate;
+    }
+
+    estimate.pose = pose3d.toPose2d();
+    PoseEstimateConfig config = configFor(type);
+    config.applyTo(estimate);
+
+    if (hasNonfiniteData(estimate)) {
+      estimate.rejectionFlags |= PoseEstimateConfig.REJECT_NONFINITE;
+    }
+    if (estimate.fieldedTagCount > 0 && estimate.avgTagDistanceMeters <= 0) {
+      estimate.rejectionFlags |= PoseEstimateConfig.REJECT_BAD_METADATA;
+    }
+    publishPoseTelemetry(estimate, results);
+    return estimate;
+  }
+
+  // ---- Queue reads ----
+
+  /**
+   * Consumes and returns all buffered frames since the last queue read (oldest first).
+   *
+   * @return Decoded frames in arrival order.
+   */
+  public LimelightResults[] readResultsQueue() {
+    warnIfProtocolNewer();
+    TimestampedRaw[] frames = resultsSubscriber.readQueue();
+    LimelightResults[] out = new LimelightResults[frames.length];
+    for (int i = 0; i < frames.length; i++) {
+      TimestampedRaw frame = frames[i];
+      LimelightResults results = decodeFrame(frame.value, frame.timestamp);
+      results.status = computeStatus(results);
+      out[i] = results;
+      latestResults = results;
+      lastDecodedTimestamp = frame.timestamp;
+    }
+    publishHealthTelemetry();
+    return out;
+  }
+
+  /**
+   * Consumes the frame queue and returns one pose estimate per frame (oldest first).
+   *
+   * @param type Pose estimate type.
+   * @return Pose estimates in arrival order.
+   */
+  public PoseEstimate[] readPoseEstimateQueue(PoseEstimateType type) {
+    if (type == null) {
+      return new PoseEstimate[0];
+    }
+    LimelightResults[] frames = readResultsQueue();
+    PoseEstimate[] out = new PoseEstimate[frames.length];
+    for (int i = 0; i < frames.length; i++) {
+      out[i] = getPoseEstimate(type, frames[i]);
+      countPoseEstimate(out[i]);
+    }
+    return out;
+  }
+
+  /**
+   * Consumes the frame queue and returns only accepted pose estimates sorted by capture timestamp
+   * (oldest first).
+   *
+   * @param type Pose estimate type.
+   * @return Accepted pose estimates in capture-timestamp order.
+   */
+  public PoseEstimate[] readAcceptedPoseEstimates(PoseEstimateType type) {
+    PoseEstimate[] all = readPoseEstimateQueue(type);
+    int count = 0;
+    for (PoseEstimate estimate : all) {
+      if (estimate.isValid()) {
+        all[count++] = estimate;
+      }
+    }
+    PoseEstimate[] accepted = count == all.length ? all : Arrays.copyOf(all, count);
+    Arrays.sort(accepted, Comparator.comparingDouble(e -> e.timestampSeconds));
+    return accepted;
+  }
+
+  /**
+   * Returns the newest raw envelope and receive timestamp in nanoseconds without consuming the
+   * queue.
+   *
+   * @return Latest raw frame.
+   */
+  public TimestampedRaw getLatestRawFrame() {
+    warnIfProtocolNewer();
+    return resultsSubscriber.getAtomic();
+  }
+
+  /**
+   * Consumes and returns all buffered raw envelopes without decoding.
+   *
+   * @return Buffered raw frames in arrival order.
+   */
+  public TimestampedRaw[] readRawFrameQueue() {
+    warnIfProtocolNewer();
+    return resultsSubscriber.readQueue();
+  }
+
+  private static int countFieldedFiducials(FiducialTarget[] fiducials) {
+    int count = 0;
+    for (FiducialTarget fiducial : fiducials) {
+      if (fiducial.fielded) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private static boolean hasNonfiniteData(PoseEstimate estimate) {
+    if (!(Double.isFinite(estimate.pose.getX())
+        && Double.isFinite(estimate.pose.getY())
+        && Double.isFinite(estimate.pose.getRotation().getRadians())
+        && Double.isFinite(estimate.timestampSeconds)
+        && Double.isFinite(estimate.latencyMillis)
+        && Double.isFinite(estimate.avgTagDistanceMeters)
+        && Double.isFinite(estimate.avgTagAreaPercent)
+        && isUsableStdDev(estimate.stdDevs.get(0))
+        && isUsableStdDev(estimate.stdDevs.get(1))
+        && isUsableStdDev(estimate.stdDevs.get(2)))) {
+      return true;
+    }
+    for (FiducialTarget fiducial : estimate.rawFiducials) {
+      if (fiducial.fielded && !Double.isFinite(fiducial.ambiguity)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean isUsableStdDev(double value) {
+    return Double.isFinite(value) && value > 0;
+  }
+
+  private void publishPoseTelemetry(PoseEstimate estimate, LimelightResults results) {
+    if (results.fromLiveSubscriber
+        && (results.receiveTimestampSeconds == 0
+            || results.getAgeSeconds() > staleFrameSeconds
+            || !results.error.isEmpty())) {
+      publishHealthTelemetry();
+      return;
+    }
+    int i = estimate.type.ordinal();
+    PoseTelemetrySlot slot = poseSlots[i];
+    if (slot == null) {
+      slot = new PoseTelemetrySlot();
+      poseSlots[i] = slot;
+    }
+    slot.fromLive = results.fromLiveSubscriber;
+    slot.receiveTimestampSeconds = results.receiveTimestampSeconds;
+    boolean drawRejected =
+        estimate.fieldedTagCount > 0
+            && estimate.rejectionFlags != 0
+            && (estimate.rejectionFlags & PoseEstimateConfig.REJECT_MISSING_POSE) == 0
+            && Double.isFinite(estimate.pose.getX())
+            && Double.isFinite(estimate.pose.getY())
+            && Double.isFinite(estimate.pose.getRotation().getRadians());
+    slot.accepted = estimate.isValid() ? new Pose2d[] {estimate.pose} : new Pose2d[0];
+    slot.rejected = drawRejected ? new Pose2d[] {estimate.pose} : new Pose2d[0];
+    Pose3d robotPose3d = results.getRobotPose(estimate.type);
+    if (estimate.isValid()
+        && isFinitePose3d(robotPose3d)
+        && isFinitePose3d(results.cameraPoseRobotSpace)) {
+      slot.cameraPoses =
+          new Pose3d[] {
+            robotPose3d.transformBy(
+                new Transform3d(
+                    results.cameraPoseRobotSpace.getTranslation(),
+                    results.cameraPoseRobotSpace.getRotation()))
+          };
+    } else {
+      slot.cameraPoses = new Pose3d[0];
+    }
+    slot.rejectionReasons = PoseEstimateConfig.describeRejection(estimate.rejectionFlags);
+  }
+
+  private void countPoseEstimate(PoseEstimate estimate) {
+    processedTotal++;
+    if (estimate.isValid()) {
+      acceptedTotal++;
+    } else {
+      rejectedTotal++;
+      for (int i = 0; i < REJECTION_FLAGS.length; i++) {
+        if ((estimate.rejectionFlags & REJECTION_FLAGS[i]) != 0) {
+          rejectionTotals[i]++;
+        }
+      }
+    }
+  }
+
+  private void publishHealthTelemetry() {
+    boolean cameraHealthy = computeStatus() == Status.OK;
+    double nowSeconds = NetworkTablesJNI.now() / NT_TICKS_PER_SECOND;
+    for (PoseTelemetrySlot slot : poseSlots) {
+      if (slot != null
+          && slot.fromLive
+          && (!cameraHealthy
+              || slot.receiveTimestampSeconds == 0
+              || nowSeconds - slot.receiveTimestampSeconds > staleFrameSeconds)) {
+        slot.clear();
+      }
+    }
+  }
+
+  private static boolean isFinitePose3d(Pose3d pose) {
+    if (pose == null) {
+      return false;
+    }
+    Quaternion q = pose.getRotation().getQuaternion();
+    return Double.isFinite(pose.getX())
+        && Double.isFinite(pose.getY())
+        && Double.isFinite(pose.getZ())
+        && Double.isFinite(q.getW())
+        && Double.isFinite(q.getX())
+        && Double.isFinite(q.getY())
+        && Double.isFinite(q.getZ());
+  }
+
+  // ---- Control ----
+
+  /**
+   * Switches to the given pipeline index (0-9) and flushes NetworkTables.
+   *
+   * @param pipelineIndex Pipeline index (0-9).
+   */
+  public void setPipelineIndex(int pipelineIndex) {
+    pipelinePublisher.set(Math.clamp(pipelineIndex, 0, 9));
+    flushNT();
+  }
+
+  /**
+   * Publishes and enables a pipeline configuration override and flushes NetworkTables.
+   *
+   * @param config Pipeline configuration override.
+   */
+  public void setPipelineConfigurationOverride(PipelineConfiguration config) {
+    setPipelineConfigurationOverride(config, true);
+  }
+
+  /**
+   * Publishes a pipeline configuration override, sets its enable state, and flushes NetworkTables.
+   *
+   * @param config Pipeline configuration override.
+   * @param enable Whether to enable the override immediately.
+   */
+  public void setPipelineConfigurationOverride(PipelineConfiguration config, boolean enable) {
+    Objects.requireNonNull(config, "config");
+    codePipelinePublisher.set(config.contents);
+    setUsePipelineConfigurationOverride(enable);
+  }
+
+  /** Clears the pipeline configuration override and flushes NetworkTables. */
+  public void clearPipelineConfigurationOverride() {
+    codePipelinePublisher.set("");
+    setUsePipelineConfigurationOverride(false);
+  }
+
+  /**
+   * Enables or disables the published pipeline configuration override and flushes NetworkTables.
+   *
+   * @param use True to enable the override.
+   */
+  public void setUsePipelineConfigurationOverride(boolean use) {
+    codePipelineEnablePublisher.set(use ? 1 : 0);
+    flushNT();
+  }
+
+  /**
+   * Publishes a shared field map for all cameras.
+   *
+   * @param fieldMap Field map to publish.
+   */
+  public static void setSharedMap(FieldMap fieldMap) {
+    Objects.requireNonNull(fieldMap, "fieldMap");
+    SharedPublishers.map().set(fieldMap.contents);
+  }
+
+  /** Clears the shared field map. */
+  public static void clearSharedMap() {
+    SharedPublishers.map().set("");
+  }
+
+  static String readDeployFile(
+      String deployRelativePath, String extension, int maxBytes, String what) {
+    Objects.requireNonNull(deployRelativePath, "deployRelativePath");
+    if (deployRelativePath.isEmpty()) {
+      throw new IllegalArgumentException(what + " path must not be empty");
+    }
+    String name =
+        deployRelativePath.toLowerCase(Locale.ROOT).endsWith(extension)
+            ? deployRelativePath
+            : deployRelativePath + extension;
+    Path relative = Path.of(name);
+    if (relative.isAbsolute()) {
+      throw new IllegalArgumentException(
+          what + " path must be relative to the deploy directory: " + name);
+    }
+    Path path = Filesystem.getDeployDirectory().toPath().resolve(relative);
+    try {
+      if (!Files.isRegularFile(path)) {
+        throw new IOException("Not a regular file: " + path);
+      }
+      if (Files.size(path) > maxBytes) {
+        throw new IllegalArgumentException(what + " exceeds " + maxBytes + " bytes");
+      }
+      return Files.readString(path, StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new UncheckedIOException("Could not read " + what + " file " + path, e);
+    }
+  }
+
+  /**
+   * Sets the priority AprilTag ID for targeting.
+   *
+   * @param id Priority AprilTag ID, or -1 to clear.
+   */
+  public void setPriorityTagIdOverride(int id) {
+    priorityIdPublisher.set(Math.max(-1, id));
+  }
+
+  /** Clears the priority AprilTag ID override. */
+  public void clearPriorityTagIdOverride() {
+    priorityIdPublisher.set(-1);
+  }
+
+  /**
+   * Sets the LED mode.
+   *
+   * @param mode LED mode.
+   */
+  public void setLEDMode(LEDMode mode) {
+    if (mode == null) {
+      return;
+    }
+    ledModePublisher.set(mode.ntValue);
+  }
+
+  /**
+   * Sets the normalized crop window (-1 to 1 on each axis).
+   *
+   * @param cropXMin Minimum normalized X.
+   * @param cropXMax Maximum normalized X.
+   * @param cropYMin Minimum normalized Y.
+   * @param cropYMax Maximum normalized Y.
+   */
+  public void setCropWindowOverride(
+      double cropXMin, double cropXMax, double cropYMin, double cropYMax) {
+    double xMin = Math.clamp(Math.min(cropXMin, cropXMax), -1.0, 1.0);
+    double xMax = Math.clamp(Math.max(cropXMin, cropXMax), -1.0, 1.0);
+    double yMin = Math.clamp(Math.min(cropYMin, cropYMax), -1.0, 1.0);
+    double yMax = Math.clamp(Math.max(cropYMin, cropYMax), -1.0, 1.0);
+    cropPublisher.set(new double[] {xMin, xMax, yMin, yMax});
+  }
+
+  /** Clears the crop window override. */
+  public void clearCropWindowOverride() {
+    cropPublisher.set(new double[] {-1, 1, -1, 1});
+  }
+
+  /**
+   * Sets horizontal and vertical crop keystone (-0.95 to 0.95).
+   *
+   * @param horizontal Horizontal keystone.
+   * @param vertical Vertical keystone.
+   */
+  public void setKeystoneOverride(double horizontal, double vertical) {
+    keystonePublisher.set(
+        new double[] {Math.clamp(horizontal, -0.95, 0.95), Math.clamp(vertical, -0.95, 0.95)});
+  }
+
+  /** Clears the keystone override. */
+  public void clearKeystoneOverride() {
+    keystonePublisher.set(new double[] {0, 0});
+  }
+
+  /**
+   * Sets the 3D targeting point offset in target space (meters).
+   *
+   * @param forward Forward offset in meters.
+   * @param left Left offset in meters.
+   * @param up Up offset in meters.
+   */
+  public void setFiducial3DOffsetOverride(double forward, double left, double up) {
+    fiducialOffsetPublisher.set(new double[] {forward, left, up});
+  }
+
+  /**
+   * Sets the 3D targeting point offset in target space.
+   *
+   * @param offset 3D offset in target space.
+   */
+  public void setFiducial3DOffsetOverride(Translation3d offset) {
+    if (offset == null) {
+      return;
+    }
+    setFiducial3DOffsetOverride(offset.getX(), offset.getY(), offset.getZ());
+  }
+
+  /** Clears the fiducial 3D offset override. */
+  public void clearFiducial3DOffsetOverride() {
+    fiducialOffsetPublisher.set(new double[] {0, 0, 0});
+  }
+
+  /**
+   * Sets this camera's individual robot yaw (degrees) for MegaTag2, opts out of shared orientation,
+   * and flushes NetworkTables.
+   *
+   * @param yawDegrees Robot yaw in degrees.
+   */
+  public void setRobotOrientation(double yawDegrees) {
+    setRobotOrientation(yawDegrees, 0, 0, 0, 0, 0);
+  }
+
+  /**
+   * Sets this camera's individual full robot orientation (deg, deg/s) for MegaTag2, opts out of
+   * shared orientation, and flushes NetworkTables.
+   *
+   * @param yaw Yaw in degrees.
+   * @param yawRate Yaw rate in degrees per second.
+   * @param pitch Pitch in degrees.
+   * @param pitchRate Pitch rate in degrees per second.
+   * @param roll Roll in degrees.
+   * @param rollRate Roll rate in degrees per second.
+   */
+  public void setRobotOrientation(
+      double yaw, double yawRate, double pitch, double pitchRate, double roll, double rollRate) {
+    setUseSharedOrientation(false);
+    robotOrientationPublisher.set(new double[] {yaw, yawRate, pitch, pitchRate, roll, rollRate});
+    flushNT();
+  }
+
+  /**
+   * Sets whether this camera follows {@link #setSharedRobotOrientation(double)}.
+   *
+   * @param useShared True to follow shared orientation.
+   */
+  public void setUseSharedOrientation(boolean useShared) {
+    ignoreSharedOrientationPublisher.set(useShared ? 0 : 1);
+  }
+
+  /**
+   * Publishes field-space robot yaw (degrees) for MegaTag2 on the shared table and flushes
+   * NetworkTables.
+   *
+   * @param yawDegrees Robot yaw in degrees.
+   */
+  public static void setSharedRobotOrientation(double yawDegrees) {
+    setSharedRobotOrientation(yawDegrees, 0, 0, 0, 0, 0);
+  }
+
+  /**
+   * Publishes field-space robot heading for MegaTag2 on the shared table and flushes NetworkTables.
+   *
+   * @param yaw Robot heading.
+   */
+  public static void setSharedRobotOrientation(Rotation2d yaw) {
+    if (yaw == null) {
+      return;
+    }
+    setSharedRobotOrientation(yaw.getDegrees(), 0, 0, 0, 0, 0);
+  }
+
+  /**
+   * Publishes full robot orientation (deg, deg/s) for MegaTag2 on the shared table and flushes
+   * NetworkTables.
+   *
+   * @param yaw Yaw in degrees.
+   * @param yawRate Yaw rate in degrees per second.
+   * @param pitch Pitch in degrees.
+   * @param pitchRate Pitch rate in degrees per second.
+   * @param roll Roll in degrees.
+   * @param rollRate Roll rate in degrees per second.
+   */
+  public static void setSharedRobotOrientation(
+      double yaw, double yawRate, double pitch, double pitchRate, double roll, double rollRate) {
+    SharedPublishers.orientation()
+        .set(new double[] {yaw, yawRate, pitch, pitchRate, roll, rollRate});
+    flushNT();
+  }
+
+  /**
+   * Configures the robot-yaw source for MegaTag2 localization.
+   *
+   * @param mode IMU mode.
+   */
+  public void setIMUMode(IMUMode mode) {
+    if (mode == null || mode == IMUMode.UNKNOWN) {
+      return;
+    }
+    imuModePublisher.set(mode.ntValue);
+  }
+
+  /**
+   * Configures the complementary filter alpha for IMU assist modes.
+   *
+   * @param alpha Complementary filter alpha (0.0001 to 1).
+   */
+  public void setIMUAssistAlpha(double alpha) {
+    imuAssistAlphaPublisher.set(Math.clamp(alpha, 0.0001, 1.0));
+  }
+
+  /**
+   * Sets the number of frames to skip between processed frames.
+   *
+   * @param throttle Frames to skip (0 disables).
+   */
+  public void setThrottle(int throttle) {
+    throttlePublisher.set(Math.max(0, throttle));
+  }
+
+  /**
+   * Overrides the valid AprilTag IDs used for localization.
+   *
+   * @param validIDs Allowed AprilTag IDs.
+   */
+  public void setFiducialIdFiltersOverride(int[] validIDs) {
+    if (validIDs == null) {
+      return;
+    }
+    int count = 0;
+    for (int id : validIDs) {
+      if (id >= 0) {
+        count++;
+      }
+    }
+    double[] validIDsDouble = new double[count];
+    int out = 0;
+    for (int id : validIDs) {
+      if (id >= 0) {
+        validIDsDouble[out++] = id;
+      }
+    }
+    fiducialIdFiltersPublisher.set(validIDsDouble);
+  }
+
+  /** Clears the AprilTag ID filter override. */
+  public void clearFiducialIdFiltersOverride() {
+    fiducialIdFiltersPublisher.set(new double[0]);
+  }
+
+  /**
+   * Overrides the AprilTag detector downscaling factor.
+   *
+   * @param downscale Downscaling factor override.
+   */
+  public void setFiducialDownscalingOverride(DownscaleOverride downscale) {
+    if (downscale == null) {
+      return;
+    }
+    fiducialDownscalePublisher.set(downscale.ntValue);
+  }
+
+  /** Clears the AprilTag downscaling override. */
+  public void clearFiducialDownscalingOverride() {
+    setFiducialDownscalingOverride(DownscaleOverride.PIPELINE_CONTROL);
+  }
+
+  /**
+   * Overrides the camera pose in robot space (meters, degrees) and flushes NetworkTables. All zeros
+   * clears the override.
+   *
+   * @param forward Forward offset in meters.
+   * @param left Left offset in meters.
+   * @param up Up offset in meters.
+   * @param roll Roll in degrees.
+   * @param pitch Pitch in degrees.
+   * @param yaw Yaw in degrees.
+   */
+  public void setCameraPoseRobotSpaceOverride(
+      double forward, double left, double up, double roll, double pitch, double yaw) {
+    cameraPosePublisher.set(new double[] {forward, left, up, roll, pitch, yaw});
+    flushNT();
+  }
+
+  /**
+   * Overrides the camera pose in robot space and flushes NetworkTables. All zeros clears the
+   * override.
+   *
+   * @param cameraPoseRobotSpace Camera pose in robot space.
+   */
+  public void setCameraPoseRobotSpaceOverride(Pose3d cameraPoseRobotSpace) {
+    if (cameraPoseRobotSpace == null) {
+      return;
+    }
+    setCameraPoseRobotSpaceOverride(
+        cameraPoseRobotSpace.getX(),
+        cameraPoseRobotSpace.getY(),
+        cameraPoseRobotSpace.getZ(),
+        Math.toDegrees(cameraPoseRobotSpace.getRotation().getX()),
+        Math.toDegrees(cameraPoseRobotSpace.getRotation().getY()),
+        Math.toDegrees(cameraPoseRobotSpace.getRotation().getZ()));
+  }
+
+  /** Clears the camera pose override and flushes NetworkTables. */
+  public void clearCameraPoseRobotSpaceOverride() {
+    cameraPosePublisher.set(new double[] {0, 0, 0, 0, 0, 0});
+    flushNT();
+  }
+
+  /**
+   * Sends numeric data to a running Python SnapScript via llrobot.
+   *
+   * @param outgoingPythonData Numeric values to send.
+   */
+  public void setPythonScriptData(double[] outgoingPythonData) {
+    if (outgoingPythonData == null) {
+      return;
+    }
+    llrobotPublisher.set(outgoingPythonData);
+  }
+
+  /** Triggers a rate-limited snapshot capture. */
+  public void triggerSnapshot() {
+    snapshotEntry.set(snapshotEntry.get() + 1);
+  }
+
+  /** Resets the object counter of a counter pipeline to zero. */
+  public void resetCounter() {
+    resetCounterEntry.set(resetCounterEntry.get() + 1);
+  }
+
+  /**
+   * Enables or pauses rewind buffer recording.
+   *
+   * @param enabled True to enable recording.
+   */
+  public void setRewindEnabled(boolean enabled) {
+    rewindEnablePublisher.set(enabled ? 1 : 0);
+  }
+
+  /**
+   * Triggers a rewind capture of up to 165 seconds.
+   *
+   * @param durationSeconds Capture duration in seconds (clamped to 1-165).
+   */
+  public void triggerRewindCapture(double durationSeconds) {
+    double[] current = captureRewindEntry.get();
+    double counter = current.length > 0 ? current[0] : 0;
+    captureRewindEntry.set(new double[] {counter + 1, Math.clamp(durationSeconds, 1.0, 165.0)});
+  }
+
+  static void reportWarning(String message) {
+    DriverStationErrors.reportWarning(message, false);
+  }
+
+  /** Flushes the default NetworkTables instance immediately. */
+  public static void flushNT() {
+    NetworkTableInstance.getDefault().flush();
+  }
+}

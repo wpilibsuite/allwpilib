@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
+import java.nio.ByteBuffer;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -16,6 +17,20 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 class ColorTest {
+  @Test
+  void testStruct() {
+    var buffer = ByteBuffer.allocate(Color.struct.getSize());
+    buffer.putDouble(0.3333).putDouble(0.5555).putDouble(0.7777);
+
+    var color = Color.struct.unpack(buffer.flip());
+    assertEquals(0.3333, color.red);
+    assertEquals(0.5555, color.green);
+    assertEquals(0.7777, color.blue);
+
+    Color.struct.pack(buffer.clear(), color);
+    assertEquals(color, Color.struct.unpack(buffer.flip()));
+  }
+
   @Test
   void testConstructDefault() {
     var color = new Color();

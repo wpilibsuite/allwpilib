@@ -4,23 +4,33 @@ def __generate_wpimath_impl(ctx):
     """
     output_dir = ctx.actions.declare_directory("_gendir")
 
+    # separate output directory so that generated python files can live in the
+    # Python source tree, apart from the C++/Java outputs in _gendir
+    python_output_dir = ctx.actions.declare_directory("_pygendir")
+
+    protoc = ctx.toolchains["@protobuf//bazel/private:proto_toolchain_type"].proto.proto_compiler
+
     args = ctx.actions.args()
     args.add("--output_directory", output_dir.path)
     args.add("--template_root", "wpimath/src/generate")
     args.add("--proto_directory", "wpimath/src/main/proto")
-    args.add("--protoc", ctx.executable._protoc)
+    args.add("--python_output_directory", python_output_dir.path)
+    args.add("--protoc", protoc.executable)
     args.add("--quickbuf_plugin", ctx.executable._quickbuf)
     args.add("--nanopb", ctx.executable._nanopb)
 
     ctx.actions.run(
         inputs = ctx.attr._templates.files.to_list() + ctx.attr.proto_files.files.to_list(),
-        outputs = [output_dir],
+        outputs = [output_dir, python_output_dir],
         executable = ctx.executable._tool,
         arguments = [args],
-        tools = [ctx.executable._protoc, ctx.executable._nanopb, ctx.executable._quickbuf],
+        tools = [protoc, ctx.executable._nanopb, ctx.executable._quickbuf],
     )
 
-    return [DefaultInfo(files = depset([output_dir]))]
+    return [
+        DefaultInfo(files = depset([output_dir])),
+        OutputGroupInfo(python = depset([python_output_dir])),
+    ]
 
 generate_wpimath = rule(
     implementation = __generate_wpimath_impl,
@@ -31,11 +41,6 @@ generate_wpimath = rule(
         ),
         "_nanopb": attr.label(
             default = Label("//wpiutil:nanopb_generator"),
-            cfg = "exec",
-            executable = True,
-        ),
-        "_protoc": attr.label(
-            default = Label("@com_google_protobuf//:protoc"),
             cfg = "exec",
             executable = True,
         ),
@@ -53,4 +58,5 @@ generate_wpimath = rule(
             executable = True,
         ),
     },
+    toolchains = ["@protobuf//bazel/private:proto_toolchain_type"],
 )

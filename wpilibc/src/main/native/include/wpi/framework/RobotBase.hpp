@@ -14,6 +14,7 @@
 #include "wpi/hal/Main.h"
 #include "wpi/nt/IntegerTopic.hpp"
 #include "wpi/nt/NetworkTable.hpp"
+#include "wpi/nt/StringTopic.hpp"
 #include "wpi/system/Errors.hpp"
 #include "wpi/system/RuntimeType.hpp"
 #include "wpi/util/RuntimeCheck.h"
@@ -178,7 +179,7 @@ class RobotBase {
   static bool IsAutonomousEnabled();
 
   /**
-   * Determine if the robot is currently in Operator Control mode.
+   * Determine if the robot is currently in teleoperated mode.
    *
    * @return True if the robot is currently operating in Tele-Op mode as
    *         determined by the Driver Station.
@@ -186,7 +187,7 @@ class RobotBase {
   static bool IsTeleop();
 
   /**
-   * Determine if the robot is current in Operator Control mode and enabled.
+   * Determine if the robot is current in teleoperated mode and enabled.
    *
    * @return True if the robot is currently operating in Tele-Op mode while
    * enabled as determined by the Driver Station.
@@ -281,7 +282,7 @@ class RobotBase {
    * Constructor for a generic robot program.
    *
    * User code can be placed in the constructor that runs before the
-   * Autonomous or Operator Control period starts. The constructor will run to
+   * autonomous or teleoperated period starts. The constructor will run to
    * completion before Autonomous is entered.
    *
    * This must be used to ensure that the communications code starts. In the
@@ -303,6 +304,7 @@ class RobotBase {
   static std::thread::id m_threadId;
   std::shared_ptr<WarningReporter> m_warningReporter;
   wpi::nt::IntegerPublisher m_programStartTimePublisher;
+  wpi::nt::StringPublisher m_wpilibVersionPublisher;
   NT_Listener connListenerHandle;
 };
 

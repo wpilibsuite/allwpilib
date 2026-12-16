@@ -7,12 +7,12 @@ package org.wpilib.snippets.motorcontrol;
 import org.wpilib.drivers.motor.PWMSparkMax;
 import org.wpilib.driverstation.Joystick;
 import org.wpilib.framework.TimedRobot;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 import org.wpilib.telemetry.Telemetry;
 
 /**
- * This sample program shows how to control a motor using a joystick. In the operator control part
- * of the program, the joystick is read and the value is written to the motor.
+ * This sample program shows how to control a motor using a joystick. In the teleoperated part of
+ * the program, the joystick is read and the value is written to the motor.
  *
  * <p>Joystick analog values range from -1 to 1 and motor controller inputs also range from -1 to 1
  * making it easy to work together.
@@ -32,13 +32,13 @@ public class Robot extends TimedRobot {
 
   private final PWMSparkMax motor;
   private final Joystick joystick;
-  private final Encoder encoder;
+  private final QuadratureEncoder encoder;
 
   /** Called once at the beginning of the robot program. */
   public Robot() {
     motor = new PWMSparkMax(MOTOR_PORT);
     joystick = new Joystick(JOYSTICK_PORT);
-    encoder = new Encoder(ENCODER_PORT_A, ENCODER_PORT_B);
+    encoder = new QuadratureEncoder(ENCODER_PORT_A, ENCODER_PORT_B);
     // Use SetDistancePerPulse to set the multiplier for GetDistance
     // This is set up assuming a 6 inch wheel with a 360 CPR encoder.
     encoder.setDistancePerPulse((Math.PI * 6) / 360.0);
@@ -59,7 +59,7 @@ public class Robot extends TimedRobot {
    */
   @Override
   public void robotPeriodic() {
-    Telemetry.log("Encoder", encoder.getDistance());
+    Telemetry.log("QuadratureEncoder", encoder.getDistance());
   }
 
   /** The teleop periodic function is called every control packet in teleop. */

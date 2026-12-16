@@ -35,8 +35,8 @@ class Drivetrain:
         # gearbox is constructed, you might have to invert the left side instead.
         self.right_leader.set_inverted(True)
 
-        self.left_encoder = wpilib.Encoder(0, 1)
-        self.right_encoder = wpilib.Encoder(2, 3)
+        self.left_encoder = wpilib.QuadratureEncoder(0, 1)
+        self.right_encoder = wpilib.QuadratureEncoder(2, 3)
 
         self.imu = wpilib.OnboardIMU(wpilib.OnboardIMU.MountOrientation.FLAT)
 

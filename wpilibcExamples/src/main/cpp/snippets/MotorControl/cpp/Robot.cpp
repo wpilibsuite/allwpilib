@@ -7,12 +7,12 @@
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
 #include "wpi/driverstation/Joystick.hpp"
 #include "wpi/framework/TimedRobot.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/telemetry/Telemetry.hpp"
 
 /**
  * This sample program shows how to control a motor using a joystick. In the
- * operator control part of the program, the joystick is read and the value is
+ * teleoperated part of the program, the joystick is read and the value is
  * written to the motor.
  *
  * Joystick analog values range from -1 to 1 and motor controller inputs as
@@ -34,7 +34,7 @@ class Robot : public wpi::TimedRobot {
    * robot mode.
    */
   void RobotPeriodic() override {
-    wpi::telemetry::Log("Encoder", encoder.GetDistance());
+    wpi::telemetry::Log("QuadratureEncoder", encoder.GetDistance());
   }
 
   Robot() {
@@ -55,7 +55,7 @@ class Robot : public wpi::TimedRobot {
  private:
   wpi::Joystick stick{0};
   wpi::PWMSparkMax motor{0};
-  wpi::Encoder encoder{0, 1};
+  wpi::QuadratureEncoder encoder{0, 1};
 };
 
 #ifndef RUNNING_WPILIB_TESTS

@@ -16,7 +16,8 @@ classes:
                 default: std::array<double, 1>{0.0}
       SetState:
       GetAngularVelocity:
-      GetCurrentDraw:
+      GetMotorCurrent:
+      GetSupplyCurrent:
       SetInputVoltage:
       SetVelocity:
       GetAngularAcceleration:

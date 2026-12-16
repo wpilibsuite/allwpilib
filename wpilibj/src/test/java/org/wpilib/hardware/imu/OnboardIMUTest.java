@@ -5,9 +5,15 @@
 package org.wpilib.hardware.imu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.wpilib.units.Units.Degrees;
 
 import org.junit.jupiter.api.Test;
+import org.wpilib.hardware.hal.util.UncleanStatusException;
+import org.wpilib.simulation.CallbackStore;
 import org.wpilib.simulation.OnboardIMUSim;
+import org.wpilib.simulation.testutils.DoubleCallback;
 
 class OnboardIMUTest {
   @Test
@@ -55,5 +61,26 @@ class OnboardIMUTest {
     assertEquals(-3.0, imu.getAccelZ());
 
     assertEquals(1.234, imu.getYawRadians());
+  }
+
+  @Test
+  void testSetYawTrim() {
+    OnboardIMU imu = new OnboardIMU(OnboardIMU.MountOrientation.FLAT);
+    OnboardIMUSim.setYawTrim(0.0);
+
+    DoubleCallback callback = new DoubleCallback();
+    try (CallbackStore cb = OnboardIMUSim.registerYawTrimCallback(callback, false)) {
+      imu.setYawTrim(0.05);
+      assertTrue(callback.wasTriggered());
+      assertEquals(0.05, callback.getSetValue());
+      assertEquals(0.05, OnboardIMUSim.getYawTrim());
+
+      imu.setYawTrim(Degrees.of(1.5));
+      assertEquals(Math.toRadians(1.5), OnboardIMUSim.getYawTrim(), 1e-9);
+
+      assertThrows(UncleanStatusException.class, () -> imu.setYawTrim(Double.NaN));
+      assertThrows(UncleanStatusException.class, () -> imu.setYawTrim(Double.POSITIVE_INFINITY));
+      assertEquals(Math.toRadians(1.5), OnboardIMUSim.getYawTrim(), 1e-9);
+    }
   }
 }

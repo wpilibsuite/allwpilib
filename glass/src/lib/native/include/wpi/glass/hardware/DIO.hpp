@@ -11,18 +11,9 @@
 
 namespace wpi::glass {
 
-class EncoderModel;
+class QuadratureEncoderModel;
 class BooleanSource;
 class DoubleSource;
-
-class DPWMModel : public Model {
- public:
-  virtual const char* GetSimDevice() const = 0;
-
-  virtual DoubleSource* GetValueData() = 0;
-
-  virtual void SetValue(double val) = 0;
-};
 
 class DutyCycleModel : public Model {
  public:
@@ -37,9 +28,8 @@ class DIOModel : public Model {
  public:
   virtual const char* GetSimDevice() const = 0;
 
-  virtual DPWMModel* GetDPWM() = 0;
   virtual DutyCycleModel* GetDutyCycle() = 0;
-  virtual EncoderModel* GetEncoder() = 0;
+  virtual QuadratureEncoderModel* GetQuadratureEncoder() = 0;
 
   virtual bool IsInput() const = 0;
 

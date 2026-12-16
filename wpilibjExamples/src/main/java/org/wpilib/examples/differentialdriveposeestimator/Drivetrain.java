@@ -4,11 +4,13 @@
 
 package org.wpilib.examples.differentialdriveposeestimator;
 
+import static org.wpilib.math.util.UnitConversions.degreesToRadians;
+
 import org.wpilib.drivers.motor.PWMSparkMax;
 import org.wpilib.fields.Field;
 import org.wpilib.fields.Fields;
 import org.wpilib.hardware.imu.OnboardIMU;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 import org.wpilib.math.controller.PIDController;
 import org.wpilib.math.controller.SimpleMotorFeedforward;
 import org.wpilib.math.estimator.DifferentialDrivePoseEstimator;
@@ -27,12 +29,11 @@ import org.wpilib.math.system.DCMotor;
 import org.wpilib.math.system.LinearSystem;
 import org.wpilib.math.system.Models;
 import org.wpilib.math.util.ComputerVisionUtil;
-import org.wpilib.math.util.Units;
 import org.wpilib.networktables.DoubleArrayEntry;
 import org.wpilib.networktables.DoubleArrayTopic;
 import org.wpilib.simulation.DifferentialDrivetrainSim;
-import org.wpilib.simulation.EncoderSim;
 import org.wpilib.simulation.OnboardIMUSim;
+import org.wpilib.simulation.QuadratureEncoderSim;
 import org.wpilib.smartdashboard.Field2d;
 import org.wpilib.system.RobotController;
 import org.wpilib.system.Timer;
@@ -52,8 +53,8 @@ public class Drivetrain {
   private final PWMSparkMax rightLeader = new PWMSparkMax(3);
   private final PWMSparkMax rightFollower = new PWMSparkMax(4);
 
-  private final Encoder leftEncoder = new Encoder(0, 1);
-  private final Encoder rightEncoder = new Encoder(2, 3);
+  private final QuadratureEncoder leftEncoder = new QuadratureEncoder(0, 1);
+  private final QuadratureEncoder rightEncoder = new QuadratureEncoder(2, 3);
 
   private final OnboardIMU imu = new OnboardIMU(OnboardIMU.MountOrientation.FLAT);
 
@@ -82,16 +83,16 @@ public class Drivetrain {
           imu.getRotation2d(),
           leftEncoder.getDistance(),
           rightEncoder.getDistance(),
-          Pose2d.ZERO,
-          VecBuilder.fill(0.05, 0.05, Units.degreesToRadians(5)),
-          VecBuilder.fill(0.5, 0.5, Units.degreesToRadians(30)));
+          Pose2d.ZERO, // Field center, facing the blue alliance wall.
+          VecBuilder.fill(0.05, 0.05, degreesToRadians(5)),
+          VecBuilder.fill(0.5, 0.5, degreesToRadians(30)));
 
   // Gains are for example purposes only - must be determined for your own robot!
   private final SimpleMotorFeedforward feedforward = new SimpleMotorFeedforward(1, 3);
 
   // Simulation classes
-  private final EncoderSim leftEncoderSim = new EncoderSim(leftEncoder);
-  private final EncoderSim rightEncoderSim = new EncoderSim(rightEncoder);
+  private final QuadratureEncoderSim leftEncoderSim = new QuadratureEncoderSim(leftEncoder);
+  private final QuadratureEncoderSim rightEncoderSim = new QuadratureEncoderSim(rightEncoder);
   private final LinearSystem<N2, N2, N2> drivetrainSystem =
       Models.differentialDriveFromSysId(1.98, 0.2, 1.5, 0.3);
   private final DifferentialDrivetrainSim drivetrainSimulator =
@@ -124,6 +125,7 @@ public class Drivetrain {
 
     cameraToObjectEntry = cameraToObjectTopic.getEntry(defaultVal);
 
+    // Built-in tag poses use the same centered field frame as the pose estimator.
     objectInField = Field.loadField(Fields.FRC_2024_CRESCENDO).getTagPose(1).get();
   }
 
@@ -152,6 +154,12 @@ public class Drivetrain {
   public void drive(double xVelocity, double rot) {
     var wheelVelocities = kinematics.toWheelVelocities(new ChassisVelocities(xVelocity, 0.0, rot));
     setVelocities(wheelVelocities);
+  }
+
+  /** Stop the drivetrain motors. */
+  public void stop() {
+    leftLeader.setThrottle(0.0);
+    rightLeader.setThrottle(0.0);
   }
 
   /**
@@ -241,15 +249,15 @@ public class Drivetrain {
     // simulation, and write the simulated positions and velocities to our
     // simulated encoder and gyro.
     drivetrainSimulator.setInputs(
-        leftLeader.getThrottle() * RobotController.getInputVoltage(),
-        rightLeader.getThrottle() * RobotController.getInputVoltage());
+        leftLeader.getThrottle() * RobotController.getBatteryVoltage(),
+        rightLeader.getThrottle() * RobotController.getBatteryVoltage());
     drivetrainSimulator.update(0.02);
 
     leftEncoderSim.setDistance(drivetrainSimulator.getLeftPosition());
     leftEncoderSim.setRate(drivetrainSimulator.getLeftVelocity());
     rightEncoderSim.setDistance(drivetrainSimulator.getRightPosition());
     rightEncoderSim.setRate(drivetrainSimulator.getRightVelocity());
-    OnboardIMUSim.setYaw(-drivetrainSimulator.getHeading().getRadians());
+    OnboardIMUSim.setYaw(drivetrainSimulator.getHeading().getRadians());
   }
 
   /** This function is called periodically, no matter the mode. */

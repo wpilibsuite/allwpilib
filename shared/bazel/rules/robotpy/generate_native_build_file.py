@@ -20,9 +20,11 @@ def main():
     parser.add_argument("--project_cfg")
     parser.add_argument("--output_file")
     parser.add_argument("--third_party_dirs", nargs="+")
+    parser.add_argument("--module_include_targets", nargs="+")
     parser.add_argument("--native_srcs_root")
     parser.add_argument("--generated_include_target", default=None)
     parser.add_argument("--generated_include_root")
+    parser.add_argument("--extra_include_root_files", nargs="+", default=[])
     parser.add_argument("--package_name", required=True)
     args = parser.parse_args()
 
@@ -81,9 +83,22 @@ def main():
                 if dep not in local_pc_names:
                     requires.add(dep)
 
-    maven_downloads = raw_config["tool"]["hatch"]["build"]["hooks"]["robotpy"][
-        "maven_lib_download"
+    robotpy_config = raw_config["tool"]["hatch"]["build"]["hooks"]["robotpy"]
+    libraries = [
+        lib
+        for kind in ("maven_lib_download", "download")
+        for download in robotpy_config.get(kind, [])
+        for lib in download.get("libs", [])
     ]
+
+    # label=strip_prefix pairs for header trees that live in a Bazel module
+    # rather than under thirdparty/, e.g. @libuv//:include_files=include.
+    module_include_targets = []
+    module_include_repos = set()
+    for entry in args.module_include_targets or []:
+        label = entry.partition("=")[0]
+        module_include_targets.append(label)
+        module_include_repos.add("*" + label.removeprefix("@").split("//")[0] + "*")
 
     third_party_dirs = args.third_party_dirs or []
     replace_prefix_keys = []
@@ -103,6 +118,8 @@ def main():
 
     if args.generated_include_target:
         replace_prefix_keys.append(root_package + "/" + args.generated_include_root)
+    for entry in args.module_include_targets or []:
+        replace_prefix_keys.append(entry.partition("=")[2])
     replace_prefix_keys.sort()
 
     with open(args.output_file, "w", newline="\n") as f:
@@ -111,14 +128,17 @@ def main():
                 raw_project_config=raw_config["project"],
                 nativelib_config=nativelib_config,
                 root_package=root_package,
-                maven_downloads=maven_downloads,
+                libraries=libraries,
                 third_party_dirs=args.third_party_dirs or [],
                 pc_files=pc_files,
                 requires=requires,
                 project_name=project_name,
+                extra_include_root_files=args.extra_include_root_files,
                 generated_include_target=args.generated_include_target,
                 native_srcs_root=args.native_srcs_root,
                 replace_prefix_keys=replace_prefix_keys,
+                module_include_targets=module_include_targets,
+                module_include_repos=sorted(module_include_repos),
             )
         )
 
@@ -135,8 +155,19 @@ def define_native_wrapper(name, pyproject_toml = None):
         {%- for dir in third_party_dirs %}
             "{{native_srcs_root}}thirdparty/{{dir}}/include/**",
         {%- endfor %}
-        ]){%- endif %},
+        ]){%- endif %}{% if module_include_targets %} + [
+        {%- for target in module_include_targets %}
+            "{{target}}",
+        {%- endfor %}
+        ]{%- endif %}{% if extra_include_root_files %} + [
+        {%- for f in extra_include_root_files %}
+            "{{f}}",
+        {%- endfor %}
+        ]{%- endif %},
         out = "native/{{project_name}}/include",
+        {%- if module_include_repos %}
+        include_external_repositories = {{module_include_repos | double_quotes}},
+        {%- endif %}
         root_paths = ["src/main/native/include/"],
         replace_prefixes = {
         {%- for key in replace_prefix_keys %}
@@ -160,15 +191,13 @@ def define_native_wrapper(name, pyproject_toml = None):
         libinit_files = libinit_files,
         pc_files = [{% for pcfile in pc_files %}"{{pcfile.pcfile | strip_src_prefix}}"{% if not loop.last %}, {% endif %}{%- endfor %}],
     )
-    {%- for maven_info in maven_downloads %}
-    {%- for lib in maven_info["libs"] %}
+    {%- for lib in libraries %}
 
     copy_native_file(
         name = "{{lib}}",
         library = "shared/{{lib}}",
         base_path = "native/{{project_name}}/",
     )
-    {%- endfor %}
     {%- endfor %}
 
     robotpy_library(
@@ -177,10 +206,8 @@ def define_native_wrapper(name, pyproject_toml = None):
         srcs = libinit_files,
         data = [
             name + ".pc_wrapper",
-    {%- for maven_info in maven_downloads %}
-    {%- for lib in maven_info["libs"] %}
+    {%- for lib in libraries %}
             ":{{lib}}.copy_lib",
-    {%- endfor %}
     {%- endfor %}
             "{}.copy_headers".format(name),
         ],

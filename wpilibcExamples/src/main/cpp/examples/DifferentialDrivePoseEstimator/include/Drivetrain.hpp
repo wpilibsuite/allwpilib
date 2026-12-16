@@ -10,7 +10,7 @@
 #include "wpi/fields/Field.hpp"
 #include "wpi/fields/fields.hpp"
 #include "wpi/hardware/imu/OnboardIMU.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/math/controller/PIDController.hpp"
 #include "wpi/math/controller/SimpleMotorFeedforward.hpp"
 #include "wpi/math/estimator/DifferentialDrivePoseEstimator.hpp"
@@ -22,8 +22,8 @@
 #include "wpi/nt/DoubleArrayTopic.hpp"
 #include "wpi/nt/NetworkTableInstance.hpp"
 #include "wpi/simulation/DifferentialDrivetrainSim.hpp"
-#include "wpi/simulation/EncoderSim.hpp"
 #include "wpi/simulation/OnboardIMUSim.hpp"
+#include "wpi/simulation/QuadratureEncoderSim.hpp"
 #include "wpi/smartdashboard/Field2d.hpp"
 #include "wpi/units/angle.hpp"
 #include "wpi/units/angular_velocity.hpp"
@@ -57,6 +57,8 @@ class Drivetrain {
    */
   void Drive(wpi::units::meters_per_second_t xVelocity,
              wpi::units::radians_per_second_t rot);
+
+  void Stop();
 
   /**
    * Updates the field-relative position.
@@ -130,6 +132,7 @@ class Drivetrain {
 
   wpi::fields::Field field{
       wpi::fields::GetField(wpi::fields::FieldId::FRC_2024_CRESCENDO)};
+  // Built-in tag poses use the same centered field frame as the pose estimator.
   wpi::math::Pose3d objectInField{field.GetTagPose(1).value()};
 
   wpi::PWMSparkMax leftLeader{1};
@@ -137,8 +140,8 @@ class Drivetrain {
   wpi::PWMSparkMax rightLeader{3};
   wpi::PWMSparkMax rightFollower{4};
 
-  wpi::Encoder leftEncoder{0, 1};
-  wpi::Encoder rightEncoder{2, 3};
+  wpi::QuadratureEncoder leftEncoder{0, 1};
+  wpi::QuadratureEncoder rightEncoder{2, 3};
 
   wpi::math::PIDController leftPIDController{1.0, 0.0, 0.0};
   wpi::math::PIDController rightPIDController{1.0, 0.0, 0.0};
@@ -153,7 +156,7 @@ class Drivetrain {
       imu.GetRotation2d(),
       wpi::units::meter_t{leftEncoder.GetDistance()},
       wpi::units::meter_t{rightEncoder.GetDistance()},
-      wpi::math::Pose2d{},
+      wpi::math::Pose2d{},  // Field center, facing the blue alliance wall.
       {0.01, 0.01, 0.01},
       {0.1, 0.1, 0.1}};
 
@@ -163,8 +166,8 @@ class Drivetrain {
       1_V, 3_V / 1_mps};
 
   // Simulation classes
-  wpi::sim::EncoderSim leftEncoderSim{leftEncoder};
-  wpi::sim::EncoderSim rightEncoderSim{rightEncoder};
+  wpi::sim::QuadratureEncoderSim leftEncoderSim{leftEncoder};
+  wpi::sim::QuadratureEncoderSim rightEncoderSim{rightEncoder};
   wpi::sim::OnboardIMUSim imuSim;
   wpi::Field2d fieldSim;
   wpi::Field2d fieldApproximation;

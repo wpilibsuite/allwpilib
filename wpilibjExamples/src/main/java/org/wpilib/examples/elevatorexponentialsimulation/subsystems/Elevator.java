@@ -4,19 +4,20 @@
 
 package org.wpilib.examples.elevatorexponentialsimulation.subsystems;
 
+import static org.wpilib.math.util.UnitConversions.inchesToMeters;
+
 import org.wpilib.drivers.motor.PWMSparkMax;
 import org.wpilib.examples.elevatorexponentialsimulation.Constants;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 import org.wpilib.math.controller.ElevatorFeedforward;
 import org.wpilib.math.controller.PIDController;
 import org.wpilib.math.system.DCMotor;
 import org.wpilib.math.trajectory.ExponentialProfile;
-import org.wpilib.math.util.Units;
 import org.wpilib.simulation.BatterySim;
 import org.wpilib.simulation.ElevatorSim;
-import org.wpilib.simulation.EncoderSim;
 import org.wpilib.simulation.PWMMotorControllerSim;
-import org.wpilib.simulation.RoboRioSim;
+import org.wpilib.simulation.QuadratureEncoderSim;
+import org.wpilib.simulation.SystemcoreSim;
 import org.wpilib.smartdashboard.Mechanism2d;
 import org.wpilib.smartdashboard.MechanismLigament2d;
 import org.wpilib.smartdashboard.MechanismRoot2d;
@@ -25,12 +26,11 @@ import org.wpilib.telemetry.Telemetry;
 
 public class Elevator implements AutoCloseable {
   // This gearbox represents a gearbox containing 4 Vex 775pro motors.
-  private final DCMotor elevatorGearbox = DCMotor.getNEO(2);
+  private final DCMotor elevatorGearbox = DCMotor.getNeo(2);
 
-  private final ExponentialProfile profile =
-      new ExponentialProfile(
-          ExponentialProfile.Constraints.fromCharacteristics(
-              Constants.ELEVATOR_MAX_V, Constants.ELEVATOR_KV, Constants.ELEVATOR_KA));
+  private final ExponentialProfile.Constraints constraints =
+      ExponentialProfile.Constraints.fromCharacteristics(
+          Constants.ELEVATOR_MAX_V, Constants.ELEVATOR_KV, Constants.ELEVATOR_KA);
 
   private ExponentialProfile.State setpoint = new ExponentialProfile.State(0, 0);
 
@@ -44,8 +44,8 @@ public class Elevator implements AutoCloseable {
           Constants.ELEVATOR_KG,
           Constants.ELEVATOR_KV,
           Constants.ELEVATOR_KA);
-  private final Encoder encoder =
-      new Encoder(Constants.ENCODER_A_CHANNEL, Constants.ENCODER_B_CHANNEL);
+  private final QuadratureEncoder encoder =
+      new QuadratureEncoder(Constants.ENCODER_A_CHANNEL, Constants.ENCODER_B_CHANNEL);
   private final PWMSparkMax motor = new PWMSparkMax(Constants.MOTOR_PORT);
 
   // Simulation classes help us simulate what's going on, including gravity.
@@ -61,14 +61,13 @@ public class Elevator implements AutoCloseable {
           0,
           0.005,
           0.0);
-  private final EncoderSim encoderSim = new EncoderSim(encoder);
+  private final QuadratureEncoderSim encoderSim = new QuadratureEncoderSim(encoder);
   private final PWMMotorControllerSim motorSim = new PWMMotorControllerSim(motor);
 
   // Create a Mechanism2d visualization of the elevator
-  private final Mechanism2d mech2d =
-      new Mechanism2d(Units.inchesToMeters(10), Units.inchesToMeters(51));
+  private final Mechanism2d mech2d = new Mechanism2d(inchesToMeters(10), inchesToMeters(51));
   private final MechanismRoot2d mech2dRoot =
-      mech2d.getRoot("Elevator Root", Units.inchesToMeters(5), Units.inchesToMeters(0.5));
+      mech2d.getRoot("Elevator Root", inchesToMeters(5), inchesToMeters(0.5));
   private final MechanismLigament2d elevatorMech2d =
       mech2dRoot.append(new MechanismLigament2d("Elevator", elevatorSim.getPosition(), 90));
 
@@ -89,8 +88,8 @@ public class Elevator implements AutoCloseable {
     // Finally, we set our simulated encoder's readings and simulated battery voltage
     encoderSim.setDistance(elevatorSim.getPosition());
     // SimBattery estimates loaded battery voltages
-    RoboRioSim.setVInVoltage(
-        BatterySim.calculateDefaultBatteryLoadedVoltage(elevatorSim.getCurrentDraw()));
+    SystemcoreSim.setVInVoltage(
+        BatterySim.calculateDefaultBatteryLoadedVoltage(elevatorSim.getSupplyCurrent()));
   }
 
   /**
@@ -101,7 +100,8 @@ public class Elevator implements AutoCloseable {
   public void reachGoal(double goal) {
     var goalState = new ExponentialProfile.State(goal, 0);
 
-    var next = profile.calculate(0.020, setpoint, goalState);
+    var sample = ExponentialProfile.generate(constraints, setpoint, goalState).sampleAt(0.020);
+    var next = new ExponentialProfile.State(sample.position, sample.velocity);
 
     // With the setpoint value we run PID control like normal
     double pidOutput = pidController.calculate(encoder.getDistance(), setpoint.position);

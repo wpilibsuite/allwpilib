@@ -5,6 +5,7 @@
 package org.wpilib.math.filter;
 
 import org.wpilib.math.util.MathSharedStore;
+import org.wpilib.util.UsageReporting;
 
 /**
  * A rising edge counter for boolean streams. Requires that the boolean change value to true for a
@@ -20,6 +21,8 @@ import org.wpilib.math.util.MathSharedStore;
  * multiple edges.
  */
 public class EdgeCounterFilter {
+  private static int instances;
+
   private int m_requiredEdges;
   private double m_windowTimeSeconds;
 
@@ -40,6 +43,9 @@ public class EdgeCounterFilter {
     m_windowTimeSeconds = windowTime;
 
     resetTimer();
+
+    instances++;
+    UsageReporting.reportUsage("EdgeCounterFilter", String.valueOf(instances));
   }
 
   private void resetTimer() {

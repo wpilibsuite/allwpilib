@@ -115,6 +115,7 @@ class ListenerStorage final : public IListenerStorage {
     wpi::util::Event m_waitQueueWaiter;
   };
   wpi::util::SafeThreadOwner<Thread> m_thread;
+  bool m_resetting{false};
 };
 
 }  // namespace wpi::nt

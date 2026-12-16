@@ -77,7 +77,7 @@ public class PoseEstimator<T> {
       m_q[i] = stateStdDevs.get(i, 0) * stateStdDevs.get(i, 0);
     }
     setVisionMeasurementStdDevs(visionMeasurementStdDevs);
-    UsageReporting.reportUsage("PoseEstimator", "");
+    UsageReporting.reportUsage("PoseEstimator", "PoseEstimator");
   }
 
   /**

@@ -6,11 +6,14 @@ package org.wpilib.math.controller;
 
 import org.wpilib.math.controller.proto.SimpleMotorFeedforwardProto;
 import org.wpilib.math.controller.struct.SimpleMotorFeedforwardStruct;
+import org.wpilib.util.UsageReporting;
 import org.wpilib.util.protobuf.ProtobufSerializable;
 import org.wpilib.util.struct.StructSerializable;
 
 /** A helper class that computes feedforward outputs for a simple permanent-magnet DC motor. */
 public class SimpleMotorFeedforward implements ProtobufSerializable, StructSerializable {
+  private static int instances;
+
   /** The static gain, in volts. */
   private double ks;
 
@@ -50,6 +53,9 @@ public class SimpleMotorFeedforward implements ProtobufSerializable, StructSeria
       throw new IllegalArgumentException("period must be a positive number, got " + dt + "!");
     }
     m_dt = dt;
+
+    instances++;
+    UsageReporting.reportUsage("SimpleMotorFeedforward", String.valueOf(instances));
   }
 
   /**
@@ -147,15 +153,6 @@ public class SimpleMotorFeedforward implements ProtobufSerializable, StructSeria
    */
   public double getKa() {
     return ka;
-  }
-
-  /**
-   * Returns the period in seconds.
-   *
-   * @return The period in seconds.
-   */
-  public double getDt() {
-    return m_dt;
   }
 
   /**

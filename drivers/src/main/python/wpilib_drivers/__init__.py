@@ -13,8 +13,6 @@ from ._drivers import (
     RevColorSensorV2,
     Spark,
     SparkMini,
-    Talon,
-    VictorSP,
 )
 
 __all__ = [
@@ -29,8 +27,6 @@ __all__ = [
     "RevColorSensorV2",
     "Spark",
     "SparkMini",
-    "Talon",
-    "VictorSP",
 ]
 
 del _init__drivers

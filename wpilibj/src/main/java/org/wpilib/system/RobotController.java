@@ -10,6 +10,7 @@ import static org.wpilib.units.Units.Nanoseconds;
 import static org.wpilib.units.Units.Volts;
 
 import java.util.function.LongSupplier;
+import org.wpilib.hardware.bus.CANBusMode;
 import org.wpilib.hardware.bus.CANPort;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.hardware.hal.HALUtil;
@@ -21,7 +22,7 @@ import org.wpilib.units.measure.Temperature;
 import org.wpilib.units.measure.Time;
 import org.wpilib.units.measure.Voltage;
 
-/** Contains functions for roboRIO functionality. */
+/** Contains functions for Systemcore functionality. */
 public final class RobotController {
   private static LongSupplier m_timeSource = RobotController::getMonotonicTime;
 
@@ -30,24 +31,12 @@ public final class RobotController {
   }
 
   /**
-   * Return the serial number of the roboRIO.
+   * Return the serial number of the Systemcore.
    *
-   * @return The serial number of the roboRIO.
+   * @return The serial number of the Systemcore.
    */
   public static String getSerialNumber() {
     return HALUtil.getSerialNumber();
-  }
-
-  /**
-   * Return the comments from the roboRIO web interface.
-   *
-   * <p>The comments string is cached after the first call to this function on the RoboRIO - restart
-   * the robot code to reload the comments string after changing it in the web interface.
-   *
-   * @return the comments from the roboRIO web interface.
-   */
-  public static String getComments() {
-    return HALUtil.getComments();
   }
 
   /**
@@ -128,10 +117,10 @@ public final class RobotController {
   }
 
   /**
-   * Gets a value indicating whether the FPGA outputs are enabled. The outputs may be disabled if
-   * the robot is disabled or e-stopped, the watchdog has expired, or if the roboRIO browns out.
+   * Gets a value indicating whether the outputs are enabled. The outputs may be disabled if the
+   * robot is disabled or e-stopped, the watchdog has expired, or if the Systemcore browns out.
    *
-   * @return True if the FPGA outputs are enabled.
+   * @return True if the outputs are enabled.
    */
   public static boolean isSysActive() {
     return HAL.getSystemActive();
@@ -172,24 +161,6 @@ public final class RobotController {
    */
   public static boolean isSystemTimeValid() {
     return HAL.getSystemTimeValid();
-  }
-
-  /**
-   * Get the input voltage to the robot controller.
-   *
-   * @return The controller input voltage value in Volts
-   */
-  public static double getInputVoltage() {
-    return PowerJNI.getVinVoltage();
-  }
-
-  /**
-   * Get the input voltage to the robot controller in a measure.
-   *
-   * @return The controller input voltage value in a measure.
-   */
-  public static Voltage getMeasureInputVoltage() {
-    return Volts.of(PowerJNI.getVinVoltage());
   }
 
   /**
@@ -316,5 +287,28 @@ public final class RobotController {
     CANStatus status = new CANStatus();
     CANJNI.getCANStatus(busId.value, status);
     return status;
+  }
+
+  /**
+   * Set the mode of a Systemcore CAN bus and wait for the bus to come back up.
+   *
+   * <p>Call this at startup, before using devices on the bus. Buses start on classic CAN every
+   * boot. Throws if the bus is owned by a device or a vendor library.
+   *
+   * @param busId The bus ID (CAN_S0 to CAN_S4)
+   * @param mode {@link CANBusMode#CLASSIC} or {@link CANBusMode#FD_5M}
+   */
+  public static void setCANBusMode(CANPort busId, CANBusMode mode) {
+    CANJNI.setCANBusMode(busId.value, mode.value);
+  }
+
+  /**
+   * Get the mode of a Systemcore CAN bus.
+   *
+   * @param busId The bus ID (CAN_S0 to CAN_S4)
+   * @return The mode of the CAN bus
+   */
+  public static CANBusMode getCANBusMode(CANPort busId) {
+    return CANBusMode.fromValue(CANJNI.getCANBusMode(busId.value));
   }
 }
