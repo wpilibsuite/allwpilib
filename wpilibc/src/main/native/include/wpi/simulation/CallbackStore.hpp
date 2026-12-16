@@ -5,6 +5,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 #include <span>
 #include <string_view>
 
@@ -32,7 +33,9 @@ void OpModeOptionsCallbackStoreThunk(const char* name, void* param,
                                      int32_t count);
 
 /**
- * Manages simulation callbacks; each object is associated with a callback.
+ * Manages one simulation callback. Concurrent updates can call the callback
+ * on different threads. Destroying the store unregisters the callback and
+ * waits for calls on other threads. A callback can destroy its own store.
  */
 class CallbackStore {
  public:
@@ -79,9 +82,9 @@ class CallbackStore {
   int32_t channel;
   int32_t uid;
 
-  NotifyCallback callback;
-  ConstBufferCallback constBufferCallback;
-  OpModeOptionsCallback opModeOptionsCallback;
+  std::shared_ptr<NotifyCallback> callback;
+  std::shared_ptr<ConstBufferCallback> constBufferCallback;
+  std::shared_ptr<OpModeOptionsCallback> opModeOptionsCallback;
   union {
     CancelCallbackFunc ccf;
     CancelCallbackChannelFunc cccf;
