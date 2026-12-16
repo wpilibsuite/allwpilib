@@ -266,7 +266,8 @@ public class SerialPort implements AutoCloseable {
    *
    * @param buffer The buffer of bytes to write.
    * @param count The maximum number of bytes to write.
-   * @return The number of bytes accepted for transmission.
+   * @return The number of bytes accepted for transmission. If a timeout causes a short write, retry
+   *     only the remaining bytes.
    */
   public synchronized int write(byte[] buffer, int count) {
     if (buffer.length < count) {
@@ -279,7 +280,8 @@ public class SerialPort implements AutoCloseable {
    * Write a string to the serial port.
    *
    * @param data The string to write to the serial port.
-   * @return The number of bytes accepted for transmission.
+   * @return The number of bytes accepted for transmission. If a timeout causes a short write, retry
+   *     only the remaining bytes.
    */
   public int writeString(String data) {
     return write(data.getBytes(StandardCharsets.UTF_8), data.length());

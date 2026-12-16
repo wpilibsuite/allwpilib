@@ -211,11 +211,8 @@ bool WritePending(SerialPortStorage& port, Clock::time_point deadline,
   auto& buffer = port.writeBuffer;
   size_t written = WriteBytes(port, buffer, deadline, status);
   buffer.erase(buffer.begin(), buffer.begin() + written);
-  if (!buffer.empty()) {
-    *status = HAL_SERIAL_PORT_ERROR;
-    return false;
-  }
-  return true;
+  // Leave timeouts to the caller so a write can return a short count.
+  return buffer.empty();
 }
 
 bool DrainOutput(int fd, Clock::time_point deadline, int32_t* status) {
@@ -245,6 +242,7 @@ bool DrainOutput(int fd, Clock::time_point deadline, int32_t* status) {
 bool FlushOutput(SerialPortStorage& port, int32_t* status) {
   auto deadline = GetDeadline(port);
   if (!WritePending(port, deadline, status)) {
+    *status = HAL_SERIAL_PORT_ERROR;
     return false;
   }
   return DrainOutput(port.fd, deadline, status);
@@ -681,7 +679,7 @@ int32_t HAL_WriteSerial(HAL_SerialPortHandle handle, const char* buffer,
   int32_t writeStatus = 0;
   if (port->flushOnAccess) {
     accepted = WriteBytes(*port, data, deadline, &writeStatus);
-    if (writeStatus == 0) {
+    if (accepted == data.size()) {
       DrainOutput(port->fd, deadline, &writeStatus);
     }
   } else {
@@ -689,13 +687,14 @@ int32_t HAL_WriteSerial(HAL_SerialPortHandle handle, const char* buffer,
     while (true) {
       if (pending.size() == port->writeBufferSize &&
           !WritePending(*port, deadline, &writeStatus)) {
+        // A short count signals a timeout without hiding the retry offset
+        // from callers. A full count alone would incorrectly signal success.
+        if (accepted == data.size()) {
+          writeStatus = HAL_SERIAL_PORT_ERROR;
+        }
         break;
       }
-      if (accepted == data.size()) {
-        break;
-      }
-      if (DeadlineExpired(*port, deadline)) {
-        writeStatus = HAL_SERIAL_PORT_ERROR;
+      if (accepted == data.size() || DeadlineExpired(*port, deadline)) {
         break;
       }
       size_t chunk = std::min(data.size() - accepted,

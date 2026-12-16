@@ -364,7 +364,7 @@ TEST_CASE_METHOD(SerialPty, "Serial buffered write times out on a writable tty",
   auto elapsed = Clock::now() - start;
   receiver.request_stop();
 
-  CHECK(status == HAL_SERIAL_PORT_ERROR);
+  CHECK(status == 0);
   CHECK(count > 0);
   CHECK(count < size);
   CHECK(elapsed < 400ms);
@@ -561,6 +561,44 @@ TEST_CASE_METHOD(SerialPty, "Serial read times out while data keeps arriving",
   CHECK(count > 0);
   CHECK(count < size);
   CHECK(elapsed < 400ms);
+}
+
+TEST_CASE_METHOD(SerialPty,
+                 "Serial partial write timeout allows retrying only the suffix",
+                 "[serial]") {
+  OpenSerial();
+  int32_t status = 0;
+  HAL_SetSerialTimeout(m_serial, 0.05, &status);
+  HAL_SetSerialWriteBufferSize(m_serial, 4, &status);
+  HAL_SetSerialWriteMode(m_serial, 2, &status);
+  int fd = HAL_GetSerialFD(m_serial, &status);
+  REQUIRE(status == 0);
+  REQUIRE(ioctl(fd, TCXONC, TCOOFF) == 0);
+
+  constexpr std::string_view data = "abcdefgh";
+  auto accepted = HAL_WriteSerial(m_serial, data.data(), data.size(), &status);
+  REQUIRE(status == 0);
+  REQUIRE(accepted == 4);
+  CheckNoOutput();
+
+  REQUIRE(ioctl(fd, TCXONC, TCOON) == 0);
+  HAL_FlushSerial(m_serial, &status);
+  REQUIRE(status == 0);
+  Write(data.substr(accepted));
+  CheckOutput(data);
+}
+
+TEST_CASE_METHOD(SerialPty, "Serial short writes still report disconnection",
+                 "[serial]") {
+  OpenSerial();
+  int32_t status = 0;
+  HAL_SetSerialWriteBufferSize(m_serial, 4, &status);
+  HAL_SetSerialWriteMode(m_serial, 2, &status);
+  REQUIRE(status == 0);
+
+  m_master = -1;
+  CHECK(HAL_WriteSerial(m_serial, "abcdefgh", 8, &status) == 4);
+  CHECK(status == HAL_SERIAL_PORT_ERROR);
 }
 
 TEST_CASE_METHOD(SerialPty,

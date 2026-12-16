@@ -209,9 +209,11 @@ int32_t HAL_ReadSerial(HAL_SerialPortHandle handle, char* buffer, int32_t count,
 /**
  * Writes data to the serial port.
  *
- * On SystemCore, if sending a full buffer times out, status is set to
- * HAL_SERIAL_PORT_ERROR. Accepted bytes that have not yet been sent remain
- * buffered. Call HAL_FlushSerial() to retry sending them.
+ * On SystemCore, a timeout before all bytes are accepted returns a short
+ * count with status 0. Retry only the bytes after the accepted prefix.
+ * If all bytes were accepted but sending the full buffer times out, status
+ * is set to HAL_SERIAL_PORT_ERROR. Call HAL_FlushSerial() to retry sending
+ * any buffered bytes.
  *
  * @param[in] handle  the serial port handle
  * @param[in] buffer  the buffer to write
