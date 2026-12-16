@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-#include "detail/Json.hpp"
+#include "Json.hpp"
 #include "wpi/math/geometry/Pose3d.hpp"
 #include "wpi/math/geometry/Rotation3d.hpp"
 #include "wpi/math/geometry/Transform3d.hpp"

@@ -341,6 +341,26 @@ def drivers_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
             trampolines = [],
         ),
         struct(
+            class_name = "LimelightHardware",
+            yml_file = "semiwrap/LimelightHardware.yml",
+            header_root = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)",
+            header_file = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)/wpi/drivers/vision/limelight/sim/LimelightHardware.hpp",
+            tmpl_class_names = [],
+            trampolines = [
+                ("wpi::limelight::sim::LimelightHardware", "wpi__limelight__sim__LimelightHardware.hpp"),
+            ],
+        ),
+        struct(
+            class_name = "LimelightSim",
+            yml_file = "semiwrap/LimelightSim.yml",
+            header_root = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)",
+            header_file = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)/wpi/drivers/vision/limelight/sim/LimelightSim.hpp",
+            tmpl_class_names = [],
+            trampolines = [
+                ("wpi::limelight::sim::LimelightSim", "wpi__limelight__sim__LimelightSim.hpp"),
+            ],
+        ),
+        struct(
             class_name = "GoBildaPinpoint",
             yml_file = "semiwrap/GoBildaPinpoint.yml",
             header_root = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)",
@@ -565,7 +585,7 @@ def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_
     make_pyi(
         name = "wpilib_drivers._drivers.make_pyi",
         package_name = "wpilib_drivers._drivers",
-        output_files = [["wpilib_drivers/_drivers/__init__.pyi", "wpilib_drivers/_drivers/__init__.pyi"], ["wpilib_drivers/_drivers/limelight.pyi", "wpilib_drivers/_drivers/limelight.pyi"]],
+        output_files = [["wpilib_drivers/_drivers/__init__.pyi", "wpilib_drivers/_drivers/__init__.pyi"], ["wpilib_drivers/_drivers/limelight.pyi", "wpilib_drivers/_drivers/limelight.pyi"], ["wpilib_drivers/_drivers/limelight.sim.pyi", "wpilib_drivers/_drivers/limelight.sim.pyi"]],
         module_files = [["wpilib_drivers", "wpilib_drivers/__init__.py"], ["wpilib_drivers._init__drivers", "wpilib_drivers/_init__drivers.py"], ["wpilib_drivers._drivers", "wpilib_drivers/_drivers"]],
         package_srcs = extra_pyi_srcs,
         runner = ":{}.make_pyi_runner".format(name),

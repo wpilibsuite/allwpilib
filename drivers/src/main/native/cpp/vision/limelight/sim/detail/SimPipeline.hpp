@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-#include "detail/Json.hpp"
+#include "Json.hpp"
 
 namespace wpi::limelight::sim::detail {
 
