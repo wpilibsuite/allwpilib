@@ -2,11 +2,14 @@
 // Open Source Software; you can modify and/or share it under the terms of
 // the WPILib BSD license file in the root directory of this project.
 
+#include <algorithm>
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
 #include "ProtocolVersions.hpp"
 #include "TimeSyncTestPeer.hpp"
+#include "wpi/nt/IntegerTopic.hpp"
 #include "wpi/nt/NetworkTableInstance.hpp"
 #include "wpi/nt/NetworkTableListener.hpp"
 #include "wpi/util/Synchronization.hpp"
@@ -187,6 +190,7 @@ TEST_CASE_METHOD(
     auto identity = wpi::util::make_string("client");
     NT_ClientOptions client = NT_CLIENT_OPTIONS_INIT;
     CHECK(client.timeSyncMode == NT_TIME_SYNC_AUTO);
+    CHECK_FALSE(client.timeSyncOnly);
     if (!disableServerUdp) {
       client.timeSyncMode = NT_TIME_SYNC_WEBSOCKET;
     }
@@ -208,6 +212,75 @@ TEST_CASE_METHOD(
     TimeSyncTestPeer udp{PORT};
     CHECK(udp.GetPort() == PORT);
   }
+}
+
+TEST_CASE("Time sync only never negotiates a primary connection",
+          "[ntcore][time-sync]") {
+  using namespace wpi::nt;
+  auto protocols = GetClientProtocols(
+      {.timeSyncMode = TimeSyncMode::REQUIRE_UDP, .timeSyncOnly = true});
+  REQUIRE(protocols.size() == 1u);
+  CHECK(protocols.front() == NT_TSP_ONLY_PROTOCOL);
+  auto server = GetServerProtocols(false);
+  CHECK(std::ranges::find(server, NT_TSP_ONLY_PROTOCOL) == server.end());
+  CHECK(std::ranges::find(server, NT_RTT_PROTOCOL) != server.end());
+}
+
+TEST_CASE_METHOD(TimeSyncTest, "Time sync only exchanges clocks without topics",
+                 "[ntcore][time-sync]") {
+  using namespace wpi::nt;
+  using State = TimeSyncEventData::State;
+  constexpr unsigned int PORT = 10045;
+  bool disableUdp = GENERATE(false, true);
+  NetworkTableListenerPoller connections{m_inst};
+  connections.AddConnectionListener(false);
+  NetworkTableListenerPoller clock{m_inst2};
+  clock.AddTimeSyncListener(false);
+  m_inst.StartServer({.persistFilename = "",
+                      .listenAddress = "127.0.0.1",
+                      .port = PORT,
+                      .disableUdpTimeSync = disableUdp});
+  m_inst2.SetServer("127.0.0.1", PORT);
+  auto publisher = m_inst2.GetIntegerTopic("/clock-test").Publish();
+  auto subscriber = m_inst.GetIntegerTopic("/clock-test").Subscribe(0);
+  publisher.Set(42);
+  bool useUdp = !disableUdp;
+  SECTION("Automatic") {
+    m_inst2.StartClient("clock", {.timeSyncOnly = true});
+  }
+  SECTION("WebSocket RTT") {
+    m_inst2.StartClient("clock", {.timeSyncMode = TimeSyncMode::WEBSOCKET,
+                                  .timeSyncOnly = true});
+    useUdp = false;
+  }
+  SECTION("C options") {
+    NT_ClientOptions options = NT_CLIENT_OPTIONS_INIT;
+    options.timeSyncOnly = true;
+    if (!disableUdp) {
+      options.timeSyncMode = NT_TIME_SYNC_REQUIRE_UDP;
+    }
+    auto identity = wpi::util::make_string("clock");
+    NT_StartClient(m_inst2.GetHandle(), &identity, &options);
+  }
+  REQUIRE(wpi::util::WaitForObject(clock.GetHandle(), 5.0, nullptr));
+  REQUIRE(m_inst2.GetServerTimeOffset());
+  CHECK(m_inst2.GetTimeSyncStatus().state ==
+        (useUdp ? State::TRACKING : State::COARSE));
+  auto peers = m_inst2.GetConnections();
+  REQUIRE(peers.size() == 1u);
+  CHECK(peers[0].protocol_version == (useUdp ? NT_4_2 : NT_4_1));
+  CHECK(m_inst.GetConnections().empty());
+  CHECK_FALSE(m_inst.IsConnected());
+  publisher.Set(43);
+  m_inst2.Flush();
+  if (useUdp) {
+    clock.ReadQueue();
+    REQUIRE(wpi::util::WaitForObject(clock.GetHandle(), 5.0, nullptr));
+  }
+  CHECK(subscriber.Get() == 0);
+  m_inst2.StopClient();
+  CHECK_FALSE(m_inst2.GetServerTimeOffset());
+  CHECK(connections.ReadQueue().empty());
 }
 
 TEST_CASE_METHOD(TimeSyncTest,

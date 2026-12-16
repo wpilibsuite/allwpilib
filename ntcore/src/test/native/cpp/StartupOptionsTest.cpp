@@ -38,6 +38,7 @@ TEST_CASE("Startup option versions and defaults", "[ntcore][startup-options]") {
   CHECK_FALSE(opts.disableUdpTimeSync);
   auto client = detail::ReadClientOptions(useNull ? nullptr : &CLIENT);
   CHECK(client.timeSyncMode == TimeSyncMode::AUTO);
+  CHECK_FALSE(client.timeSyncOnly);
 }
 
 TEST_CASE("C server startup options", "[ntcore][startup-options]") {
@@ -78,11 +79,14 @@ TEST_CASE("C client startup options", "[ntcore][startup-options]") {
   options.structVersion =
       GENERATE(0, 1, NT_CLIENT_OPTIONS_VERSION, NT_CLIENT_OPTIONS_VERSION + 1);
   options.timeSyncMode = NT_TIME_SYNC_WEBSOCKET;
+  options.timeSyncOnly = true;
   auto opts = detail::ReadClientOptions(&options);
   if (options.structVersion == NT_CLIENT_OPTIONS_VERSION) {
     CHECK(opts.timeSyncMode == TimeSyncMode::WEBSOCKET);
+    CHECK(opts.timeSyncOnly);
   } else {
     CHECK(opts.timeSyncMode == TimeSyncMode::AUTO);
+    CHECK_FALSE(opts.timeSyncOnly);
   }
 
   auto inst = NT_CreateInstance();

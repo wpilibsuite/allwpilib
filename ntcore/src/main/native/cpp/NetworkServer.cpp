@@ -191,8 +191,10 @@ void NetworkServer::ServerConnection4::ProcessWsUpgrade() {
     m_wire = std::make_shared<net::WebSocketConnection>(
         *m_websocket, m_info.protocol_version, m_logger);
 
-    if (protocol == NT_RTT_PROTOCOL) {
-      INFO("CONNECTED RTT client (from {})", m_connInfo);
+    if (IsTimeSyncOnlyProtocol(protocol)) {
+      // The UDP responder is shared. Keep only the WebSocket for liveness
+      // and RTT exchanges, without registering an NT client or any topics.
+      INFO("CONNECTED time sync client (from {})", m_connInfo);
       m_websocket->binary.connect([this](std::span<const uint8_t> data, bool) {
         while (!data.empty()) {
           // decode message
@@ -216,7 +218,7 @@ void NetworkServer::ServerConnection4::ProcessWsUpgrade() {
       });
       m_websocket->closed.connect([this](uint16_t, std::string_view reason) {
         auto realReason = m_wire->GetDisconnectReason();
-        INFO("DISCONNECTED RTT client (from {}): {}", m_connInfo,
+        INFO("DISCONNECTED time sync client (from {}): {}", m_connInfo,
              realReason.empty() ? reason : realReason);
       });
       return;

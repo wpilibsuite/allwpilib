@@ -124,6 +124,10 @@ void ClientImpl::ProcessIncomingBinary(uint64_t curTimeMs,
       continue;
     }
 
+    // Time-sync-only connections have no local topic storage.
+    if (!m_local) {
+      continue;
+    }
     if (value.server_time() != 0) {
       auto local = m_outgoing.GetClock().ToLocal(value.server_time());
       if (!local) {

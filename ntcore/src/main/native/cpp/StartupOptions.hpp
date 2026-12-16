@@ -15,6 +15,7 @@ static ClientOptions ReadClientOptions(const NT_ClientOptions* in) {
   if (in && in->structVersion >= 2 &&
       in->structVersion <= NT_CLIENT_OPTIONS_VERSION) {
     out.timeSyncMode = static_cast<TimeSyncMode>(in->timeSyncMode);
+    out.timeSyncOnly = in->timeSyncOnly;
   }
   return out;
 }
