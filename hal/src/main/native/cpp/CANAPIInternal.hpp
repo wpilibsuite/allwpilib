@@ -35,7 +35,9 @@ bool ReplaceRepeatingPacket(HAL_CANHandle handle, int32_t apiId,
 
 // Like HAL_CleanCAN, with a completion for the caller that closed the handle.
 // Runs after the last in-flight send and timer cleanup, which may be deferred
-// if a simulation callback closed the handle. Invalid handles are ignored.
+// if a simulation callback closed the handle. If a stop is still rejected
+// after one retry, completion waits for a reset or a write that supersedes
+// the timer. Invalid handles are ignored.
 void CleanCAN(HAL_CANHandle handle, std::function<void()> onClosed);
 
 // Fixed-length protocols must reject a malformed frame before it replaces

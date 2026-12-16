@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include "wpi/hal/simulation/CanData.h"
 #include "wpi/hal/simulation/SimCallbackRegistry.hpp"
 
@@ -34,6 +36,10 @@ class CanData {
   void SendMessage(int32_t busId, uint32_t messageId,
                    const HAL_CANMessage* message, int32_t periodMs,
                    int32_t* status);
+  void ReceiveMessage(int32_t busId, uint32_t messageId,
+                      HAL_CANReceiveMessage* message, int32_t* status,
+                      const std::atomic<bool>* closed = nullptr);
+  void NotifyHandleClosed();
   void ResetData();
 };
 

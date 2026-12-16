@@ -15,12 +15,14 @@
 #include <thread>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include "CANAPIInternal.hpp"
 #include "HALInitializer.hpp"
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/handles/HandlesInternal.hpp"
 #include "wpi/util/DenseMap.hpp"
+#include "wpi/util/SmallVector.hpp"
 #include "wpi/util/mutex.hpp"
 #include "wpi/util/scope"
 #include "wpi/util/timestamp.hpp"
@@ -77,9 +79,13 @@ struct CANStorage {
     std::scoped_lock lock{receivesMutex};
     closed = true;
     receiveChanged.notify_all();
+#ifndef __FIRST_SYSTEMCORE__
+    SimCanData->NotifyHandleClosed();
+#endif
   }
 
-  // Exactly one sender takes responsibility for a deferred close.
+  // Exactly one sender takes responsibility for a deferred close, including
+  // when a later write supersedes a timer whose stop was rejected.
   bool EndSend() {
     --activeSends;
     return activeSends == 0 && std::exchange(cleanupPending, false);
@@ -160,38 +166,80 @@ struct BusSends {
     }
   }
 
+  void PrepareReset(std::vector<std::shared_ptr<CANStorage>>& retry) {
+    std::scoped_lock lock{mutex};
+    changed.notify_all();
+    // A rejected stop leaves its closed owner in the frame map only. Claim
+    // each such owner once, unless a send is already responsible for it.
+    for (auto& [id, frame] : frames) {
+      auto& owner = frame.owner;
+      if (owner && !owner->activeSends &&
+          std::exchange(owner->cleanupPending, false)) {
+        retry.push_back(owner);
+      }
+    }
+  }
+
+  bool Drain(std::unique_lock<wpi::util::mutex>& lock, CANStorage& can) {
+    if (can.activeSends && can::IsInMessageCallback()) {
+      // A callback cannot wait for the send that invoked it. The last
+      // dispatch will finish cleanup, including any newly accepted timer.
+      can.cleanupPending = true;
+      return false;
+    }
+    changed.wait(lock, [&] { return !can.activeSends; });
+    return true;
+  }
+
   void Close(const std::shared_ptr<CANStorage>& can) {
     std::unique_lock lock{mutex};
-    // Writers waiting for an ID must recheck their handle immediately, even
-    // when the callback that owns the ID is waiting for them to return.
     changed.notify_all();
-    for (;;) {
-      if (can->activeSends && can::IsInMessageCallback()) {
-        // A callback cannot wait for the send that invoked it. The last
-        // dispatch will finish cleanup, including any newly accepted timer.
-        can->cleanupPending = true;
-        return;
-      }
-      changed.wait(lock, [&] { return !can->activeSends; });
+    if (!Drain(lock, *can)) {
+      return;
+    }
 
-      // Reserve one frame at a time. A stop callback can replace another
-      // frame, so check ownership again after each dispatch.
-      auto it = std::find_if(
-          frames.begin(), frames.end(),
-          [&](const auto& entry) { return entry.second.owner == can; });
-      if (it == frames.end()) {
-        break;
+    // Once sends drain a closed handle cannot acquire more timers. Snapshot
+    // the IDs so a failed stop doesn't prevent cleanup of the other frames.
+    wpi::util::SmallVector<uint32_t, 4> owned;
+    for (const auto& [id, frame] : frames) {
+      if (frame.owner == can) {
+        owned.push_back(id);
       }
-      auto id = it->first;
+    }
+    bool rejected = false;
+    for (auto id : owned) {
+      // A stop callback may have replaced another frame.
+      auto it = frames.find(id);
+      if (it == frames.end() || it->second.owner != can) {
+        continue;
+      }
       it->second.busy = true;
       lock.unlock();
       HAL_CANMessage message{};
       int32_t status = 0;
-      SendRequest{can->busId, id, &message, HAL_CAN_SEND_PERIOD_STOP_REPEATING}
-          .Dispatch(&status);
+      SendRequest stop{can->busId, id, &message,
+                       HAL_CAN_SEND_PERIOD_STOP_REPEATING};
+      bool stopped = stop.Dispatch(&status);
+      if (!stopped) {
+        // Retry a transient rejection once while the ID is still reserved.
+        status = 0;
+        stopped = stop.Dispatch(&status);
+      }
       lock.lock();
-      frames.erase(id);
+      Finish(id, stopped);
+      rejected |= !stopped;
       changed.notify_all();
+      if (!Drain(lock, *can)) {
+        return;
+      }
+    }
+    if (rejected &&
+        std::any_of(frames.begin(), frames.end(),
+                    [&](const auto& e) { return e.second.owner == can; })) {
+      // A later replacement or reset will resume cleanup. Keep the allocation
+      // until the backend has actually relinquished every timer.
+      can->cleanupPending = true;
+      return;
     }
     lock.unlock();
     if (auto onClosed = std::move(can->onClosed)) {
@@ -332,7 +380,15 @@ class CANHandles final : public HandleBase {
         can->MarkClosed();
       }
     }
-    // Stop immediately, even if a reader still holds a shared reference.
+    // Wake every bus under its mutex before any stop callback can wait for
+    // a writer blocked on a different bus.
+    std::vector<std::shared_ptr<CANStorage>> retry;
+    for (auto& bus : sends) {
+      bus.PrepareReset(retry);
+    }
+    for (auto& can : retry) {
+      sends[can->busId].Close(can);
+    }
     for (auto& [handle, can] : old) {
       sends[can->busId].Close(can);
     }
@@ -431,7 +487,11 @@ void ReadPacket(HAL_CANHandle handle, int32_t apiId,
         can->receiveChanged.notify_all();
       }
     }};
+#ifdef __FIRST_SYSTEMCORE__
     HAL_CAN_ReceiveMessage(can->busId, id, message, status);
+#else
+    SimCanData->ReceiveMessage(can->busId, id, message, status, &can->closed);
+#endif
   }
   if (can->closed) {
     *status = HAL_HANDLE_ERROR;
