@@ -324,11 +324,17 @@ struct NT_ClientOptions {
 
   /** Clock synchronization policy. Defaults to NT_TIME_SYNC_AUTO. */
   enum NT_TimeSyncMode timeSyncMode;
+
+  /**
+   * Synchronize clocks without exchanging topics or joining the server's
+   * client list. Defaults to false.
+   */
+  NT_Bool timeSyncOnly;
 };
 
 /** Default initializer for NT_ClientOptions. */
 #define NT_CLIENT_OPTIONS_INIT \
-  {sizeof(struct NT_ClientOptions), NT_TIME_SYNC_AUTO}
+  {sizeof(struct NT_ClientOptions), NT_TIME_SYNC_AUTO, 0}
 
 /** Options for starting a NetworkTables server. */
 struct NT_ServerOptions {

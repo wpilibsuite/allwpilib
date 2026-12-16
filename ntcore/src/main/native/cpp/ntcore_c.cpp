@@ -573,6 +573,10 @@ void NT_StartClient(NT_Inst inst, const struct WPI_String* identity,
   if (options) {
     opts.timeSyncMode =
         static_cast<wpi::nt::TimeSyncMode>(options->timeSyncMode);
+    if (options->structSize >= offsetof(NT_ClientOptions, timeSyncOnly) +
+                                   sizeof(options->timeSyncOnly)) {
+      opts.timeSyncOnly = options->timeSyncOnly;
+    }
   }
   wpi::nt::StartClient(inst, wpi::util::to_string_view(identity), opts);
 }

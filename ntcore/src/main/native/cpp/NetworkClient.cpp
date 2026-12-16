@@ -293,25 +293,25 @@ NetworkClient::NetworkClient(
         loop, RECONNECT_RATE, m_logger,
         [this](uv::Tcp& tcp) { TcpConnected(tcp); }, true);
 
-    m_readLocalTimer = uv::Timer::Create(loop);
-    if (m_readLocalTimer) {
-      m_readLocalTimer->timeout.connect([this] {
-        if (m_clientImpl) {
-          HandleLocal();
-          m_clientImpl->SendOutgoing(m_loop.Now().count(), false);
-        }
-      });
-      m_readLocalTimer->Start(100ms, 100ms);
-    }
-
+    auto sendOutgoing = [this] {
+      if (m_clientImpl) {
+        HandleLocal();
+        m_clientImpl->SendOutgoing(m_loop.Now().count(), false);
+      }
+    };
     m_sendOutgoingTimer = uv::Timer::Create(loop);
     if (m_sendOutgoingTimer) {
-      m_sendOutgoingTimer->timeout.connect([this] {
-        if (m_clientImpl) {
-          HandleLocal();
-          m_clientImpl->SendOutgoing(m_loop.Now().count(), false);
-        }
-      });
+      m_sendOutgoingTimer->timeout.connect(sendOutgoing);
+    }
+
+    // Keep the periodic WebSocket ping, but skip topic polling and flushes.
+    if (m_options.timeSyncOnly) {
+      return;
+    }
+    m_readLocalTimer = uv::Timer::Create(loop);
+    if (m_readLocalTimer) {
+      m_readLocalTimer->timeout.connect(sendOutgoing);
+      m_readLocalTimer->Start(100ms, 100ms);
     }
 
     // set up flush async
@@ -348,7 +348,8 @@ NetworkClient::~NetworkClient() {
 
 void NetworkClient::HandleLocal() {
   // Loopback sends bypass the outgoing queue, including its time-sync gate.
-  if (m_clientImpl && !m_clientImpl->HasTimeOffset()) {
+  if (m_options.timeSyncOnly ||
+      (m_clientImpl && !m_clientImpl->HasTimeOffset())) {
     return;
   }
   for (;;) {
@@ -373,7 +374,7 @@ void NetworkClient::TcpConnected(uv::Tcp& tcp) {
   options.handshakeTimeout = WEBSOCKET_HANDSHAKE_TIMEOUT;
   auto ws = wpi::net::WebSocket::CreateClient(
       tcp, std::format("/nt/{}", wpi::net::EscapeURI(m_id)), "",
-      GetClientProtocols(m_options.timeSyncMode), options);
+      GetClientProtocols(m_options), options);
   ws->SetMaxMessageSize(MAX_MESSAGE_SIZE);
   ws->open.connect([this, &tcp, ws = ws.get()](std::string_view protocol) {
     if (m_connList.IsConnected()) {
@@ -387,8 +388,9 @@ void NetworkClient::TcpConnected(uv::Tcp& tcp) {
 void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
                                 std::string_view protocol) {
   auto version = ProtocolStringToVersion(protocol);
-  bool useUdp = protocol == NT_TSP_PROTOCOL;
+  bool useUdp = protocol == NT_TSP_PROTOCOL || protocol == NT_TSP_ONLY_PROTOCOL;
   if (version == 0 ||
+      IsTimeSyncOnlyProtocol(protocol) != m_options.timeSyncOnly ||
       (m_options.timeSyncMode == TimeSyncMode::REQUIRE_UDP && !useUdp)) {
     ws.Terminate(1002, "unsupported NetworkTables subprotocol");
     return;
@@ -451,15 +453,19 @@ void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
   if (!ws.IsOpen()) {
     return;
   }
-  m_clientImpl->SetLocal(&m_localStorage);
-  m_localStorage.StartNetwork(&m_localQueue);
-  HandleLocal();
-  m_clientImpl->SendInitial();
-  ws.text.connect([this](std::string_view data, bool) {
-    if (m_clientImpl) {
-      m_clientImpl->ProcessIncomingText(data);
-    }
-  });
+  // Keep the WebSocket alive for pings and RTT fallback in both modes.
+  // Only a primary connection may attach the local publishers and subscribers.
+  if (!m_options.timeSyncOnly) {
+    m_clientImpl->SetLocal(&m_localStorage);
+    m_localStorage.StartNetwork(&m_localQueue);
+    HandleLocal();
+    m_clientImpl->SendInitial();
+    ws.text.connect([this](std::string_view data, bool) {
+      if (m_clientImpl) {
+        m_clientImpl->ProcessIncomingText(data);
+      }
+    });
+  }
   ws.binary.connect([this](std::span<const uint8_t> data, bool) {
     if (m_clientImpl) {
       m_clientImpl->ProcessIncomingBinary(m_loop.Now().count(), data);
@@ -473,7 +479,7 @@ void NetworkClient::StartUdpTimeSync(const ConnectionInfo& connInfo) {
     m_timeSyncAsync->wakeup.connect([this](const tsp::ClockModel& model) {
       bool ready = !m_clientImpl->HasTimeOffset() && model.IsValid();
       m_clientImpl->SetClock(model);
-      if (ready) {
+      if (ready && !m_options.timeSyncOnly) {
         HandleLocal();
         m_clientImpl->SendOutgoing(m_loop.Now().count(), true);
       }

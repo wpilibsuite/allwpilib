@@ -365,6 +365,13 @@ enum class TimeSyncMode {
 struct ClientOptions {
   /** Clock synchronization policy. */
   TimeSyncMode timeSyncMode = TimeSyncMode::AUTO;
+
+  /**
+   * Synchronize clocks without publishing or subscribing to topics. The client
+   * reports its connection locally, but the server omits it from its client
+   * list. Defaults to false.
+   */
+  bool timeSyncOnly = false;
 };
 
 /** Options for starting a NetworkTables server. */
