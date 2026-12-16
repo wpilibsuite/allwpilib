@@ -1262,6 +1262,8 @@ Java_org_wpilib_networktables_NetworkTablesJNI_startClient
   static jfieldID modeField =
       env->GetFieldID(clientOptionsCls, "timeSyncMode",
                       "Lorg/wpilib/networktables/TimeSyncMode;");
+  static jfieldID timeSyncOnlyField =
+      env->GetFieldID(clientOptionsCls, "timeSyncOnly", "Z");
   static jmethodID ordinal =
       env->GetMethodID(timeSyncModeCls, "ordinal", "()I");
   auto mode = env->GetObjectField(options, modeField);
@@ -1275,7 +1277,8 @@ Java_org_wpilib_networktables_NetworkTablesJNI_startClient
   }
   wpi::nt::StartClient(
       inst, JStringRef{env, identity}.str(),
-      {.timeSyncMode = static_cast<wpi::nt::TimeSyncMode>(value)});
+      {.timeSyncMode = static_cast<wpi::nt::TimeSyncMode>(value),
+       .timeSyncOnly = env->GetBooleanField(options, timeSyncOnlyField) != 0});
 }
 
 /*

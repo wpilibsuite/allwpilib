@@ -88,6 +88,35 @@ class TimeSyncTest {
     assertFalse(offset.isPresent());
   }
 
+  @Test
+  void testTimeSyncOnly() throws InterruptedException {
+    try (var client = NetworkTableInstance.create();
+        var poller = new NetworkTableListenerPoller(client)) {
+      poller.addTimeSyncListener(false);
+      var server = new ServerOptions();
+      server.persistFilename = "";
+      server.listenAddress = "127.0.0.1";
+      server.port = 10046;
+      m_inst.startServer(server);
+      client.setServer(server.listenAddress, server.port);
+      var options = new ClientOptions();
+      assertFalse(options.timeSyncOnly);
+      options.timeSyncOnly = true;
+      client.startClient("clock", options);
+      for (int i = 0; i < 100 && client.getServerTimeOffset().isEmpty(); i++) {
+        Thread.sleep(50);
+      }
+      assertEquals(TimeSyncEventData.State.TRACKING, client.getTimeSyncStatus().state);
+      assertTrue(client.isConnected());
+      assertEquals(0, m_inst.getConnections().length);
+      var events = poller.readQueue();
+      assertTrue(events.length > 0);
+      assertTrue(events[0].timeSyncData.valid);
+      client.stopClient();
+      assertFalse(client.getServerTimeOffset().isPresent());
+    }
+  }
+
   private enum UdpMode {
     ENABLED,
     WEBSOCKET_ONLY,
