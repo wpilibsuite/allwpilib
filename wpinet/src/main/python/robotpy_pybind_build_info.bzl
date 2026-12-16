@@ -81,6 +81,17 @@ def wpinet_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], includ
             ],
         ),
         struct(
+            class_name = "UsbDeviceDetector",
+            yml_file = "semiwrap/UsbDeviceDetector.yml",
+            header_root = "$(execpath //wpinet:robotpy-native-wpinet.copy_headers)",
+            header_file = "$(execpath //wpinet:robotpy-native-wpinet.copy_headers)/wpi/net/UsbDeviceDetector.hpp",
+            tmpl_class_names = [],
+            trampolines = [
+                ("wpi::net::UsbDevice", "wpi__net__UsbDevice.hpp"),
+                ("wpi::net::UsbDeviceDetector", "wpi__net__UsbDeviceDetector.hpp"),
+            ],
+        ),
+        struct(
             class_name = "WebServer",
             yml_file = "semiwrap/WebServer.yml",
             header_root = "$(execpath //wpinet:robotpy-native-wpinet.copy_headers)",
