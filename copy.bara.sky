@@ -212,11 +212,11 @@ def define_mostrobotpy_to_allwpilib():
             project_info.wpilib_name + "/src/test/python/robotpy_pybind_test_info.bzl",
         ])
 
-
         if project_info.has_tests:
             transformations.append(core.move("subprojects/" + project_info.robotpy_name + "/tests", project_info.wpilib_name + "/src/test/python"))
         if project_info.native_robotpy_name:
             # TODO(pjreiniger) Actually generate the pyproject.toml
+            # buildifier: disable=list-append
             destination_files += [project_info.wpilib_name + "/src/main/native/pyproject.toml"]
             transformations.append(core.move("subprojects/" + project_info.native_robotpy_name + "/pyproject.in.toml", project_info.wpilib_name + "/src/main/native/pyproject.toml"))
         transformations.append(core.move("subprojects/" + project_info.robotpy_name, project_info.wpilib_name + "/src/main/python"))
@@ -246,21 +246,21 @@ def define_mostrobotpy_to_allwpilib():
 
     # TODO(pjreiniger) Actually generate the pyproject.toml
     transformations.append(core.replace(
-        before = 'project.entry-points.robotpy_cli',
+        before = "project.entry-points.robotpy_cli",
         after = 'project.entry-points."robotpy_cli.2027"',
         paths = glob(["**/*.toml"]),
     ))
     transformations.append(core.replace(
-        before = 'project.entry-points.robotpy_sim',
+        before = "project.entry-points.robotpy_sim",
         after = 'project.entry-points."robotpy_sim.2027"',
         paths = glob(["**/*.toml"]),
     ))
     transformations.append(core.replace(
-        before = 'known_words = []',
+        before = "known_words = []",
         after = 'known_words = ["3V3", "5V", "CAN", "CPU", "DS", "FMS", "FPGA", "HAL", "HTTP", "I2C", "IMU", "JNI", "JSON", "mDNS", "NT", "OpMode", "PCM", "PDH", "PDP", "PID", "POVs", "PWM", "RIO", "SPI", "URI", "URL", "USB", "VIn"]',
         paths = glob(["**/*.toml"]),
     ))
-    
+
     # Examples aren't as complicated
     origin_files += glob([
         "examples/robot/**",
@@ -320,21 +320,25 @@ def define_allwpilib_to_mostrobotpy():
     ignored_project_exclude = [p + "/**" for p in IGNORED_MOSTROBOTPY_PROJECTS] + [p + "/examples/**" for p in IGNORED_MOSTROBOTPY_PROJECTS]
     origin_files = []
     destination_files = glob(["**"], exclude = [
-        "*", 
-        ".github/**", 
-        "docs/**", 
-        "**/.gitignore", 
-        "**/meson.build", 
+        "*",
+        ".github/**",
+        "docs/**",
+        "**/.gitignore",
+        "**/meson.build",
         "**/requirements.txt",
-        "devtools/**", "examples/cscore/**", 
-        "examples/datalog/**", "examples/ntcore/**", 
-        "examples/wpinet/**", "examples/robot/.gitignore", 
-        "subprojects/robotpy-commands-v2/tools/hids/**", 
+        "devtools/**",
+        "examples/cscore/**",
+        "examples/datalog/**",
+        "examples/ntcore/**",
+        "examples/wpinet/**",
+        "examples/robot/.gitignore",
+        "subprojects/robotpy-commands-v2/tools/hids/**",
         "examples/CONTRIBUTING.md",
         "examples/check_header.py",
         "**/run_tests.py",
         "subprojects/robotpy-native-wpihal/tests/test_imports.py",
-        "subprojects/robotpy-native-halsim-gui/tests/test_imports.py"] + ignored_project_exclude)
+        "subprojects/robotpy-native-halsim-gui/tests/test_imports.py",
+    ] + ignored_project_exclude)
     transformations = []
 
     for project_info in MOSTROBOTPY_PROJECTS:
@@ -353,12 +357,12 @@ def define_allwpilib_to_mostrobotpy():
             transformations.append(core.move(project_info.wpilib_name + "/src/test/python", "subprojects/" + project_info.robotpy_name + "/tests"))
         transformations.append(core.move(project_info.wpilib_name + "/src/main/python", "subprojects/" + project_info.robotpy_name))
 
-        
         # TODO(pjreiniger) Actually generate the pyproject.toml
         transformations.append(core.move("subprojects/" + project_info.robotpy_name + "/pyproject.toml", "subprojects/" + project_info.robotpy_name + "/pyproject.in.toml"))
 
         if project_info.native_robotpy_name:
             # TODO(pjreiniger) Actually generate the pyproject.toml
+            # buildifier: disable=list-append
             origin_files += [project_info.wpilib_name + "/src/main/native/pyproject.toml"]
             transformations.append(core.move(project_info.wpilib_name + "/src/main/native/pyproject.toml", "subprojects/" + project_info.native_robotpy_name + "/pyproject.in.toml"))
 
@@ -392,17 +396,17 @@ def define_allwpilib_to_mostrobotpy():
     # TODO(pjreiniger) Actually generate the pyproject.toml
     transformations.append(core.replace(
         before = 'project.entry-points."robotpy_cli.2027"',
-        after = 'project.entry-points.robotpy_cli',
+        after = "project.entry-points.robotpy_cli",
         paths = glob(["**/*.toml"]),
     ))
     transformations.append(core.replace(
         before = 'project.entry-points."robotpy_sim.2027"',
-        after = 'project.entry-points.robotpy_sim',
+        after = "project.entry-points.robotpy_sim",
         paths = glob(["**/*.toml"]),
     ))
     transformations.append(core.replace(
         before = 'known_words = ["3V3", "5V", "CAN", "CPU", "DS", "FMS", "FPGA", "HAL", "HTTP", "I2C", "IMU", "JNI", "JSON", "mDNS", "NT", "OpMode", "PCM", "PDH", "PDP", "PID", "POVs", "PWM", "RIO", "SPI", "URI", "URL", "USB", "VIn"]',
-        after = 'known_words = []',
+        after = "known_words = []",
         paths = glob(["**/*.toml"]),
     ))
 
