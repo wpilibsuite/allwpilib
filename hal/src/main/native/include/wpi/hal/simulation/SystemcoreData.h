@@ -25,13 +25,6 @@ int32_t HALSIM_RegisterSystemcoreVInVoltageCallback(HAL_NotifyCallback callback,
 void HALSIM_CancelSystemcoreVInVoltageCallback(int32_t uid);
 double HALSIM_GetSystemcoreVInVoltage(void);
 void HALSIM_SetSystemcoreVInVoltage(double vInVoltage);
-
-int32_t HALSIM_RegisterSystemcoreUserVoltage3V3Callback(
-    HAL_NotifyCallback callback, void* param, HAL_Bool initialNotify);
-void HALSIM_CancelSystemcoreUserVoltage3V3Callback(int32_t uid);
-double HALSIM_GetSystemcoreUserVoltage3V3(void);
-void HALSIM_SetSystemcoreUserVoltage3V3(double userVoltage3V3);
-
 int32_t HALSIM_RegisterSystemcoreUserCurrent3V3Callback(
     HAL_NotifyCallback callback, void* param, HAL_Bool initialNotify);
 void HALSIM_CancelSystemcoreUserCurrent3V3Callback(int32_t uid);
@@ -90,6 +83,30 @@ int32_t HALSIM_RegisterSystemcoreCPUTempCallback(HAL_NotifyCallback callback,
 void HALSIM_CancelSystemcoreCPUTempCallback(int32_t uid);
 double HALSIM_GetSystemcoreCPUTemp(void);
 void HALSIM_SetSystemcoreCPUTemp(double cpuTemp);
+
+int32_t HALSIM_RegisterSystemcoreCPUUtilizationCallback(
+    HAL_NotifyCallback callback, void* param, HAL_Bool initialNotify);
+void HALSIM_CancelSystemcoreCPUUtilizationCallback(int32_t uid);
+double HALSIM_GetSystemcoreCPUUtilization(void);
+void HALSIM_SetSystemcoreCPUUtilization(double cpuUtilization);
+
+int32_t HALSIM_RegisterSystemcoreRAMAvailableCallback(
+    HAL_NotifyCallback callback, void* param, HAL_Bool initialNotify);
+void HALSIM_CancelSystemcoreRAMAvailableCallback(int32_t uid);
+int64_t HALSIM_GetSystemcoreRAMAvailable(void);
+void HALSIM_SetSystemcoreRAMAvailable(int64_t ramAvailable);
+
+int32_t HALSIM_RegisterSystemcoreStorageAvailableCallback(
+    HAL_NotifyCallback callback, void* param, HAL_Bool initialNotify);
+void HALSIM_CancelSystemcoreStorageAvailableCallback(int32_t uid);
+int64_t HALSIM_GetSystemcoreStorageAvailable(void);
+void HALSIM_SetSystemcoreStorageAvailable(int64_t storageAvailable);
+
+int32_t HALSIM_RegisterSystemcoreBrownoutCountCallback(
+    HAL_NotifyCallback callback, void* param, HAL_Bool initialNotify);
+void HALSIM_CancelSystemcoreBrownoutCountCallback(int32_t uid);
+int32_t HALSIM_GetSystemcoreBrownoutCount(void);
+void HALSIM_SetSystemcoreBrownoutCount(int32_t brownoutCount);
 
 void HALSIM_RegisterSystemcoreAllCallbacks(HAL_NotifyCallback callback,
                                            void* param, HAL_Bool initialNotify);

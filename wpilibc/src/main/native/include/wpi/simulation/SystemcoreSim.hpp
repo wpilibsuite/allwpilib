@@ -48,32 +48,6 @@ class SystemcoreSim {
   static void SetVInVoltage(wpi::units::volt_t vInVoltage);
 
   /**
-   * Register a callback to be run whenever the 3.3V rail voltage changes.
-   *
-   * @param callback the callback
-   * @param initialNotify whether the callback should be called with the
-   *                      initial value
-   * @return the CallbackStore object associated with this callback
-   */
-  [[nodiscard]]
-  static std::unique_ptr<CallbackStore> RegisterUserVoltage3V3Callback(
-      NotifyCallback callback, bool initialNotify);
-
-  /**
-   * Measure the 3.3V rail voltage.
-   *
-   * @return the 3.3V rail voltage
-   */
-  static wpi::units::volt_t GetUserVoltage3V3();
-
-  /**
-   * Define the 3.3V rail voltage.
-   *
-   * @param userVoltage3V3 the new voltage
-   */
-  static void SetUserVoltage3V3(wpi::units::volt_t userVoltage3V3);
-
-  /**
    * Register a callback to be run whenever the 3.3V rail current changes.
    *
    * @param callback the callback
@@ -256,6 +230,106 @@ class SystemcoreSim {
    * @param cpuTemp the new cpu temp.
    */
   static void SetCPUTemp(wpi::units::celsius_t cpuTemp);
+
+  /**
+   * Register a callback to be run whenever the CPU utilization changes.
+   *
+   * @param callback the callback
+   * @param initialNotify whether to call the callback with the initial state
+   * @return the CallbackStore object associated with this callback
+   */
+  [[nodiscard]]
+  static std::unique_ptr<CallbackStore> RegisterCPUUtilizationCallback(
+      NotifyCallback callback, bool initialNotify);
+
+  /**
+   * Get the CPU utilization.
+   *
+   * @return the CPU utilization as a percentage (0-100)
+   */
+  static double GetCPUUtilization();
+
+  /**
+   * Define the CPU utilization.
+   *
+   * @param cpuUtilization the new value
+   */
+  static void SetCPUUtilization(double cpuUtilization);
+
+  /**
+   * Register a callback to be run whenever the available RAM changes.
+   *
+   * @param callback the callback
+   * @param initialNotify whether to call the callback with the initial state
+   * @return the CallbackStore object associated with this callback
+   */
+  [[nodiscard]]
+  static std::unique_ptr<CallbackStore> RegisterRAMAvailableCallback(
+      NotifyCallback callback, bool initialNotify);
+
+  /**
+   * Get the available RAM.
+   *
+   * @return the available RAM in bytes
+   */
+  static int64_t GetRAMAvailable();
+
+  /**
+   * Define the available RAM.
+   *
+   * @param ramAvailable the new value
+   */
+  static void SetRAMAvailable(int64_t ramAvailable);
+
+  /**
+   * Register a callback to be run whenever the available storage changes.
+   *
+   * @param callback the callback
+   * @param initialNotify whether to call the callback with the initial state
+   * @return the CallbackStore object associated with this callback
+   */
+  [[nodiscard]]
+  static std::unique_ptr<CallbackStore> RegisterStorageAvailableCallback(
+      NotifyCallback callback, bool initialNotify);
+
+  /**
+   * Get the available storage.
+   *
+   * @return the available storage in bytes
+   */
+  static int64_t GetStorageAvailable();
+
+  /**
+   * Define the available storage.
+   *
+   * @param storageAvailable the new value
+   */
+  static void SetStorageAvailable(int64_t storageAvailable);
+
+  /**
+   * Register a callback to be run whenever the brownout count changes.
+   *
+   * @param callback the callback
+   * @param initialNotify whether to call the callback with the initial state
+   * @return the CallbackStore object associated with this callback
+   */
+  [[nodiscard]]
+  static std::unique_ptr<CallbackStore> RegisterBrownoutCountCallback(
+      NotifyCallback callback, bool initialNotify);
+
+  /**
+   * Get the brownout count.
+   *
+   * @return the number of brownouts
+   */
+  static int32_t GetBrownoutCount();
+
+  /**
+   * Define the brownout count.
+   *
+   * @param brownoutCount the new value
+   */
+  static void SetBrownoutCount(int32_t brownoutCount);
 
   /**
    * Register a callback to be run whenever the team number changes.

@@ -92,18 +92,19 @@ class RobotController {
   static bool IsBrownedOut();
 
   /**
+   * Gets the number of times the system has entered a brownout.
+   *
+   * @return the number of brownouts
+   */
+  static int GetBrownoutCount();
+
+  /**
    * Gets the number of times the system has been disabled due to communication
    * errors with the Driver Station.
    *
    * @return number of disables due to communication errors.
    */
   static int GetCommsDisableCount();
-
-  /**
-   * Gets the current state of the Robot Signal Light (RSL)
-   * @return The current state of the RSL- true if on, false if off
-   */
-  static bool GetRSLState();
 
   /**
    * Gets if the system time is valid.
@@ -113,13 +114,6 @@ class RobotController {
   static bool IsSystemTimeValid();
 
   /**
-   * Get the voltage of the 3.3V rail.
-   *
-   * @return The controller 3.3V rail voltage value in Volts
-   */
-  static double GetVoltage3V3();
-
-  /**
    * Get the current output of the 3.3V rail.
    *
    * @return The controller 3.3V rail output current value in Amps
@@ -127,31 +121,22 @@ class RobotController {
   static double GetCurrent3V3();
 
   /**
-   * Enables or disables the 3.3V rail.
-   *
-   * @param enabled whether to enable the 3.3V rail.
-   */
-  static void SetEnabled3V3(bool enabled);
-
-  /**
-   * Get the enabled state of the 3.3V rail. The rail may be disabled due to
-   * calling SetEnabled3V3(), a controller brownout, a short circuit on the
-   * rail, or controller over-voltage.
+   * Get the enabled state of the 3.3V rail. The rail may be disabled due to a
+   * controller brownout, a short circuit on the rail, or controller
+   * over-voltage.
    *
    * @return The controller 3.3V rail enabled value. True for enabled.
    */
   static bool GetEnabled3V3();
 
   /**
-   * Get the count of the total current faults on the 3.3V rail since the
-   * code started.
+   * Get the count of the total current faults on the 3.3V rail, as counted by
+   * the system server. This can include faults from before the robot program
+   * started.
    *
    * @return The number of faults
    */
   static int GetFaultCount3V3();
-
-  /** Reset the overcurrent fault counters for all user rails to 0. */
-  static void ResetRailFaultCounts();
 
   /**
    * Set the voltages where the robot will enter and recover from brownout.
@@ -173,6 +158,27 @@ class RobotController {
    * @return current CPU temperature
    */
   static wpi::units::celsius_t GetCPUTemp();
+
+  /**
+   * Get the current CPU utilization.
+   *
+   * @return current CPU utilization as a percentage (0-100)
+   */
+  static double GetCPUUtilization();
+
+  /**
+   * Get the amount of RAM currently available.
+   *
+   * @return available RAM in bytes
+   */
+  static int64_t GetRAMAvailable();
+
+  /**
+   * Get the amount of storage currently available.
+   *
+   * @return available storage in bytes
+   */
+  static int64_t GetStorageAvailable();
 
   /**
    * Get the current status of the CAN bus.

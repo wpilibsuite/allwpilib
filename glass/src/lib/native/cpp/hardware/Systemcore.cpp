@@ -14,13 +14,6 @@ using namespace wpi::glass;
 static void DisplayRail(SystemcoreRailModel& rail, const char* name) {
   if (CollapsingHeader(name)) {
     ImGui::PushID(name);
-    if (auto data = rail.GetVoltageData()) {
-      double val = data->GetValue();
-      if (data->InputDouble("Voltage (V)", &val)) {
-        rail.SetVoltage(val);
-      }
-    }
-
     if (auto data = rail.GetCurrentData()) {
       double val = data->GetValue();
       if (data->InputDouble("Current (A)", &val)) {
