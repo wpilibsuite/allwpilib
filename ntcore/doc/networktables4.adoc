@@ -494,6 +494,11 @@ Each subscription may have options set.  The following options have a defined me
 |Boolean
 |Prefix Flag
 |If true, any topic starting with the name in the subscription `topics` list is subscribed to, not just exact matches.  If not specified, defaults to false.
+
+|`refresh` (optional, version 4.2)
+|Boolean
+|Refresh cached values
+|If true, the server shall send the current cached value of each matching topic even if the client already receives its values through another subscription. This applies only when processing this `subscribe` message. It defaults to false and has no effect with `topicsonly`.
 |===
 
 [[text-frames]]
@@ -663,7 +668,7 @@ If a property is not included in the update map, its value is not changed.  If a
 
 Sent from a client to the server to indicate the client wants to subscribe to value changes for the specified topics / groups of topics.  The server shall send MessagePack messages containing the current values for any existing cached topics upon receipt, and continue sending MessagePack messages for future value changes.  If a topic does not yet exist, no message is sent until it is created (via a publish), at which point a <<msg-announce>> will be sent and MessagePack messages will automatically follow as they are published.
 
-Subscriptions may overlap; only one MessagePack message is sent per value change regardless of the number of subscriptions.  Sending a `subscribe` message with the same subscription UID as a previous `subscribe` message results in updating the subscription (replacing the array of identifiers and updating any specified options).
+Subscriptions may overlap. The server sends only one MessagePack message per value change regardless of the number of subscriptions. It may omit the initial cached value for an already subscribed topic unless the client requests <<sub-options,`refresh`>>.  Sending a `subscribe` message with the same subscription UID as a previous `subscribe` message results in updating the subscription (replacing the array of identifiers and updating any specified options).
 
 The `subscribe` JSON message shall contain the following parameters:
 

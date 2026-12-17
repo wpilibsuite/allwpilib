@@ -247,6 +247,48 @@ static void DrainAndClear(server::ServerImpl& server,
   wire.writeBinaryCalls.clear();
 }
 
+TEST_CASE_METHOD(ServerImplTest, "Refresh overlapping value subscriptions",
+                 "[ntcore][server]") {
+  net::MockWireConnection publisher;
+  publisher.version = NT_4_1;
+  auto pub =
+      server.AddClient("pub", "", false, publisher, [](uint32_t) {}).second;
+  ProcessPublish(server, pub, 1, "target");
+  ProcessValue(server, pub, 1, Value::MakeDouble(42, 123'000));
+  net::MockWireConnection reader;
+  reader.version = NT_4_2;
+  auto sub = server.AddClient("sub", "", false, reader, [](uint32_t) {}).second;
+  ProcessSubscribe(server, sub, 1, {"tar"}, PubSubOptions{.prefixMatch = true});
+  server.SendAllOutgoing(5, true);
+  REQUIRE(reader.writeBinaryCalls.size() == 1u);
+  auto initial = reader.writeBinaryCalls.front();
+  reader.writeBinaryCalls.clear();
+
+  PubSubOptionsImpl options;
+  bool replay = false;
+  SECTION("Ordinary overlap") {}
+  SECTION("Explicit refresh") {
+    options.refresh = true;
+    replay = true;
+  }
+  SECTION("Topics only takes precedence") {
+    options.refresh = true;
+    options.topicsOnly = true;
+  }
+  // Immediately unsubscribing must leave the requested replay queued.
+  server.ProcessIncomingText(
+      sub, EncodeText(std::vector{
+               net::ClientMessage{net::SubscribeMsg{0, {"target"}, options}},
+               net::ClientMessage{net::UnsubscribeMsg{0}}}));
+  server.SendAllOutgoing(10, true);
+  if (replay) {
+    REQUIRE(reader.writeBinaryCalls.size() == 1u);
+    CHECK(reader.writeBinaryCalls.front() == initial);
+  } else {
+    CHECK(reader.writeBinaryCalls.empty());
+  }
+}
+
 TEST_CASE_METHOD(ServerImplTest, "ServerImplTest PublishLocal",
                  "[ntcore][server]") {
   // publish before client connect

@@ -129,12 +129,13 @@ TEST_CASE_METHOD(WireEncoderTextTest, "WireEncoderTextTest SubscribeAllOptions",
                  "[ntcore][wire][encoder]") {
   PubSubOptionsImpl options;
   options.sendAll = true;
+  options.refresh = true;
   options.periodicMs = 500u;
   net::WireEncodeSubscribe(os, 5, std::span<const std::string_view>{{"a", "b"}},
                            options);
   REQUIRE(os.str() ==
           "{\"method\":\"subscribe\",\"params\":{"
-          "\"options\":{\"all\":true,\"periodic\":0.5},"
+          "\"options\":{\"all\":true,\"refresh\":true,\"periodic\":0.5},"
           "\"topics\":[\"a\",\"b\"],\"subuid\":5}}");
 }
 
