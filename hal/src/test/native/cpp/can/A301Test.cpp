@@ -950,7 +950,8 @@ TEST_CASE("A301 propagates receive failures before and after a request",
           "[hal][a301]") {
   HAL_Initialize();
   int32_t status = 0;
-  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  // The failed receive leaves a pending reply on this device.
+  A301Handle motor{HAL_InitializeA301(0, 8, "A301Test", &status)};
   REQUIRE(status == 0);
   enum class Failure { FIRST_READ, SECOND_READ, AFTER_SEND };
   struct State {
@@ -1174,6 +1175,8 @@ TEST_CASE("A301 reset during startup cancels the initial setpoint",
     int reads = 0;
   } startup{GENERATE(false, true)};
   CAPTURE(startup.resetOnSend);
+  // Each reset needs a fresh controller with no earlier startup query.
+  int bus = startup.resetOnSend ? 3 : 4;
   CallbackHandle resetCallback{
       HALSIM_RegisterCanSendMessageCallback(
           [](const char*, void* param, int32_t, uint32_t id,
@@ -1201,7 +1204,7 @@ TEST_CASE("A301 reset during startup cancels the initial setpoint",
       HALSIM_CancelCanReceiveMessageCallback};
 
   int32_t status = 0;
-  A301Handle interrupted{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  A301Handle interrupted{HAL_InitializeA301(bus, 5, "A301Test", &status)};
   CHECK(startup.requests == 1);
   CHECK(startup.reads == (startup.resetOnSend ? 1 : 2));
   CHECK(interrupted.handle == HAL_INVALID_HANDLE);
@@ -1214,7 +1217,7 @@ TEST_CASE("A301 reset during startup cancels the initial setpoint",
     return f.messageId == (0x02030080u | 5) &&
            f.periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING;
   }));
-  A301Handle reopened{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  A301Handle reopened{HAL_InitializeA301(bus, 5, "A301Test", &status)};
   REQUIRE(status == 0);
   CHECK(reopened.handle != HAL_INVALID_HANDLE);
 }
@@ -1230,7 +1233,7 @@ TEST_CASE("A301 can reopen before an old configuration read returns",
     int32_t reopenStatus = 0;
     std::vector<SentFrame> frames;
   } state;
-  state.first.handle = HAL_InitializeA301(0, 5, "A301Test", &status);
+  state.first.handle = HAL_InitializeA301(0, 9, "A301Test", &status);
   REQUIRE(status == 0);
   auto sendCallback = RecordSentFrames(state.frames);
   CallbackHandle receiveCallback{
@@ -1238,13 +1241,13 @@ TEST_CASE("A301 can reopen before an old configuration read returns",
           [](const char*, void* param, int32_t, uint32_t id,
              HAL_CANReceiveMessage*, int32_t*) {
             auto& state = *static_cast<ReadState*>(param);
-            if (id != (0x02035040u | 5) || ++state.reads != 2) {
+            if (id != (0x02035040u | 9) || ++state.reads != 2) {
               return;
             }
             HAL_FreeA301(state.first.handle);
             state.first.handle = HAL_INVALID_HANDLE;
             state.replacement.handle =
-                HAL_InitializeA301(0, 5, "A301Test", &state.reopenStatus);
+                HAL_InitializeA301(0, 9, "A301Test", &state.reopenStatus);
             // The old reader must not cancel the replacement's timer.
             state.frames.clear();
           },
@@ -1329,7 +1332,7 @@ TEST_CASE("A301 status frame periods", "[hal][a301]") {
       HALSIM_CancelCanReceiveMessageCallback};
 
   int32_t status = 0;
-  A301Handle a301{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  A301Handle a301{HAL_InitializeA301(1, 5, "A301Test", &status)};
   REQUIRE(status == 0);
   for (uint32_t i = 0; i < 4; ++i) {
     auto frame = static_cast<HAL_A301PeriodicFrame>(i);
@@ -1411,6 +1414,7 @@ TEST_CASE("A301 separates late period replies from the next transaction",
     PendingReply pending;
     int writes = 0;
     int replies = 0;
+    int rejectOn = 5;
   } state;
   CallbackHandle receive{
       HALSIM_RegisterCanReceiveMessageCallback(
@@ -1426,15 +1430,15 @@ TEST_CASE("A301 separates late period replies from the next transaction",
               if (s.pending.Take(id)) {
                 ++s.writes;
               }
-              // The first two calls each require a retry. Their outstanding
-              // acknowledgements arrive only after the next call sends.
-              int available = s.writes < 5 ? s.writes - 1 : s.writes;
+              // Stay one reply behind until the last write, then deliver
+              // both the outstanding success and the new rejection.
+              int available = s.writes < s.rejectOn ? s.writes - 1 : s.writes;
               if (s.replies >= available) {
                 return;
               }
               ++s.replies;
               packet.dataSize = 5;
-              packet.data[0] = s.replies == 5;
+              packet.data[0] = s.replies == s.rejectOn;
               StoreU32LE(packet.data + 1, s.replies <= 2 ? 1000 : 20);
             }
           },
@@ -1443,22 +1447,31 @@ TEST_CASE("A301 separates late period replies from the next transaction",
   int32_t status = 0;
   A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
   REQUIRE(status == 0);
-  for (int period : {1000, 20}) {
-    HAL_SetA301StatusFramePeriod(motor.handle, HAL_A301_STATUS_2, period,
-                                 &status);
+  HAL_SetA301StatusFramePeriod(motor.handle, HAL_A301_STATUS_2, 1000, &status);
+  REQUIRE(status == 0);
+  REQUIRE(state.writes == 2);
+  REQUIRE(state.replies == 1);
+  SECTION("reopen the same device with an acknowledgement in flight") {
+    HAL_FreeA301(motor.handle);
+    motor.handle = HAL_InitializeA301(0, 5, "A301Test", &status);
     REQUIRE(status == 0);
-    CHECK(state.replies == state.writes - 1);
+    state.rejectOn = 3;
   }
-  REQUIRE(state.writes == 4);
-  HAL_A301PeriodicStatus2 frame{};
-  HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
-  CHECK(status == HAL_CAN_TIMEOUT);
-  HAL_SetA301StatusFramePeriod(motor.handle, HAL_A301_STATUS_2, 40, &status);
+  SECTION("a second transaction also retries") {
+    HAL_SetA301StatusFramePeriod(motor.handle, HAL_A301_STATUS_2, 20, &status);
+    REQUIRE(status == 0);
+    REQUIRE(state.writes == 4);
+    REQUIRE(state.replies == 3);
+  }
+  HAL_SetA301StatusFramePeriod(motor.handle, HAL_A301_STATUS_2, 20, &status);
   REQUIRE(status == HAL_USE_LAST_ERROR);
   HAL_GetLastError(&status);
   CHECK(status == HAL_INCOMPATIBLE_STATE);
-  CHECK(state.writes == 5);
-  CHECK(state.replies == 5);
+  CHECK(state.writes == state.rejectOn);
+  CHECK(state.replies == state.rejectOn);
+  HAL_A301PeriodicStatus2 frame{};
+  HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
+  CHECK(status == HAL_CAN_TIMEOUT);
 }
 
 TEST_CASE("A301 handles a missing startup reply before reading the new period",
@@ -1466,7 +1479,7 @@ TEST_CASE("A301 handles a missing startup reply before reading the new period",
   HAL_Initialize();
   int32_t status = 0;
   // The controller does not answer any startup queries in time.
-  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  A301Handle motor{HAL_InitializeA301(0, 10, "A301Test", &status)};
   REQUIRE(status == 0);
   struct State {
     PendingReply pending;
@@ -1482,10 +1495,10 @@ TEST_CASE("A301 handles a missing startup reply before reading the new period",
             auto& s = *static_cast<State*>(param);
             message->timeStamp = wpi::util::Now();
             auto& packet = message->message;
-            if (id == (0x02034880u | 5) && s.pending.Take(id)) {
+            if (id == (0x02034880u | 10) && s.pending.Take(id)) {
               packet.dataSize = 5;
               StoreU32LE(packet.data + 1, 20);
-            } else if (id == (0x02034080u | 5)) {
+            } else if (id == (0x02034080u | 10)) {
               if (s.pending.Take(id)) {
                 ++s.requests;
                 s.fresh = true;
@@ -1512,6 +1525,33 @@ TEST_CASE("A301 handles a missing startup reply before reading the new period",
   CHECK_FALSE(state.fresh);
   // A genuinely lost startup reply needs one extra confirmed read.
   CHECK(state.requests == (state.late ? 1 : 2));
+  for (int i = 0; i < 3; ++i) {
+    int before = state.requests;
+    CHECK(HAL_GetA301StatusFramePeriod(motor.handle, HAL_A301_STATUS_2,
+                                       &status) == 20);
+    REQUIRE(status == 0);
+    CHECK(state.requests - before == 1);
+  }
+}
+
+TEST_CASE("A301 startup tracks unanswered queries by bus and device",
+          "[hal][a301]") {
+  HAL_Initialize();
+  std::vector<SentFrame> frames;
+  auto send = RecordSentFrames(frames);
+  auto probeCount = [&](int bus, int device) {
+    frames.clear();
+    int32_t status = 0;
+    A301Handle motor{HAL_InitializeA301(bus, device, "A301Test", &status)};
+    REQUIRE(status == 0);
+    return std::count_if(frames.begin(), frames.end(), [](const auto& frame) {
+      return frame.periodMs == HAL_CAN_SEND_PERIOD_NO_REPEAT;
+    });
+  };
+  CHECK(probeCount(0, 11) == 4);
+  CHECK(probeCount(0, 11) == 0);
+  CHECK(probeCount(1, 11) == 4);
+  CHECK(probeCount(0, 12) == 4);
 }
 
 TEST_CASE("A301 status period cache follows the controller", "[hal][a301]") {
@@ -1558,7 +1598,7 @@ TEST_CASE("A301 status period cache follows the controller", "[hal][a301]") {
       HALSIM_CancelCanReceiveMessageCallback};
 
   int32_t status = 0;
-  A301Handle first{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  A301Handle first{HAL_InitializeA301(2, 5, "A301Test", &status)};
   REQUIRE(status == 0);
   HAL_A301PeriodicStatus2 frame{};
   SECTION("reopening a controller with a retained period") {
@@ -1569,7 +1609,7 @@ TEST_CASE("A301 status period cache follows the controller", "[hal][a301]") {
     REQUIRE(status == 0);
     HAL_FreeA301(first.handle);
     first.handle = HAL_INVALID_HANDLE;
-    A301Handle reopened{HAL_InitializeA301(0, 5, "A301Test", &status)};
+    A301Handle reopened{HAL_InitializeA301(2, 5, "A301Test", &status)};
     REQUIRE(status == 0);
     HAL_GetA301PeriodicStatus2(reopened.handle, &frame, &status);
     CHECK(status == 0);

@@ -13,10 +13,10 @@
  * @ingroup hal_capi
  *
  * Configuration replies have no transaction ID. The driver assumes at most
- * one reply per request, in send order for each response ID. A missing reply
- * may cause an extra retry. If earlier replies remain unaccounted for after
- * recovery or all retries time out, the driver can reuse that response ID
- * after 500 ms of inactivity, assuming any remaining replies were lost.
+ * one reply per request, in send order for each bus, device and response ID.
+ * Outstanding requests survive closing and reopening the device. A missing
+ * reply may cause an extra retry. During recovery, the driver assumes that
+ * replies still missing after 500 ms of inactivity on that ID were lost.
  * @{
  */
 
@@ -179,7 +179,8 @@ int32_t HAL_DetectA301DeviceId(int32_t busId, int32_t* status);
  * and the detected ID is used when available.
  *
  * Starts a repeating zero-output command and queries the controller's status
- * periods. Frames that do not respond use their default periods until the
+ * periods. On a quick reopen, a query with a reply still outstanding is
+ * skipped. Skipped or unanswered queries use the default period until the
  * next successful period read or write.
  *
  * @param busId the CAN bus ID

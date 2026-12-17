@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <semaphore>
@@ -87,33 +88,41 @@ constexpr int32_t ApiId(uint32_t frameId) {
   return (frameId >> 6) & 0x3ff;
 }
 
+// A CAN reply belongs to a physical device, even if its handle was closed
+// and reopened while the reply was in flight. Keep the slot and counts
+// together so an old transaction cannot race its replacement.
+struct Configuration {
+  std::binary_semaphore slot{1};
+  struct Replies {
+    int pending = 0;
+    bool recovering = false;
+    std::chrono::steady_clock::time_point resyncAfter{};
+  };
+  std::unordered_map<uint32_t, Replies> replies;
+};
+
 struct A301Obj {
+  explicit A301Obj(Configuration& config) : configuration{config} {}
+
+  Configuration& configuration;
   HAL_CANHandle canHandle = HAL_INVALID_HANDLE;
   int32_t busId;
   int32_t deviceId;
   std::string allocationLocation;
   std::atomic<double> throttle{0.0};
   std::array<std::atomic<int32_t>, 4> statusPeriods{10, 50, 20, 20};
-  // A configuration request owns the reply slot through any period cache
-  // update. A callback cannot wait for a transaction that needs it to return.
-  std::binary_semaphore configuration{1};
-  // Protected by configuration. Even after retrying, each successful send
-  // can still produce one reply on this ID.
-  struct Replies {
-    int pending = 0;
-    std::chrono::steady_clock::time_point resyncAfter{};
-  };
-  std::unordered_map<uint32_t, Replies> replies;
 
   // Reuse the CAN allocation ID, which is never recycled, even on reset.
   HAL_A301Handle Handle() const {
     return createHandle(0, HAL_HandleEnum::A301, 0) | (canHandle & 0xffffff);
   }
 
-  bool BeginConfiguration(int32_t* status) {
-    if (!can::IsInMessageCallback()) {
-      configuration.acquire();
-    } else if (!configuration.try_acquire()) {
+  bool BeginConfiguration(int32_t* status, bool wait = true) {
+    // An old receive callback may be waiting for a reopen to complete.
+    // Neither callbacks nor optional startup probes may wait on that slot.
+    if (wait && !can::IsInMessageCallback()) {
+      configuration.slot.acquire();
+    } else if (!configuration.slot.try_acquire()) {
       *status = HAL_INCOMPATIBLE_STATE;
       return false;
     }
@@ -125,6 +134,7 @@ struct A301Obj {
 // requested by a send callback. CAN owns handle invalidation and reset.
 struct DeviceRegistry {
   wpi::util::mutex mutex;
+  std::map<std::pair<int32_t, int32_t>, Configuration> configurations;
   std::unordered_map<HAL_A301Handle, std::shared_ptr<A301Obj>> devices;
 };
 
@@ -147,7 +157,8 @@ std::shared_ptr<A301Obj> AllocateA301(int32_t busId, int32_t deviceId,
       return nullptr;
     }
   }
-  auto a301 = std::make_shared<A301Obj>();
+  auto a301 =
+      std::make_shared<A301Obj>(registry.configurations[{busId, deviceId}]);
   a301->busId = busId;
   a301->deviceId = deviceId;
   a301->allocationLocation = allocationLocation ? allocationLocation : "";
@@ -254,40 +265,52 @@ int32_t DrainReplies(HAL_CANHandle handle, int32_t apiId, int& older,
 
 // The caller holds the configuration slot until it has applied the reply.
 template <size_t Size>
-std::array<uint8_t, Size> WriteAndReadPacket(
-    A301Obj& a301, uint32_t writeId, const HAL_CANMessage& request,
-    uint32_t readId, int32_t* status,
-    int32_t readTimeoutMs = CONFIGURATION_READ_TIMEOUT_MS,
-    int32_t maxRetries = MAX_READ_RETRIES) {
+std::array<uint8_t, Size> WriteAndReadPacket(A301Obj& a301, uint32_t writeId,
+                                             const HAL_CANMessage& request,
+                                             uint32_t readId, int32_t* status,
+                                             bool startup = false) {
   std::array<uint8_t, Size> data{};
   bool rtr = (writeId & HAL_CAN_IS_FRAME_REMOTE) != 0;
   // Replies have no transaction ID. In FIFO order the first outstanding
   // replies belong to earlier calls, even if received after this send.
   // Retries within this call all ask for the same thing.
-  auto& replies = a301.replies[readId];
+  auto& replies = a301.configuration.replies[readId];
   auto& older = replies.pending;
-  // A single timeout is not evidence of loss. Only allow resynchronization
-  // after a subsequent call also failed to catch up, or after exhausting
-  // the retry budget, and only after a full timeout idle between calls.
+  // A single timeout followed by a successful retry can still leave a
+  // reply in flight. Allow recovery after an unanswered startup probe,
+  // a failed attempt to catch up, or an exhausted retry budget.
   using Clock = std::chrono::steady_clock;
-  if (older > MAX_READ_RETRIES) {
-    std::this_thread::sleep_until(replies.resyncAfter);
-  }
-  if (older && Clock::now() >= replies.resyncAfter) {
+  constexpr auto quiet =
+      std::chrono::milliseconds{CONFIGURATION_READ_TIMEOUT_MS};
+  if (older && (startup || replies.recovering) &&
+      Clock::now() >= replies.resyncAfter) {
     older = 0;
   }
-  bool recovering = older != 0;
+  if (older && startup) {
+    // Reopening before a startup probe has settled must not stack up
+    // additional unanswered probes or block startup for a full timeout.
+    *status = HAL_CAN_TIMEOUT;
+    return data;
+  }
+  if (older > MAX_READ_RETRIES) {
+    std::this_thread::sleep_until(replies.resyncAfter);
+    older = 0;
+  }
+  bool hadPending = older != 0;
   int current = 0;
   wpi::util::scope_exit finish{[&] {
     older += current;
     if (current) {
-      replies.resyncAfter =
-          recovering || older > MAX_READ_RETRIES
-              ? Clock::now() +
-                    std::chrono::milliseconds{CONFIGURATION_READ_TIMEOUT_MS}
-              : Clock::time_point::max();
+      replies.recovering = hadPending || *status != 0;
+      replies.resyncAfter = Clock::now() + quiet;
     }
   }};
+  int32_t readTimeoutMs =
+      rtr ? DEFAULT_READ_TIMEOUT_MS : CONFIGURATION_READ_TIMEOUT_MS;
+  if (startup) {
+    readTimeoutMs = INITIAL_PERIOD_TIMEOUT_MS;
+  }
+  int32_t maxRetries = startup ? 0 : MAX_READ_RETRIES;
   for (int32_t retry = 0; retry <= maxRetries; ++retry) {
     int64_t sendTime = -1;
     can::WriteCANPacket(
@@ -295,7 +318,12 @@ std::array<uint8_t, Size> WriteAndReadPacket(
         status, rtr, &sendTime, [&] {
           return DrainReplies(a301.canHandle, ApiId(readId), older, current);
         });
-    if (sendTime == -1 || *status == HAL_HANDLE_ERROR) {
+    if (sendTime == -1) {
+      return data;
+    }
+    if (*status == HAL_HANDLE_ERROR) {
+      // Closing the handle during dispatch can leave a reply in flight.
+      ++current;
       return data;
     }
     if (*status != 0) {
@@ -303,6 +331,7 @@ std::array<uint8_t, Size> WriteAndReadPacket(
     }
     ++current;
 
+    bool discardedLast = false;
     for (int32_t elapsed = 0; elapsed <= readTimeoutMs; ++elapsed) {
       HAL_CANReceiveMessage message{};
       int32_t readStatus = 0;
@@ -315,6 +344,10 @@ std::array<uint8_t, Size> WriteAndReadPacket(
       }
       if (readStatus == 0 && older) {
         --older;
+        if (replies.recovering && !older) {
+          discardedLast = true;
+          replies.resyncAfter = Clock::now() + quiet;
+        }
       } else if (readStatus == 0 && message.timeStamp < sendTime) {
         // A late reply to a retry cannot account for this attempt.
         current = std::max(1, current - 1);
@@ -333,6 +366,14 @@ std::array<uint8_t, Size> WriteAndReadPacket(
       }
     }
     *status = HAL_CAN_TIMEOUT;
+    // After discarding every possible old reply, the normal read timeout
+    // can itself provide the quiet interval. Start the retry clean instead
+    // of carrying a lost reply forward on every subsequent poll.
+    if (discardedLast && retry < maxRetries) {
+      std::this_thread::sleep_until(replies.resyncAfter);
+      current = 0;
+      hadPending = false;
+    }
   }
   return data;
 }
@@ -344,12 +385,10 @@ std::array<uint8_t, Size> ReadConfiguration(A301Obj& a301, uint32_t requestId,
   if (!a301.BeginConfiguration(status)) {
     return {};
   }
-  wpi::util::scope_exit finish{[&] { a301.configuration.release(); }};
+  wpi::util::scope_exit finish{[&] { a301.configuration.slot.release(); }};
   HAL_CANMessage request{};
   if (requestId & HAL_CAN_IS_FRAME_REMOTE) {
     request.dataSize = Size;
-    return WriteAndReadPacket<Size>(a301, requestId, request, responseId,
-                                    status, DEFAULT_READ_TIMEOUT_MS);
   }
   return WriteAndReadPacket<Size>(a301, requestId, request, responseId, status);
 }
@@ -368,16 +407,15 @@ int32_t CacheStatusPeriod(A301Obj& a301, int32_t frameIndex,
 }
 
 int32_t ReadStatusPeriod(A301Obj& a301, int32_t frameIndex, int32_t* status,
-                         int32_t timeoutMs = CONFIGURATION_READ_TIMEOUT_MS,
-                         int32_t maxRetries = MAX_READ_RETRIES) {
-  if (!a301.BeginConfiguration(status)) {
+                         bool startup = false) {
+  if (!a301.BeginConfiguration(status, !startup)) {
     return 0;
   }
-  wpi::util::scope_exit finish{[&] { a301.configuration.release(); }};
+  wpi::util::scope_exit finish{[&] { a301.configuration.slot.release(); }};
   auto response = WriteAndReadPacket<4>(
       a301, GET_STATUS_0_PERIOD_ID + frameIndex * API_STRIDE, {},
       GET_STATUS_0_PERIOD_RESPONSE_ID + frameIndex * API_STRIDE, status,
-      timeoutMs, maxRetries);
+      startup);
   if (*status != 0) {
     return 0;
   }
@@ -528,7 +566,7 @@ HAL_A301Handle HAL_InitializeA301(int32_t busId, int32_t deviceId,
   for (int32_t i = 0; i < static_cast<int32_t>(a301->statusPeriods.size());
        ++i) {
     int32_t periodStatus = 0;
-    ReadStatusPeriod(*a301, i, &periodStatus, INITIAL_PERIOD_TIMEOUT_MS, 0);
+    ReadStatusPeriod(*a301, i, &periodStatus, true);
     if (periodStatus == HAL_HANDLE_ERROR) {
       *status = HAL_HANDLE_ERROR;
       return HAL_INVALID_HANDLE;
@@ -919,7 +957,7 @@ void HAL_SetA301StatusFramePeriod(HAL_A301Handle handle,
   if (!a301->BeginConfiguration(status)) {
     return;
   }
-  wpi::util::scope_exit finish{[&] { a301->configuration.release(); }};
+  wpi::util::scope_exit finish{[&] { a301->configuration.slot.release(); }};
   HAL_CANMessage request{};
   request.dataSize = 4;
   StoreU32LE(request.data, periodMs);
