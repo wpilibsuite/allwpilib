@@ -98,7 +98,6 @@ includes = ["wpilib/src"]
 Filesystem = "rpy/Filesystem.h"
 MotorControllerGroup = "rpy/MotorControllerGroup.h"
 Notifier = "rpy/Notifier.h"
-PWMMotorControllerFollow = "rpy/PWMMotorControllerFollow.h"
 # rpy only
 AddressableLEDBuffer = "rpy/AddressableLEDBuffer.h"
 
