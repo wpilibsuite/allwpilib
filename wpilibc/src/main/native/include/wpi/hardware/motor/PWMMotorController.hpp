@@ -69,8 +69,8 @@ class PWMMotorController : public MotorController,
   void Follow(PWMMotorController& leader) &;
 
   /**
-   * Stop following the current leader. Does nothing if this motor controller
-   * isn't following another one.
+   * Stop following the current leader and stops the motor. Does nothing if this
+   * motor controller isn't following another one.
    */
   void Unfollow();
 
@@ -123,6 +123,8 @@ class PWMMotorController : public MotorController,
   wpi::units::microsecond_t GetNegativeScaleFactor() const;
 
   PWM* GetPwm() { return &m_pwm; }
+
+  void ValidateFollowerConfiguration(std::vector<int>& visitedChannels);
 };
 
 }  // namespace wpi

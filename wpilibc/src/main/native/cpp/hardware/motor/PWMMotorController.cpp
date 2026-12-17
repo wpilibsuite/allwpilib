@@ -8,7 +8,9 @@
 #include <format>
 #include <string>
 #include <utility>
+#include <vector>
 
+#include "wpi/system/Errors.hpp"
 #include "wpi/system/RobotController.hpp"
 #include "wpi/telemetry/TelemetryTable.hpp"
 
@@ -66,7 +68,41 @@ void PWMMotorController::EnableDeadbandElimination(bool eliminateDeadband) {
   m_eliminateDeadband = eliminateDeadband;
 }
 
+std::string GetFollowerStringCycle(std::vector<int>& visitedChannels) {
+  std::string result;
+  bool first = true;
+  for (auto current : visitedChannels) {
+    if (first) {
+      result = std::format("{}", current);
+      first = false;
+      continue;
+    }
+    result += std::format(" -> {}", current);
+  }
+  return result;
+}
+
+void PWMMotorController::ValidateFollowerConfiguration(
+    std::vector<int>& visitedChannels) {
+  if (m_leader) {
+    if (std::find(visitedChannels.begin(), visitedChannels.end(),
+                  m_leader->GetChannel()) == visitedChannels.end()) {
+      visitedChannels.push_back(m_leader->GetChannel());
+    } else {
+      throw WPILIB_MakeError(err::ParameterOutOfRange,
+                             "Follower cycle detected: {}",
+                             GetFollowerStringCycle(visitedChannels));
+    }
+    m_leader->ValidateFollowerConfiguration(visitedChannels);
+  }
+}
+
 void PWMMotorController::Follow(PWMMotorController& leader) & {
+  if (GetChannel() == leader.GetChannel()) {
+    throw WPILIB_MakeError(err::InvalidParameter, "Cannot follow self");
+  }
+  std::vector<int> channels{GetChannel(), leader.GetChannel()};
+  leader.ValidateFollowerConfiguration(channels);
   Unfollow();
   leader.m_followers.push_back(this);
   m_leader = &leader;
@@ -76,6 +112,7 @@ void PWMMotorController::Unfollow() {
   if (m_leader) {
     std::erase(m_leader->m_followers, this);
     m_leader = nullptr;
+    SetThrottle(0);
   }
 }
 
@@ -135,7 +172,9 @@ PWMMotorController& PWMMotorController::operator=(PWMMotorController&& rhs) {
   m_followers.clear();
 
   MotorSafety::operator=(std::move(rhs));
-  std::swap(m_pwm, rhs.m_pwm);
+  // Disable and release old PWM
+  m_pwm.SetDisabled();
+  m_pwm = std::move(rhs.m_pwm);
   m_isInverted = rhs.m_isInverted;
   std::swap(m_simDevice, rhs.m_simDevice);
   std::swap(m_simThrottle, rhs.m_simThrottle);
