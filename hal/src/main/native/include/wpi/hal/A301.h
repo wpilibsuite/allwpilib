@@ -11,6 +11,12 @@
 /**
  * @defgroup hal_a301 FIRST A301 Motor Controller Functions
  * @ingroup hal_capi
+ *
+ * Configuration replies have no transaction ID. The driver assumes at most
+ * one reply per request, in send order for each response ID. A missing reply
+ * may cause an extra retry. If earlier replies remain unaccounted for after
+ * recovery or all retries time out, the driver can reuse that response ID
+ * after 500 ms of inactivity, assuming any remaining replies were lost.
  * @{
  */
 

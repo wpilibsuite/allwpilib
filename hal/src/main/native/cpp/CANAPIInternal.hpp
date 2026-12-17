@@ -51,9 +51,10 @@ bool ReplaceRepeatingPacket(HAL_CANHandle handle, int32_t apiId,
                             int32_t* status,
                             wpi::util::function_ref<void()> onScheduled = {});
 
-// Fixed-length protocols must reject a malformed frame before it replaces
-// the last valid sample. A negative expectedSize accepts any CAN payload.
+// Validate a protocol's payload before it can replace the last valid sample.
+// The validator runs under the receive lock and must not reenter CAN.
+using PacketValidator = wpi::util::function_ref<bool(const HAL_CANMessage&)>;
 void ReadCANPacketTimeout(HAL_CANHandle handle, int32_t apiId,
                           HAL_CANReceiveMessage* message, int64_t timeoutMs,
-                          int32_t expectedSize, int32_t* status);
+                          PacketValidator valid, int32_t* status);
 }  // namespace wpi::hal::can

@@ -467,7 +467,7 @@ bool SendRequest::Send(int32_t* status, const std::shared_ptr<CANStorage>& can,
 
 void ReadPacket(HAL_CANHandle handle, int32_t apiId,
                 HAL_CANReceiveMessage* message, int32_t* status, bool latest,
-                int32_t expectedSize = -1) {
+                can::PacketValidator valid = {}) {
   auto can = canHandles->Get(handle, status);
   if (!can) {
     return;
@@ -516,7 +516,7 @@ void ReadPacket(HAL_CANHandle handle, int32_t apiId,
   auto it = can->receives.find(id);
   if (*status == 0) {
     if (message->message.dataSize > sizeof(message->message.data) ||
-        (expectedSize >= 0 && message->message.dataSize != expectedSize)) {
+        (valid && !valid(message->message))) {
       *status = HAL_ERR_CANSessionMux_InvalidBuffer;
       return;
     }
@@ -532,8 +532,7 @@ void ReadPacket(HAL_CANHandle handle, int32_t apiId,
     return;
   }
   if (latest && it != can->receives.end()) {
-    if (expectedSize >= 0 &&
-        it->second.packet.message.dataSize != expectedSize) {
+    if (valid && !valid(it->second.packet.message)) {
       *status = HAL_ERR_CANSessionMux_InvalidBuffer;
       return;
     }
@@ -576,9 +575,9 @@ bool wpi::hal::can::IsOpen(HAL_CANHandle handle) {
 void wpi::hal::can::ReadCANPacketTimeout(HAL_CANHandle handle, int32_t apiId,
                                          HAL_CANReceiveMessage* message,
                                          int64_t timeoutMs,
-                                         int32_t expectedSize,
+                                         PacketValidator valid,
                                          int32_t* status) {
-  ReadPacket(handle, apiId, message, status, true, expectedSize);
+  ReadPacket(handle, apiId, message, status, true, valid);
   if (*status == 0) {
     int64_t now = wpi::util::Now();
     if (message->timeStamp < now - timeoutMs * 1'000'000) {
@@ -698,7 +697,7 @@ void HAL_ReadCANPacketLatest(HAL_CANHandle handle, int32_t apiId,
 void HAL_ReadCANPacketTimeout(HAL_CANHandle handle, int32_t apiId,
                               HAL_CANReceiveMessage* message, int32_t timeoutMs,
                               int32_t* status) {
-  can::ReadCANPacketTimeout(handle, apiId, message, timeoutMs, -1, status);
+  can::ReadCANPacketTimeout(handle, apiId, message, timeoutMs, {}, status);
 }
 
 uint32_t HAL_StartCANStream(HAL_CANHandle handle, int32_t apiId, int32_t depth,

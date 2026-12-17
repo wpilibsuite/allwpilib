@@ -97,6 +97,13 @@ struct A301Obj {
   // A configuration request owns the reply slot through any period cache
   // update. A callback cannot wait for a transaction that needs it to return.
   std::binary_semaphore configuration{1};
+  // Protected by configuration. Even after retrying, each successful send
+  // can still produce one reply on this ID.
+  struct Replies {
+    int pending = 0;
+    std::chrono::steady_clock::time_point resyncAfter{};
+  };
+  std::unordered_map<uint32_t, Replies> replies;
 
   // Reuse the CAN allocation ID, which is never recycled, even on reset.
   HAL_A301Handle Handle() const {
@@ -200,6 +207,10 @@ double LoadFloatLE(const uint8_t* data) {
   return std::bit_cast<float>(LoadU32LE(data));
 }
 
+bool ValidRangeOffset(double offset) {
+  return offset >= -0.5 && offset <= 0.5;
+}
+
 void SetEncoderPosition(HAL_A301Handle handle, uint32_t id, double position,
                         int32_t* status) {
   auto a301 = GetA301(handle, status);
@@ -219,7 +230,8 @@ void SetEncoderPosition(HAL_A301Handle handle, uint32_t id, double position,
 // Run under the request ID reservation. Each successful read consumes one
 // packet, even if its timestamp and payload match the previous packet.
 // Only an empty queue establishes a boundary for a new same-tick reply.
-int32_t DrainReplies(HAL_CANHandle handle, int32_t apiId) {
+int32_t DrainReplies(HAL_CANHandle handle, int32_t apiId, int& older,
+                     int& current) {
   constexpr int MAX_READS = 128;
   for (int i = 0; i < MAX_READS; ++i) {
     HAL_CANReceiveMessage pending{};
@@ -231,6 +243,11 @@ int32_t DrainReplies(HAL_CANHandle handle, int32_t apiId) {
     if (status != 0) {
       return status;
     }
+    if (older) {
+      --older;
+    } else if (current) {
+      --current;
+    }
   }
   return HAL_CAN_TIMEOUT;
 }
@@ -238,24 +255,53 @@ int32_t DrainReplies(HAL_CANHandle handle, int32_t apiId) {
 // The caller holds the configuration slot until it has applied the reply.
 template <size_t Size>
 std::array<uint8_t, Size> WriteAndReadPacket(
-    const A301Obj& a301, uint32_t writeId, const HAL_CANMessage& request,
+    A301Obj& a301, uint32_t writeId, const HAL_CANMessage& request,
     uint32_t readId, int32_t* status,
     int32_t readTimeoutMs = CONFIGURATION_READ_TIMEOUT_MS,
     int32_t maxRetries = MAX_READ_RETRIES) {
   std::array<uint8_t, Size> data{};
   bool rtr = (writeId & HAL_CAN_IS_FRAME_REMOTE) != 0;
+  // Replies have no transaction ID. In FIFO order the first outstanding
+  // replies belong to earlier calls, even if received after this send.
+  // Retries within this call all ask for the same thing.
+  auto& replies = a301.replies[readId];
+  auto& older = replies.pending;
+  // A single timeout is not evidence of loss. Only allow resynchronization
+  // after a subsequent call also failed to catch up, or after exhausting
+  // the retry budget, and only after a full timeout idle between calls.
+  using Clock = std::chrono::steady_clock;
+  if (older > MAX_READ_RETRIES) {
+    std::this_thread::sleep_until(replies.resyncAfter);
+  }
+  if (older && Clock::now() >= replies.resyncAfter) {
+    older = 0;
+  }
+  bool recovering = older != 0;
+  int current = 0;
+  wpi::util::scope_exit finish{[&] {
+    older += current;
+    if (current) {
+      replies.resyncAfter =
+          recovering || older > MAX_READ_RETRIES
+              ? Clock::now() +
+                    std::chrono::milliseconds{CONFIGURATION_READ_TIMEOUT_MS}
+              : Clock::time_point::max();
+    }
+  }};
   for (int32_t retry = 0; retry <= maxRetries; ++retry) {
     int64_t sendTime = -1;
     can::WriteCANPacket(
         a301.canHandle, ApiId(writeId), &request, HAL_CAN_SEND_PERIOD_NO_REPEAT,
-        status, rtr, &sendTime,
-        [&] { return DrainReplies(a301.canHandle, ApiId(readId)); });
+        status, rtr, &sendTime, [&] {
+          return DrainReplies(a301.canHandle, ApiId(readId), older, current);
+        });
     if (sendTime == -1 || *status == HAL_HANDLE_ERROR) {
       return data;
     }
     if (*status != 0) {
       continue;
     }
+    ++current;
 
     for (int32_t elapsed = 0; elapsed <= readTimeoutMs; ++elapsed) {
       HAL_CANReceiveMessage message{};
@@ -267,7 +313,13 @@ std::array<uint8_t, Size> WriteAndReadPacket(
         *status = readStatus;
         return data;
       }
-      if (readStatus == 0 && message.timeStamp >= sendTime) {
+      if (readStatus == 0 && older) {
+        --older;
+      } else if (readStatus == 0 && message.timeStamp < sendTime) {
+        // A late reply to a retry cannot account for this attempt.
+        current = std::max(1, current - 1);
+      } else if (readStatus == 0) {
+        --current;
         if (message.message.dataSize != data.size()) {
           *status = HAL_ERR_CANSessionMux_InvalidBuffer;
           return data;
@@ -340,8 +392,21 @@ std::array<uint8_t, 8> ReadPeriodicPacket(A301Obj& a301,
   int32_t periodMs = a301.statusPeriods[frame];
   int64_t timeoutMs = std::max<int64_t>(static_cast<int64_t>(periodMs * 2.1),
                                         MINIMUM_PERIODIC_TIMEOUT_MS);
+  auto valid = [frame](const HAL_CANMessage& packet) {
+    if (packet.dataSize != 8) {
+      return false;
+    }
+    // Status 2 carries velocity and relative position. The first word of
+    // status 3 is reserved, followed by the absolute position.
+    if (frame == HAL_A301_STATUS_2) {
+      return std::isfinite(LoadFloatLE(packet.data)) &&
+             std::isfinite(LoadFloatLE(packet.data + 4));
+    }
+    return frame != HAL_A301_STATUS_3 ||
+           std::isfinite(LoadFloatLE(packet.data + 4));
+  };
   can::ReadCANPacketTimeout(a301.canHandle, ApiId(STATUS_IDS[frame]), &message,
-                            timeoutMs, data.size(), status);
+                            timeoutMs, valid, status);
   if (*status == 0 || *status == HAL_CAN_TIMEOUT) {
     *timestamp = message.timeStamp;
     std::memcpy(data.data(), message.message.data, data.size());
@@ -776,7 +841,7 @@ void HAL_SetA301AbsoluteEncoderRangeOffset(HAL_A301Handle handle, double offset,
   if (!a301) {
     return;
   }
-  if (!std::isfinite(offset) || offset < -0.5 || offset > 0.5) {
+  if (!ValidRangeOffset(offset)) {
     *status = HAL_PARAMETER_OUT_OF_RANGE;
     return;
   }
@@ -796,7 +861,12 @@ double HAL_GetA301AbsoluteEncoderRangeOffset(HAL_A301Handle handle,
   auto data =
       ReadConfiguration<4>(*a301, GET_ABSOLUTE_RANGE_OFFSET_ID,
                            GET_ABSOLUTE_RANGE_OFFSET_RESPONSE_ID, status);
-  return LoadFloatLE(data.data());
+  double offset = LoadFloatLE(data.data());
+  if (!ValidRangeOffset(offset)) {
+    *status = HAL_ERR_CANSessionMux_InvalidBuffer;
+    return 0.0;
+  }
+  return offset;
 }
 
 void HAL_SetA301Inverted(HAL_A301Handle handle, HAL_Bool inverted,
