@@ -25,7 +25,6 @@
 #include "wpi/util/MathExtras.hpp"
 #include "wpi/util/SmallVector.hpp"
 #include "wpi/util/raw_ostream.hpp"
-#include "wpi/util/timestamp.hpp"
 
 namespace wpi::nt::net {
 
@@ -283,9 +282,8 @@ class NetworkOutgoingQueue {
 
   bool CanSend() const {
     if constexpr (std::same_as<ValueMsg, ClientValueMsg>) {
-      // The local clock can advance past expiry before the UDP worker
-      // reports STALE. Check the live clock, even if SetNow() is in use.
-      return m_clock.IsValidAt(std::chrono::nanoseconds{wpi::util::Now()});
+      // The local clock can step or expire before the worker reports STALE.
+      return m_clock.IsValidAt(tsp::ClockReading::Now());
     }
     return true;
   }

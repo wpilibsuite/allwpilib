@@ -11,6 +11,7 @@
 #include <numeric>
 
 #include "wpi/util/MathExtras.hpp"
+#include "wpi/util/timestamp.hpp"
 
 using namespace std::chrono_literals;
 using std::chrono::nanoseconds;
@@ -21,6 +22,7 @@ namespace {
 using FloatNanoseconds = std::chrono::duration<double, std::nano>;
 constexpr double MAX_DRIFT_PPM = 200;
 constexpr auto MAX_CORRECTION = 250us;
+constexpr auto STEP_THRESHOLD = 1ms;
 constexpr auto MAX_RTT = 100ms;
 constexpr auto HOLDOVER_AFTER = 1s;
 constexpr auto EXPIRE_AFTER = 3s;
@@ -34,7 +36,26 @@ FloatNanoseconds Difference(nanoseconds a, nanoseconds b) {
   }
   return FloatNanoseconds{result};
 }
+
+bool ClockStepped(nanoseconds previous, nanoseconds current) {
+  // The change in (local - steady) is the difference in elapsed times.
+  return std::chrono::abs(Difference(current, previous)) > STEP_THRESHOLD;
+}
 }  // namespace
+
+ClockReading ClockReading::Now() {
+  // Bracket the NT reading and retry once if the thread was preempted.
+  auto before = wpi::util::NowDefault();
+  for (int attempt = 0;; ++attempt) {
+    auto local = wpi::util::Now();
+    auto after = wpi::util::NowDefault();
+    if (attempt != 0 || nanoseconds{after - before} <= 100us) {
+      return {nanoseconds{local},
+              nanoseconds{local - std::midpoint(before, after)}};
+    }
+    before = after;
+  }
+}
 
 std::optional<ClockSample> ClockSample::Measure(uint64_t t1, uint64_t t2,
                                                 uint64_t t3, uint64_t t4) {
@@ -50,29 +71,30 @@ std::optional<ClockSample> ClockSample::Measure(uint64_t t1, uint64_t t2,
                      nanoseconds{(t4 - t1) - (t3 - t2)}};
 }
 
-wpi::nt::TimeSyncEventData ClockModel::StatusAt(nanoseconds now) const {
+wpi::nt::TimeSyncEventData ClockModel::StatusAt(ClockReading now) const {
   nt::TimeSyncEventData status;
   status.state = StateAt(now);
   status.valid = IsValid(status.state);
-  status.serverTimeOffset = status.valid ? OffsetAt(now).count() : 0;
+  status.serverTimeOffset = status.valid ? OffsetAt(now.local).count() : 0;
   status.rtt2 = rtt2.count();
   if (state != State::UNSYNCHRONIZED && state != State::SERVER &&
-      now > referenceTime) {
-    status.sampleAge = (now - referenceTime).count();
+      now.local > referenceTime) {
+    status.sampleAge = (now.local - referenceTime).count();
   }
   status.driftPpm = driftPpm;
-  status.uncertainty = UncertaintyAt(now).count();
+  status.uncertainty = UncertaintyAt(now.local).count();
   return status;
 }
 
-State ClockModel::StateAt(nanoseconds now) const {
+State ClockModel::StateAt(ClockReading now) const {
   if (state != State::TRACKING && state != State::HOLDOVER) {
     return state;
   }
-  if (now < referenceTime || now - referenceTime >= EXPIRE_AFTER) {
+  if (now.local < referenceTime || now.local - referenceTime >= EXPIRE_AFTER ||
+      ClockStepped(steadyOffset, now.steadyOffset)) {
     return State::STALE;
   }
-  return now - referenceTime >= HOLDOVER_AFTER ? State::HOLDOVER : state;
+  return now.local - referenceTime >= HOLDOVER_AFTER ? State::HOLDOVER : state;
 }
 
 nanoseconds ClockModel::OffsetAt(nanoseconds localTime) const {
@@ -127,7 +149,7 @@ void ClockEstimator::Invalidate() {
   m_model.state = State::STALE;
 }
 
-bool ClockEstimator::Advance(nanoseconds now) {
+bool ClockEstimator::Advance(ClockReading now) {
   auto state = m_model.StateAt(now);
   if (state == m_model.state) {
     return false;
@@ -146,12 +168,12 @@ bool ClockEstimator::Acquire(ClockSample sample) {
   constexpr size_t BURST_SIZE = 8;
   constexpr size_t FASTEST = 5;
   if (!m_samples.empty()) {
-    // A cached NT clock can give two replies the same local T4.
-    if (sample.time == m_samples.back().time) {
-      return false;
-    }
-    if (sample.time < m_samples.back().time) {
+    // Never combine samples from opposite sides of a local clock step.
+    if (sample.time < m_samples.back().time ||
+        ClockStepped(m_samples.front().steadyOffset, sample.steadyOffset)) {
       m_samples.clear();
+    } else if (sample.time == m_samples.back().time) {
+      return false;
     }
   }
   while (!m_samples.empty() && sample.time - m_samples.front().time > 1s) {
@@ -176,6 +198,7 @@ bool ClockEstimator::Acquire(ClockSample sample) {
     return false;
   }
   m_model = {State::TRACKING, sample.time, selected.offset, selected.rtt / 2};
+  m_model.steadyOffset = sample.steadyOffset;
   m_model.uncertainty = m_model.rtt2;
   m_samples.clear();
   m_samples.push_back(selected);
@@ -183,7 +206,7 @@ bool ClockEstimator::Acquire(ClockSample sample) {
 }
 
 bool ClockEstimator::Update(ClockSample sample) {
-  bool changed = Advance(sample.time);
+  bool changed = Advance({sample.time, sample.steadyOffset});
   if (sample.rtt > MAX_RTT) {
     return changed;
   }
@@ -201,7 +224,8 @@ bool ClockEstimator::Update(ClockSample sample) {
   }
   auto predicted = m_model.OffsetAt(sample.time);
   auto error = Difference(sample.offset, predicted);
-  if (std::chrono::abs(error) > std::max<nanoseconds>(1ms, sample.rtt)) {
+  if (std::chrono::abs(error) >
+      std::max<nanoseconds>(STEP_THRESHOLD, sample.rtt)) {
     if (++m_disagreements < 3) {
       return changed;
     }
@@ -238,6 +262,7 @@ bool ClockEstimator::Update(ClockSample sample) {
   // Anchor the next segment exactly on the old estimate. Slew towards the
   // fit over the next second instead of stepping the published clock.
   m_model = {State::TRACKING, sample.time, predicted, sample.rtt / 2, drift};
+  m_model.steadyOffset = sample.steadyOffset;
   m_model.correction =
       std::clamp<nanoseconds>(residual, -MAX_CORRECTION, MAX_CORRECTION);
   m_model.uncertainty = m_model.rtt2 + std::chrono::abs(residual);

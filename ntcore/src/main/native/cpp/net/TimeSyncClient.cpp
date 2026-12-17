@@ -9,10 +9,10 @@
 #include <utility>
 
 #include "net/TimeSyncReceiver.hpp"
+#include "net/TimeSyncStructs.hpp"
 #include "wpi/net/uv/Timer.hpp"
 #include "wpi/util/Logger.hpp"
 #include "wpi/util/struct/Struct.hpp"
-#include "wpi/util/timestamp.hpp"
 
 using namespace std::chrono_literals;
 using namespace wpi::net;
@@ -26,8 +26,7 @@ constexpr auto TRACKING_INTERVAL = 250ms;
 void wpi::tsp::TimeSyncClient::Tick() {
   // SetNow() may cache one value timestamp for an entire robot loop.
   // All four exchange timestamps need live readings of the same time base.
-  std::chrono::nanoseconds now{util::Now()};
-  if (m_estimator.Advance(now)) {
+  if (m_estimator.Advance(ClockReading::Now())) {
     m_callback(m_estimator.GetModel());
   }
   // Keep a single outstanding ping. During acquisition the next reply
@@ -35,7 +34,8 @@ void wpi::tsp::TimeSyncClient::Tick() {
   m_lastPing.reset();
   m_timer->Start(m_estimator.GetModel().IsValid() ? TRACKING_INTERVAL
                                                   : REPLY_TIMEOUT);
-  TspPing ping{TSP_VERSION, 1, static_cast<uint64_t>(util::Now())};
+  auto sentAt = ClockReading::Now();
+  TspPing ping{TSP_VERSION, 1, static_cast<uint64_t>(sentAt.local.count())};
   std::array<uint8_t, wpi::util::Struct<TspPing>::GetSize()> pingData;
   wpi::util::PackStruct(pingData, ping);
   uv::Buffer pingBuf{pingData};
@@ -46,7 +46,7 @@ void wpi::tsp::TimeSyncClient::Tick() {
     return;
   }
 
-  m_lastPing = ping;
+  m_lastPing = sentAt;
 }
 
 void wpi::tsp::TimeSyncClient::UdpCallback(std::span<const uint8_t> data,
@@ -66,7 +66,8 @@ void wpi::tsp::TimeSyncClient::UdpCallback(std::span<const uint8_t> data,
     return;
   }
 
-  if (!m_lastPing || pong.client_time != m_lastPing->client_time) {
+  if (!m_lastPing ||
+      pong.client_time != static_cast<uint64_t>(m_lastPing->local.count())) {
     return;
   }
 
@@ -75,6 +76,9 @@ void wpi::tsp::TimeSyncClient::UdpCallback(std::span<const uint8_t> data,
   if (!sample) {
     return;
   }
+  // Pair at T1. On Linux, T4 can precede this callback by the time the
+  // datagram spent waiting in the kernel receive queue.
+  sample->steadyOffset = m_lastPing->steadyOffset;
   m_lastPing.reset();
   bool wasValid = m_estimator.GetModel().IsValid();
   if (m_estimator.Update(*sample)) {

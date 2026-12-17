@@ -14,11 +14,21 @@
 
 namespace wpi::tsp {
 
+/** Paired readings of the live NT clock and the system steady clock. */
+struct ClockReading {
+  std::chrono::nanoseconds local;
+  std::chrono::nanoseconds steadyOffset{};  // local minus steady
+
+  /** @return Current clock readings, bypassing the NT timestamp cache. */
+  static ClockReading Now();
+};
+
 /** One four-timestamp measurement. All times are in nanoseconds. */
 struct ClockSample {
   std::chrono::nanoseconds time;
   std::chrono::nanoseconds offset;
   std::chrono::nanoseconds rtt;
+  std::chrono::nanoseconds steadyOffset{};  // at T1
 
   /**
    * Computes a measurement from a round trip, excluding server residence.
@@ -43,22 +53,23 @@ struct ClockModel {
   double driftPpm = 0;
   std::chrono::nanoseconds correction{};
   std::chrono::nanoseconds uncertainty{};
+  std::chrono::nanoseconds steadyOffset{};
 
   /**
    * Takes a snapshot at the requested instant.
    *
-   * @param now Current local time in nanoseconds.
+   * @param now Current local and steady clock readings.
    * @return Current estimate and its quality.
    */
-  nt::TimeSyncEventData StatusAt(std::chrono::nanoseconds now) const;
+  nt::TimeSyncEventData StatusAt(ClockReading now) const;
 
   /**
    * Evaluates time-based transitions without changing the published model.
    *
-   * @param now Current local time in nanoseconds.
+   * @param now Current local and steady clock readings.
    * @return The synchronization state at this instant.
    */
-  State StateAt(std::chrono::nanoseconds now) const;
+  State StateAt(ClockReading now) const;
 
   /**
    * @param state Synchronization state to check.
@@ -74,12 +85,10 @@ struct ClockModel {
   /**
    * Checks the model's state and the age of a UDP estimate.
    *
-   * @param now Current local time in nanoseconds.
+   * @param now Current local and steady clock readings.
    * @return Whether the model is usable at this instant.
    */
-  bool IsValidAt(std::chrono::nanoseconds now) const {
-    return IsValid(StateAt(now));
-  }
+  bool IsValidAt(ClockReading now) const { return IsValid(StateAt(now)); }
 
   /**
    * Evaluates drift and a gradual phase correction at the given local time.
@@ -120,10 +129,10 @@ class ClockEstimator {
   /**
    * Ages the estimate even when replies stop arriving.
    *
-   * @param now Local time in nanoseconds.
+   * @param now Current local and steady clock readings.
    * @return Whether synchronization state changed.
    */
-  bool Advance(std::chrono::nanoseconds now);
+  bool Advance(ClockReading now);
 
   /** @return The latest model, initially unsynchronized. */
   const ClockModel& GetModel() const { return m_model; }

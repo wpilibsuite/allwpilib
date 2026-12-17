@@ -129,29 +129,65 @@ TEST_CASE("TSP rounds the combined drift and slew and saturates offsets",
   CHECK(model.OffsetAt(START - 1s) == -MAX_OFFSET);
 }
 
+TEST_CASE("TSP distinguishes elapsed time from a local clock step",
+          "[ntcore][clock-estimator]") {
+  auto clock = Locked();
+  const auto& model = clock.GetModel();
+  // Two seconds of packet loss at the drift limit still permit holdover.
+  CHECK(model.StateAt({START + 2s, 400us}) == State::HOLDOVER);
+  CHECK(model.IsValidAt({START + 2s, 1ms}));
+  CHECK_FALSE(model.IsValidAt({START + 2s, 1ms + 1ns}));
+  CHECK_FALSE(model.IsValidAt({START + 2s, -2s}));
+  REQUIRE(clock.Advance({START + 2s, 2s}));
+  CHECK(model.state == State::STALE);
+
+  for (int i = 1; i <= 8; ++i) {
+    CHECK_FALSE(model.IsValid());
+    clock.Update({START + 2s + i * 10ms, OFFSET - 2s, 40us, 2s});
+  }
+  CHECK(model.IsValidAt({START + 2100ms, 2s}));
+  CHECK(model.offset == OFFSET - 2s);
+  REQUIRE(clock.Update({START + 2350ms, OFFSET - 2s, 40us, 2s}));
+  CHECK(model.IsValidAt({START + 2400ms, 2s}));
+}
+
+TEST_CASE("TSP restarts an acquisition burst across a short step",
+          "[ntcore][clock-estimator]") {
+  ClockEstimator clock;
+  for (int i = 0; i < 7; ++i) {
+    CHECK_FALSE(clock.Update({START + i * 10ms, OFFSET, 40us}));
+  }
+  for (int i = 0; i < 8; ++i) {
+    CHECK_FALSE(clock.GetModel().IsValid());
+    clock.Update({START + 90ms + i * 10ms, OFFSET - 20ms, 40us, 20ms});
+  }
+  CHECK(clock.GetModel().offset == OFFSET - 20ms);
+  CHECK(clock.GetModel().IsValidAt({START + 170ms, 20ms}));
+}
+
 TEST_CASE("TSP snapshots age before the next worker tick",
           "[ntcore][clock-estimator]") {
   auto clock = Locked();
   const auto& model = clock.GetModel();
-  CHECK(model.StatusAt(START + 1s - 1ns).state == State::TRACKING);
-  auto held = model.StatusAt(START + 1s);
+  CHECK(model.StatusAt({START + 1s - 1ns}).state == State::TRACKING);
+  auto held = model.StatusAt({START + 1s});
   CHECK(held.state == State::HOLDOVER);
   CHECK(held.valid);
   CHECK(held.serverTimeOffset == OFFSET.count());
   for (auto time : {START - 1ns, START + 3s, START + 30s}) {
-    auto expired = model.StatusAt(time);
+    auto expired = model.StatusAt({time});
     CHECK(expired.state == State::STALE);
     CHECK_FALSE(expired.valid);
     CHECK(expired.serverTimeOffset == 0);
   }
   // Taking snapshots does not consume the worker's transition.
   CHECK(model.state == State::TRACKING);
-  REQUIRE(clock.Advance(START + 30s));
+  REQUIRE(clock.Advance({START + 30s}));
   CHECK(model.state == State::STALE);
 
   for (auto state : {State::COARSE, State::SERVER, State::UNSYNCHRONIZED}) {
     ClockModel other{state, START};
-    auto status = other.StatusAt(START + 30s);
+    auto status = other.StatusAt({START + 30s});
     CHECK(status.state == state);
     CHECK(status.valid == other.IsValid());
   }
@@ -161,9 +197,9 @@ TEST_CASE("TSP holds over brief loss and requires a fresh burst after expiry",
           "[ntcore][clock-estimator]") {
   auto clock = Locked();
   auto uncertainty = clock.GetModel().UncertaintyAt(START);
-  CHECK_FALSE(clock.Advance(START + 1s - 1ns));
-  CHECK(clock.Advance(START + 1s));
-  auto status = clock.GetModel().StatusAt(START + 1s);
+  CHECK_FALSE(clock.Advance({START + 1s - 1ns}));
+  CHECK(clock.Advance({START + 1s}));
+  auto status = clock.GetModel().StatusAt({START + 1s});
   CHECK(status.state == State::HOLDOVER);
   CHECK(status.valid);
   CHECK(nanoseconds{status.sampleAge} == 1s);
@@ -172,11 +208,11 @@ TEST_CASE("TSP holds over brief loss and requires a fresh burst after expiry",
   CHECK(clock.GetModel().UncertaintyAt(START + 1s) > uncertainty);
   CHECK(clock.Update({START + 1250ms, OFFSET, 40us}));
   CHECK(clock.GetModel().state == State::TRACKING);
-  CHECK(clock.GetModel().IsValidAt(START + 4250ms - 1ns));
-  CHECK_FALSE(clock.GetModel().IsValidAt(START + 4250ms));
-  CHECK(clock.Advance(START + 4250ms));
+  CHECK(clock.GetModel().IsValidAt({START + 4250ms - 1ns}));
+  CHECK_FALSE(clock.GetModel().IsValidAt({START + 4250ms}));
+  CHECK(clock.Advance({START + 4250ms}));
   CHECK(clock.GetModel().state == State::STALE);
-  CHECK_FALSE(clock.GetModel().StatusAt(START + 4250ms).valid);
+  CHECK_FALSE(clock.GetModel().StatusAt({START + 4250ms}).valid);
   for (int i = 0; i < 8; ++i) {
     CHECK_FALSE(clock.GetModel().IsValid());
     clock.Update({START + 4300ms + i * 10ms, OFFSET + 1ms, 40us});
@@ -197,6 +233,6 @@ TEST_CASE("TSP rejects isolated errors and invalidates sustained clock steps",
   CHECK(clock.GetModel().state == State::STALE);
   CHECK_FALSE(clock.GetModel().IsValid());
   clock = Locked();
-  CHECK(clock.Advance(START - 1ms));
+  CHECK(clock.Advance({START - 1ms}));
   CHECK_FALSE(clock.GetModel().IsValid());
 }

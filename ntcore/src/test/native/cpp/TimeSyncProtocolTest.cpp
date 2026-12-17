@@ -13,8 +13,10 @@
 #include "TimeSyncTestPeer.hpp"
 #include "net/TimeSyncClient.hpp"
 #include "net/TimeSyncServer.hpp"
+#include "net/TimeSyncStructs.hpp"
 #include "wpi/nt/ntcore_cpp.hpp"
 #include "wpi/util/struct/DynamicStruct.hpp"
+#include "wpi/util/struct/Struct.hpp"
 
 class TimeSyncProtoTest {
  protected:
