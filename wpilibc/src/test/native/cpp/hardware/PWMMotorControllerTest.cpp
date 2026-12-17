@@ -11,6 +11,7 @@
 
 #include "motorcontrol/TestPWMMotorController.hpp"
 #include "wpi/hal/HAL.h"
+#include "wpi/system/Errors.hpp"
 
 namespace wpi {
 TEST_CASE("PWMMotorControllerTest Follower", "[wpilibc][hardware]") {
@@ -29,6 +30,75 @@ TEST_CASE("PWMMotorControllerTest Follower", "[wpilibc][hardware]") {
 
   // Second Unfollow() is a no-op
   motor1.Unfollow();
+}
+
+TEST_CASE("PWMMotorControllerTest Refollow", "[wpilibc][hardware]") {
+  HAL_Initialize();
+
+  TestPWMMotorController motor0{0};
+  TestPWMMotorController motor1{1};
+  motor1.Follow(motor0);
+  CHECK_NOTHROW(motor1.Follow(motor0));
+}
+
+TEST_CASE("PWMMotorControllerTest CannotFollowSelf", "[wpilibc][hardware]") {
+  HAL_Initialize();
+
+  TestPWMMotorController motor{0};
+  CHECK_THROWS_AS(motor.Follow(motor), RuntimeError);
+}
+
+TEST_CASE("PWMMotorControllerTest TwoMotorFollowerCycle",
+          "[wpilibc][hardware]") {
+  HAL_Initialize();
+
+  TestPWMMotorController motor0{0};
+  TestPWMMotorController motor1{1};
+
+  motor1.Follow(motor0);
+  CHECK_THROWS_AS(motor0.Follow(motor1), RuntimeError);
+}
+
+TEST_CASE("PWMMotorControllerTest ThreeMotorFollowerCycle",
+          "[wpilibc][hardware]") {
+  HAL_Initialize();
+
+  TestPWMMotorController motor0{0};
+  TestPWMMotorController motor1{1};
+  TestPWMMotorController motor2{2};
+
+  motor2.Follow(motor1);
+  motor1.Follow(motor0);
+  CHECK_THROWS_AS(motor0.Follow(motor2), RuntimeError);
+}
+
+TEST_CASE("PWMMotorControllerTest ThreeMotorFollowerSwitch",
+          "[wpilibc][hardware]") {
+  HAL_Initialize();
+
+  TestPWMMotorController motor0{0};
+  TestPWMMotorController motor1{1};
+  TestPWMMotorController motor2{2};
+
+  motor1.Follow(motor0);
+  motor2.Follow(motor1);
+
+  CHECK_NOTHROW(motor2.Follow(motor0));
+}
+
+TEST_CASE("PWMMotorControllerTest FollowerChain", "[wpilibc][hardware]") {
+  HAL_Initialize();
+
+  TestPWMMotorController motor0{0};
+  TestPWMMotorController motor1{1};
+  TestPWMMotorController motor2{2};
+
+  motor1.Follow(motor0);
+  motor2.Follow(motor1);
+
+  motor0.SetThrottle(0.5);
+  CHECK(motor1.GetThrottle() == motor0.GetThrottle());
+  CHECK(motor2.GetThrottle() == motor0.GetThrottle());
 }
 
 TEST_CASE("PWMMotorControllerTest FollowerSwitchesLeaders",
@@ -129,6 +199,7 @@ TEST_CASE("PWMMotorControllerTest MoveAssign", "[wpilibc][hardware]") {
 
   x = std::move(*y);
   y.reset();
+  CHECK_NOTHROW(TestPWMMotorController{4});
 
   // x took over y's links
   newLeader.SetThrottle(0.5);

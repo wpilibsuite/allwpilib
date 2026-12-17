@@ -7,6 +7,7 @@ package org.wpilib.hardware.motor;
 import static org.wpilib.util.ErrorMessages.requireNonNullParam;
 
 import java.util.ArrayList;
+import java.util.List;
 import org.wpilib.hardware.discrete.PWM;
 import org.wpilib.hardware.hal.SimDevice;
 import org.wpilib.hardware.hal.SimDevice.Direction;
@@ -248,6 +249,31 @@ public abstract class PWMMotorController extends MotorSafety
     m_eliminateDeadband = eliminateDeadband;
   }
 
+  private String getFollowerStringCycle(List<Integer> visitedChannels) {
+    var str = new StringBuilder();
+    boolean first = true;
+    for (int channel : visitedChannels) {
+      if (first) {
+        str.append(channel);
+        first = false;
+        continue;
+      }
+      str.append(" -> ").append(channel);
+    }
+    return str.toString();
+  }
+
+  private void validateFollowerConfiguration(List<Integer> visitedChannels) {
+    if (m_leader != null) {
+      if (!visitedChannels.contains(m_leader.getChannel())) {
+        visitedChannels.add(m_leader.getChannel());
+      } else {
+        throw new IllegalArgumentException(
+            "Follower cycle detected: " + getFollowerStringCycle(visitedChannels));
+      }
+    }
+  }
+
   /**
    * Make this PWM motor controller follow the output of the given one.
    *
@@ -260,19 +286,27 @@ public abstract class PWMMotorController extends MotorSafety
   public void follow(PWMMotorController leader) {
     requireNonNullParam(leader, "leader", "follow");
 
+    if (getChannel() == leader.getChannel()) {
+      throw new IllegalArgumentException("Cannot follow self!");
+    }
+    var channels = new ArrayList<Integer>();
+    channels.add(getChannel());
+    channels.add(leader.getChannel());
+    leader.validateFollowerConfiguration(channels);
     unfollow();
     leader.m_followers.add(this);
     m_leader = leader;
   }
 
   /**
-   * Stop following the current leader. Does nothing if this motor controller isn't following
-   * another one.
+   * Stop following the current leader and stops the motor. Does nothing if this motor controller
+   * isn't following another one.
    */
   public void unfollow() {
     if (m_leader != null) {
       m_leader.m_followers.remove(this);
       m_leader = null;
+      setThrottle(0);
     }
   }
 
