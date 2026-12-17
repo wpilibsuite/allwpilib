@@ -213,6 +213,47 @@ def test_udp_sync_ignores_cached_value_time():
     assert child.exitcode == 0
 
 
+@pytest.mark.parametrize("prefix", ["tsp2", "rtt"])
+def test_clock_only_server_times_out_silent_peers(server_options, prefix):
+    server = NetworkTableInstance.create()
+    try:
+        server_options.port = 10048
+        server.start_server(server_options)
+        deadline = time.monotonic() + 5
+        while server.get_network_mode() & int(
+            NetworkTableInstance.NetworkMode.STARTING
+        ):
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        protocol = f"{prefix}.networktables.first.wpi.edu"
+        with socket.create_connection(("127.0.0.1", server_options.port), 5) as peer:
+            peer.sendall(
+                (
+                    "GET /nt/silent HTTP/1.1\r\n"
+                    "Host: localhost\r\n"
+                    "Connection: Upgrade\r\n"
+                    "Upgrade: websocket\r\n"
+                    "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                    "Sec-WebSocket-Version: 13\r\n"
+                    f"Sec-WebSocket-Protocol: {protocol}\r\n\r\n"
+                ).encode()
+            )
+            # Withhold PONGs. A connection with no frames after the upgrade
+            # must still time out, even if no NT client was registered.
+            data = bytearray()
+            while chunk := peer.recv(4096):
+                data.extend(chunk)
+                assert time.monotonic() < deadline
+            headers, frames = data.split(b"\r\n\r\n", 1)
+            assert b"101 Switching Protocols" in headers
+            assert protocol.encode() in headers
+            assert frames[0] == 0x89  # WebSocket PING
+            assert b"connection timed out" in frames
+            assert not server.get_connections()
+    finally:
+        NetworkTableInstance.destroy(server)
+
+
 def test_server_wire_timestamps_nanoseconds(server_options):
     server = NetworkTableInstance.create()
     try:

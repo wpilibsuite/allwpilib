@@ -18,6 +18,7 @@
 #include "InstanceImpl.hpp"
 #include "Log.hpp"
 #include "ProtocolVersions.hpp"
+#include "net/NetworkPing.hpp"
 #include "net/WebSocketConnection.hpp"
 #include "net/WireDecoder.hpp"
 #include "net/WireEncoder.hpp"
@@ -194,6 +195,17 @@ void NetworkServer::ServerConnection4::ProcessWsUpgrade() {
     if (IsTimeSyncOnlyProtocol(protocol)) {
       // The UDP responder is shared. Keep only the WebSocket for liveness
       // and RTT exchanges, without registering an NT client or any topics.
+      auto timer = uv::Timer::Create(m_server.m_loop);
+      if (!timer) {
+        m_wire->Disconnect("could not start time sync keepalive");
+        return;
+      }
+      timer->timeout.connect(
+          [this, ping = net::NetworkPing{*m_wire}]() mutable {
+            ping.Send(m_server.m_loop.Now().count());
+          });
+      constexpr uv::Timer::Time PERIOD{net::NetworkPing::PING_INTERVAL_MS};
+      timer->Start(PERIOD, PERIOD);
       INFO("CONNECTED time sync client (from {})", m_connInfo);
       m_websocket->binary.connect([this](std::span<const uint8_t> data, bool) {
         while (!data.empty()) {
@@ -216,11 +228,13 @@ void NetworkServer::ServerConnection4::ProcessWsUpgrade() {
           }
         }
       });
-      m_websocket->closed.connect([this](uint16_t, std::string_view reason) {
-        auto realReason = m_wire->GetDisconnectReason();
-        INFO("DISCONNECTED time sync client (from {}): {}", m_connInfo,
-             realReason.empty() ? reason : realReason);
-      });
+      m_websocket->closed.connect(
+          [this, timer](uint16_t, std::string_view reason) {
+            timer->Close();
+            auto realReason = m_wire->GetDisconnectReason();
+            INFO("DISCONNECTED time sync client (from {}): {}", m_connInfo,
+                 realReason.empty() ? reason : realReason);
+          });
       return;
     }
 

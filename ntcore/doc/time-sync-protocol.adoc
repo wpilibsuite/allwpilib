@@ -198,7 +198,7 @@ clock.SetServer("robot.local");
 clock.StartClient("camera-clock", {.timeSyncOnly = true});
 ----
 
-The client reports the WebSocket in its own connection list. Use <<ntcore-quality,time synchronization status or events>> to determine when the clock is usable. The server omits the session from its client list. Local publishers and subscribers remain local, even after synchronization. `StopClient()` closes the session and clears the estimate.
+The client reports the WebSocket in its own connection list. The server checks WebSocket liveness on both timing subprotocols with the same ping interval and timeout as a primary connection, independently of UDP traffic. Use <<ntcore-quality,time synchronization status or events>> to determine when the clock is usable. The server omits the session from its client list. Local publishers and subscribers remain local, even after synchronization. `StopClient()` closes the session and clears the estimate.
 
 Once the client selects WebSocket time or acquires a UDP clock, it keeps that source for the life of the connection. A UDP outage after acquisition leads to <<ntcore-tracking,holdover and reacquisition>>. Reconnecting starts a fresh negotiation.
 
