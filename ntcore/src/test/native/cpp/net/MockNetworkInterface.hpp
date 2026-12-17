@@ -72,7 +72,8 @@ class MockLocalStorage : public ILocalStorage {
     startNetworkCalls.emplace_back(network);
   }
 
-  void UpdateRemoteClock(const tsp::ClockModel&, bool) override {}
+  void UpdateRemoteClock(const tsp::ClockModel&,
+                         const tsp::ClockModel*) override {}
 
   void ClearNetwork() override { ++clearNetworkCalls; }
 

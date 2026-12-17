@@ -162,24 +162,21 @@ void StorageImpl::StartNetwork(net::ClientMessageHandler* network) {
 }
 
 void StorageImpl::UpdateRemoteClock(const tsp::ClockModel& model,
-                                    bool reacquired) {
+                                    const tsp::ClockModel* previous) {
   if (!m_remoteRejections) {
     m_remoteRejections.emplace();
   }
-  if (reacquired) {
-    RebaseRemoteValues(model);
+  if (previous) {
+    // Compare the two clocks at the same instant. A delayed measurement can
+    // arrive after the entire step, regardless of when it was captured.
+    auto at = model.referenceTime;
+    RebaseRemoteValues(model, model.OffsetAt(at) < previous->OffsetAt(at));
     m_remoteRejections->clear();
   } else if (!m_remoteRejections->empty()) {
     // A good probe rules out a step before it. Its callback can arrive
     // after a WebSocket update, so compare actual receipt times.
-    m_remoteRejections->remove_if([&](auto& entry) {
-      auto& window = entry.second;
-      if (window.last <= model.referenceTime) {
-        return true;
-      }
-      window.first = (std::max)(window.first, model.referenceTime);
-      return false;
-    });
+    m_remoteRejections->remove_if(
+        [&](const auto& entry) { return entry.second <= model.referenceTime; });
   }
 }
 
@@ -194,7 +191,8 @@ static bool HasValueSubscription(const LocalTopic& topic) {
          });
 }
 
-void StorageImpl::RebaseRemoteValues(const tsp::ClockModel& model) {
+void StorageImpl::RebaseRemoteValues(const tsp::ClockModel& model,
+                                     bool backwardStep) {
   // Use the live clock even when the application caches its value timestamps.
   auto now = wpi::util::Now();
   std::vector<std::string> refresh;
@@ -202,15 +200,11 @@ void StorageImpl::RebaseRemoteValues(const tsp::ClockModel& model) {
     if (!topic->lastValueFromNetwork || topic->lastValue.server_time() == 0) {
       continue;
     }
-    auto oldTime = topic->lastValue.time();
     auto time = model.ToLocal(topic->lastValue.server_time()).value_or(0);
     topic->lastValue.SetTime(time > now ? 0 : time);
 
-    // Check the entire rejection window. A delayed packet can arrive
-    // after a short step has elapsed and obscure an earlier rejection.
-    auto it = m_remoteRejections->find(topic.get());
-    if (!m_network || it == m_remoteRejections->end() || time <= oldTime ||
-        oldTime > it->second.last.count() || time <= it->second.first.count() ||
+    if (!backwardStep || !m_network ||
+        !m_remoteRejections->contains(topic.get()) ||
         !HasValueSubscription(*topic)) {
       continue;
     }
@@ -953,12 +947,7 @@ bool StorageImpl::SetValue(LocalTopic* topic, const Value& value,
              (eventFlags & NT_EVENT_VALUE_REMOTE) != 0 &&
              value.server_time() != 0) {
     // A server step can reach the WebSocket before UDP detects it.
-    auto received = std::chrono::nanoseconds{wpi::util::Now()};
-    auto [it, inserted] = m_remoteRejections->try_emplace(
-        topic, RejectionWindow{received, received});
-    if (!inserted) {
-      it->second.last = received;
-    }
+    (*m_remoteRejections)[topic] = std::chrono::nanoseconds{wpi::util::Now()};
   }
 
   return true;

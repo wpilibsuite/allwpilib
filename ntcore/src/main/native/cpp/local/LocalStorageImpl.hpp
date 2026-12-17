@@ -71,9 +71,10 @@ class StorageImpl {
    * Applies a fresh UDP estimate, rebasing remote values on reacquisition.
    *
    * @param model New mapping from local to server time.
-   * @param reacquired True for the first estimate after losing synchronization.
+   * @param previous Pre-outage clock on reacquisition, otherwise nullptr.
    */
-  void UpdateRemoteClock(const tsp::ClockModel& model, bool reacquired);
+  void UpdateRemoteClock(const tsp::ClockModel& model,
+                         const tsp::ClockModel* previous);
   void StartNetwork(net::ClientMessageHandler* network);
   void ClearNetwork();
 
@@ -255,7 +256,7 @@ class StorageImpl {
 
  private:
   // topic functions
-  void RebaseRemoteValues(const tsp::ClockModel& model);
+  void RebaseRemoteValues(const tsp::ClockModel& model, bool backwardStep);
   void NotifyTopic(LocalTopic* topic, unsigned int eventFlags);
 
   bool SetValue(LocalTopic* topic, const Value& value, unsigned int eventFlags,
@@ -307,13 +308,8 @@ class StorageImpl {
   wpi::util::Logger& m_logger;
   net::ClientMessageHandler* m_network{nullptr};
 
-  // UDP clients need only the bounds of possible clock-step rejections.
-  // Only the server knows which publisher's value it retained.
-  struct RejectionWindow {
-    std::chrono::nanoseconds first;
-    std::chrono::nanoseconds last;
-  };
-  std::optional<wpi::util::DenseMap<LocalTopic*, RejectionWindow>>
+  // Last timestamp rejection per topic since the last good UDP measurement.
+  std::optional<wpi::util::DenseMap<LocalTopic*, std::chrono::nanoseconds>>
       m_remoteRejections;
 
   // handle mappings

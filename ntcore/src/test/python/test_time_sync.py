@@ -338,10 +338,16 @@ def _pump_until(peers, udp, deadline, done, offset):
 
 
 @pytest.mark.parametrize(
-    ("step", "expected"), [(30_000_000_000, 51), (200_000_000, 50), (200_000_000, 51)]
+    ("step", "expected", "capture_delay"),
+    [
+        (30_000_000_000, 51, 0),
+        (200_000_000, 50, 0),
+        (200_000_000, 51, 0),
+        (100_000_000, 51, 150_000_000),
+    ],
 )
 def test_backward_step_uses_server_cache_with_multiple_publishers(
-    server_options, step, expected
+    server_options, step, expected, capture_delay
 ):
     server = NetworkTableInstance.create()
     client = NetworkTableInstance.create()
@@ -407,7 +413,17 @@ def test_backward_step_uses_server_cache_with_multiple_publishers(
                     # has been forwarded before the delayed packet follows it.
                     barrier = server.get_integer_topic("barrier").publish()
                     forwarded = client.get_integer_topic("barrier").subscribe(0)
-                    publisher.set(51, _now())
+                    captured = _now()
+                    if capture_delay:
+                        # Simulate a vision result published after processing.
+                        _pump_until(
+                            peers,
+                            udp,
+                            deadline,
+                            lambda: _now() >= captured + capture_delay,
+                            None,
+                        )
+                    publisher.set(51, captured)
                     barrier.set(1)
                     server.flush()
                     _pump_until(
