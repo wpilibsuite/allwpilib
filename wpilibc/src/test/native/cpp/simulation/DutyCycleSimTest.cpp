@@ -9,7 +9,7 @@
 
 #include "callback_helpers/TestCallbackHelpers.hpp"
 #include "wpi/hal/HAL.h"
-#include "wpi/hardware/rotation/DutyCycle.hpp"
+#include "wpi/hardware/discrete/DutyCycle.hpp"
 
 namespace wpi::sim {
 

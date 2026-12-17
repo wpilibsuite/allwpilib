@@ -5,7 +5,7 @@
 package org.wpilib.snippets.dutycycleinput;
 
 import org.wpilib.framework.TimedRobot;
-import org.wpilib.hardware.rotation.DutyCycle;
+import org.wpilib.hardware.discrete.DutyCycle;
 import org.wpilib.telemetry.Telemetry;
 
 public class Robot extends TimedRobot {

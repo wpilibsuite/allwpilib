@@ -23,7 +23,6 @@ functions:
   HAL_GetSystemActive:
   HAL_GetBrownedOut:
   HAL_GetMonotonicTime:
-  HAL_GetRSLState:
   HAL_GetSystemTimeValid:
   HAL_Initialize:
   HAL_Shutdown:
@@ -31,3 +30,7 @@ functions:
   HAL_SimPeriodicAfter:
   HAL_GetLastError:
   HAL_GetCommsDisableCount:
+  HAL_GetBrownoutCount:
+  HAL_GetCPUUtilization:
+  HAL_GetRAMAvailable:
+  HAL_GetStorageAvailable:

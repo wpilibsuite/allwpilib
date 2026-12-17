@@ -17,15 +17,6 @@ public class SystemcoreDataJNI extends JNIWrapper {
 
   public static native void setVInVoltage(double vInVoltage);
 
-  public static native int registerUserVoltage3V3Callback(
-      NotifyCallback callback, boolean initialNotify);
-
-  public static native void cancelUserVoltage3V3Callback(int uid);
-
-  public static native double getUserVoltage3V3();
-
-  public static native void setUserVoltage3V3(double userVoltage3V3);
-
   public static native int registerUserCurrent3V3Callback(
       NotifyCallback callback, boolean initialNotify);
 
@@ -87,6 +78,42 @@ public class SystemcoreDataJNI extends JNIWrapper {
   public static native double getCPUTemp();
 
   public static native void setCPUTemp(double cpuTemp);
+
+  public static native int registerCPUUtilizationCallback(
+      NotifyCallback callback, boolean initialNotify);
+
+  public static native void cancelCPUUtilizationCallback(int uid);
+
+  public static native double getCPUUtilization();
+
+  public static native void setCPUUtilization(double cpuUtilization);
+
+  public static native int registerRAMAvailableCallback(
+      NotifyCallback callback, boolean initialNotify);
+
+  public static native void cancelRAMAvailableCallback(int uid);
+
+  public static native long getRAMAvailable();
+
+  public static native void setRAMAvailable(long ramAvailable);
+
+  public static native int registerStorageAvailableCallback(
+      NotifyCallback callback, boolean initialNotify);
+
+  public static native void cancelStorageAvailableCallback(int uid);
+
+  public static native long getStorageAvailable();
+
+  public static native void setStorageAvailable(long storageAvailable);
+
+  public static native int registerBrownoutCountCallback(
+      NotifyCallback callback, boolean initialNotify);
+
+  public static native void cancelBrownoutCountCallback(int uid);
+
+  public static native int getBrownoutCount();
+
+  public static native void setBrownoutCount(int brownoutCount);
 
   public static native int registerTeamNumberCallback(
       NotifyCallback callback, boolean initialNotify);

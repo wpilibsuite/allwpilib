@@ -194,8 +194,17 @@ int64_t HAL_GetMonotonicTime(void) {
 
 HAL_Bool HAL_GetSystemActive(int32_t* status) {
   wpi::hal::init::CheckInit();
-  *status = HAL_HANDLE_ERROR;
-  return false;
+  // The robot daemon clears the watchdog when the robot is disabled,
+  // e-stopped, browned out, or loses driver station comms. Before any control
+  // data arrives, the outputs are inactive.
+  MRC_Bool watchdogActive = false;
+  MRC_Status mrcStatus = MRC_Systemcore_GetWatchdogActive(&watchdogActive);
+  if (mrcStatus != MRC_STATUS_SUCCESS && mrcStatus != MRC_STATUS_NO_VALUE) {
+    *status = HAL_INCOMPATIBLE_STATE;
+    return false;
+  }
+  *status = HAL_SUCCESS;
+  return watchdogActive;
 }
 
 HAL_Bool HAL_GetBrownedOut(int32_t* status) {
@@ -223,10 +232,56 @@ int32_t HAL_GetCommsDisableCount(int32_t* status) {
   return count;
 }
 
-HAL_Bool HAL_GetRSLState(int32_t* status) {
+int32_t HAL_GetBrownoutCount(int32_t* status) {
   wpi::hal::init::CheckInit();
-  *status = HAL_HANDLE_ERROR;
-  return false;
+  MRC_IOFaults faults{};
+  MRC_Status mrcStatus = MRC_Systemcore_GetIOFaults(&faults);
+  // Return without an error while waiting for the first reading.
+  if (mrcStatus != MRC_STATUS_SUCCESS && mrcStatus != MRC_STATUS_NO_VALUE) {
+    *status = HAL_INCOMPATIBLE_STATE;
+    return 0;
+  }
+  *status = HAL_SUCCESS;
+  return faults.brownoutCount;
+}
+
+double HAL_GetCPUUtilization(int32_t* status) {
+  wpi::hal::init::CheckInit();
+  double utilization = 0;
+  MRC_Status mrcStatus = MRC_Systemcore_GetCPUUtilization(&utilization);
+  // Return without an error while waiting for the first reading.
+  if (mrcStatus != MRC_STATUS_SUCCESS && mrcStatus != MRC_STATUS_NO_VALUE) {
+    *status = HAL_INCOMPATIBLE_STATE;
+    return 0;
+  }
+  *status = HAL_SUCCESS;
+  return utilization;
+}
+
+int64_t HAL_GetRAMAvailable(int32_t* status) {
+  wpi::hal::init::CheckInit();
+  int64_t bytes = 0;
+  MRC_Status mrcStatus = MRC_Systemcore_GetRAMAvailable(&bytes);
+  // Return without an error while waiting for the first reading.
+  if (mrcStatus != MRC_STATUS_SUCCESS && mrcStatus != MRC_STATUS_NO_VALUE) {
+    *status = HAL_INCOMPATIBLE_STATE;
+    return 0;
+  }
+  *status = HAL_SUCCESS;
+  return bytes;
+}
+
+int64_t HAL_GetStorageAvailable(int32_t* status) {
+  wpi::hal::init::CheckInit();
+  int64_t bytes = 0;
+  MRC_Status mrcStatus = MRC_Systemcore_GetStorageAvailable(&bytes);
+  // Return without an error while waiting for the first reading.
+  if (mrcStatus != MRC_STATUS_SUCCESS && mrcStatus != MRC_STATUS_NO_VALUE) {
+    *status = HAL_INCOMPATIBLE_STATE;
+    return 0;
+  }
+  *status = HAL_SUCCESS;
+  return bytes;
 }
 
 HAL_Bool HAL_Initialize(void) {

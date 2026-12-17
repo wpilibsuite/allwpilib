@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <mutex>
+#include <utility>
 
 #include "mockdata/SystemcoreDataInternal.hpp"
 #if __has_include("mrclib/Systemcore.h")
@@ -23,23 +24,20 @@ void InitializePower() {}
 // TODO: Fix the naming in here
 extern "C" {
 double HAL_GetVinVoltage(int32_t* status) {
+  *status = HAL_SUCCESS;
   return SimSystemcoreData->vInVoltage;
 }
-double HAL_GetUserVoltage3V3(int32_t* status) {
-  return SimSystemcoreData->userVoltage3V3;
-}
 double HAL_GetUserCurrent3V3(int32_t* status) {
+  *status = HAL_SUCCESS;
   return SimSystemcoreData->userCurrent3V3;
 }
 HAL_Bool HAL_GetUserActive3V3(int32_t* status) {
+  *status = HAL_SUCCESS;
   return SimSystemcoreData->userActive3V3;
 }
 int32_t HAL_GetUserCurrentFaults3V3(int32_t* status) {
+  *status = HAL_SUCCESS;
   return SimSystemcoreData->userFaults3V3;
-}
-void HAL_SetUserRailEnabled3V3(HAL_Bool enabled, int32_t* status) {}
-void HAL_ResetUserCurrentFaults(int32_t* status) {
-  SimSystemcoreData->userFaults3V3 = 0;
 }
 void HAL_SetBrownoutVoltages(double brownoutVoltage, double recoveryVoltage,
                              int32_t* status) {
@@ -83,20 +81,19 @@ void HAL_SetBrownoutVoltages(double brownoutVoltage, double recoveryVoltage,
 
   auto& brownoutValue = SimSystemcoreData->brownoutVoltage;
   auto& recoveryValue = SimSystemcoreData->brownoutRecoveryVoltage;
-  std::scoped_lock lock{brownoutValue.GetMutex(), recoveryValue.GetMutex()};
-  bool brownoutChanged =
-      brownoutValue.SetNoNotify(brownoutMillivolts / MILLIVOLTS_PER_VOLT);
-  bool recoveryChanged =
-      recoveryValue.SetNoNotify(recoveryMillivolts / MILLIVOLTS_PER_VOLT);
-  if (brownoutChanged) {
-    brownoutValue.Notify();
-  }
-  if (recoveryChanged) {
-    recoveryValue.Notify();
-  }
+  // Commit both thresholds together and release both locks before notifying.
+  auto [notifyBrownout, notifyRecovery] = [&] {
+    std::scoped_lock lock{brownoutValue.GetMutex(), recoveryValue.GetMutex()};
+    return std::pair{
+        brownoutValue.SetDeferred(brownoutMillivolts / MILLIVOLTS_PER_VOLT),
+        recoveryValue.SetDeferred(recoveryMillivolts / MILLIVOLTS_PER_VOLT)};
+  }();
+  notifyBrownout();
+  notifyRecovery();
   *status = HAL_SUCCESS;
 }
 double HAL_GetCPUTemp(int32_t* status) {
+  *status = HAL_SUCCESS;
   return SimSystemcoreData->cpuTemp;
 }
 }  // extern "C"

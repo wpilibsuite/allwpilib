@@ -27,14 +27,6 @@ extern "C" {
 double HAL_GetVinVoltage(int32_t* status);
 
 /**
- * Gets the 3V3 rail voltage.
- *
- * @param[out] status the error code, or 0 for success
- * @return the 3V3 rail voltage (volts)
- */
-double HAL_GetUserVoltage3V3(int32_t* status);
-
-/**
  * Gets the 3V3 rail current.
  *
  * @param[out] status the error code, or 0 for success
@@ -51,26 +43,12 @@ double HAL_GetUserCurrent3V3(int32_t* status);
 HAL_Bool HAL_GetUserActive3V3(int32_t* status);
 
 /**
- * Gets the fault count for the 3V3 rail. Capped at 255.
+ * Gets the fault count for the 3V3 rail.
  *
  * @param[out] status the error code, or 0 for success
  * @return the number of 3V3 fault counts
  */
 int32_t HAL_GetUserCurrentFaults3V3(int32_t* status);
-
-/**
- * Enables or disables the 3V3 rail.
- *
- * @param enabled whether the rail should be enabled
- * @param[out] status the error code, or 0 for success
- */
-void HAL_SetUserRailEnabled3V3(HAL_Bool enabled, int32_t* status);
-
-/**
- * Resets the overcurrent fault counters for all user rails to 0.
- * @param[out] status the error code, or 0 for success
- */
-void HAL_ResetUserCurrentFaults(int32_t* status);
 
 /**
  * Set the voltages where the Systemcore will enter and recover from brownout.

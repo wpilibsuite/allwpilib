@@ -257,7 +257,7 @@ def define_mostrobotpy_to_allwpilib():
     ))
     transformations.append(core.replace(
         before = "known_words = []",
-        after = 'known_words = ["3V3", "5V", "CAN", "CPU", "DS", "FMS", "FPGA", "HAL", "HTTP", "I2C", "IMU", "JNI", "JSON", "mDNS", "NT", "OpMode", "PCM", "PDH", "PDP", "PID", "POVs", "PWM", "RIO", "SPI", "URI", "URL", "USB", "VIn"]',
+        after = 'known_words = ["2D", "3D", "3V3", "5V", "CAN", "CPU", "DS", "FMS", "FPGA", "FPS", "HAL", "HTTP", "I2C", "ID", "IMU", "JNI", "JSON", "LED", "MB", "mDNS", "MT1", "MT2", "NT", "OCR", "OpMode", "PCM", "PDH", "PDP", "PID", "POVs", "PWM", "RIO", "SPI", "TX", "TY", "URI", "URL", "USB", "VIn", "XY"]',
         paths = glob(["**/*.toml"]),
     ))
 
@@ -405,7 +405,7 @@ def define_allwpilib_to_mostrobotpy():
         paths = glob(["**/*.toml"]),
     ))
     transformations.append(core.replace(
-        before = 'known_words = ["3V3", "5V", "CAN", "CPU", "DS", "FMS", "FPGA", "HAL", "HTTP", "I2C", "IMU", "JNI", "JSON", "mDNS", "NT", "OpMode", "PCM", "PDH", "PDP", "PID", "POVs", "PWM", "RIO", "SPI", "URI", "URL", "USB", "VIn"]',
+        before = 'known_words = ["2D", "3D", "3V3", "5V", "CAN", "CPU", "DS", "FMS", "FPGA", "FPS", "HAL", "HTTP", "I2C", "ID", "IMU", "JNI", "JSON", "LED", "MB", "mDNS", "MT1", "MT2", "NT", "OCR", "OpMode", "PCM", "PDH", "PDP", "PID", "POVs", "PWM", "RIO", "SPI", "TX", "TY", "URI", "URL", "USB", "VIn", "XY"]',
         after = "known_words = []",
         paths = glob(["**/*.toml"]),
     ))

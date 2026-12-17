@@ -148,27 +148,17 @@ TEST_CASE("SystemcoreSimTest Rejects invalid CAN bus modes",
 TEST_CASE("SystemcoreSimTest Set3V3", "[wpilibc][simulation]") {
   SystemcoreSim::ResetData();
 
-  DoubleCallback voltageCallback;
   DoubleCallback currentCallback;
   BooleanCallback activeCallback;
   IntCallback faultCallback;
-  auto voltageCb = SystemcoreSim::RegisterUserVoltage3V3Callback(
-      voltageCallback.GetCallback(), false);
   auto currentCb = SystemcoreSim::RegisterUserCurrent3V3Callback(
       currentCallback.GetCallback(), false);
   auto activeCb = SystemcoreSim::RegisterUserActive3V3Callback(
       activeCallback.GetCallback(), false);
   auto faultsCb = SystemcoreSim::RegisterUserFaults3V3Callback(
       faultCallback.GetCallback(), false);
-  constexpr double TEST_VOLTAGE = 22.9;
   constexpr double TEST_CURRENT = 174;
   constexpr int TEST_FAULTS = 229;
-
-  SystemcoreSim::SetUserVoltage3V3(wpi::units::volt_t{TEST_VOLTAGE});
-  CHECK(voltageCallback.WasTriggered());
-  CHECK(TEST_VOLTAGE == voltageCallback.GetLastValue());
-  CHECK(TEST_VOLTAGE == SystemcoreSim::GetUserVoltage3V3().value());
-  CHECK(TEST_VOLTAGE == RobotController::GetVoltage3V3());
 
   SystemcoreSim::SetUserCurrent3V3(wpi::units::ampere_t{TEST_CURRENT});
   CHECK(currentCallback.WasTriggered());
@@ -202,6 +192,67 @@ TEST_CASE("SystemcoreSimTest SetCPUTemp", "[wpilibc][simulation]") {
   CHECK(CPU_TEMP == callback.GetLastValue());
   CHECK(CPU_TEMP == SystemcoreSim::GetCPUTemp().value());
   CHECK(CPU_TEMP == RobotController::GetCPUTemp().value());
+}
+
+TEST_CASE("SystemcoreSimTest SetCPUUtilization", "[wpilibc][simulation]") {
+  SystemcoreSim::ResetData();
+
+  DoubleCallback callback;
+  auto cbHandle = SystemcoreSim::RegisterCPUUtilizationCallback(
+      callback.GetCallback(), false);
+  constexpr double CPU_UTILIZATION = 42.5;
+
+  SystemcoreSim::SetCPUUtilization(CPU_UTILIZATION);
+  CHECK(callback.WasTriggered());
+  CHECK(CPU_UTILIZATION == callback.GetLastValue());
+  CHECK(CPU_UTILIZATION == SystemcoreSim::GetCPUUtilization());
+  CHECK(CPU_UTILIZATION == RobotController::GetCPUUtilization());
+}
+
+TEST_CASE("SystemcoreSimTest SetRAMAvailable", "[wpilibc][simulation]") {
+  SystemcoreSim::ResetData();
+
+  LongCallback callback;
+  auto cbHandle = SystemcoreSim::RegisterRAMAvailableCallback(
+      callback.GetCallback(), false);
+  // Larger than 32 bits, like the free RAM on a real Systemcore.
+  constexpr int64_t RAM_AVAILABLE = 3692871680;
+
+  SystemcoreSim::SetRAMAvailable(RAM_AVAILABLE);
+  CHECK(callback.WasTriggered());
+  CHECK(RAM_AVAILABLE == callback.GetLastValue());
+  CHECK(RAM_AVAILABLE == SystemcoreSim::GetRAMAvailable());
+  CHECK(RAM_AVAILABLE == RobotController::GetRAMAvailable());
+}
+
+TEST_CASE("SystemcoreSimTest SetStorageAvailable", "[wpilibc][simulation]") {
+  SystemcoreSim::ResetData();
+
+  LongCallback callback;
+  auto cbHandle = SystemcoreSim::RegisterStorageAvailableCallback(
+      callback.GetCallback(), false);
+  constexpr int64_t STORAGE_AVAILABLE = 4975919104;
+
+  SystemcoreSim::SetStorageAvailable(STORAGE_AVAILABLE);
+  CHECK(callback.WasTriggered());
+  CHECK(STORAGE_AVAILABLE == callback.GetLastValue());
+  CHECK(STORAGE_AVAILABLE == SystemcoreSim::GetStorageAvailable());
+  CHECK(STORAGE_AVAILABLE == RobotController::GetStorageAvailable());
+}
+
+TEST_CASE("SystemcoreSimTest SetBrownoutCount", "[wpilibc][simulation]") {
+  SystemcoreSim::ResetData();
+
+  IntCallback callback;
+  auto cbHandle = SystemcoreSim::RegisterBrownoutCountCallback(
+      callback.GetCallback(), false);
+  constexpr int BROWNOUT_COUNT = 3;
+
+  SystemcoreSim::SetBrownoutCount(BROWNOUT_COUNT);
+  CHECK(callback.WasTriggered());
+  CHECK(BROWNOUT_COUNT == callback.GetLastValue());
+  CHECK(BROWNOUT_COUNT == SystemcoreSim::GetBrownoutCount());
+  CHECK(BROWNOUT_COUNT == RobotController::GetBrownoutCount());
 }
 
 TEST_CASE("SystemcoreSimTest SetTeamNumber", "[wpilibc][simulation]") {

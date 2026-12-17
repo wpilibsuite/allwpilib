@@ -19,7 +19,6 @@ void InitializeSystemcoreData() {
 SystemcoreData* wpi::hal::SimSystemcoreData;
 void SystemcoreData::ResetData() {
   vInVoltage.Reset(12.0);
-  userVoltage3V3.Reset(3.3);
   userCurrent3V3.Reset(0.0);
   userActive3V3.Reset(true);
   userFaults3V3.Reset(0);
@@ -30,18 +29,26 @@ void SystemcoreData::ResetData() {
   for (auto& mode : canBusMode) {
     mode.Reset(HAL_CAN_BUS_MODE_CLASSIC);
   }
-  m_serialNumber = "";
+  cpuUtilization.Reset(0.0);
+  ramAvailable.Reset(kDefaultRAMAvailable);
+  storageAvailable.Reset(kDefaultStorageAvailable);
+  brownoutCount.Reset(0);
+  {
+    std::scoped_lock lock(m_serialNumberMutex);
+    m_serialNumber.clear();
+  }
   m_comments = "";
 }
 
 int32_t SystemcoreData::RegisterSerialNumberCallback(
     HAL_SystemcoreStringCallback callback, void* param,
     HAL_Bool initialNotify) {
-  std::scoped_lock lock(m_serialNumberMutex);
+  std::unique_lock lock(m_serialNumberMutex);
   int32_t uid = m_serialNumberCallbacks.Register(callback, param);
   if (initialNotify) {
-    callback(GetSerialNumberName(), param, m_serialNumber.c_str(),
-             m_serialNumber.size());
+    auto value = m_serialNumber;
+    lock.unlock();
+    m_serialNumberCallbacks.InvokeOne(uid, value.c_str(), value.size());
   }
   return uid;
 }
@@ -62,9 +69,12 @@ void SystemcoreData::SetSerialNumber(std::string_view serialNumber) {
   if (serialNumber.size() > 16) {
     serialNumber = serialNumber.substr(0, 16);
   }
-  std::scoped_lock lock(m_serialNumberMutex);
-  m_serialNumber = std::string(serialNumber);
-  m_serialNumberCallbacks(m_serialNumber.c_str(), m_serialNumber.size());
+  std::string value{serialNumber};
+  std::unique_lock lock(m_serialNumberMutex);
+  m_serialNumber = value;
+  auto notify = m_serialNumberCallbacks.Snapshot();
+  lock.unlock();
+  notify(value.c_str(), value.size());
 }
 
 extern "C" {
@@ -77,7 +87,6 @@ void HALSIM_ResetSystemcoreData(void) {
                                        SimSystemcoreData, LOWERNAME)
 
 DEFINE_CAPI(double, VInVoltage, vInVoltage)
-DEFINE_CAPI(double, UserVoltage3V3, userVoltage3V3)
 DEFINE_CAPI(double, UserCurrent3V3, userCurrent3V3)
 DEFINE_CAPI(HAL_Bool, UserActive3V3, userActive3V3)
 DEFINE_CAPI(int32_t, UserFaults3V3, userFaults3V3)
@@ -85,6 +94,10 @@ DEFINE_CAPI(double, BrownoutVoltage, brownoutVoltage)
 DEFINE_CAPI(double, BrownoutRecoveryVoltage, brownoutRecoveryVoltage)
 DEFINE_CAPI(double, CPUTemp, cpuTemp)
 DEFINE_CAPI(int32_t, TeamNumber, teamNumber)
+DEFINE_CAPI(double, CPUUtilization, cpuUtilization)
+DEFINE_CAPI(int64_t, RAMAvailable, ramAvailable)
+DEFINE_CAPI(int64_t, StorageAvailable, storageAvailable)
+DEFINE_CAPI(int32_t, BrownoutCount, brownoutCount)
 
 int32_t HALSIM_RegisterSystemcoreCANBusModeCallback(int32_t busId,
                                                     HAL_NotifyCallback callback,
@@ -141,12 +154,15 @@ void HALSIM_RegisterSystemcoreAllCallbacks(HAL_NotifyCallback callback,
                                            void* param,
                                            HAL_Bool initialNotify) {
   REGISTER(vInVoltage);
-  REGISTER(userVoltage3V3);
   REGISTER(userCurrent3V3);
   REGISTER(userActive3V3);
   REGISTER(userFaults3V3);
   REGISTER(brownoutVoltage);
   REGISTER(brownoutRecoveryVoltage);
   REGISTER(cpuTemp);
+  REGISTER(cpuUtilization);
+  REGISTER(ramAvailable);
+  REGISTER(storageAvailable);
+  REGISTER(brownoutCount);
 }
 }  // extern "C"
