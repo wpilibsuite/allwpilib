@@ -8,6 +8,7 @@ concurrency:
 
 env:
   SCCACHE_IDLE_TIMEOUT: "0"
+  SCCACHE_IGNORE_SERVER_IO_ERROR : "1"
   SCCACHE_WEBDAV_ENDPOINT: "https://frcmaven.wpi.edu/artifactory/wpilib-generic-cache-cmake-local"
   SCCACHE_WEBDAV_KEY_PREFIX: "sccache"
 
