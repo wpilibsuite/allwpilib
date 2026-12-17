@@ -114,12 +114,9 @@ def _create_imports_impl(ctx):
     args.add("--write")
     args.add("--override_output_file=" + output.path)
 
-    runner = ctx.attr.runner[DefaultInfo].files_to_run
-    ctx.actions.run_shell(
-        # The tool is chatty on success, only show its output if it fails.
-        command = 'if ! output=$("$@" 2>&1); then echo "$output"; exit 1; fi',
-        arguments = [runner.executable.path, args],
-        tools = [runner],
+    ctx.actions.run(
+        arguments = [args],
+        executable = ctx.attr.runner[DefaultInfo].files_to_run,
         exec_group = "stubgen",
         outputs = [output],
         mnemonic = "CreateImports",
@@ -143,7 +140,7 @@ _create_imports = rule(
 )
 
 def create_imports(name, library, update_init, include_root_prefix = "", extra_deps = []):
-    """Bazel equivalent of `semiwrap update-init`.
+    """Bazel equivalent of `semiwrap create-imports`.
 
     Runs `semiwrap create-imports` for every `tool.semiwrap.update_init` entry in a pyproject.toml.
     The library is imported from the target configuration, so this reuses the extensions built for
@@ -151,7 +148,8 @@ def create_imports(name, library, update_init, include_root_prefix = "", extra_d
 
     Outputs:
         <name> - write_source_files target that updates the __init__.py files in the source tree.
-        <name>_<i>_test - diff tests that fail if an __init__.py file is out of date.
+        <name>.<base> - write_source_files target that updates a single __init__.py file.
+        <name>.<base>_test - diff test that fails if that __init__.py file is out of date.
 
     Args:
         name: Name of the write_source_files target.
@@ -173,29 +171,38 @@ def create_imports(name, library, update_init, include_root_prefix = "", extra_d
         target_compatible_with = robotpy_compatibility_select(),
     )
 
-    files = {}
-    for i, entry in enumerate(update_init):
+    write_targets = []
+    for entry in update_init:
         parts = entry.split(" ")
         if len(parts) > 2:
             fail("Unexpected update_init entry '{}'".format(entry))
-        init_file = include_root_prefix + parts[0].replace(".", "/") + "/__init__.py"
+        base = parts[0]
+        init_file = include_root_prefix + base.replace(".", "/") + "/__init__.py"
         _create_imports(
-            name = "{}.gen{}".format(name, i),
-            base = parts[0],
+            name = "{}.{}.gen".format(name, base),
+            base = base,
             compiled = parts[1] if len(parts) == 2 else "",
             init_file = init_file,
             runner = name + ".runner",
             tags = ["robotpy"],
             target_compatible_with = robotpy_compatibility_select(),
         )
-        files[init_file] = "{}.gen{}".format(name, i)
+
+        write_source_files(
+            name = "{}.{}".format(name, base),
+            files = {init_file: "{}.{}.gen".format(name, base)},
+            suggested_update_target = "//:write_robotpy_create_imports",
+            tags = ["robotpy"],
+            target_compatible_with = robotpy_compatibility_select(),
+            visibility = ["//visibility:public"],
+            diff_args = ["-u"],
+        )
+        write_targets.append("{}.{}".format(name, base))
 
     write_source_files(
         name = name,
-        files = files,
-        suggested_update_target = "//:write_robotpy_create_imports",
+        additional_update_targets = write_targets,
         tags = ["robotpy"],
         target_compatible_with = robotpy_compatibility_select(),
         visibility = ["//visibility:public"],
-        diff_args = ["-u"],
     )
