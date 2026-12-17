@@ -2,7 +2,10 @@
 // Open Source Software; you can modify and/or share it under the terms of
 // the WPILib BSD license file in the root directory of this project.
 
+#include <stdint.h>
+
 #include <algorithm>
+#include <chrono>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -13,7 +16,9 @@
 #include "wpi/nt/NetworkTableInstance.hpp"
 #include "wpi/nt/NetworkTableListener.hpp"
 #include "wpi/util/Synchronization.hpp"
+#include "wpi/util/scope"
 #include "wpi/util/string.hpp"
+#include "wpi/util/timestamp.hpp"
 
 class TimeSyncTest {
  public:
@@ -123,6 +128,67 @@ TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TestServerClientTimeSync",
     }
     REQUIRE(m_inst2.GetServerTimeOffset());
   }
+}
+
+TEST_CASE_METHOD(TimeSyncTest, "Clock steps invalidate live status immediately",
+                 "[ntcore][time-sync]") {
+  using namespace std::chrono_literals;
+  using std::chrono::nanoseconds;
+  using State = wpi::nt::TimeSyncEventData::State;
+  wpi::util::scope_exit cleanup{[&] {
+    m_inst2.StopClient();
+    m_inst.StopServer();
+    wpi::util::SetNowImpl(nullptr);
+  }};
+  // Start with an arbitrary epoch. Both endpoints share this test clock,
+  // so a step cannot be detected by comparing UDP offsets alone.
+  wpi::util::SetNowImpl([]() -> int64_t {
+    return wpi::util::NowDefault() + nanoseconds{10s}.count();
+  });
+  wpi::nt::NetworkTableListenerPoller poller{m_inst2};
+  poller.AddTimeSyncListener(false);
+  m_inst.StartServer(
+      {.persistFilename = "", .listenAddress = "127.0.0.1", .port = 10051});
+  m_inst2.SetServer("127.0.0.1", 10051);
+  m_inst2.StartClient("clock-step",
+                      {.timeSyncMode = wpi::nt::TimeSyncMode::REQUIRE_UDP});
+  REQUIRE(wpi::util::WaitForObject(poller.GetHandle(), 5.0, nullptr));
+  REQUIRE(m_inst2.GetTimeSyncStatus().state == State::TRACKING);
+  REQUIRE(m_inst2.GetServerTimeOffset());
+  poller.ReadQueue();
+
+  SECTION("Step within holdover") {
+    wpi::util::SetNowImpl([]() -> int64_t {
+      return wpi::util::NowDefault() + nanoseconds{12s}.count();
+    });
+  }
+  SECTION("Step beyond expiry") {
+    wpi::util::SetNowImpl([]() -> int64_t {
+      return wpi::util::NowDefault() + nanoseconds{40s}.count();
+    });
+  }
+  auto status = m_inst2.GetTimeSyncStatus();
+  CHECK(status.state == State::STALE);
+  CHECK_FALSE(status.valid);
+  CHECK_FALSE(m_inst2.GetServerTimeOffset());
+  CHECK(m_inst.GetTimeSyncStatus().state == State::SERVER);
+
+  bool stale = false;
+  for (int i = 0; i < 5; ++i) {
+    REQUIRE(wpi::util::WaitForObject(poller.GetHandle(), 5.0, nullptr));
+    for (const auto& event : poller.ReadQueue()) {
+      auto data = event.GetTimeSyncEventData();
+      REQUIRE(data);
+      if (data->state == State::STALE) {
+        stale = true;
+        CHECK_FALSE(data->valid);
+      } else if (stale && data->state == State::TRACKING) {
+        REQUIRE(m_inst2.GetServerTimeOffset());
+        return;
+      }
+    }
+  }
+  FAIL("Expected STALE followed by TRACKING");
 }
 
 TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TrimListenAddress",

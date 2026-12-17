@@ -14,7 +14,6 @@
 #include <string_view>
 
 #include "net/ClockEstimator.hpp"
-#include "net/TimeSyncStructs.hpp"
 #include "wpi/net/EventLoopRunner.hpp"
 #include "wpi/net/uv/Timer.hpp"
 #include "wpi/net/uv/Udp.hpp"
@@ -49,7 +48,7 @@ class TimeSyncClient {
   std::function<void(ClockModel)> m_callback;
   bool m_running = false;
   ClockEstimator m_estimator;
-  std::optional<TspPing> m_lastPing;
+  std::optional<ClockReading> m_lastPing;
   wpi::net::EventLoopRunner m_loopRunner;
   std::shared_ptr<wpi::net::uv::Udp> m_udp;
   std::shared_ptr<wpi::net::uv::Timer> m_timer;

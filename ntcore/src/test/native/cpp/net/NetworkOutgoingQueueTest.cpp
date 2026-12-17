@@ -857,9 +857,12 @@ TEST_CASE("Client sends wait for a fresh clock after a forward step",
   RecordingWireConnection wire;
   wire.version = NT_4_2;
   NetworkOutgoingQueue<ClientMessage> queue{wire, local};
-  // The client clock advanced 30 s, but the UDP worker hasn't run yet.
+  // The client clock advanced, but the UDP worker hasn't run yet.
+  auto step = GENERATE(2s, 30s);
   nanoseconds now{wpi::util::Now()};
-  queue.SetClock({state, now - 30s, 31s});
+  tsp::ClockModel prior{state, now - step, 1s + step};
+  prior.steadyOffset = -step;
+  queue.SetClock(prior);
   queue.SendValue(3, Value::MakeInteger(63, now.count()),
                   ValueSendMode::NORMAL);
   queue.SendOutgoing(5, true);
