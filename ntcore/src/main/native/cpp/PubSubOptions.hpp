@@ -43,8 +43,6 @@ class PubSubOptionsImpl : public PubSubOptions {
 
   static constexpr unsigned int DEFAULT_PERIODIC_MS = 100;
   unsigned int periodicMs = DEFAULT_PERIODIC_MS;
-  // Request a cached value even when another value subscription overlaps.
-  bool refresh = false;
 };
 
 }  // namespace wpi::nt

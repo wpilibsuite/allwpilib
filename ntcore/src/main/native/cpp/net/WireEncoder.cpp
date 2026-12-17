@@ -105,13 +105,6 @@ static void WireEncodeSubscribeImpl(wpi::util::raw_ostream& os, int subuid,
     os << "\"prefix\":true";
     first = false;
   }
-  if (options.refresh) {
-    if (!first) {
-      os << ',';
-    }
-    os << "\"refresh\":true";
-    first = false;
-  }
   if (options.periodicMs != PubSubOptionsImpl::DEFAULT_PERIODIC_MS) {
     if (!first) {
       os << ',';

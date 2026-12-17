@@ -68,11 +68,8 @@ class ClientImpl final : private ServerMessageHandler {
 
   void SendOutgoing(uint64_t curTimeMs, bool flush);
 
-  /** @return The mapping currently used for incoming and outgoing values. */
-  const tsp::ClockModel& GetClock() const { return m_outgoing.GetClock(); }
-
   /** @return True once the server clock offset is available. */
-  bool HasTimeOffset() const { return GetClock().IsValid(); }
+  bool HasTimeOffset() const { return m_outgoing.GetClock().IsValid(); }
 
   /** @return True after initial lock, even during subsequent reacquisition. */
   bool HasSynced() const { return m_hasSynced; }

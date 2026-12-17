@@ -16,7 +16,7 @@ inline bool operator==(const PubSubOptionsImpl& lhs,
          lhs.keepDuplicates == rhs.keepDuplicates &&
          lhs.topicsOnly == rhs.topicsOnly &&
          lhs.prefixMatch == rhs.prefixMatch &&
-         lhs.disableSignal == rhs.disableSignal && lhs.refresh == rhs.refresh;
+         lhs.disableSignal == rhs.disableSignal;
 }
 
 }  // namespace wpi::nt

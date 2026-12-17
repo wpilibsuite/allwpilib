@@ -169,8 +169,8 @@ void ServerClient4Base::ClientSubscribe(int subuid,
     }
 
     // send last value
-    if (added && !options.topicsOnly &&
-        (!wasSubscribedValue || options.refresh) && topic->lastValue) {
+    if (added && !sub->GetOptions().topicsOnly && !wasSubscribedValue &&
+        topic->lastValue) {
       dataToSend.emplace_back(topic);
     }
   });

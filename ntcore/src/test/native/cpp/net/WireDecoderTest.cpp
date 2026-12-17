@@ -236,22 +236,6 @@ TEST_CASE_METHOD(WireDecodeTextClientTest, "WireDecodeTextClientTest Unpublish",
   CHECK(handler.unpublishCalls[0] == 5);
 }
 
-TEST_CASE_METHOD(WireDecodeTextClientTest, "WireDecodeTextClientTest Refresh",
-                 "[ntcore][wire][decoder]") {
-  net::WireDecodeText(
-      "[{\"method\":\"subscribe\",\"params\":{\"subuid\":0,"
-      "\"topics\":[\"test\"],\"options\":{\"refresh\":true}}}]",
-      handler, logger);
-  net::WireDecodeText(
-      "[{\"method\":\"subscribe\",\"params\":{\"subuid\":1,"
-      "\"topics\":[\"test\"],\"options\":{\"refresh\":1}}}]",
-      handler, logger);
-  logger.CheckMessages(
-      {{NT_LOG_WARNING, "0: refresh value must be a boolean"sv}});
-  CheckClientMessageCounts(handler, {.subscribe = 1});
-  CHECK(handler.subscribeCalls[0].options.refresh);
-}
-
 TEST_CASE_METHOD(WireDecodeTextClientTest,
                  "WireDecodeTextClientTest PeriodicOutOfRange",
                  "[ntcore][wire][decoder]") {
