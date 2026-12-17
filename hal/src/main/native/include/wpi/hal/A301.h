@@ -12,12 +12,12 @@
  * @defgroup hal_a301 FIRST A301 Motor Controller Functions
  * @ingroup hal_capi
  *
- * Configuration replies have no transaction ID. The driver assumes at most
- * one reply per request, in send order for each bus, device and response ID.
- * Outstanding requests survive closing and reopening the device. A global
- * HAL handle reset clears them. A missing reply may cause an extra retry.
- * During recovery, the driver assumes that replies still missing after
- * 500 ms of inactivity on that ID were lost.
+ * For configuration requests that expect a reply, the driver discards
+ * unread replies before sending and uses the latest available response.
+ * Systemcore stores one unread frame per bus and CAN ID. A newer frame
+ * can overwrite an earlier reply. A301 has no transaction IDs, so a
+ * delayed reply received after the next request can be indistinguishable
+ * from that request's response.
  * @{
  */
 
@@ -179,10 +179,9 @@ int32_t HAL_DetectA301DeviceId(int32_t busId, int32_t* status);
  * On Motioncore CAN buses (IDs 5 and above), device ID detection is attempted
  * and the detected ID is used when available.
  *
- * Starts a repeating zero-output command and queries the controller's status
- * periods. On a quick reopen, a query with a reply still outstanding is
- * skipped. Skipped or unanswered queries use the default period until the
- * next successful period read or write.
+ * Starts a repeating zero-output command and queries all four status
+ * periods on every open. Unanswered queries use the default period until
+ * the next successful period read or write.
  *
  * @param busId the CAN bus ID
  * @param deviceId the requested device ID
@@ -195,7 +194,9 @@ HAL_A301Handle HAL_InitializeA301(int32_t busId, int32_t deviceId,
                                   int32_t* status);
 
 /**
- * Frees an A301 handle.
+ * Frees an A301 handle and stops its repeating control transmissions.
+ * The controller can continue broadcasting status and replying to earlier
+ * requests after the handle is closed.
  *
  * @param handle A301 handle
  */
@@ -416,7 +417,11 @@ void HAL_ClearA301Faults(HAL_A301Handle handle, int32_t* status);
 
 /**
  * Sets an A301 periodic status frame period in milliseconds. A period of
- * zero disables the frame.
+ * zero disables the frame. If the controller acknowledges a different
+ * period, the driver reads back the period once. The readback must match
+ * the request or the latest acknowledged period. Before accepting the
+ * readback, the driver checks for a newer rejection. On failure, the
+ * previous status timeout is unchanged.
  *
  * @param handle A301 handle
  * @param frame periodic status frame
