@@ -19,7 +19,7 @@ static void WriteOptions(mpack_writer_t& w, const PubSubOptionsImpl& options) {
   int size =
       (options.sendAll ? 1 : 0) + (options.topicsOnly ? 1 : 0) +
       (options.periodicMs != PubSubOptionsImpl::DEFAULT_PERIODIC_MS ? 1 : 0) +
-      (options.prefixMatch ? 1 : 0) + (options.refresh ? 1 : 0);
+      (options.prefixMatch ? 1 : 0);
   mpack_start_map(&w, size);
   if (options.sendAll) {
     mpack_write_str(&w, "all");
@@ -35,10 +35,6 @@ static void WriteOptions(mpack_writer_t& w, const PubSubOptionsImpl& options) {
   }
   if (options.prefixMatch) {
     mpack_write_str(&w, "prefix");
-    mpack_write_bool(&w, true);
-  }
-  if (options.refresh) {
-    mpack_write_str(&w, "refresh");
     mpack_write_bool(&w, true);
   }
   mpack_finish_map(&w);

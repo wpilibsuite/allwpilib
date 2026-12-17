@@ -72,10 +72,9 @@ class LocalStorage final : public net::ILocalStorage {
     m_impl.StartNetwork(network);
   }
 
-  void UpdateRemoteClock(const tsp::ClockModel& model,
-                         const tsp::ClockModel* previous) final {
+  void RebaseRemoteValues(const tsp::ClockModel& model) final {
     std::scoped_lock lock{m_mutex};
-    m_impl.UpdateRemoteClock(model, previous);
+    m_impl.RebaseRemoteValues(model);
   }
 
   void ClearNetwork() final {

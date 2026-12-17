@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
@@ -25,7 +26,6 @@
 #include "net/MockNetworkInterface.hpp"
 #include "wpi/nt/ntcore_c.h"
 #include "wpi/nt/ntcore_cpp.hpp"
-#include "wpi/util/timestamp.hpp"
 
 namespace wpi::nt {
 
@@ -66,9 +66,8 @@ TEST_CASE_METHOD(LocalStorageTest,
 
   tsp::ClockModel model;
   model.state = tsp::ClockModel::State::TRACKING;
-  auto previous = model;
   model.offset = std::chrono::nanoseconds{3100};
-  storage.UpdateRemoteClock(model, &previous);
+  storage.RebaseRemoteValues(model);
   CHECK(storage.GetEntryLastChange(sub) == 100);
   CHECK(storage.GetEntryValue(sub).server_time() == 3200);
   CHECK(storage.ReadQueue<int64_t>(sub).empty());
@@ -85,158 +84,36 @@ TEST_CASE_METHOD(LocalStorageTest,
 }
 
 TEST_CASE_METHOD(LocalStorageTest,
-                 "Clock recovery refreshes only ambiguous remote values",
+                 "Clock recovery corrects timestamps without resubscribing",
                  "[ntcore][local-storage]") {
-  using namespace std::chrono_literals;
-  auto sub = storage.Subscribe(fooTopic, NT_INTEGER, "int", {});
-  auto id = storage.ServerAnnounce("foo", 0, "int", wpi::util::json::object(),
-                                   std::nullopt);
+  auto sub = storage.Subscribe(fooTopic, NT_DOUBLE, "double",
+                               {.keepDuplicates = true});
+  auto id = storage.ServerAnnounce("foo", 0, "double",
+                                   wpi::util::json::object(), std::nullopt);
+  auto sample =
+      Value::MakeDouble(std::numeric_limits<double>::quiet_NaN(), 100);
+  sample.SetServerTime(200);
+  storage.ServerSetValue(id, sample);
+  storage.ReadQueue<double>(sub);
+
+  // A delayed measurement may arrive out of order on a monotonic clock.
+  auto older = Value::MakeDouble(49, 90);
+  older.SetServerTime(190);
+  storage.ServerSetValue(id, older);
+
   tsp::ClockModel model;
   model.state = tsp::ClockModel::State::TRACKING;
-  model.offset = 30s;
-  auto previous = model;
-  storage.UpdateRemoteClock(model, nullptr);
+  model.offset = std::chrono::nanoseconds{50};
+  storage.RebaseRemoteValues(model);
+  CHECK(storage.GetEntryLastChange(sub) == 150);
+  CHECK(storage.GetEntryValue(sub).server_time() == 200);
+  CHECK(storage.ReadQueue<double>(sub).empty());
+  CheckClientMessageCounts(network, {.subscribe = 1});
 
-  auto now = wpi::util::Now();
-  auto original = Value::MakeInteger(50, now);
-  original.SetServerTime(now + model.offset.count());
-  storage.ServerSetValue(id, original);
-  storage.ReadQueue<int64_t>(sub);
-  auto update = Value::MakeInteger(51, now - model.offset.count());
-  update.SetServerTime(now);
-  storage.ServerSetValue(id, update);
-  REQUIRE(storage.GetEntryValue(sub).GetInteger() == 50);
-  REQUIRE(storage.ReadQueue<int64_t>(sub).empty());
-
-  SECTION("A delayed older update cannot displace the server's choice") {
-    auto delayed = Value::MakeInteger(49, update.time() - 1);
-    delayed.SetServerTime(now - 1);
-    storage.ServerSetValue(id, delayed);
-    // A late callback for a probe from before the step must not discard it.
-    model.referenceTime = std::chrono::nanoseconds{now} - 1ms;
-    storage.UpdateRemoteClock(model, nullptr);
-    model.offset = 0ns;
-    storage.UpdateRemoteClock(model, &previous);
-    CheckClientMessageCounts(network, {.subscribe = 2, .unsubscribe = 1});
-    auto& request = network.subscribeCalls.back();
-    CHECK(request.options.refresh);
-    CHECK_FALSE(request.options.prefixMatch);
-    REQUIRE(request.prefixes.size() == 1u);
-    CHECK(request.prefixes[0] == "foo");
-    CHECK(request.subuid != network.subscribeCalls.front().subuid);
-    CHECK(network.unsubscribeCalls.front() == request.subuid);
-    CHECK(storage.GetEntryValue(sub).GetInteger() == 50);
-    CHECK(storage.ReadQueue<int64_t>(sub).empty());
-
-    // The response arrives after recovery, in the new clock domain.
-    update.SetTime(now);
-    storage.ServerSetValue(id, update);
-    auto recovered = storage.GetEntryValue(sub);
-    CHECK(recovered.GetInteger() == 51);
-    CHECK(recovered.time() == now);
-    CHECK(recovered.server_time() == now);
-    auto updates = storage.ReadQueue<int64_t>(sub);
-    REQUIRE(updates.size() == 1u);
-    CHECK(updates[0].value == 51);
-    CHECK(updates[0].time == now);
-    auto late = storage.Subscribe(fooTopic, NT_INTEGER, "int", {});
-    CHECK(storage.GetEntryValue(late).GetInteger() == 51);
-    storage.UpdateRemoteClock(model, &previous);
-    CHECK(storage.ReadQueue<int64_t>(sub).empty());
-  }
-  SECTION("An unchanged replay does not restore a future baseline") {
-    model.offset = 0ns;
-    storage.UpdateRemoteClock(model, &previous);
-    original.SetTime(original.server_time());
-    storage.ServerSetValue(id, original);
-    CHECK(storage.GetEntryValue(sub).GetInteger() == 50);
-    CHECK(storage.GetEntryLastChange(sub) == 0);
-    CHECK(storage.ReadQueue<int64_t>(sub).empty());
-    update.SetTime(now);
-    storage.ServerSetValue(id, update);
-    CHECK(storage.GetEntryValue(sub).GetInteger() == 51);
-  }
-  SECTION("A hidden or topics-only subscriber does not request values") {
-    storage.Subscribe(fooTopic, NT_INTEGER, "int", {.hidden = true});
-    storage.SubscribeMultiple({{"f"}}, {.topicsOnly = true});
-    storage.Unsubscribe(sub);
-    model.offset = 0ns;
-    storage.UpdateRemoteClock(model, &previous);
-    CheckClientMessageCounts(network, {.subscribe = 2, .unsubscribe = 1});
-  }
-  SECTION("An outage without a step preserves ordering") {
-    storage.UpdateRemoteClock(model, &previous);
-    CHECK(storage.GetEntryValue(sub).GetInteger() == 50);
-    CHECK(storage.GetEntryLastChange(sub) == now);
-    CHECK(storage.ReadQueue<int64_t>(sub).empty());
-    CheckClientMessageCounts(network, {.subscribe = 1});
-  }
-  SECTION("Expected drift between reference times is not a backward step") {
-    previous.driftPpm = -100;
-    model.referenceTime = 2s;
-    model.offset = previous.OffsetAt(model.referenceTime);
-    storage.UpdateRemoteClock(model, &previous);
-    CheckClientMessageCounts(network, {.subscribe = 1});
-  }
-  SECTION("A forward step preserves ordering") {
-    model.offset = 31s;
-    storage.UpdateRemoteClock(model, &previous);
-    CHECK(storage.GetEntryValue(sub).GetInteger() == 50);
-    CheckClientMessageCounts(network, {.subscribe = 1});
-  }
-  SECTION("A successful probe rules out a step before that probe") {
-    model.referenceTime = std::chrono::nanoseconds{wpi::util::Now()};
-    storage.UpdateRemoteClock(model, nullptr);
-    model.offset = 0ns;
-    storage.UpdateRemoteClock(model, &previous);
-    CHECK(storage.GetEntryValue(sub).GetInteger() == 50);
-    CHECK(storage.GetEntryLastChange(sub) == 0);
-    CHECK(storage.ReadQueue<int64_t>(sub).empty());
-    CheckClientMessageCounts(network, {.subscribe = 1});
-  }
-  SECTION("A newer accepted update supersedes the rejected one") {
-    auto accepted = Value::MakeInteger(52, now);
-    accepted.SetServerTime(original.server_time());
-    storage.ServerSetValue(id, accepted);
-    model.offset = 0ns;
-    storage.UpdateRemoteClock(model, &previous);
-    CHECK(storage.GetEntryValue(sub).GetInteger() == 52);
-    CHECK(storage.GetEntryLastChange(sub) == 0);
-    CheckClientMessageCounts(network, {.subscribe = 1});
-  }
-}
-
-TEST_CASE_METHOD(
-    LocalStorageTest,
-    "Clock recovery refreshes a delayed capture after a short step",
-    "[ntcore][local-storage]") {
-  using namespace std::chrono_literals;
-  auto sub = storage.Subscribe(fooTopic, NT_INTEGER, "int", {});
-  auto id = storage.ServerAnnounce("foo", 0, "int", wpi::util::json::object(),
-                                   std::nullopt);
-  tsp::ClockModel previous;
-  previous.state = tsp::ClockModel::State::TRACKING;
-  previous.offset = 100ms;
-  storage.UpdateRemoteClock(previous, nullptr);
-
-  // Both capture times precede receipt, even with the recovered offset.
-  auto capture = std::chrono::nanoseconds{wpi::util::Now()} - 150ms;
-  auto old = Value::MakeInteger(50, (capture - 1ms).count());
-  old.SetServerTime((capture - 1ms + previous.offset).count());
-  auto delayed = Value::MakeInteger(51, (capture - previous.offset).count());
-  delayed.SetServerTime(capture.count());
-  storage.ServerSetValue(id, old);
-  storage.ServerSetValue(id, delayed);
-  REQUIRE(storage.GetEntryValue(sub).GetInteger() == 50);
-
-  auto recovered = previous;
-  recovered.offset = 0ns;
-  storage.UpdateRemoteClock(recovered, &previous);
-  REQUIRE(network.subscribeCalls.back().options.refresh);
-  delayed.SetTime(capture.count());
-  storage.ServerSetValue(id, delayed);
-  CHECK(storage.GetEntryValue(sub).GetInteger() == 51);
-  CHECK(storage.GetEntryLastChange(sub) == capture.count());
+  auto next = Value::MakeDouble(52, 151);
+  next.SetServerTime(201);
+  storage.ServerSetValue(id, next);
+  CHECK(storage.GetEntryValue(sub).GetDouble() == 52);
 }
 
 TEST_CASE_METHOD(LocalStorageTest, "LocalStorageTest GetTopicsUnpublished",

@@ -4,10 +4,8 @@
 
 #pragma once
 
-#include <chrono>
 #include <concepts>
 #include <memory>
-#include <optional>
 #include <string_view>
 
 #include "HandleMap.hpp"
@@ -67,14 +65,8 @@ class StorageImpl {
     SetValue(topic, value, NT_EVENT_VALUE_REMOTE, false, nullptr);
   }
 
-  /**
-   * Applies a fresh UDP estimate, rebasing remote values on reacquisition.
-   *
-   * @param model New mapping from local to server time.
-   * @param previous Pre-outage clock on reacquisition, otherwise nullptr.
-   */
-  void UpdateRemoteClock(const tsp::ClockModel& model,
-                         const tsp::ClockModel* previous);
+  /** Recompute remote cache timestamps using the reacquired clock model. */
+  void RebaseRemoteValues(const tsp::ClockModel& model);
   void StartNetwork(net::ClientMessageHandler* network);
   void ClearNetwork();
 
@@ -256,7 +248,6 @@ class StorageImpl {
 
  private:
   // topic functions
-  void RebaseRemoteValues(const tsp::ClockModel& model, bool backwardStep);
   void NotifyTopic(LocalTopic* topic, unsigned int eventFlags);
 
   bool SetValue(LocalTopic* topic, const Value& value, unsigned int eventFlags,
@@ -307,10 +298,6 @@ class StorageImpl {
   IListenerStorage& m_listenerStorage;
   wpi::util::Logger& m_logger;
   net::ClientMessageHandler* m_network{nullptr};
-
-  // Last timestamp rejection per topic since the last good UDP measurement.
-  std::optional<wpi::util::DenseMap<LocalTopic*, std::chrono::nanoseconds>>
-      m_remoteRejections;
 
   // handle mappings
   HandleMap<LocalTopic, 16> m_topics;

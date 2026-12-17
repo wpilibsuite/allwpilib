@@ -11,7 +11,7 @@ The link:networktables4.adoc[NetworkTables 4 specification] defines the complete
 [[motivation4.2]]
 == Motivation for Version 4.2
 
-Version 4.1 encodes value timestamps in microseconds. Clock measurements on the primary WebSocket can wait behind topic traffic. Version 4.2 addresses both issues.
+Version 4.1 encodes value timestamps in microseconds. Clock measurements on the primary WebSocket can wait behind topic traffic. Version 4.2 makes two independent changes.
 
 * Every 4.2 connection uses nanosecond timestamps to preserve sub-microsecond precision.
 * Peers can negotiate the optional Time Synchronization Protocol (TSP) v2 to measure clock offset over UDP.
@@ -55,11 +55,6 @@ A server shall encode each outgoing timestamp in the receiving connection's unit
 * Preserve zero in both directions. It retains its link:networktables4.adoc#reconnection[set-default semantics].
 
 For example, a 4.2 publisher sends a timestamp of 123,456,789 ns. A 4.2 subscriber receives 123,456,789 ns and a 4.1 subscriber receives 123,456 µs. A 4.1 publisher sending 123,456 µs produces 123,456,000 ns for a 4.2 subscriber.
-
-[[refresh]]
-== Refreshing Cached Values
-
-A client can set the link:networktables4.adoc#sub-options[`refresh` subscription option] to request current cached values even when another subscription already covers those topics. For a one-time refresh, send an exact-name `subscribe` with a fresh subscription UID followed by `unsubscribe` for that UID. Existing subscriptions continue to deliver changes.
 
 [[timestamps]]
 == Time Synchronization
