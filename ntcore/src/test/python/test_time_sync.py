@@ -210,6 +210,9 @@ def test_capture_time_survives_acquisition_and_udp_outage(server_options, mode):
             time.sleep(0.01)
         subscriber = server.get_integer_topic("capture").subscribe(0)
         publisher = client.get_integer_topic("capture").publish()
+        remote = server.get_integer_topic("remote").publish()
+        local = client.get_integer_topic("remote").subscribe(0)
+        offset = 1_000_000_000
         with (
             NetworkTableListenerPoller(client) as poller,
             socket.create_server(("127.0.0.1", 0)) as proxy,
@@ -241,8 +244,7 @@ def test_capture_time_survives_acquisition_and_udp_outage(server_options, mode):
                                 version, kind, sent = struct.unpack("<BBQ", ping)
                                 assert (version, kind) == (2, 1)
                                 if reply:
-                                    # Give the server a distinct one-second epoch.
-                                    now = _now() + 1_000_000_000
+                                    now = _now() + offset
                                     udp.sendto(
                                         struct.pack("<BBQQQ", 2, 2, sent, now, now),
                                         addr,
@@ -266,7 +268,7 @@ def test_capture_time_survives_acquisition_and_udp_outage(server_options, mode):
                     pump_until(lambda: subscriber.get() == frame, reply=True)
                     status = client.get_time_sync_status()
                     assert status.state == state.TRACKING
-                    assert abs(status.server_time_offset - 1_000_000_000) < 10_000_000
+                    assert abs(status.server_time_offset - offset) < 10_000_000
                     # First sample is translated at capture, not at release.
                     assert (
                         subscriber.get_atomic().time
@@ -288,6 +290,22 @@ def test_capture_time_survives_acquisition_and_udp_outage(server_options, mode):
                         )
                         assert not client.get_time_sync_status().valid
                         assert client.is_connected()
+
+                        # A server clock step can put a cached value in the
+                        # future until the new UDP estimate is installed.
+                        offset += 30_000_000_000
+                        sent = _now() + offset
+                        remote.set(82, sent)
+                        server.flush()
+                        pump_until(lambda: local.get() == 82, reply=False)
+                        assert local.get_atomic().time > _now() + 20_000_000_000
+
+                cached = local.get_atomic()
+                assert cached.server_time == sent
+                assert abs(cached.time - (sent - offset)) < 10_000_000
+                remote.set(83, sent + 1_000_000)
+                server.flush()
+                pump_until(lambda: local.get() == 83, reply=True)
 
                 client.stop_client()
                 events = poller.read_queue()

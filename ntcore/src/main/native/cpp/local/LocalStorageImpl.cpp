@@ -13,6 +13,7 @@
 
 #include "IListenerStorage.hpp"
 #include "Log.hpp"
+#include "net/ClockEstimator.hpp"
 #include "net/MessageHandler.hpp"
 #include "wpi/datalog/DataLog.hpp"
 #include "wpi/util/SmallString.hpp"
@@ -148,6 +149,20 @@ void StorageImpl::StartNetwork(net::ClientMessageHandler* network) {
       network->ClientSubscribe(-1 - Handle{subscriber->handle}.GetIndex(),
                                subscriber->prefixes, subscriber->options);
     }
+  }
+}
+
+void StorageImpl::RebaseRemoteValues(const tsp::ClockModel& model) {
+  // Incoming values continue during a UDP outage. A server clock step can
+  // leave the old local timestamp ahead of every value after reacquisition.
+  for (auto&& topic : m_topics) {
+    if (!topic->lastValueFromNetwork || topic->lastValue.server_time() == 0) {
+      continue;
+    }
+    auto time = model.ToLocal(topic->lastValue.server_time());
+    // An unrepresentable timestamp must not block later updates either.
+    topic->lastValue.SetTime(time.value_or(0));
+    topic->lastValueNetwork.SetTime(time.value_or(0));
   }
 }
 
@@ -834,7 +849,10 @@ bool StorageImpl::SetValue(LocalTopic* topic, const Value& value,
       topic->type = value.type();
       if (topic->IsCached()) {
         topic->lastValue = value;
-        topic->lastValueFromNetwork = false;
+        topic->lastValueFromNetwork = (eventFlags & NT_EVENT_VALUE_REMOTE) != 0;
+        if (topic->lastValueFromNetwork) {
+          topic->lastValueNetwork = value;
+        }
       }
       NotifyValue(topic, value, eventFlags, isDuplicate, publisher);
       if (topic->datalogType == value.type()) {
