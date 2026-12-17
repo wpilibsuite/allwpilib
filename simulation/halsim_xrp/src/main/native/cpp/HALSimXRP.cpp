@@ -295,7 +295,7 @@ bool HALSimXRP::Initialize() {
             self->CompletePendingCommand(false);
           } else if (!self->m_connectedAt) {
             self->m_connectedAt = std::chrono::steady_clock::now();
-            self->m_needDisabledControl = true;
+            self->m_startupGate = {};
           }
           {
             std::scoped_lock lock(self->m_statusMutex);
@@ -721,12 +721,10 @@ void HALSimXRP::SendStateToXRP(XRPControlData control) {
 
   SendClientLabelOnLoop();
 
-  // The OS can keep both the link and the GATT subscription alive between
-  // clients. Only an actual disabled cycle can release this interlock.
-  bool disabled = !control.enabled;
-  if (m_connectedAt && m_needDisabledControl) {
-    control.enabled = false;
-  }
+  // Only a real disabled DS sample can arm the gate. Queue exactly one
+  // disabled write so a delayed platform dispatch cannot drop it and then
+  // accept an enabled packet. Disconnect cancels the reservation.
+  auto mode = m_startupGate.Prepare(control.enabled);
   wpi::util::SmallVector<uv::Buffer, 4> sendBufs;
   wpi::net::raw_uv_ostream stream{sendBufs, [&] {
                                     std::lock_guard lock(m_buffer_mutex);
@@ -734,12 +732,14 @@ void HALSimXRP::SendStateToXRP(XRPControlData control) {
                                   }};
   m_xrp.SetupXRPSendBuffer(stream, control);
 
-  if (SendPacketToXRP(sendBufs) && disabled) {
-    m_needDisabledControl = false;
+  if (SendPacketToXRP(sendBufs, mode) &&
+      mode == wpi::net::BluetoothPacketSendMode::QUEUED) {
+    m_startupGate.submitted = true;
   }
 }
 
-bool HALSimXRP::SendPacketToXRP(std::span<uv::Buffer> sendBufs) {
+bool HALSimXRP::SendPacketToXRP(std::span<uv::Buffer> sendBufs,
+                                wpi::net::BluetoothPacketSendMode mode) {
   bool sent = false;
   if (m_bluetoothClient && m_connectedAt) {
     size_t packetSize = 0;
@@ -755,7 +755,7 @@ bool HALSimXRP::SendPacketToXRP(std::span<uv::Buffer> sendBufs) {
         packet.insert(packet.end(), data, data + buf.len);
       }
 
-      if (m_bluetoothClient->Send(packet)) {
+      if (m_bluetoothClient->Send(packet, mode)) {
         RecordControlPacketSent(packet);
         sent = true;
       }
