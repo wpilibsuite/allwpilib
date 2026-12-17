@@ -52,8 +52,8 @@ std::optional<ClockSample> ClockSample::Measure(uint64_t t1, uint64_t t2,
 
 wpi::nt::TimeSyncEventData ClockModel::StatusAt(nanoseconds now) const {
   nt::TimeSyncEventData status;
-  status.state = state;
-  status.valid = IsValid();
+  status.state = StateAt(now);
+  status.valid = IsValid(status.state);
   status.serverTimeOffset = status.valid ? OffsetAt(now).count() : 0;
   status.rtt2 = rtt2.count();
   if (state != State::UNSYNCHRONIZED && state != State::SERVER &&
@@ -65,11 +65,14 @@ wpi::nt::TimeSyncEventData ClockModel::StatusAt(nanoseconds now) const {
   return status;
 }
 
-bool ClockModel::IsValidAt(nanoseconds now) const {
-  if (state == State::TRACKING || state == State::HOLDOVER) {
-    return now >= referenceTime && now - referenceTime < EXPIRE_AFTER;
+State ClockModel::StateAt(nanoseconds now) const {
+  if (state != State::TRACKING && state != State::HOLDOVER) {
+    return state;
   }
-  return IsValid();
+  if (now < referenceTime || now - referenceTime >= EXPIRE_AFTER) {
+    return State::STALE;
+  }
+  return now - referenceTime >= HOLDOVER_AFTER ? State::HOLDOVER : state;
 }
 
 nanoseconds ClockModel::OffsetAt(nanoseconds localTime) const {
@@ -125,19 +128,16 @@ void ClockEstimator::Invalidate() {
 }
 
 bool ClockEstimator::Advance(nanoseconds now) {
-  if (!m_model.IsValid()) {
+  auto state = m_model.StateAt(now);
+  if (state == m_model.state) {
     return false;
   }
-  if (!m_model.IsValidAt(now)) {
+  if (state == State::STALE) {
     Invalidate();
-    return true;
+  } else {
+    m_model.state = state;
   }
-  if (m_model.state == State::TRACKING &&
-      now - m_model.referenceTime >= HOLDOVER_AFTER) {
-    m_model.state = State::HOLDOVER;
-    return true;
-  }
-  return false;
+  return true;
 }
 
 bool ClockEstimator::Acquire(ClockSample sample) {
