@@ -105,6 +105,44 @@ def test_server_client_protocol_version_and_value_timestamps(server_options, udp
         occupied.close()
 
 
+def test_explicit_write_after_default_replay(server_options):
+    server = NetworkTableInstance.create()
+    client = NetworkTableInstance.create()
+    try:
+        server_options.port = 10050
+        original = server.get_integer_topic("target").publish()
+        target = server.get_integer_topic("target").subscribe(0)
+        ready = server.get_integer_topic("ready").subscribe(0)
+        original.set(42)
+        server.start_server(server_options)
+
+        publisher = client.get_integer_topic("target").publish()
+        publisher.set_default(7)
+        client.set_server("127.0.0.1", server_options.port)
+        client.start_client("default-replay")
+        deadline = time.monotonic() + 5
+        while client.get_server_time_offset() is None:
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        # Wait for the server to process the startup replay.
+        marker = client.get_integer_topic("ready").publish()
+        marker.set(1)
+        client.flush()
+        while ready.get() != 1:
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        assert target.get() == 42
+
+        publisher.set(7)
+        client.flush()
+        while target.get() != 7:
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+    finally:
+        NetworkTableInstance.destroy(client)
+        NetworkTableInstance.destroy(server)
+
+
 @pytest.mark.parametrize("time_sync_only", [False, True])
 def test_udp_timeout_keeps_websocket_and_nanosecond_timestamps(
     server_options, time_sync_only

@@ -839,6 +839,12 @@ void StorageImpl::NotifyTopic(LocalTopic* topic, unsigned int eventFlags) {
   }
 }
 
+// An explicit write must replace a weak default even if the payload matches.
+// Clock recovery can zero just the local timestamp of a remote value.
+static bool IsWeakDefault(const Value& value) {
+  return value.time() == 0 && value.server_time() == 0;
+}
+
 bool StorageImpl::SetValue(LocalTopic* topic, const Value& value,
                            unsigned int eventFlags, bool suppressIfDuplicate,
                            const LocalPublisher* publisher) {
@@ -852,7 +858,8 @@ bool StorageImpl::SetValue(LocalTopic* topic, const Value& value,
   if (!topic->lastValue || topic->lastValue.time() == 0 ||
       value.time() >= topic->lastValue.time()) {
     // TODO: notify option even if older value
-    if (!(suppressIfDuplicate && isDuplicate)) {
+    if (!suppressIfDuplicate || !isDuplicate ||
+        IsWeakDefault(topic->lastValue)) {
       topic->type = value.type();
       if (topic->IsCached()) {
         topic->lastValue = value;
@@ -1128,8 +1135,9 @@ bool StorageImpl::PublishLocalValue(LocalPublisher* publisher,
       isNetworkDuplicate = false;
     } else {
       suppressDuplicates = true;
+      const auto& previous = publisher->topic->lastValueNetwork;
       isNetworkDuplicate = publisher->topic->IsCached() &&
-                           (publisher->topic->lastValueNetwork == value);
+                           !IsWeakDefault(previous) && previous == value;
     }
     if (!isNetworkDuplicate && m_network) {
       bool queued = m_network->ClientSetValue(
