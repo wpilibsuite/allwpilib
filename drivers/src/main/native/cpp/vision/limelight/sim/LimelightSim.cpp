@@ -33,6 +33,7 @@
 #include "wpi/math/geometry/Translation3d.hpp"
 #include "wpi/math/interpolation/TimeInterpolatableBuffer.hpp"
 #include "wpi/math/linalg/EigenCore.hpp"
+#include "wpi/math/util/MathUtil.hpp"
 #include "wpi/nt/DoubleArrayTopic.hpp"
 #include "wpi/nt/DoubleTopic.hpp"
 #include "wpi/nt/IntegerTopic.hpp"
@@ -93,6 +94,11 @@ struct LimelightSim::Impl {
     wpi::math::Pose3d robotPoseCenter;
     wpi::math::Pose3d cameraPoseRobot;
     wpi::math::Rotation3d captureOrientation;
+    wpi::math::Rotation3d mt2Rotation;
+    int imuMode = 0;
+    double internalYawDegrees = 0.0;
+    double imuYawOffsetDegrees = 0.0;
+    double fusedImuYawDegrees = 0.0;
     int pipelineIndex = 0;
     std::string pipelineType;
     bool sendCorners = false;
@@ -167,6 +173,7 @@ struct LimelightSim::Impl {
     m_cropSubscriber = table->GetDoubleArrayTopic("crop").Subscribe({});
     m_keystoneSubscriber =
         table->GetDoubleArrayTopic("keystone_set").Subscribe({});
+    m_imuModeSubscriber = table->GetDoubleTopic("imumode_set").Subscribe(0.0);
   }
 
   static bool IsFinitePose(const wpi::math::Pose3d& pose) {
@@ -196,6 +203,8 @@ struct LimelightSim::Impl {
     if (nowSeconds < m_lastFrameSeconds) {
       m_lastFrameSeconds = -std::numeric_limits<double>::infinity();
       m_disconnectedUntilSeconds = -std::numeric_limits<double>::infinity();
+      m_imuBootYawDegrees.reset();
+      m_imuYawOffsetDegrees = 0.0;
       m_poseHistory.Clear();
       m_orientationHistory.Clear();
     }
@@ -252,6 +261,38 @@ struct LimelightSim::Impl {
     frame.captureOrientation =
         m_orientationHistory.Sample(wpi::units::second_t{captureSeconds})
             .value_or(currentOrientation.value_or(wpi::math::Rotation3d{}));
+    frame.imuMode =
+        m_hardware.HasIMU() ? ClampInt(m_imuModeSubscriber.Get(), 0, 4, 0) : 0;
+    double robotYawDeg =
+        wpi::units::degree_t{frame.robotPoseCenter.Rotation().Z()}.value();
+    if (m_hardware.HasIMU()) {
+      if (!m_imuBootYawDegrees.has_value()) {
+        m_imuBootYawDegrees = robotYawDeg;
+      }
+      frame.internalYawDegrees =
+          WrapDegrees(robotYawDeg - *m_imuBootYawDegrees);
+      if (frame.imuMode == 1) {
+        double externalYawDeg =
+            wpi::units::degree_t{frame.captureOrientation.Z()}.value();
+        m_imuYawOffsetDegrees =
+            WrapDegrees(frame.internalYawDegrees - externalYawDeg);
+      }
+    } else {
+      frame.internalYawDegrees = 0.0;
+    }
+    frame.imuYawOffsetDegrees =
+        m_hardware.HasIMU() ? m_imuYawOffsetDegrees : 0.0;
+    frame.fusedImuYawDegrees =
+        m_hardware.HasIMU()
+            ? WrapDegrees(frame.internalYawDegrees - m_imuYawOffsetDegrees)
+            : 0.0;
+    frame.mt2Rotation =
+        (m_hardware.HasIMU() && frame.imuMode >= 2)
+            ? wpi::math::Rotation3d{frame.captureOrientation.X(),
+                                    frame.captureOrientation.Y(),
+                                    wpi::units::degree_t{
+                                        frame.fusedImuYawDegrees}}
+            : frame.captureOrientation;
     frame.pipelineIndex = pipelineIndex;
     frame.pipelineType = pipeline.type;
     frame.sendCorners = pipeline.sendCorners;
@@ -412,6 +453,10 @@ struct LimelightSim::Impl {
     return wpi::math::Rotation3d{wpi::units::degree_t{roll},
                                  wpi::units::degree_t{pitch},
                                  wpi::units::degree_t{yaw}};
+  }
+
+  static double WrapDegrees(double degrees) {
+    return wpi::math::InputModulus(degrees, -180.0, 180.0);
   }
 
   void UpdateHistoryWindow() {
@@ -748,7 +793,7 @@ struct LimelightSim::Impl {
                                       ? frame.observations[0].robotFieldMt1
                                       : Noisy(robotCenter, mt1Xy, mt1Yaw);
 
-    wpi::math::Rotation3d publishedRotation = frame.captureOrientation;
+    wpi::math::Rotation3d publishedRotation = frame.mt2Rotation;
     wpi::math::Translation3d mt2Sum;
     for (Observation& o : frame.observations) {
       wpi::math::Translation3d tagFromRobot =
@@ -974,7 +1019,7 @@ struct LimelightSim::Impl {
     const Observation* primary = PrimaryTarget(frame);
     detail::MsgPackWriter w;
     static constexpr std::array<double, 6> kZero6{};
-    w.StartMap(39);
+    w.StartMap(40);
     w.Entry("v", valid);
     w.Entry("ts", nowSeconds * 1000.0);
     w.Entry("ts_us", static_cast<int64_t>(nowSeconds * 1e6));
@@ -1059,6 +1104,12 @@ struct LimelightSim::Impl {
     w.FinishArray();
     w.String("imu");
     WriteImu(w, frame);
+    w.String("botorient");
+    w.StartMap(2);
+    w.Entry("imumode", static_cast<int64_t>(frame.imuMode));
+    w.Entry("interpbotyaw",
+            wpi::units::degree_t{frame.mt2Rotation.Z()}.value());
+    w.FinishMap();
     w.String("hw");
     w.StartMap(7);
     w.Entry("temp", 45.0);
@@ -1091,19 +1142,33 @@ struct LimelightSim::Impl {
   }
 
   void WriteImu(detail::MsgPackWriter& w, const Frame& frame) const {
-    wpi::units::radian_t yaw = m_hardware.HasIMU()
-                                   ? frame.robotPoseCenter.Rotation().Z()
-                                   : wpi::units::radian_t{0.0};
-    double half = yaw.value() / 2.0;
+    wpi::math::Rotation3d imuRot =
+        m_hardware.HasIMU() ? frame.cameraPoseRobot.Rotation().RotateBy(
+                                  frame.robotPoseCenter.Rotation())
+                            : wpi::math::Rotation3d{};
+    const auto q =
+        wpi::math::Rotation3d{imuRot.X(), imuRot.Y(),
+                              wpi::units::degree_t{frame.internalYawDegrees}}
+            .GetQuaternion();
+    wpi::math::Translation3d accel =
+        wpi::math::Translation3d{wpi::units::meter_t{0.0},
+                                 wpi::units::meter_t{0.0},
+                                 wpi::units::meter_t{9.81}}
+            .RotateBy(imuRot.Inverse());
     w.StartMap(3);
-    std::array<double, 4> quat{std::cos(half), 0.0, 0.0, std::sin(half)};
+    std::array<double, 4> quat{q.W(), q.X(), q.Y(), q.Z()};
     w.Entry("quat", quat);
-    w.Entry("yaw_offset", 0.0);
-    double yawDegrees = wpi::units::degree_t{yaw}.value();
-    double robotYawDegrees =
-        wpi::units::degree_t{frame.captureOrientation.Z()}.value();
-    std::array<double, 10> data{
-        robotYawDegrees, 0.0, 0.0, yawDegrees, 0.0, 0.0, 0.0, 0.0, 0.0, 9.81};
+    w.Entry("yaw_offset", frame.imuYawOffsetDegrees);
+    std::array<double, 10> data{frame.fusedImuYawDegrees,
+                                wpi::units::degree_t{imuRot.X()}.value(),
+                                wpi::units::degree_t{imuRot.Y()}.value(),
+                                frame.internalYawDegrees,
+                                0.0,
+                                0.0,
+                                0.0,
+                                accel.X().value(),
+                                accel.Y().value(),
+                                accel.Z().value()};
     w.Entry("data", data);
     w.FinishMap();
   }
@@ -1178,6 +1243,7 @@ struct LimelightSim::Impl {
   wpi::nt::DoubleSubscriber m_priorityIdSubscriber;
   wpi::nt::DoubleArraySubscriber m_cropSubscriber;
   wpi::nt::DoubleArraySubscriber m_keystoneSubscriber;
+  wpi::nt::DoubleSubscriber m_imuModeSubscriber;
 
   std::map<int, detail::SimPipeline> m_pipelines;
   std::map<int, FlipState> m_flipStates;
@@ -1222,6 +1288,8 @@ struct LimelightSim::Impl {
 
   int64_t m_frameIndex = 0;
   double m_lastFrameSeconds = -std::numeric_limits<double>::infinity();
+  std::optional<double> m_imuBootYawDegrees;
+  double m_imuYawOffsetDegrees = 0.0;
   std::vector<int> m_visibleTagIds;
 
   wpi::math::Pose3d m_vizCameraPose;

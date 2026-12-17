@@ -23,6 +23,7 @@ import org.wpilib.math.geometry.Translation3d;
 import org.wpilib.math.interpolation.TimeInterpolatableBuffer;
 import org.wpilib.math.linalg.Vector;
 import org.wpilib.math.numbers.N3;
+import org.wpilib.math.util.MathUtil;
 import org.wpilib.networktables.DoubleArrayPublisher;
 import org.wpilib.networktables.DoubleArraySubscriber;
 import org.wpilib.networktables.DoublePublisher;
@@ -94,6 +95,7 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
   private final DoubleSubscriber priorityIdSubscriber;
   private final DoubleArraySubscriber cropSubscriber;
   private final DoubleArraySubscriber keystoneSubscriber;
+  private final DoubleSubscriber imuModeSubscriber;
 
   private final Map<Integer, SimPipeline> pipelines = new HashMap<>();
   // Per tag: [flipped (0/1), next frame index to redraw].
@@ -141,6 +143,8 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
 
   private long frameIndex;
   private double lastFrameSeconds = Double.NEGATIVE_INFINITY;
+  private double imuBootYawDegrees = Double.NaN;
+  private double imuYawOffsetDegrees;
   private int[] visibleTagIds = new int[0];
 
   private Pose3d vizCameraPose = Pose3d.ZERO;
@@ -209,6 +213,7 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
     priorityIdSubscriber = table.getDoubleTopic("priorityid").subscribe(-1.0);
     cropSubscriber = table.getDoubleArrayTopic("crop").subscribe(new double[0]);
     keystoneSubscriber = table.getDoubleArrayTopic("keystone_set").subscribe(new double[0]);
+    imuModeSubscriber = table.getDoubleTopic("imumode_set").subscribe(0.0);
   }
 
   /**
@@ -482,6 +487,8 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
     if (nowSeconds < lastFrameSeconds) {
       lastFrameSeconds = Double.NEGATIVE_INFINITY;
       disconnectedUntilSeconds = Double.NEGATIVE_INFINITY;
+      imuBootYawDegrees = Double.NaN;
+      imuYawOffsetDegrees = 0.0;
       poseHistory.clear();
       orientationHistory.clear();
     }
@@ -529,6 +536,30 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
         orientationHistory
             .getSample(captureSeconds)
             .orElse(currentOrientation != null ? currentOrientation : Rotation3d.ZERO);
+    frame.imuMode = hardware.hasIMU() ? clampInt(imuModeSubscriber.get(), 0, 4, 0) : 0;
+    double robotYawDeg = Math.toDegrees(frame.robotPoseCenter.getRotation().getZ());
+    if (hardware.hasIMU()) {
+      if (Double.isNaN(imuBootYawDegrees)) {
+        imuBootYawDegrees = robotYawDeg;
+      }
+      frame.internalYawDegrees = wrapDegrees(robotYawDeg - imuBootYawDegrees);
+      if (frame.imuMode == 1) {
+        imuYawOffsetDegrees =
+            wrapDegrees(frame.internalYawDegrees - Math.toDegrees(frame.captureOrientation.getZ()));
+      }
+    } else {
+      frame.internalYawDegrees = 0.0;
+    }
+    frame.imuYawOffsetDegrees = hardware.hasIMU() ? imuYawOffsetDegrees : 0.0;
+    frame.fusedImuYawDegrees =
+        hardware.hasIMU() ? wrapDegrees(frame.internalYawDegrees - imuYawOffsetDegrees) : 0.0;
+    frame.mt2Rotation =
+        (hardware.hasIMU() && frame.imuMode >= 2)
+            ? new Rotation3d(
+                frame.captureOrientation.getX(),
+                frame.captureOrientation.getY(),
+                Math.toRadians(frame.fusedImuYawDegrees))
+            : frame.captureOrientation;
     frame.pipelineIndex = pipelineIndex;
     frame.pipelineType = pipeline.type;
     frame.sendCorners = pipeline.sendCorners;
@@ -583,6 +614,7 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
     priorityIdSubscriber.close();
     cropSubscriber.close();
     keystoneSubscriber.close();
+    imuModeSubscriber.close();
   }
 
   private void refreshFieldMap() {
@@ -713,10 +745,19 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
     return new Rotation3d(Math.toRadians(roll), Math.toRadians(pitch), Math.toRadians(yaw));
   }
 
+  private static double wrapDegrees(double degrees) {
+    return MathUtil.inputModulus(degrees, -180.0, 180.0);
+  }
+
   private static final class Frame {
     Pose3d robotPoseCenter;
     Pose3d cameraPoseRobot;
     Rotation3d captureOrientation = Rotation3d.ZERO;
+    Rotation3d mt2Rotation = Rotation3d.ZERO;
+    int imuMode;
+    double internalYawDegrees;
+    double imuYawOffsetDegrees;
+    double fusedImuYawDegrees;
     int pipelineIndex;
     String pipelineType;
     boolean sendCorners;
@@ -1038,7 +1079,7 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
 
     Pose3d mt1Center =
         count == 1 ? frame.observations.get(0).robotFieldMt1 : noisy(robotCenter, mt1Xy, mt1Yaw);
-    Rotation3d publishedRotation = frame.captureOrientation;
+    Rotation3d publishedRotation = frame.mt2Rotation;
     Translation3d mt2Sum = Translation3d.ZERO;
     for (Observation o : frame.observations) {
       Translation3d tagFromRobot = o.tagRobot.getTranslation().rotateBy(publishedRotation);
@@ -1201,7 +1242,7 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
     boolean valid = !frame.observations.isEmpty();
     Observation primary = primaryTarget(frame);
     MsgPackWriter w = new MsgPackWriter();
-    w.mapHeader(39);
+    w.mapHeader(40);
     w.entry("v", valid);
     w.entry("ts", nowSeconds * 1000.0);
     w.entry("ts_us", (long) (nowSeconds * 1e6));
@@ -1266,6 +1307,10 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
     }
     w.string("imu");
     writeImu(w, frame);
+    w.string("botorient");
+    w.mapHeader(2);
+    w.entry("imumode", (long) frame.imuMode);
+    w.entry("interpbotyaw", Math.toDegrees(frame.mt2Rotation.getZ()));
     w.string("hw");
     w.mapHeader(7);
     w.entry("temp", 45.0);
@@ -1295,14 +1340,31 @@ public final class LimelightSim implements AutoCloseable, TelemetryLoggable {
   }
 
   private void writeImu(MsgPackWriter w, Frame frame) {
-    double yaw = hardware.hasIMU() ? frame.robotPoseCenter.getRotation().getZ() : 0.0;
-    double half = yaw / 2;
+    Rotation3d imuRot =
+        hardware.hasIMU()
+            ? frame.cameraPoseRobot.getRotation().rotateBy(frame.robotPoseCenter.getRotation())
+            : Rotation3d.ZERO;
+    var q =
+        new Rotation3d(imuRot.getX(), imuRot.getY(), Math.toRadians(frame.internalYawDegrees))
+            .getQuaternion();
+    Translation3d accel = new Translation3d(0, 0, 9.81).rotateBy(imuRot.inverse());
     w.mapHeader(3);
-    w.entry("quat", new double[] {Math.cos(half), 0, 0, Math.sin(half)});
-    w.entry("yaw_offset", 0.0);
-    double yawDegrees = Math.toDegrees(yaw);
-    double robotYawDegrees = Math.toDegrees(frame.captureOrientation.getZ());
-    w.entry("data", new double[] {robotYawDegrees, 0, 0, yawDegrees, 0, 0, 0, 0, 0, 9.81});
+    w.entry("quat", new double[] {q.getW(), q.getX(), q.getY(), q.getZ()});
+    w.entry("yaw_offset", frame.imuYawOffsetDegrees);
+    w.entry(
+        "data",
+        new double[] {
+          frame.fusedImuYawDegrees,
+          Math.toDegrees(imuRot.getX()),
+          Math.toDegrees(imuRot.getY()),
+          frame.internalYawDegrees,
+          0,
+          0,
+          0,
+          accel.getX(),
+          accel.getY(),
+          accel.getZ()
+        });
   }
 
   private static Observation primaryTarget(Frame frame) {

@@ -18,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.wpilib.backend.NetworkTablesTelemetryBackend;
 import org.wpilib.drivers.vision.limelight.FieldMap;
+import org.wpilib.drivers.vision.limelight.IMUMode;
 import org.wpilib.drivers.vision.limelight.Limelight;
 import org.wpilib.drivers.vision.limelight.LimelightResults;
 import org.wpilib.drivers.vision.limelight.PipelineConfiguration;
@@ -1169,7 +1170,7 @@ class LimelightSimTest {
           () -> assertEquals(7.20, mt2.pose.getX(), 1e-3),
           () -> assertEquals(4.0, mt2.pose.getY(), 1e-3),
           () -> assertEquals(-5.0, mt2.pose.getRotation().getDegrees(), 1e-3),
-          () -> assertEquals(-5.0, results.imu.robotYawDegrees, 1e-3));
+          () -> assertEquals(-5.0, results.robotOrientation.interpolatedYawDegrees, 1e-3));
     } finally {
       Limelight.setSharedRobotOrientation(0);
     }
@@ -1237,6 +1238,93 @@ class LimelightSimTest {
       wideSim.update(ROBOT_AT_CENTER);
       nt.flushLocal();
       assertArrayEquals(new int[] {1}, wideSim.getVisibleTagIds());
+    }
+
+    try (Limelight pitchedCam = new Limelight(cameraName());
+        LimelightSim pitchedSim =
+            new LimelightSim(pitchedCam, LimelightHardware.LIMELIGHT_4)
+                .withCaptureLatencyMillis(0, 0)
+                .withTargetingLatencyMillis(0, 0)
+                .withFieldMap(FieldMap.fromString(FIELD_MAP))
+                .withCameraPose(
+                    new Pose3d(
+                        0.0,
+                        0.0,
+                        0.5,
+                        new Rotation3d(0.0, Math.toRadians(15.0), Math.toRadians(90.0))))) {
+      pitchedSim.update(new Pose3d(0.0, 0.0, 0.0, new Rotation3d(0.0, 0.0, Math.toRadians(30.0))));
+      nt.flushLocal();
+      var imu = pitchedCam.getLatestResults().imu;
+      assertAll(
+          () -> assertEquals(0.0, imu.rollDegrees, 1e-3),
+          () -> assertEquals(15.0, imu.pitchDegrees, 1e-3),
+          () -> assertEquals(0.0, imu.yawDegrees, 1e-3),
+          () -> assertEquals(-9.81 * Math.sin(Math.toRadians(15.0)), imu.accelX, 1e-3));
+      stepFrame();
+      pitchedSim.withCameraPose(CAMERA_POSE);
+      pitchedSim.update(new Pose3d(0.0, 0.0, 0.0, new Rotation3d(Math.toRadians(5.0), 0.0, 0.0)));
+      nt.flushLocal();
+      assertEquals(5.0, pitchedCam.getLatestResults().imu.rollDegrees, 1e-3);
+    }
+  }
+
+  @Test
+  void imuModesSeedOffsetAndDriveMegaTag2() {
+    String name = cameraName();
+    NetworkTableInstance nt = NetworkTableInstance.getDefault();
+    try (Limelight camera = new Limelight(name);
+        LimelightSim sim =
+            new LimelightSim(camera, LimelightHardware.LIMELIGHT_4)
+                .withSeed(1)
+                .withPixelNoise(0.0)
+                .withCaptureLatencyMillis(0, 0)
+                .withTargetingLatencyMillis(0, 0)
+                .withFieldMap(FieldMap.fromString(FIELD_MAP))
+                .withCameraPose(CAMERA_POSE)) {
+      // Raw IMU yaw boots at 0 deg even when the robot starts at 10 deg on the field.
+      camera.setIMUMode(IMUMode.INTERNAL);
+      nt.flushLocal();
+      sim.update(new Pose2d(8.0, 4.0, Rotation2d.fromDegrees(10.0)));
+      nt.flushLocal();
+      LimelightResults booted = camera.getLatestResults();
+      assertAll(
+          () -> assertEquals(IMUMode.INTERNAL, booted.robotOrientation.imuMode),
+          () -> assertEquals(0.0, booted.imu.yawDegrees, 1e-3),
+          () -> assertEquals(0.0, booted.imu.yawOffsetDegrees, 1e-3),
+          () -> assertEquals(0.0, booted.imu.robotYawDegrees, 1e-3));
+
+      // Mode 1 seeds yaw_offset = rawImuYaw - externalYaw; Mode 2 then tracks turns from it.
+      camera.setIMUMode(IMUMode.EXTERNAL_SEED_INTERNAL);
+      Limelight.setSharedRobotOrientation(10.0);
+      nt.flushLocal();
+      stepFrame();
+      sim.update(new Pose2d(8.0, 4.0, Rotation2d.fromDegrees(10.0)));
+      nt.flushLocal();
+      LimelightResults seeded = camera.getLatestResults();
+      assertAll(
+          () -> assertEquals(-10.0, seeded.imu.yawOffsetDegrees, 1e-3),
+          () -> assertEquals(10.0, seeded.imu.robotYawDegrees, 1e-3),
+          () -> assertEquals(0.0, seeded.imu.yawDegrees, 1e-3));
+
+      camera.setIMUMode(IMUMode.INTERNAL);
+      Limelight.setSharedRobotOrientation(0.0);
+      nt.flushLocal();
+      stepFrame();
+      sim.update(new Pose2d(8.0, 4.0, Rotation2d.fromDegrees(15.0)));
+      nt.flushLocal();
+      LimelightResults afterTurn = camera.getLatestResults();
+      PoseEstimate internalMt2 = camera.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE);
+      assertAll(
+          () -> assertEquals(-10.0, afterTurn.imu.yawOffsetDegrees, 1e-3),
+          () -> assertEquals(5.0, afterTurn.imu.yawDegrees, 1e-3),
+          () -> assertEquals(15.0, afterTurn.imu.robotYawDegrees, 1e-3),
+          () -> assertEquals(15.0, afterTurn.robotOrientation.interpolatedYawDegrees, 1e-3),
+          () -> assertTrue(internalMt2.isValid()),
+          () -> assertEquals(8.0, internalMt2.pose.getX(), 1e-3),
+          () -> assertEquals(4.0, internalMt2.pose.getY(), 1e-3),
+          () -> assertEquals(15.0, internalMt2.pose.getRotation().getDegrees(), 1e-3));
+    } finally {
+      Limelight.setSharedRobotOrientation(0);
     }
   }
 

@@ -32,6 +32,7 @@
 #include <wpi/telemetry/TelemetryRegistry.hpp>
 
 #include "wpi/drivers/vision/limelight/FieldMap.hpp"
+#include "wpi/drivers/vision/limelight/IMUMode.hpp"
 #include "wpi/drivers/vision/limelight/Limelight.hpp"
 #include "wpi/drivers/vision/limelight/LimelightResults.hpp"
 #include "wpi/drivers/vision/limelight/PipelineConfiguration.hpp"
@@ -43,6 +44,7 @@
 #include "wpi/drivers/vision/limelight/sim/LimelightHardware.hpp"
 
 using wpi::limelight::FieldMap;
+using wpi::limelight::IMUMode;
 using wpi::limelight::Limelight;
 using wpi::limelight::LimelightResults;
 using wpi::limelight::PipelineConfiguration;
@@ -1161,7 +1163,8 @@ TEST_CASE_METHOD(LimelightSimFixture,
   CHECK(mt2.pose.Y().value() == Catch::Approx(4.0).margin(1e-3));
   CHECK(mt2.pose.Rotation().Degrees().value() ==
         Catch::Approx(-5.0).margin(1e-3));
-  CHECK(results.imu.robotYaw.value() == Catch::Approx(-5.0).margin(1e-3));
+  CHECK(results.robotOrientation.interpolatedYaw.value() ==
+        Catch::Approx(-5.0).margin(1e-3));
 }
 
 TEST_CASE_METHOD(LimelightSimFixture,
@@ -1218,4 +1221,88 @@ TEST_CASE_METHOD(LimelightSimFixture,
   wideSim.Update(kRobotAtCenter);
   nt.FlushLocal();
   CHECK(wideSim.GetVisibleTagIds() == std::vector<int>{1});
+
+  Limelight pitchedCam{SimCameraName()};
+  LimelightSim pitchedSim{pitchedCam, LimelightHardware::LIMELIGHT_4};
+  pitchedSim.WithCaptureLatency(0_ms, 0_ms)
+      .WithTargetingLatency(0_ms, 0_ms)
+      .WithFieldMap(FieldMap::FromString(kFieldMap))
+      .WithCameraPose(wpi::math::Pose3d{
+          0_m, 0_m, 0.5_m, wpi::math::Rotation3d{0_deg, 15_deg, 90_deg}});
+  pitchedSim.Update(wpi::math::Pose3d{
+      0_m, 0_m, 0_m, wpi::math::Rotation3d{0_deg, 0_deg, 30_deg}});
+  nt.FlushLocal();
+  const auto& imu = pitchedCam.GetLatestResults().imu;
+  CHECK(imu.roll.value() == Catch::Approx(0.0).margin(1e-3));
+  CHECK(imu.pitch.value() == Catch::Approx(15.0).margin(1e-3));
+  CHECK(imu.yaw.value() == Catch::Approx(0.0).margin(1e-3));
+  CHECK(imu.accelX ==
+        Catch::Approx(-9.81 * std::sin(15.0 * std::numbers::pi / 180.0))
+            .margin(1e-3));
+  StepFrame();
+  pitchedSim.WithCameraPose(kCameraPose);
+  pitchedSim.Update(wpi::math::Pose3d{
+      0_m, 0_m, 0_m, wpi::math::Rotation3d{5_deg, 0_deg, 0_deg}});
+  nt.FlushLocal();
+  CHECK(pitchedCam.GetLatestResults().imu.roll.value() ==
+        Catch::Approx(5.0).margin(1e-3));
+}
+
+TEST_CASE_METHOD(LimelightSimFixture,
+                 "LimelightSimTest.ImuModesSeedOffsetAndDriveMegaTag2",
+                 "[LimelightSimTest]") {
+  std::string name = SimCameraName();
+  auto nt = wpi::nt::NetworkTableInstance::GetDefault();
+  struct ResetGuard {
+    ~ResetGuard() { Limelight::SetSharedRobotOrientation(0_deg); }
+  } resetGuard;
+  Limelight camera{name};
+  LimelightSim sim{camera, LimelightHardware::LIMELIGHT_4};
+  sim.WithSeed(1)
+      .WithPixelNoise(0.0)
+      .WithCaptureLatency(0_ms, 0_ms)
+      .WithTargetingLatency(0_ms, 0_ms)
+      .WithFieldMap(FieldMap::FromString(kFieldMap))
+      .WithCameraPose(kCameraPose);
+
+  camera.SetIMUMode(IMUMode::INTERNAL);
+  nt.FlushLocal();
+  sim.Update(wpi::math::Pose2d{8.0_m, 4.0_m, wpi::math::Rotation2d{10_deg}});
+  nt.FlushLocal();
+  LimelightResults booted = camera.GetLatestResults();
+  CHECK(booted.robotOrientation.imuMode == IMUMode::INTERNAL);
+  CHECK(booted.imu.yaw.value() == Catch::Approx(0.0).margin(1e-3));
+  CHECK(booted.imu.yawOffset.value() == Catch::Approx(0.0).margin(1e-3));
+  CHECK(booted.imu.robotYaw.value() == Catch::Approx(0.0).margin(1e-3));
+
+  camera.SetIMUMode(IMUMode::EXTERNAL_SEED_INTERNAL);
+  Limelight::SetSharedRobotOrientation(10_deg);
+  nt.FlushLocal();
+  StepFrame();
+  sim.Update(wpi::math::Pose2d{8.0_m, 4.0_m, wpi::math::Rotation2d{10_deg}});
+  nt.FlushLocal();
+  LimelightResults seeded = camera.GetLatestResults();
+  CHECK(seeded.imu.yawOffset.value() == Catch::Approx(-10.0).margin(1e-3));
+  CHECK(seeded.imu.robotYaw.value() == Catch::Approx(10.0).margin(1e-3));
+  CHECK(seeded.imu.yaw.value() == Catch::Approx(0.0).margin(1e-3));
+
+  camera.SetIMUMode(IMUMode::INTERNAL);
+  Limelight::SetSharedRobotOrientation(0_deg);
+  nt.FlushLocal();
+  StepFrame();
+  sim.Update(wpi::math::Pose2d{8.0_m, 4.0_m, wpi::math::Rotation2d{15_deg}});
+  nt.FlushLocal();
+  LimelightResults afterTurn = camera.GetLatestResults();
+  PoseEstimate internalMt2 =
+      camera.GetPoseEstimate(PoseEstimateType::MT2_WPIBLUE);
+  CHECK(afterTurn.imu.yawOffset.value() == Catch::Approx(-10.0).margin(1e-3));
+  CHECK(afterTurn.imu.yaw.value() == Catch::Approx(5.0).margin(1e-3));
+  CHECK(afterTurn.imu.robotYaw.value() == Catch::Approx(15.0).margin(1e-3));
+  CHECK(afterTurn.robotOrientation.interpolatedYaw.value() ==
+        Catch::Approx(15.0).margin(1e-3));
+  REQUIRE(internalMt2.IsValid());
+  CHECK(internalMt2.pose.X().value() == Catch::Approx(8.0).margin(1e-3));
+  CHECK(internalMt2.pose.Y().value() == Catch::Approx(4.0).margin(1e-3));
+  CHECK(internalMt2.pose.Rotation().Degrees().value() ==
+        Catch::Approx(15.0).margin(1e-3));
 }
