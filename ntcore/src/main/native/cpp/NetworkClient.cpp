@@ -347,9 +347,9 @@ NetworkClient::~NetworkClient() {
 }
 
 void NetworkClient::HandleLocal() {
-  // Loopback sends bypass the outgoing queue, including its time-sync gate.
-  if (m_options.timeSyncOnly ||
-      (m_clientImpl && !m_clientImpl->HasTimeOffset())) {
+  // Drain into the outgoing queue even during acquisition so it can
+  // coalesce updates and apply sendAll backpressure while writes are held.
+  if (m_options.timeSyncOnly) {
     return;
   }
   for (;;) {
