@@ -36,7 +36,8 @@ using namespace wpilibxrp;
 
 namespace {
 
-constexpr uint16_t XRP_BLUETOOTH_PSM = 0x0081;
+constexpr const char* XRP_GATT_PSM_CHARACTERISTIC_UUID =
+    "7d2ea28d-f7bd-485d-9d6a-2c3f0b214a3f";
 constexpr size_t MAX_BLUETOOTH_PACKET_SIZE = 512;
 // Full sensor status plus a five-byte command acknowledgement must fit in one
 // GATT notification.
@@ -358,10 +359,13 @@ bool HALSimXRP::Initialize() {
     }
   }
 
-  wpi::util::println(
-      "HALSimXRP Bluetooth transport: LE L2CAP Credit-Based Mode PSM 0x{:04x} "
-      "with GATT fallback",
-      XRP_BLUETOOTH_PSM);
+#ifdef __linux__
+  std::puts(
+      "HALSimXRP Bluetooth transport: GATT-discovered LE L2CAP with GATT "
+      "fallback");
+#else
+  std::puts("HALSimXRP Bluetooth transport: GATT");
+#endif
   if (!m_targetAddress.empty()) {
     if (m_targetName.empty()) {
       wpi::util::println("HALSimXRP Bluetooth target: {} ({})", m_targetAddress,
@@ -399,7 +403,7 @@ void HALSimXRP::Start() {
 
   auto status = GetConnectionStatus();
   if (status.checkingAvailability) {
-    CheckSavedTarget(std::move(status.targetAddress));
+    CheckSavedTarget(std::move(status.targetAddress), status.addressType);
   } else if (status.targetConfigured && status.supported) {
     ConnectBluetooth(status.targetAddress, status.addressType,
                      status.targetName);
@@ -408,13 +412,14 @@ void HALSimXRP::Start() {
   std::puts("HALSimXRP Initialized");
 }
 
-void HALSimXRP::CheckSavedTarget(std::string address) {
+void HALSimXRP::CheckSavedTarget(std::string address,
+                                 XRPBluetoothAddressType type) {
   // Like a manual scan, discovery must not block simulation or shutdown.
   auto weak = weak_from_this();
-  std::thread{[weak, exec = std::weak_ptr{m_exec},
-               address = std::move(address)] {
+  std::thread{[weak, exec = std::weak_ptr{m_exec}, address = std::move(address),
+               type] {
     auto scan = wpi::net::BluetoothLEPacketClient::ScanDevices(
-        STARTUP_SCAN_TIMEOUT, address);
+        STARTUP_SCAN_TIMEOUT, address, type);
     if (auto handle = exec.lock()) {
       handle->Send([weak, scan = std::move(scan)] {
         if (auto self = weak.lock()) {
@@ -494,16 +499,21 @@ void HALSimXRP::ConnectOnLoop(std::string address,
   if (!m_bluetoothClient) {
     return;
   }
+  m_bluetoothClient->Connect(MakeBluetoothConfig(std::move(address), type));
+}
+
+wpi::net::BluetoothLEPacketClientConfig HALSimXRP::MakeBluetoothConfig(
+    std::string address, XRPBluetoothAddressType type) {
   wpi::net::BluetoothLEPacketClientConfig config;
   config.address = std::move(address);
   config.addressType = type;
-  config.psm = XRP_BLUETOOTH_PSM;
+  config.gattPsmCharacteristicUuid = XRP_GATT_PSM_CHARACTERISTIC_UUID;
   config.gattServiceUuid = XRP_GATT_SERVICE_UUID;
   config.gattControlCharacteristicUuid = XRP_GATT_CONTROL_CHARACTERISTIC_UUID;
   config.gattStatusCharacteristicUuid = XRP_GATT_STATUS_CHARACTERISTIC_UUID;
   config.maxPacketSize = MAX_BLUETOOTH_PACKET_SIZE;
   config.minReceivePacketSize = MAX_XRP_STATUS_PACKET_SIZE;
-  m_bluetoothClient->Connect(std::move(config));
+  return config;
 }
 
 void HALSimXRP::RememberBluetoothTarget(std::string address,
