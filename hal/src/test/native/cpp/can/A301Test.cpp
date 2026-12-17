@@ -385,12 +385,12 @@ TEST_CASE("A301 throttle follows the last scheduled command across threads",
 
 TEST_CASE("A301 finishes closing after the last send callback", "[hal][a301]") {
   HAL_Initialize();
-  enum class Trigger { kFree, kReset, kStartup };
-  auto trigger = GENERATE(Trigger::kFree, Trigger::kReset, Trigger::kStartup);
+  enum class Trigger { FREE, RESET, STARTUP };
+  auto trigger = GENERATE(Trigger::FREE, Trigger::RESET, Trigger::STARTUP);
   CAPTURE(trigger);
   int32_t status = 0;
   A301Handle motor{HAL_INVALID_HANDLE};
-  if (trigger != Trigger::kStartup) {
+  if (trigger != Trigger::STARTUP) {
     motor.handle = HAL_InitializeA301(0, 5, "A301Test", &status);
     REQUIRE(status == 0);
   }
@@ -411,8 +411,8 @@ TEST_CASE("A301 finishes closing after the last send callback", "[hal][a301]") {
               return;
             }
             state.closed = true;
-            if (state.trigger == Trigger::kReset ||
-                state.trigger == Trigger::kStartup) {
+            if (state.trigger == Trigger::RESET ||
+                state.trigger == Trigger::STARTUP) {
               wpi::hal::HandleBase::ResetGlobalHandles();
             } else {
               HAL_FreeA301(state.handle);
@@ -429,7 +429,7 @@ TEST_CASE("A301 finishes closing after the last send callback", "[hal][a301]") {
   // A scheduler registered after the close callback still sees the send.
   std::vector<SentFrame> frames;
   auto scheduler = RecordSentFrames(frames);
-  if (trigger == Trigger::kStartup) {
+  if (trigger == Trigger::STARTUP) {
     motor.handle = HAL_InitializeA301(0, 5, "A301Test", &status);
     CHECK(motor.handle == HAL_INVALID_HANDLE);
   } else {
@@ -440,7 +440,7 @@ TEST_CASE("A301 finishes closing after the last send callback", "[hal][a301]") {
   CHECK(status == HAL_HANDLE_ERROR);
   CHECK(state.lookupStatus == HAL_HANDLE_ERROR);
   CHECK(state.reopenStatus == HAL_RESOURCE_IS_ALLOCATED);
-  uint32_t id = (trigger == Trigger::kStartup ? 0x02030080u : 0x02030000u) | 5;
+  uint32_t id = (trigger == Trigger::STARTUP ? 0x02030080u : 0x02030000u) | 5;
   REQUIRE(std::any_of(frames.begin(), frames.end(), [id](const auto& f) {
     return f.messageId == id && f.periodMs > 0;
   }));
@@ -1481,11 +1481,11 @@ TEST_CASE("A301 switches and closes leave another sender's timer alone",
   int32_t status = 0;
   A301Handle motor{HAL_InitializeA301(0, 6, "A301Test", &status)};
   REQUIRE(status == 0);
-  constexpr uint32_t duty = 0x02030080u | 6;
-  constexpr uint32_t velocity = 0x02030000u | 6;
+  constexpr uint32_t DUTY = 0x02030080u | 6;
+  constexpr uint32_t VELOCITY = 0x02030000u | 6;
   HAL_CANMessage message{};
   message.dataSize = 8;
-  HAL_CAN_SendMessage(0, duty, &message, 10, &status);
+  HAL_CAN_SendMessage(0, DUTY, &message, 10, &status);
   REQUIRE(status == 0);
   std::vector<SentFrame> frames;
   auto callback = RecordSentFrames(frames);
@@ -1494,9 +1494,9 @@ TEST_CASE("A301 switches and closes leave another sender's timer alone",
   REQUIRE(status == 0);
   HAL_FreeA301(motor.handle);
   REQUIRE(frames.size() == 2);
-  CHECK(frames[0].messageId == velocity);
+  CHECK(frames[0].messageId == VELOCITY);
   CHECK(frames[0].periodMs == 20);
-  CHECK(frames[1].messageId == velocity);
+  CHECK(frames[1].messageId == VELOCITY);
   CHECK(frames[1].periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING);
 }
 

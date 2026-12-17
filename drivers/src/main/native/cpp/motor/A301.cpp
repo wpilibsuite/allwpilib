@@ -80,7 +80,7 @@ A301::Warnings::Warnings(uint16_t warnings) : rawBits{warnings} {
   motorLoopSpeed = (warnings & BitMask(9)) != 0;
 }
 
-A301::A301(CANPort bus) : A301{bus, kDefaultDeviceId} {}
+A301::A301(CANPort bus) : A301{bus, DEFAULT_DEVICE_ID} {}
 
 A301::A301(CANPort bus, int deviceId) {
   auto stack = wpi::util::GetStackTrace(1);
@@ -199,11 +199,11 @@ A301::GearboxRPMStatusSignal A301::GetGearboxRPM() const {
   return GetPeriodicStatus0().Map([](const auto& frame) {
     switch (frame.gearboxRPM) {
       case HAL_A301_GEARBOX_RPM_215:
-        return GearboxRPM::kRPM215;
+        return GearboxRPM::RPM_215;
       case HAL_A301_GEARBOX_RPM_500:
-        return GearboxRPM::kRPM500;
+        return GearboxRPM::RPM_500;
       default:
-        return GearboxRPM::kUnknown;
+        return GearboxRPM::UNKNOWN;
     }
   });
 }
@@ -350,75 +350,75 @@ int A301::GetStatusFramePeriod(PeriodicFrame frame) const {
 }
 
 A301& A301::FaultsPeriodMs(int periodMs) {
-  return SetStatusFramePeriod(PeriodicFrame::kStatus1, periodMs);
+  return SetStatusFramePeriod(PeriodicFrame::STATUS_1, periodMs);
 }
 
 int A301::GetFaultsPeriodMs() const {
-  return GetStatusFramePeriod(PeriodicFrame::kStatus1);
+  return GetStatusFramePeriod(PeriodicFrame::STATUS_1);
 }
 
 A301& A301::WarningsPeriodMs(int periodMs) {
-  return SetStatusFramePeriod(PeriodicFrame::kStatus1, periodMs);
+  return SetStatusFramePeriod(PeriodicFrame::STATUS_1, periodMs);
 }
 
 int A301::GetWarningsPeriodMs() const {
-  return GetStatusFramePeriod(PeriodicFrame::kStatus1);
+  return GetStatusFramePeriod(PeriodicFrame::STATUS_1);
 }
 
 A301& A301::BusVoltagePeriodMs(int periodMs) {
-  return SetStatusFramePeriod(PeriodicFrame::kStatus0, periodMs);
+  return SetStatusFramePeriod(PeriodicFrame::STATUS_0, periodMs);
 }
 
 int A301::GetBusVoltagePeriodMs() const {
-  return GetStatusFramePeriod(PeriodicFrame::kStatus0);
+  return GetStatusFramePeriod(PeriodicFrame::STATUS_0);
 }
 
 A301& A301::AppliedOutputPeriodMs(int periodMs) {
-  return SetStatusFramePeriod(PeriodicFrame::kStatus0, periodMs);
+  return SetStatusFramePeriod(PeriodicFrame::STATUS_0, periodMs);
 }
 
 int A301::GetAppliedOutputPeriodMs() const {
-  return GetStatusFramePeriod(PeriodicFrame::kStatus0);
+  return GetStatusFramePeriod(PeriodicFrame::STATUS_0);
 }
 
 A301& A301::MotorCurrentPeriodMs(int periodMs) {
-  return SetStatusFramePeriod(PeriodicFrame::kStatus0, periodMs);
+  return SetStatusFramePeriod(PeriodicFrame::STATUS_0, periodMs);
 }
 
 int A301::GetMotorCurrentPeriodMs() const {
-  return GetStatusFramePeriod(PeriodicFrame::kStatus0);
+  return GetStatusFramePeriod(PeriodicFrame::STATUS_0);
 }
 
 A301& A301::MotorTemperaturePeriodMs(int periodMs) {
-  return SetStatusFramePeriod(PeriodicFrame::kStatus0, periodMs);
+  return SetStatusFramePeriod(PeriodicFrame::STATUS_0, periodMs);
 }
 
 int A301::GetMotorTemperaturePeriodMs() const {
-  return GetStatusFramePeriod(PeriodicFrame::kStatus0);
+  return GetStatusFramePeriod(PeriodicFrame::STATUS_0);
 }
 
 A301& A301::RelativeEncoderPositionPeriodMs(int periodMs) {
-  return SetStatusFramePeriod(PeriodicFrame::kStatus2, periodMs);
+  return SetStatusFramePeriod(PeriodicFrame::STATUS_2, periodMs);
 }
 
 int A301::GetRelativeEncoderPositionPeriodMs() const {
-  return GetStatusFramePeriod(PeriodicFrame::kStatus2);
+  return GetStatusFramePeriod(PeriodicFrame::STATUS_2);
 }
 
 A301& A301::EncoderVelocityPeriodMs(int periodMs) {
-  return SetStatusFramePeriod(PeriodicFrame::kStatus2, periodMs);
+  return SetStatusFramePeriod(PeriodicFrame::STATUS_2, periodMs);
 }
 
 int A301::GetEncoderVelocityPeriodMs() const {
-  return GetStatusFramePeriod(PeriodicFrame::kStatus2);
+  return GetStatusFramePeriod(PeriodicFrame::STATUS_2);
 }
 
 A301& A301::AbsoluteEncoderPositionPeriodMs(int periodMs) {
-  return SetStatusFramePeriod(PeriodicFrame::kStatus3, periodMs);
+  return SetStatusFramePeriod(PeriodicFrame::STATUS_3, periodMs);
 }
 
 int A301::GetAbsoluteEncoderPositionPeriodMs() const {
-  return GetStatusFramePeriod(PeriodicFrame::kStatus3);
+  return GetStatusFramePeriod(PeriodicFrame::STATUS_3);
 }
 
 A301StatusSignal<HAL_A301PeriodicStatus0> A301::GetPeriodicStatus0() const {
