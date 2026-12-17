@@ -1412,6 +1412,25 @@ TEST_CASE("A301 separates late period replies from the next transaction",
           "[hal][a301]") {
   HAL_Initialize();
   auto timing = PauseTimingIf(true);
+  // Open after CAN has reset, while the global reset is still visiting
+  // other resources. This motor and its outstanding replies must survive.
+  struct OpenAfterCAN final : wpi::hal::HandleBase {
+    A301Handle motor{HAL_INVALID_HANDLE};
+    int32_t status = 0;
+
+    void ResetHandles() override {
+      motor.handle = HAL_InitializeA301(0, 5, "A301Test", &status);
+    }
+  } open;
+  int32_t status = 0;
+  {
+    A301Handle first{HAL_InitializeA301(0, 5, "A301Test", &status)};
+    REQUIRE(status == 0);
+  }
+  wpi::hal::HandleBase::ResetGlobalHandles();
+  REQUIRE(open.status == 0);
+  auto& motor = open.motor;
+
   struct State {
     PendingReply pending;
     int writes = 0;
@@ -1446,9 +1465,6 @@ TEST_CASE("A301 separates late period replies from the next transaction",
           },
           &state),
       HALSIM_CancelCanReceiveMessageCallback};
-  int32_t status = 0;
-  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
-  REQUIRE(status == 0);
   HAL_SetA301StatusFramePeriod(motor.handle, HAL_A301_STATUS_2, 1000, &status);
   REQUIRE(status == 0);
   REQUIRE(state.writes == 2);
@@ -1774,6 +1790,20 @@ TEST_CASE("A301 device ID detection", "[hal][a301]") {
   REQUIRE(status == HAL_USE_LAST_ERROR);
   HAL_GetLastError(&status);
   CHECK(status == HAL_RESOURCE_IS_ALLOCATED);
+
+  // A reset after detection must not start a motor in the new simulation.
+  CallbackHandle resetOnClose{HALSIM_RegisterCanCloseStreamCallback(
+                                  [](const char*, void*, HAL_CANStreamHandle) {
+                                    wpi::hal::HandleBase::ResetGlobalHandles();
+                                  },
+                                  nullptr),
+                              HALSIM_CancelCanCloseStreamCallback};
+  frames.clear();
+  A301Handle interrupted{HAL_InitializeA301(5, 3, "A301Test", &status)};
+  CHECK(interrupted.handle == HAL_INVALID_HANDLE);
+  CHECK(status == HAL_HANDLE_ERROR);
+  CHECK(std::none_of(frames.begin(), frames.end(),
+                     [](const auto& frame) { return frame.busId == 5; }));
 }
 
 TEST_CASE("A301 bus and device allocation", "[hal][a301]") {

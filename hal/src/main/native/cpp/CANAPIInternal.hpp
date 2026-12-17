@@ -26,6 +26,9 @@ HAL_CANHandle InitializeCAN(int32_t busId, HAL_CANManufacturer manufacturer,
                             int32_t deviceId, HAL_CANDeviceType deviceType,
                             int32_t* status, std::function<void()> onClosed);
 
+// Advances when CAN detaches its handles, before new devices can open.
+uint64_t GetResetCount();
+
 // A handle is invalid as soon as close begins, even if cleanup is deferred.
 bool IsOpen(HAL_CANHandle handle);
 

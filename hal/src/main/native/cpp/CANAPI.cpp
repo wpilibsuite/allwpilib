@@ -384,6 +384,7 @@ class CANHandles final : public HandleBase {
     decltype(m_handles) old;
     {
       std::scoped_lock lock{m_mutex};
+      ++resetCount;
       old.swap(m_handles);
       for (auto& [handle, can] : old) {
         can->MarkClosed();
@@ -403,6 +404,7 @@ class CANHandles final : public HandleBase {
     }
   }
 
+  std::atomic<uint64_t> resetCount{0};
   std::array<BusSends, NUM_CAN_BUSES> sends;
 
  private:
@@ -565,6 +567,10 @@ HAL_CANHandle wpi::hal::can::InitializeCAN(int32_t busId,
                     ((static_cast<uint32_t>(manufacturer) & 0xff) << 16) |
                     (deviceId & 0x3f);
   return canHandles->Allocate(busId, baseId, status, std::move(onClosed));
+}
+
+uint64_t wpi::hal::can::GetResetCount() {
+  return canHandles->resetCount.load();
 }
 
 bool wpi::hal::can::IsOpen(HAL_CANHandle handle) {

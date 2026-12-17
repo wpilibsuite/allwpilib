@@ -130,18 +130,12 @@ struct A301Obj {
 
 // Reserve a bus/device pair through the last timer stop, including a close
 // requested by a send callback. CAN owns handle invalidation and reset.
-struct DeviceRegistry final : HandleBase {
+struct DeviceRegistry {
   wpi::util::mutex mutex;
+  uint64_t resetCount = 0;
   std::map<std::pair<int32_t, int32_t>, std::shared_ptr<Configuration>>
       configurations;
   std::unordered_map<HAL_A301Handle, std::shared_ptr<A301Obj>> devices;
-
-  void ResetHandles() override {
-    std::scoped_lock lock{mutex};
-    // In-flight callbacks retain their old slot and pending replies until
-    // they finish. The next simulation starts with fresh state.
-    configurations.clear();
-  }
 };
 
 DeviceRegistry& GetDeviceRegistry() {
@@ -163,12 +157,7 @@ std::shared_ptr<A301Obj> AllocateA301(int32_t busId, int32_t deviceId,
       return nullptr;
     }
   }
-  auto& config = registry.configurations[{busId, deviceId}];
-  if (!config) {
-    config = std::make_shared<Configuration>();
-  }
   auto a301 = std::make_shared<A301Obj>();
-  a301->configuration = config;
   a301->busId = busId;
   a301->deviceId = deviceId;
   a301->allocationLocation = allocationLocation ? allocationLocation : "";
@@ -181,6 +170,19 @@ std::shared_ptr<A301Obj> AllocateA301(int32_t busId, int32_t deviceId,
   if (a301->canHandle == HAL_INVALID_HANDLE) {
     return nullptr;
   }
+
+  // The first allocation after CAN reset starts fresh, even if other HAL
+  // resources are still resetting. In-flight calls retain their old slots.
+  auto resetCount = can::GetResetCount();
+  if (registry.resetCount != resetCount) {
+    registry.configurations.clear();
+    registry.resetCount = resetCount;
+  }
+  auto& config = registry.configurations[{busId, deviceId}];
+  if (!config) {
+    config = std::make_shared<Configuration>();
+  }
+  a301->configuration = config;
   registry.devices.emplace(a301->Handle(), a301);
   return a301;
 }
@@ -531,6 +533,7 @@ HAL_A301Handle HAL_InitializeA301(int32_t busId, int32_t deviceId,
   wpi::hal::init::CheckInit();
   *status = 0;
 
+  auto resetCount = can::GetResetCount();
   if (busId >= FIRST_MOTIONCORE_BUS) {
     int32_t detectStatus = 0;
     int32_t detectedId = HAL_DetectA301DeviceId(busId, &detectStatus);
@@ -550,6 +553,11 @@ HAL_A301Handle HAL_InitializeA301(int32_t busId, int32_t deviceId,
     return HAL_INVALID_HANDLE;
   }
   wpi::util::scope_exit cleanup{[&] { HAL_CleanCAN(a301->canHandle); }};
+  // Detection can span a reset before we have a CAN handle to invalidate.
+  if (resetCount != can::GetResetCount()) {
+    *status = HAL_HANDLE_ERROR;
+    return HAL_INVALID_HANDLE;
+  }
   // Clear stale control modes before commanding zero. A stop can report
   // the last transmit error even after removing the timer, so retry once.
   for (auto id : CONTROL_IDS) {
