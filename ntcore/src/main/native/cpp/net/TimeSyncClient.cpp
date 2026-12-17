@@ -10,9 +10,9 @@
 
 #include "net/TimeSyncReceiver.hpp"
 #include "wpi/net/uv/Timer.hpp"
-#include "wpi/nt/ntcore_cpp.hpp"
 #include "wpi/util/Logger.hpp"
 #include "wpi/util/struct/Struct.hpp"
+#include "wpi/util/timestamp.hpp"
 
 using namespace std::chrono_literals;
 using namespace wpi::net;
@@ -24,7 +24,9 @@ constexpr auto TRACKING_INTERVAL = 250ms;
 }  // namespace
 
 void wpi::tsp::TimeSyncClient::Tick() {
-  std::chrono::nanoseconds now{nt::Now()};
+  // SetNow() may cache one value timestamp for an entire robot loop.
+  // All four exchange timestamps need live readings of the same time base.
+  std::chrono::nanoseconds now{util::Now()};
   if (m_estimator.Advance(now)) {
     m_callback(m_estimator.GetModel());
   }
@@ -33,7 +35,7 @@ void wpi::tsp::TimeSyncClient::Tick() {
   m_lastPing.reset();
   m_timer->Start(m_estimator.GetModel().IsValid() ? TRACKING_INTERVAL
                                                   : REPLY_TIMEOUT);
-  TspPing ping{TSP_VERSION, 1, static_cast<uint64_t>(nt::Now())};
+  TspPing ping{TSP_VERSION, 1, static_cast<uint64_t>(util::Now())};
   std::array<uint8_t, wpi::util::Struct<TspPing>::GetSize()> pingData;
   wpi::util::PackStruct(pingData, ping);
   uv::Buffer pingBuf{pingData};

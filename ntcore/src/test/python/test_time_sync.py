@@ -1,3 +1,4 @@
+import multiprocessing
 import select
 import socket
 import struct
@@ -15,6 +16,7 @@ from ntcore import (
     TimeSyncEventData,
     TimeSyncMode,
     _now,
+    _set_now,
 )
 
 
@@ -170,6 +172,45 @@ def test_udp_timeout_keeps_websocket_and_nanosecond_timestamps(
     finally:
         NetworkTableInstance.destroy(client)
         NetworkTableInstance.destroy(server)
+
+
+def _check_cached_time():
+    # Freeze the application's value timestamp, including on the server.
+    cached = _now()
+    _set_now(cached)
+    server = NetworkTableInstance.create()
+    client = NetworkTableInstance.create()
+    try:
+        server.start_server(
+            ServerOptions(persist_filename="", listen_address="127.0.0.1", port=10047)
+        )
+        client.set_server("127.0.0.1", 10047)
+        client.start_client(
+            "cached", ClientOptions(time_sync_mode=TimeSyncMode.REQUIRE_UDP)
+        )
+        deadline = time.monotonic() + 5
+        while client.get_server_time_offset() is None:
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        assert _now() == cached
+        status = client.get_time_sync_status()
+        assert status.state == TimeSyncEventData.State.TRACKING
+        assert abs(status.server_time_offset) < 10_000_000
+        assert status.sample_age > 0
+    finally:
+        NetworkTableInstance.destroy(client)
+        NetworkTableInstance.destroy(server)
+
+
+def test_udp_sync_ignores_cached_value_time():
+    # SetNow is process-wide and cannot be reset.
+    child = multiprocessing.get_context("spawn").Process(target=_check_cached_time)
+    child.start()
+    child.join(10)
+    if child.is_alive():
+        child.kill()
+        child.join()
+    assert child.exitcode == 0
 
 
 def test_server_wire_timestamps_nanoseconds(server_options):

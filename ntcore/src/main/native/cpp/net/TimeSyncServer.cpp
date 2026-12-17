@@ -9,9 +9,9 @@
 
 #include "net/TimeSyncReceiver.hpp"
 #include "net/TimeSyncStructs.hpp"
-#include "wpi/nt/ntcore_cpp.hpp"
 #include "wpi/util/Logger.hpp"
 #include "wpi/util/struct/Struct.hpp"
+#include "wpi/util/timestamp.hpp"
 
 using namespace wpi::net;
 
@@ -37,7 +37,7 @@ void wpi::tsp::TimeSyncServer::UdpCallback(std::span<const uint8_t> data,
   std::array<uint8_t, wpi::util::Struct<TspPong>::GetSize()> pongData;
   wpi::util::PackStruct(pongData,
                         TspPong{ping, static_cast<uint64_t>(received.count()),
-                                static_cast<uint64_t>(nt::Now())});
+                                static_cast<uint64_t>(util::Now())});
   uv::Buffer pongBuf{pongData};
   int sent = m_udp->TrySend(sender, {&pongBuf, 1});
   if (static_cast<size_t>(sent) != pongData.size()) {

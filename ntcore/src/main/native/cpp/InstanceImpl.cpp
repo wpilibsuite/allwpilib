@@ -9,6 +9,8 @@
 #include <string>
 #include <utility>
 
+#include "wpi/util/timestamp.hpp"
+
 using std::chrono::nanoseconds;
 using namespace wpi::nt;
 
@@ -120,8 +122,8 @@ void InstanceImpl::StartServer(const ServerOptions& options) {
       });
   networkMode = NT_NET_MODE_SERVER | NT_NET_MODE_STARTING;
   m_clock = {tsp::ClockModel::State::SERVER};
-  listenerStorage.NotifyTimeSync({}, NT_EVENT_TIME_SYNC,
-                                 m_clock.StatusAt(nanoseconds{Now()}));
+  listenerStorage.NotifyTimeSync(
+      {}, NT_EVENT_TIME_SYNC, m_clock.StatusAt(nanoseconds{wpi::util::Now()}));
 }
 
 void InstanceImpl::StopServer() {
@@ -149,8 +151,9 @@ void InstanceImpl::StartClient(std::string_view identity,
       [this](const tsp::ClockModel& model) {
         std::scoped_lock lock{m_mutex};
         m_clock = model;
-        listenerStorage.NotifyTimeSync({}, NT_EVENT_TIME_SYNC,
-                                       model.StatusAt(nanoseconds{Now()}));
+        listenerStorage.NotifyTimeSync(
+            {}, NT_EVENT_TIME_SYNC,
+            model.StatusAt(nanoseconds{wpi::util::Now()}));
       });
   if (m_serverResolver) {
     m_networkClient->SetServers(m_servers, *m_serverResolver);
@@ -211,7 +214,7 @@ std::shared_ptr<INetworkClient> InstanceImpl::GetClient() {
 
 TimeSyncEventData InstanceImpl::GetTimeSyncStatus() {
   std::scoped_lock lock{m_mutex};
-  return m_clock.StatusAt(nanoseconds{Now()});
+  return m_clock.StatusAt(nanoseconds{wpi::util::Now()});
 }
 
 void InstanceImpl::AddTimeSyncListener(NT_Listener listener,
@@ -222,9 +225,9 @@ void InstanceImpl::AddTimeSyncListener(NT_Listener listener,
   if ((eventMask & (NT_EVENT_TIME_SYNC | NT_EVENT_IMMEDIATE)) ==
           (NT_EVENT_TIME_SYNC | NT_EVENT_IMMEDIATE) &&
       m_clock.state != tsp::ClockModel::State::UNSYNCHRONIZED) {
-    listenerStorage.NotifyTimeSync({&listener, 1},
-                                   NT_EVENT_TIME_SYNC | NT_EVENT_IMMEDIATE,
-                                   m_clock.StatusAt(nanoseconds{Now()}));
+    listenerStorage.NotifyTimeSync(
+        {&listener, 1}, NT_EVENT_TIME_SYNC | NT_EVENT_IMMEDIATE,
+        m_clock.StatusAt(nanoseconds{wpi::util::Now()}));
   }
 }
 
