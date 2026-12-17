@@ -32,12 +32,13 @@ bool IsOpen(HAL_CANHandle handle);
 // Return whether a timer was installed or updated, independently of transmit
 // status. For one-shot requests, optionally timestamp the actual dispatch
 // after reserving the frame ID and (on Systemcore) the CAN write loop.
-// If replyApiId is supplied, consume the pending reply under the request
-// reservation, before dispatch. sendTime is untouched on a pre-send error.
+// beforeSend runs synchronously under the ID reservation before dispatch.
+// A nonzero return cancels the send and leaves sendTime untouched.
 bool WriteCANPacket(HAL_CANHandle handle, int32_t apiId,
                     const HAL_CANMessage* message, int32_t periodMs,
                     int32_t* status, bool remote = false,
-                    int64_t* sendTime = nullptr, int32_t replyApiId = -1);
+                    int64_t* sendTime = nullptr,
+                    wpi::util::function_ref<int32_t()> beforeSend = {});
 
 // Manage one mutually exclusive repeating packet per handle. Switching IDs
 // stops the previous packet before starting its replacement. Other periodic

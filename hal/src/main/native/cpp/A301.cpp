@@ -14,6 +14,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <semaphore>
 #include <string>
 #include <thread>
@@ -116,14 +117,23 @@ struct A301Obj {
 
 // Reserve a bus/device pair through the last timer stop, including a close
 // requested by a send callback. CAN owns handle invalidation and reset.
-wpi::util::mutex devicesMutex;
-std::unordered_map<HAL_A301Handle, std::shared_ptr<A301Obj>> devices;
+struct DeviceRegistry {
+  wpi::util::mutex mutex;
+  std::unordered_map<HAL_A301Handle, std::shared_ptr<A301Obj>> devices;
+};
+
+DeviceRegistry& GetDeviceRegistry() {
+  // An A301 can be constructed before main in another translation unit.
+  static DeviceRegistry registry;
+  return registry;
+}
 
 std::shared_ptr<A301Obj> AllocateA301(int32_t busId, int32_t deviceId,
                                       const char* allocationLocation,
                                       int32_t* status) {
-  std::scoped_lock lock{devicesMutex};
-  for (const auto& [handle, device] : devices) {
+  auto& registry = GetDeviceRegistry();
+  std::scoped_lock lock{registry.mutex};
+  for (const auto& [handle, device] : registry.devices) {
     if (device->busId == busId && device->deviceId == deviceId) {
       *status =
           MakeErrorPreviouslyAllocated(HAL_RESOURCE_IS_ALLOCATED, "A301",
@@ -135,23 +145,24 @@ std::shared_ptr<A301Obj> AllocateA301(int32_t busId, int32_t deviceId,
   a301->busId = busId;
   a301->deviceId = deviceId;
   a301->allocationLocation = allocationLocation ? allocationLocation : "";
-  a301->canHandle =
-      can::InitializeCAN(busId, HAL_CAN_MAN_FIRST, deviceId,
-                         HAL_CAN_DEV_MOTOR_CONTROLLER, status, [a301] {
-                           std::scoped_lock lock{devicesMutex};
-                           devices.erase(a301->Handle());
-                         });
+  a301->canHandle = can::InitializeCAN(busId, HAL_CAN_MAN_FIRST, deviceId,
+                                       HAL_CAN_DEV_MOTOR_CONTROLLER, status,
+                                       [a301, &registry] {
+                                         std::scoped_lock lock{registry.mutex};
+                                         registry.devices.erase(a301->Handle());
+                                       });
   if (a301->canHandle == HAL_INVALID_HANDLE) {
     return nullptr;
   }
-  devices.emplace(a301->Handle(), a301);
+  registry.devices.emplace(a301->Handle(), a301);
   return a301;
 }
 
 std::shared_ptr<A301Obj> GetA301(HAL_A301Handle handle, int32_t* status) {
-  std::scoped_lock lock{devicesMutex};
-  auto it = devices.find(handle);
-  if (it == devices.end() || !can::IsOpen(it->second->canHandle)) {
+  auto& registry = GetDeviceRegistry();
+  std::scoped_lock lock{registry.mutex};
+  auto it = registry.devices.find(handle);
+  if (it == registry.devices.end() || !can::IsOpen(it->second->canHandle)) {
     *status = HAL_HANDLE_ERROR;
     return nullptr;
   }
@@ -206,6 +217,42 @@ void SetEncoderPosition(HAL_A301Handle handle, uint32_t id, double position,
   HAL_WriteCANPacket(a301->canHandle, ApiId(id), &message, status);
 }
 
+bool SameReply(const HAL_CANReceiveMessage& a, const HAL_CANReceiveMessage& b) {
+  return a.timeStamp == b.timeStamp &&
+         a.message.dataSize == b.message.dataSize &&
+         std::memcmp(a.message.data, b.message.data, a.message.dataSize) == 0;
+}
+
+// Run after reserving the request ID. A previous sender can leave replies
+// while we wait. An empty queue makes even an identical, same-tick reply new.
+int32_t DrainReplies(HAL_CANHandle handle, int32_t apiId,
+                     std::optional<HAL_CANReceiveMessage>& cached) {
+  // Allow a queue followed by a simulator replaying its last sample. Bound
+  // both phases by read count because the simulation clock may be paused.
+  constexpr int MAX_PENDING_REPLIES = 64;
+  int identical = 0;
+  for (int i = 0; i < 2 * MAX_PENDING_REPLIES; ++i) {
+    HAL_CANReceiveMessage pending{};
+    int32_t status = 0;
+    HAL_ReadCANPacketNew(handle, apiId, &pending, &status);
+    if (status == HAL_ERR_CANSessionMux_MessageNotFound) {
+      cached.reset();
+      return 0;
+    }
+    if (status != 0) {
+      return status;
+    }
+    if (!cached || !SameReply(*cached, pending)) {
+      cached = pending;
+      identical = 1;
+    } else if (++identical == MAX_PENDING_REPLIES) {
+      return 0;
+    }
+  }
+  // A changing backlog could acknowledge the request before it is sent.
+  return HAL_CAN_TIMEOUT;
+}
+
 // The caller holds the configuration slot until it has applied the reply.
 template <size_t Size>
 std::array<uint8_t, Size> WriteAndReadPacket(
@@ -217,9 +264,11 @@ std::array<uint8_t, Size> WriteAndReadPacket(
   bool rtr = (writeId & HAL_CAN_IS_FRAME_REMOTE) != 0;
   for (int32_t retry = 0; retry <= maxRetries; ++retry) {
     int64_t sendTime = -1;
-    can::WriteCANPacket(a301.canHandle, ApiId(writeId), &request,
-                        HAL_CAN_SEND_PERIOD_NO_REPEAT, status, rtr, &sendTime,
-                        ApiId(readId));
+    std::optional<HAL_CANReceiveMessage> cached;
+    can::WriteCANPacket(
+        a301.canHandle, ApiId(writeId), &request, HAL_CAN_SEND_PERIOD_NO_REPEAT,
+        status, rtr, &sendTime,
+        [&] { return DrainReplies(a301.canHandle, ApiId(readId), cached); });
     if (sendTime == -1 || *status == HAL_HANDLE_ERROR) {
       return data;
     }
@@ -237,7 +286,10 @@ std::array<uint8_t, Size> WriteAndReadPacket(
         *status = readStatus;
         return data;
       }
-      if (readStatus == 0 && message.timeStamp >= sendTime) {
+      if (readStatus == HAL_ERR_CANSessionMux_MessageNotFound) {
+        cached.reset();
+      } else if (message.timeStamp >= sendTime &&
+                 (!cached || !SameReply(*cached, message))) {
         if (message.message.dataSize != data.size()) {
           *status = HAL_ERR_CANSessionMux_InvalidBuffer;
           return data;
@@ -704,7 +756,15 @@ HAL_A301IdleMode HAL_GetA301IdleMode(HAL_A301Handle handle, int32_t* status) {
   }
   auto data = ReadConfiguration<4>(*a301, GET_IDLE_MODE_ID,
                                    GET_IDLE_MODE_RESPONSE_ID, status);
-  return static_cast<HAL_A301IdleMode>(LoadU32LE(data.data()));
+  if (*status != 0) {
+    return HAL_A301_IDLE_MODE_COAST;
+  }
+  uint32_t mode = LoadU32LE(data.data());
+  if (mode != HAL_A301_IDLE_MODE_COAST && mode != HAL_A301_IDLE_MODE_BRAKE) {
+    *status = HAL_ERR_CANSessionMux_InvalidBuffer;
+    return HAL_A301_IDLE_MODE_COAST;
+  }
+  return static_cast<HAL_A301IdleMode>(mode);
 }
 
 void HAL_SetA301AbsolutePositionContinuousInput(HAL_A301Handle handle,

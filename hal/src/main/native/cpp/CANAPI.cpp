@@ -103,7 +103,7 @@ struct SendRequest {
   CANPeriodicSendCallback callback = nullptr;
   void* param = nullptr;
 #endif
-  int32_t replyApiId = -1;
+  wpi::util::function_ref<int32_t()> beforeSend{};
 
   // A raw send has no handle. If accepted, it supersedes the previous owner.
   bool Send(int32_t* status, const std::shared_ptr<CANStorage>& can = {},
@@ -438,13 +438,9 @@ bool SendRequest::Send(int32_t* status, const std::shared_ptr<CANStorage>& can,
     // Both IDs stay reserved through the stop/start pair. The backend may
     // invoke callbacks that close either handle or issue unrelated sends.
     *status = 0;
-    if (replyApiId >= 0) {
-      // A previous sender can leave a reply while we wait for this ID.
-      // Read once per request, even when both replies share a timestamp.
-      HAL_CANReceiveMessage pending{};
-      HAL_CAN_ReceiveMessage(busId, can->MessageId(replyApiId), &pending,
-                             status);
-      if (*status != 0 && *status != HAL_ERR_CANSessionMux_MessageNotFound) {
+    if (beforeSend) {
+      *status = beforeSend();
+      if (*status != 0) {
         return false;
       }
     }
@@ -591,11 +587,10 @@ void wpi::hal::can::ReadCANPacketTimeout(HAL_CANHandle handle, int32_t apiId,
   }
 }
 
-bool wpi::hal::can::WriteCANPacket(HAL_CANHandle handle, int32_t apiId,
-                                   const HAL_CANMessage* message,
-                                   int32_t periodMs, int32_t* status,
-                                   bool remote, int64_t* sendTime,
-                                   int32_t replyApiId) {
+bool wpi::hal::can::WriteCANPacket(
+    HAL_CANHandle handle, int32_t apiId, const HAL_CANMessage* message,
+    int32_t periodMs, int32_t* status, bool remote, int64_t* sendTime,
+    wpi::util::function_ref<int32_t()> beforeSend) {
   auto can = canHandles->Get(handle, status);
   if (!can) {
     return false;
@@ -605,7 +600,7 @@ bool wpi::hal::can::WriteCANPacket(HAL_CANHandle handle, int32_t apiId,
     id |= HAL_CAN_IS_FRAME_REMOTE;
   }
   SendRequest request{can->busId, id, message, periodMs, sendTime};
-  request.replyApiId = replyApiId;
+  request.beforeSend = beforeSend;
   return request.Send(status, can);
 }
 
