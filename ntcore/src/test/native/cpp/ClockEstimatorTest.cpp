@@ -129,6 +129,34 @@ TEST_CASE("TSP rounds the combined drift and slew and saturates offsets",
   CHECK(model.OffsetAt(START - 1s) == -MAX_OFFSET);
 }
 
+TEST_CASE("TSP snapshots age before the next worker tick",
+          "[ntcore][clock-estimator]") {
+  auto clock = Locked();
+  const auto& model = clock.GetModel();
+  CHECK(model.StatusAt(START + 1s - 1ns).state == State::TRACKING);
+  auto held = model.StatusAt(START + 1s);
+  CHECK(held.state == State::HOLDOVER);
+  CHECK(held.valid);
+  CHECK(held.serverTimeOffset == OFFSET.count());
+  for (auto time : {START - 1ns, START + 3s, START + 30s}) {
+    auto expired = model.StatusAt(time);
+    CHECK(expired.state == State::STALE);
+    CHECK_FALSE(expired.valid);
+    CHECK(expired.serverTimeOffset == 0);
+  }
+  // Taking snapshots does not consume the worker's transition.
+  CHECK(model.state == State::TRACKING);
+  REQUIRE(clock.Advance(START + 30s));
+  CHECK(model.state == State::STALE);
+
+  for (auto state : {State::COARSE, State::SERVER, State::UNSYNCHRONIZED}) {
+    ClockModel other{state, START};
+    auto status = other.StatusAt(START + 30s);
+    CHECK(status.state == state);
+    CHECK(status.valid == other.IsValid());
+  }
+}
+
 TEST_CASE("TSP holds over brief loss and requires a fresh burst after expiry",
           "[ntcore][clock-estimator]") {
   auto clock = Locked();

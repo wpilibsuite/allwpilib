@@ -52,10 +52,24 @@ struct ClockModel {
    */
   nt::TimeSyncEventData StatusAt(std::chrono::nanoseconds now) const;
 
-  /** @return Whether this model can translate timestamps. */
-  bool IsValid() const {
+  /**
+   * Evaluates time-based transitions without changing the published model.
+   *
+   * @param now Current local time in nanoseconds.
+   * @return The synchronization state at this instant.
+   */
+  State StateAt(std::chrono::nanoseconds now) const;
+
+  /**
+   * @param state Synchronization state to check.
+   * @return Whether this state permits timestamp translation.
+   */
+  static bool IsValid(State state) {
     return state != State::UNSYNCHRONIZED && state != State::STALE;
   }
+
+  /** @return Whether the last published state is valid. */
+  bool IsValid() const { return IsValid(state); }
 
   /**
    * Checks the model's state and the age of a UDP estimate.
@@ -63,7 +77,9 @@ struct ClockModel {
    * @param now Current local time in nanoseconds.
    * @return Whether the model is usable at this instant.
    */
-  bool IsValidAt(std::chrono::nanoseconds now) const;
+  bool IsValidAt(std::chrono::nanoseconds now) const {
+    return IsValid(StateAt(now));
+  }
 
   /**
    * Evaluates drift and a gradual phase correction at the given local time.

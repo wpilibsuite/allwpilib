@@ -294,7 +294,7 @@ If a simulation rewinds time or switches to an earlier clock epoch, a new measur
 [#ntcore-quality]
 === Observing synchronization quality
 
-`GetTimeSyncStatus()` evaluates the instance's clock model at the time of the call. `GetServerTimeOffset()` returns an offset only while `valid` is true. For an application requiring active UDP tracking, check `state` as well.
+`GetTimeSyncStatus()` evaluates the instance's clock model at the time of the call. A snapshot can show `HOLDOVER` or `STALE` before the worker's next timer tick. Reading the status leaves the corresponding synchronization event pending. `GetServerTimeOffset()` returns an offset only while `valid` is true. For an application requiring active UDP tracking, check `state` as well.
 
 [cols="2,1,6",options="header"]
 |===
