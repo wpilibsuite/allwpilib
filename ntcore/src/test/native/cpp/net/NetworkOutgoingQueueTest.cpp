@@ -881,6 +881,55 @@ TEST_CASE("Client sends wait for a fresh clock after a forward step",
   CHECK(nanoseconds{value.server_time()} == now + 1s);
 }
 
+TEST_CASE("Client preserves capture time across a local clock step",
+          "[ntcore][network-outgoing-queue]") {
+  using State = tsp::ClockModel::State;
+  bool local = GENERATE(true, false);
+  RecordingWireConnection wire;
+  wire.version = NT_4_2;
+  NetworkOutgoingQueue<ClientMessage> queue{wire, local};
+  nanoseconds now{wpi::util::Now()};
+  // The last good sample precedes the capture by 40 ms. The clock steps
+  // forward 2 s before publication, then reacquires 100 ms later.
+  tsp::ClockModel old{State::TRACKING, now - 2140ms, 3s, 10us, 50, 100us};
+  old.steadyOffset = -2s;
+  queue.SetClock(old);
+  auto before = now - 2100ms;
+  auto after = now - 90ms;
+  queue.SendValue(1, Value::MakeInteger(51, before.count()),
+                  ValueSendMode::ALL);
+  old.state = State::STALE;
+  queue.SetClock(old);
+  queue.SendValue(1, Value::MakeInteger(52, after.count()), ValueSendMode::ALL);
+  queue.SendOutgoing(5, true);
+  REQUIRE(wire.binarySends.empty());
+  REQUIRE(wire.binaryWrites.empty());
+
+  queue.SetClock({State::TRACKING, now, 1s});
+  queue.SendOutgoing(10, true);
+  auto check = [](const auto& packet, int64_t payload, nanoseconds expected) {
+    int id;
+    Value value;
+    std::string error;
+    std::span<const uint8_t> bytes{packet};
+    REQUIRE(WireDecodeBinary(&bytes, &id, &value, &error, 0, NT_4_2));
+    CHECK(value.GetInteger() == payload);
+    CHECK(nanoseconds{value.server_time()} == expected);
+  };
+  REQUIRE(wire.binaryWrites.size() == 2u);
+  check(wire.binaryWrites[0], 51, before + old.OffsetAt(before));
+  check(wire.binaryWrites[1], 52, after + 1s);
+
+  // A delayed capture can first reach the queue after tracking resumes.
+  queue.SetClock({State::TRACKING, now, 1s + 10us});
+  queue.SendValue(2, Value::MakeInteger(53, before.count()),
+                  ValueSendMode::NORMAL);
+  queue.SendOutgoing(15, true);
+  auto& packets = local ? wire.binarySends : wire.binaryWrites;
+  REQUIRE(packets.size() == (local ? 1u : 3u));
+  check(packets.back(), 53, before + old.OffsetAt(before));
+}
+
 TEST_CASE("A queued capture uses the clock at capture time",
           "[ntcore][network-outgoing-queue]") {
   RecordingWireConnection wire;

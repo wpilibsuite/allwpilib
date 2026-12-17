@@ -9,6 +9,7 @@
 #include <chrono>
 #include <deque>
 #include <optional>
+#include <vector>
 
 #include "wpi/nt/ntcore_cpp.hpp"
 
@@ -113,6 +114,49 @@ struct ClockModel {
    * @return Estimated uncertainty in nanoseconds, not a guaranteed bound.
    */
   std::chrono::nanoseconds UncertaintyAt(std::chrono::nanoseconds now) const;
+};
+
+/** Connection-local mapping for outgoing captures on the NT loop. */
+class CaptureClock {
+ public:
+  /**
+   * Installs a clock update, preserving mappings across local forward steps.
+   *
+   * @param model Clock snapshot from the time-sync loop.
+   */
+  void SetModel(const ClockModel& model);
+
+  /** @return The current clock for live status and incoming values. */
+  const ClockModel& GetModel() const { return m_model; }
+
+  /**
+   * Checks send readiness and records the first sign of a local step.
+   *
+   * @param now Current local and steady clock readings.
+   * @return Whether application traffic may be sent.
+   */
+  bool CanSend(ClockReading now);
+
+  /**
+   * Evaluates the mapping in effect when the measurement was taken.
+   *
+   * @param capture Original local capture timestamp.
+   * @return Offset to add to the capture timestamp.
+   */
+  std::chrono::nanoseconds OffsetAt(std::chrono::nanoseconds capture) const;
+
+ private:
+  struct PastClock {
+    std::chrono::nanoseconds end;
+    ClockModel model;
+  };
+
+  void ObserveStep(ClockReading now);
+
+  ClockModel m_model;
+  std::optional<ClockReading> m_firstAfterStep;
+  std::chrono::nanoseconds m_programStart{};
+  std::vector<PastClock> m_history;
 };
 
 /** Single-threaded clock filter driven entirely by local measurement times. */
