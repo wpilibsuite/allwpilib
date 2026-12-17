@@ -120,7 +120,9 @@ struct BluetoothLEPacketClientConfig {
   BluetoothAddressType addressType = BluetoothAddressType::RANDOM;
   /**
    * Protocol/service multiplexer (PSM) of the peripheral's L2CAP service.
-   * Set a nonzero value when using L2CAP on Linux.
+   * On Linux, supply either a SIG assignment (1–127), a dynamic SPSM
+   * (128–255) freshly obtained from GATT for this connection, or zero
+   * when using gattPsmCharacteristicUuid.
    */
   uint16_t psm = 0;
   /** UUID of the service containing both packet characteristics. */
@@ -150,6 +152,14 @@ struct BluetoothLEPacketClientConfig {
    * encryption on the notification subscription to trigger system pairing.
    */
   bool pairOnConnect = false;
+  /**
+   * Linux only. When preferL2CAP is true, read this characteristic from
+   * gattServiceUuid on each connection instead of supplying psm. The value
+   * must be a little-endian two-byte dynamic SPSM. Missing or unusable
+   * metadata selects the packet characteristics in the same service.
+   * Requires exclusive access to ATT. Empty preserves numeric mode.
+   */
+  std::string gattPsmCharacteristicUuid;
 
   /**
    * Compares all connection settings.
@@ -277,8 +287,9 @@ class BluetoothLEPacketClient {
    * A rejected request preserves the existing connection or connection attempt.
    * The validation error is available in GetStatus().error.
    *
-   * Linux GATT requires exclusive ATT ownership. If BlueZ holds the connection,
-   * recovery may disconnect all BlueZ profiles on the target device.
+   * Linux GATT requires exclusive ATT ownership. SPSM discovery reports a
+   * busy channel without disconnecting other clients. Legacy numeric and
+   * GATT-only recovery may disconnect all BlueZ profiles on the target.
    *
    * @param config connection configuration.
    * @return true if the request was accepted. Observe the connected status
