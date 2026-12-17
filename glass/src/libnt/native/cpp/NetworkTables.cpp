@@ -1355,7 +1355,12 @@ void NetworkTablesModel::Update() {
         m_serverTimeOffset = timeSyncData->serverTimeOffset;
       } else {
         m_serverTimeOffset.reset();
-        m_serverProgramStartTime.reset();
+        // STALE keeps the same session. The robot publishes its start time
+        // only once, so retain it until disconnect or unpublish.
+        if (timeSyncData->state ==
+            wpi::nt::TimeSyncEventData::State::UNSYNCHRONIZED) {
+          m_serverProgramStartTime.reset();
+        }
       }
       ApplyServerTime();
     }
