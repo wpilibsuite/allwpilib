@@ -39,6 +39,9 @@ using namespace wpilibxrp;
 namespace wpilibxrp {
 
 struct HALSimXRPTest {
+  static auto Config(XRPBluetoothAddressType type) {
+    return HALSimXRP::MakeBluetoothConfig("11:22:33:44:55:66", type);
+  }
   static void BeginStartupCheck(HALSimXRP& client) {
     auto& status = client.m_status;
     status.targetAddress = client.m_targetAddress = "11:22:33:44:55:AB";
@@ -702,6 +705,24 @@ TEST_CASE_METHOD(HALSimulationTest,
   CHECK(HALSIM_GetQuadratureEncoderCount(encoder1.index) == 20);
   CHECK(HALSIM_GetQuadratureEncoderCount(encoder2.index) == 30);
   CHECK(HALSIM_GetQuadratureEncoderCount(encoder3.index) == 40);
+}
+
+TEST_CASE("XRP resolves a dynamic SPSM for each typed connection",
+          "[xrp][bluetooth]") {
+  for (auto type :
+       {XRPBluetoothAddressType::PUBLIC, XRPBluetoothAddressType::RANDOM}) {
+    auto config = HALSimXRPTest::Config(type);
+    CHECK(config.address == "11:22:33:44:55:66");
+    CHECK(config.addressType == type);
+    CHECK(config.psm == 0);
+    CHECK(config.preferL2CAP);
+    CHECK(config.gattPsmCharacteristicUuid ==
+          "7d2ea28d-f7bd-485d-9d6a-2c3f0b214a3f");
+    CHECK(config.gattServiceUuid == XRP_GATT_SERVICE_UUID);
+    CHECK(config.maxPacketSize == 512);
+    CHECK(config.minReceivePacketSize == 92);
+    CHECK_FALSE(config.pairOnConnect);
+  }
 }
 
 TEST_CASE_METHOD(HALSimulationTest,

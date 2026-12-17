@@ -133,7 +133,9 @@ class HALSimXRP : public std::enable_shared_from_this<HALSimXRP> {
 
   int32_t m_simPeriodicAfterCallback = 0;
 
-  void CheckSavedTarget(std::string address);
+  static wpi::net::BluetoothLEPacketClientConfig MakeBluetoothConfig(
+      std::string address, XRPBluetoothAddressType type);
+  void CheckSavedTarget(std::string address, XRPBluetoothAddressType type);
   void FinishStartupCheck(const wpi::net::BluetoothLEDeviceScanResult& scan);
   void ConnectOnLoop(std::string address, XRPBluetoothAddressType type);
   void RecordControlPacketSent(std::span<const uint8_t> packet);
