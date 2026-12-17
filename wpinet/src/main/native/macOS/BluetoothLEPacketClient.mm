@@ -394,6 +394,8 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
   CBPeripheral* _peripheral;
   NSMutableSet<NSUUID*>* _canceling;
   CBPeripheral* _waitingPeripheral;
+  CBPeripheral* _nameCandidate;
+  CBService* _service;
   CBCharacteristic* _controlCharacteristic;
   CBCharacteristic* _statusCharacteristic;
   NSString* _target;
@@ -470,6 +472,8 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
 }
 
 - (void)cancelActivePeripheral {
+  _nameCandidate = nil;
+  _service = nil;
   _waitingPeripheral = nil;
   if (_peripheral != nil) {
     if (_central.state == CBManagerStatePoweredOn) {
@@ -523,10 +527,17 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
         !_bridge.IsCurrentGeneration(generation)) {
       return;
     }
+    if (std::chrono::steady_clock::now() >= deadline) {
+      _bridge.FinishQueuedPacket();
+      return;
+    }
     if (_peripheral == nil || _controlCharacteristic == nil ||
-        !_statusCharacteristic.isNotifying ||
-        std::chrono::steady_clock::now() >= deadline) {
-      if (mode == BluetoothPacketSendMode::QUEUED && _bridge) {
+        !_statusCharacteristic.isNotifying) {
+      // Never silently drop an ordered write and admit newer controls.
+      if (mode == BluetoothPacketSendMode::QUEUED) {
+        _bridge.SetError(
+            "Bluetooth GATT subscription lost before queued write");
+      } else {
         _bridge.FinishQueuedPacket();
       }
       return;
@@ -534,16 +545,19 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
     NSUInteger maxWriteLength =
         [_peripheral maximumWriteValueLengthForType:
                          CBCharacteristicWriteWithoutResponse];
-    if (packet.length > maxWriteLength) {
+    if (packet.length > 512 || packet.length > maxWriteLength) {
       if (_bridge) {
         _bridge.SetError("Packet is larger than Bluetooth GATT write MTU");
       }
       return;
     }
-    if (mode == BluetoothPacketSendMode::QUEUED &&
-        !_peripheral.canSendWriteWithoutResponse) {
-      _pendingPacket = packet;
-      _pendingDeadline = deadline;
+    if (!_peripheral.canSendWriteWithoutResponse) {
+      if (mode == BluetoothPacketSendMode::QUEUED) {
+        _pendingPacket = packet;
+        _pendingDeadline = deadline;
+      } else {
+        _bridge.FinishQueuedPacket();
+      }
       return;
     }
     // Periodic control values are best effort: never retain stale robot state.
@@ -551,9 +565,7 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
           forCharacteristic:_controlCharacteristic
                        type:CBCharacteristicWriteWithoutResponse];
     if (_bridge) {
-      if (mode == BluetoothPacketSendMode::QUEUED) {
-        _bridge.FinishQueuedPacket();
-      }
+      _bridge.FinishQueuedPacket();
       _bridge.DidSendPacket();
     }
   });
@@ -653,6 +665,7 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
     _waitingPeripheral = peripheral;
     return;
   }
+  _nameCandidate = nil;
   _peripheral = peripheral;
   _bridge.SetStatus("Connecting");
   [_central connectPeripheral:peripheral options:nil];
@@ -672,6 +685,8 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
     return YES;
   }
 
+  if ([[NSUUID alloc] initWithUUIDString:_target] != nil)
+    return NO;
   NSString* advertisedName = advertisementData[CBAdvertisementDataLocalNameKey];
   NSString* name = advertisedName.length > 0 ? advertisedName : peripheral.name;
   if (name.length == 0) {
@@ -698,7 +713,28 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
   (void)RSSI;
   if (_peripheral == nil && _waitingPeripheral == nil &&
       [self peripheralMatchesTarget:peripheral advertisementData:advertisementData]) {
-    [self connectPeripheral:peripheral];
+    if ([peripheral.identifier.UUIDString caseInsensitiveCompare:_target] ==
+        NSOrderedSame) {
+      [self connectPeripheral:peripheral];
+      return;
+    }
+    if (_nameCandidate) {
+      if (![_nameCandidate.identifier isEqual:peripheral.identifier]) {
+        _nameCandidate = nil;
+        [_central stopScan];
+        _bridge.SetError(
+            "Ambiguous Bluetooth name; select a peripheral identifier");
+      }
+      return;
+    }
+    _nameCandidate = peripheral;
+    uint64_t generation = _bridge.generation;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), _queue, ^{
+      if (_bridge && _bridge.IsCurrentGeneration(generation) &&
+          _nameCandidate == peripheral) {
+        [self connectPeripheral:peripheral];
+      }
+    });
   }
 }
 
@@ -769,6 +805,19 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
   [_peripheral discoverServices:@[ _serviceUuid ]];
 }
 
+- (void)peripheral:(CBPeripheral*)peripheral
+    didModifyServices:(NSArray<CBService*>*)services {
+  if (peripheral != _peripheral || !_service ||
+      [services indexOfObjectIdenticalTo:_service] == NSNotFound)
+    return;
+  _service = nil;
+  _controlCharacteristic = nil;
+  _statusCharacteristic = nil;
+  _pendingPacket = nil;
+  if (_bridge)
+    _bridge.SetError("Bluetooth services changed; reconnect");
+}
+
 - (void)peripheral:(CBPeripheral*)peripheral didDiscoverServices:(NSError*)error {
   if (peripheral != _peripheral) {
     return;
@@ -783,7 +832,8 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
   }
 
   for (CBService* service in peripheral.services) {
-    if ([service.UUID isEqual:_serviceUuid]) {
+    if (service.isPrimary && [service.UUID isEqual:_serviceUuid]) {
+      _service = service;
       if (_bridge) {
         _bridge.SetStatus("Discovering Bluetooth GATT characteristics");
       }
@@ -801,8 +851,7 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
 - (void)peripheral:(CBPeripheral*)peripheral
     didDiscoverCharacteristicsForService:(CBService*)service
                                    error:(NSError*)error {
-  (void)service;
-  if (peripheral != _peripheral) {
+  if (peripheral != _peripheral || service != _service) {
     return;
   }
   if (error != nil) {
@@ -818,9 +867,15 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
   _statusCharacteristic = nil;
   _pendingPacket = nil;
   for (CBCharacteristic* characteristic in service.characteristics) {
-    if ([characteristic.UUID isEqual:_controlUuid]) {
+    if (!_controlCharacteristic &&
+        (characteristic.properties &
+         CBCharacteristicPropertyWriteWithoutResponse) &&
+        [characteristic.UUID isEqual:_controlUuid]) {
       _controlCharacteristic = characteristic;
-    } else if ([characteristic.UUID isEqual:_statusUuid]) {
+    }
+    if (!_statusCharacteristic &&
+        (characteristic.properties & CBCharacteristicPropertyNotify) &&
+        [characteristic.UUID isEqual:_statusUuid]) {
       _statusCharacteristic = characteristic;
     }
   }
@@ -844,7 +899,7 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
   if (peripheral != _peripheral) {
     return;
   }
-  if (![characteristic.UUID isEqual:_statusUuid]) {
+  if (characteristic != _statusCharacteristic) {
     return;
   }
   if (error != nil) {
@@ -856,12 +911,17 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
     return;
   }
 
+  if (!characteristic.isNotifying && _bridge) {
+    _bridge.SetError("Bluetooth GATT notification subscription lost");
+    return;
+  }
   if (characteristic.isNotifying && _bridge) {
     // CoreBluetooth exposes the write-without-response payload limit. Use it
     // to check the requested notification capacity since both use the same
     // three-byte ATT header.
     NSUInteger payloadMtu = [peripheral
         maximumWriteValueLengthForType:CBCharacteristicWriteWithoutResponse];
+    payloadMtu = std::min<NSUInteger>(payloadMtu, 512);
     if (payloadMtu < _minReceivePacketSize) {
       _bridge.SetError(
           std::format("Bluetooth GATT MTU supports {} bytes; {} required",
@@ -878,7 +938,7 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
   if (peripheral != _peripheral) {
     return;
   }
-  if (![characteristic.UUID isEqual:_statusUuid]) {
+  if (characteristic != _statusCharacteristic) {
     return;
   }
   if (error != nil) {
@@ -890,7 +950,10 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
   }
 
   NSData* value = characteristic.value;
-  if (value.length > 0 && _bridge) {
+  NSUInteger capacity = [peripheral
+      maximumWriteValueLengthForType:CBCharacteristicWriteWithoutResponse];
+  if (characteristic.isNotifying && value.length > 0 && value.length <= 512 &&
+      value.length <= capacity && _bridge) {
     _bridge.DidReceivePacket(
         {static_cast<const uint8_t*>(value.bytes), value.length},
         _bridge.generation);
@@ -1036,16 +1099,14 @@ bool BluetoothLEPacketClient::Impl::Send(
       return false;
     }
     generation = m_connectGeneration;
-    tooLarge = packet.size() > m_config.maxPacketSize;
+    tooLarge = packet.size() > 512 || packet.size() > m_config.maxPacketSize;
     if (!tooLarge) {
       if (m_queuedPacket) {
         return false;
       }
-      if (mode == BluetoothPacketSendMode::QUEUED) {
-        // Reserve before dispatch so later sends cannot pass this command
-        // while CoreBluetooth waits for write capacity.
-        m_queuedPacket = true;
-      }
+      // Bound the dispatch queue too. A delayed delegate must not accumulate
+      // best-effort control packets or let a command overtake one.
+      m_queuedPacket = true;
     }
   }
   if (tooLarge) {
@@ -1122,8 +1183,15 @@ void BluetoothLEPacketClient::Impl::SetDisconnected(std::string_view reason,
 void BluetoothLEPacketClient::Impl::DidReceivePacket(
     std::span<const uint8_t> packet, uint64_t generation) {
   std::vector<uint8_t> packetCopy{packet.begin(), packet.end()};
+  bool accepted = false;
   if (!UpdateStatus(generation,
-                    [](auto& status) { ++status.packetsReceived; })) {
+                    [&](auto& status) {
+                      if (status.connected) {
+                        ++status.packetsReceived;
+                        accepted = true;
+                      }
+                    }) ||
+      !accepted) {
     return;
   }
   if (m_packetCallback) {
@@ -1131,7 +1199,8 @@ void BluetoothLEPacketClient::Impl::DidReceivePacket(
                   packetCopy = std::move(packetCopy), generation] {
       // Reconnect can overtake a notification queued on the loop.
       if (auto self = weakSelf.lock();
-          self && generation == self->m_connectGeneration) {
+          self && generation == self->m_connectGeneration &&
+          self->GetStatus().connected) {
         self->m_packetCallback(packetCopy);
       }
     });
