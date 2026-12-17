@@ -1323,6 +1323,36 @@ class LimelightSimTest {
           () -> assertEquals(8.0, internalMt2.pose.getX(), 1e-3),
           () -> assertEquals(4.0, internalMt2.pose.getY(), 1e-3),
           () -> assertEquals(15.0, internalMt2.pose.getRotation().getDegrees(), 1e-3));
+
+      // Mode 3 (INTERNAL_MT1_ASSIST) pulls an erroneous offset back toward MT1 yaw (15 deg).
+      camera.setIMUMode(IMUMode.EXTERNAL_SEED_INTERNAL);
+      Limelight.setSharedRobotOrientation(30.0);
+      nt.flushLocal();
+      stepFrame();
+      sim.update(new Pose2d(8.0, 4.0, Rotation2d.fromDegrees(15.0)));
+      nt.flushLocal();
+      assertEquals(-25.0, camera.getLatestResults().imu.yawOffsetDegrees, 1e-3);
+
+      camera.setIMUMode(IMUMode.INTERNAL_MT1_ASSIST);
+      camera.setIMUAssistAlpha(0.05);
+      nt.flushLocal();
+      for (int i = 0; i < 15; i++) {
+        stepFrame();
+        sim.update(new Pose2d(8.0, 4.0, Rotation2d.fromDegrees(15.0)));
+        nt.flushLocal();
+      }
+      assertTrue(camera.getLatestResults().imu.yawOffsetDegrees > -16.0);
+
+      // Mode 4 (INTERNAL_EXTERNAL_ASSIST) pulls yaw toward external heading (25 deg).
+      camera.setIMUMode(IMUMode.INTERNAL_EXTERNAL_ASSIST);
+      Limelight.setSharedRobotOrientation(25.0);
+      nt.flushLocal();
+      for (int i = 0; i < 30; i++) {
+        stepFrame();
+        sim.update(new Pose2d(8.0, 4.0, Rotation2d.fromDegrees(15.0)));
+        nt.flushLocal();
+      }
+      assertTrue(camera.getLatestResults().imu.robotYawDegrees > 23.0);
     } finally {
       Limelight.setSharedRobotOrientation(0);
     }

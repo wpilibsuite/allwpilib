@@ -1305,4 +1305,33 @@ TEST_CASE_METHOD(LimelightSimFixture,
   CHECK(internalMt2.pose.Y().value() == Catch::Approx(4.0).margin(1e-3));
   CHECK(internalMt2.pose.Rotation().Degrees().value() ==
         Catch::Approx(15.0).margin(1e-3));
+
+  camera.SetIMUMode(IMUMode::EXTERNAL_SEED_INTERNAL);
+  Limelight::SetSharedRobotOrientation(30_deg);
+  nt.FlushLocal();
+  StepFrame();
+  sim.Update(wpi::math::Pose2d{8.0_m, 4.0_m, wpi::math::Rotation2d{15_deg}});
+  nt.FlushLocal();
+  CHECK(camera.GetLatestResults().imu.yawOffset.value() ==
+        Catch::Approx(-25.0).margin(1e-3));
+
+  camera.SetIMUMode(IMUMode::INTERNAL_MT1_ASSIST);
+  camera.SetIMUAssistAlpha(0.05);
+  nt.FlushLocal();
+  for (int i = 0; i < 15; ++i) {
+    StepFrame();
+    sim.Update(wpi::math::Pose2d{8.0_m, 4.0_m, wpi::math::Rotation2d{15_deg}});
+    nt.FlushLocal();
+  }
+  CHECK(camera.GetLatestResults().imu.yawOffset.value() > -16.0);
+
+  camera.SetIMUMode(IMUMode::INTERNAL_EXTERNAL_ASSIST);
+  Limelight::SetSharedRobotOrientation(25_deg);
+  nt.FlushLocal();
+  for (int i = 0; i < 30; ++i) {
+    StepFrame();
+    sim.Update(wpi::math::Pose2d{8.0_m, 4.0_m, wpi::math::Rotation2d{15_deg}});
+    nt.FlushLocal();
+  }
+  CHECK(camera.GetLatestResults().imu.robotYaw.value() > 23.0);
 }

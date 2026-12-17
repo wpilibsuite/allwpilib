@@ -95,7 +95,9 @@ struct LimelightSim::Impl {
     wpi::math::Pose3d cameraPoseRobot;
     wpi::math::Rotation3d captureOrientation;
     wpi::math::Rotation3d mt2Rotation;
+    double dtSeconds = 0.0;
     int imuMode = 0;
+    double imuAssistAlpha = 0.001;
     double internalYawDegrees = 0.0;
     double imuYawOffsetDegrees = 0.0;
     double fusedImuYawDegrees = 0.0;
@@ -174,6 +176,8 @@ struct LimelightSim::Impl {
     m_keystoneSubscriber =
         table->GetDoubleArrayTopic("keystone_set").Subscribe({});
     m_imuModeSubscriber = table->GetDoubleTopic("imumode_set").Subscribe(0.0);
+    m_imuAssistAlphaSubscriber =
+        table->GetDoubleTopic("imuassistalpha_set").Subscribe(0.001);
   }
 
   static bool IsFinitePose(const wpi::math::Pose3d& pose) {
@@ -261,8 +265,12 @@ struct LimelightSim::Impl {
     frame.captureOrientation =
         m_orientationHistory.Sample(wpi::units::second_t{captureSeconds})
             .value_or(currentOrientation.value_or(wpi::math::Rotation3d{}));
+    frame.dtSeconds = dt;
     frame.imuMode =
         m_hardware.HasIMU() ? ClampInt(m_imuModeSubscriber.Get(), 0, 4, 0) : 0;
+    double rawAlpha = m_imuAssistAlphaSubscriber.Get();
+    frame.imuAssistAlpha =
+        (std::isfinite(rawAlpha) && rawAlpha > 0.0) ? rawAlpha : 0.001;
     double robotYawDeg =
         wpi::units::degree_t{frame.robotPoseCenter.Rotation().Z()}.value();
     if (m_hardware.HasIMU()) {
@@ -271,28 +279,19 @@ struct LimelightSim::Impl {
       }
       frame.internalYawDegrees =
           WrapDegrees(robotYawDeg - *m_imuBootYawDegrees);
+      double externalYawDeg =
+          wpi::units::degree_t{frame.captureOrientation.Z()}.value();
       if (frame.imuMode == 1) {
-        double externalYawDeg =
-            wpi::units::degree_t{frame.captureOrientation.Z()}.value();
         m_imuYawOffsetDegrees =
             WrapDegrees(frame.internalYawDegrees - externalYawDeg);
+      } else if (frame.imuMode == 4) {
+        AssistImuOffset(frame.internalYawDegrees, externalYawDeg,
+                        frame.imuAssistAlpha, dt);
       }
     } else {
       frame.internalYawDegrees = 0.0;
     }
-    frame.imuYawOffsetDegrees =
-        m_hardware.HasIMU() ? m_imuYawOffsetDegrees : 0.0;
-    frame.fusedImuYawDegrees =
-        m_hardware.HasIMU()
-            ? WrapDegrees(frame.internalYawDegrees - m_imuYawOffsetDegrees)
-            : 0.0;
-    frame.mt2Rotation =
-        (m_hardware.HasIMU() && frame.imuMode >= 2)
-            ? wpi::math::Rotation3d{frame.captureOrientation.X(),
-                                    frame.captureOrientation.Y(),
-                                    wpi::units::degree_t{
-                                        frame.fusedImuYawDegrees}}
-            : frame.captureOrientation;
+    ResolveImuYaw(frame);
     frame.pipelineIndex = pipelineIndex;
     frame.pipelineType = pipeline.type;
     frame.sendCorners = pipeline.sendCorners;
@@ -457,6 +456,31 @@ struct LimelightSim::Impl {
 
   static double WrapDegrees(double degrees) {
     return wpi::math::InputModulus(degrees, -180.0, 180.0);
+  }
+
+  void AssistImuOffset(double internalYawDeg, double targetYawDeg,
+                       double baseAlpha, double dtSeconds) {
+    double targetOffset = WrapDegrees(internalYawDeg - targetYawDeg);
+    double gain = std::clamp(baseAlpha * (dtSeconds * 90.0), 0.0001, 0.1);
+    m_imuYawOffsetDegrees =
+        WrapDegrees(m_imuYawOffsetDegrees +
+                    gain * WrapDegrees(targetOffset - m_imuYawOffsetDegrees));
+  }
+
+  void ResolveImuYaw(Frame& frame) const {
+    frame.imuYawOffsetDegrees =
+        m_hardware.HasIMU() ? m_imuYawOffsetDegrees : 0.0;
+    frame.fusedImuYawDegrees =
+        m_hardware.HasIMU()
+            ? WrapDegrees(frame.internalYawDegrees - m_imuYawOffsetDegrees)
+            : 0.0;
+    frame.mt2Rotation =
+        (m_hardware.HasIMU() && frame.imuMode >= 2)
+            ? wpi::math::Rotation3d{frame.captureOrientation.X(),
+                                    frame.captureOrientation.Y(),
+                                    wpi::units::degree_t{
+                                        frame.fusedImuYawDegrees}}
+            : frame.captureOrientation;
   }
 
   void UpdateHistoryWindow() {
@@ -793,6 +817,14 @@ struct LimelightSim::Impl {
                                       ? frame.observations[0].robotFieldMt1
                                       : Noisy(robotCenter, mt1Xy, mt1Yaw);
 
+    if (m_hardware.HasIMU() && frame.imuMode == 3 &&
+        (count > 1 || frame.observations[0].ambiguity < 0.5)) {
+      AssistImuOffset(frame.internalYawDegrees,
+                      wpi::units::degree_t{mt1Center.Rotation().Z()}.value(),
+                      frame.imuAssistAlpha, frame.dtSeconds);
+      ResolveImuYaw(frame);
+    }
+
     wpi::math::Rotation3d publishedRotation = frame.mt2Rotation;
     wpi::math::Translation3d mt2Sum;
     for (Observation& o : frame.observations) {
@@ -1105,8 +1137,9 @@ struct LimelightSim::Impl {
     w.String("imu");
     WriteImu(w, frame);
     w.String("botorient");
-    w.StartMap(2);
+    w.StartMap(3);
     w.Entry("imumode", static_cast<int64_t>(frame.imuMode));
+    w.Entry("alpha", frame.imuAssistAlpha);
     w.Entry("interpbotyaw",
             wpi::units::degree_t{frame.mt2Rotation.Z()}.value());
     w.FinishMap();
@@ -1244,6 +1277,7 @@ struct LimelightSim::Impl {
   wpi::nt::DoubleArraySubscriber m_cropSubscriber;
   wpi::nt::DoubleArraySubscriber m_keystoneSubscriber;
   wpi::nt::DoubleSubscriber m_imuModeSubscriber;
+  wpi::nt::DoubleSubscriber m_imuAssistAlphaSubscriber;
 
   std::map<int, detail::SimPipeline> m_pipelines;
   std::map<int, FlipState> m_flipStates;
