@@ -17,6 +17,7 @@
 #include "net/MessageHandler.hpp"
 #include "wpi/datalog/DataLog.hpp"
 #include "wpi/util/SmallString.hpp"
+#include "wpi/util/timestamp.hpp"
 
 using namespace wpi::nt;
 using namespace wpi::nt::local;
@@ -153,16 +154,20 @@ void StorageImpl::StartNetwork(net::ClientMessageHandler* network) {
 }
 
 void StorageImpl::RebaseRemoteValues(const tsp::ClockModel& model) {
-  // Incoming values continue during a UDP outage. A server clock step can
-  // leave the old local timestamp ahead of every value after reacquisition.
+  // Use the live clock even when the application caches its value timestamps.
+  auto now = wpi::util::Now();
   for (auto&& topic : m_topics) {
     if (!topic->lastValueFromNetwork || topic->lastValue.server_time() == 0) {
       continue;
     }
-    auto time = model.ToLocal(topic->lastValue.server_time());
-    // An unrepresentable timestamp must not block later updates either.
-    topic->lastValue.SetTime(time.value_or(0));
-    topic->lastValueNetwork.SetTime(time.value_or(0));
+    auto time = model.ToLocal(topic->lastValue.server_time()).value_or(0);
+    // A backward server step can put a pre-step value in the future.
+    // Zero clears its ordering baseline without losing the server timestamp.
+    if (time > now) {
+      time = 0;
+    }
+    topic->lastValue.SetTime(time);
+    topic->lastValueNetwork.SetTime(time);
   }
 }
 
