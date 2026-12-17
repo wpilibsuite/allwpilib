@@ -12,6 +12,7 @@ from ntcore import (
     EventFlags,
     NetworkTableInstance,
     NetworkTableListenerPoller,
+    PubSubOptions,
     ServerOptions,
     TimeSyncEventData,
     TimeSyncMode,
@@ -331,7 +332,9 @@ def test_capture_time_survives_acquisition_and_udp_outage(server_options, mode):
         subscriber = server.get_integer_topic("capture").subscribe(0)
         publisher = client.get_integer_topic("capture").publish()
         remote = server.get_integer_topic("remote").publish()
-        local = client.get_integer_topic("remote").subscribe(0)
+        local = client.get_integer_topic("remote").subscribe(
+            0, PubSubOptions(send_all=True, poll_storage=4)
+        )
         offset = 1_000_000_000
         images = client.get_raw_topic("images").publish("raw")
         received = server.get_raw_topic("images").subscribe("raw", b"")
@@ -352,7 +355,7 @@ def test_capture_time_survives_acquisition_and_udp_outage(server_options, mode):
             ):
                 peers = {downstream: upstream, upstream: downstream}
 
-                def pump_until(done, *, reply):
+                def pump_until(done, *, reply, reply_delay=0):
                     while not done():
                         assert time.monotonic() < deadline
                         ready, _, _ = select.select([*peers, udp], [], [], 0.01)
@@ -367,6 +370,8 @@ def test_capture_time_survives_acquisition_and_udp_outage(server_options, mode):
                                 assert (version, kind) == (2, 1)
                                 if reply:
                                     now = _now() + offset
+                                    if reply_delay:
+                                        time.sleep(reply_delay)
                                     udp.sendto(
                                         struct.pack("<BBQQQ", 2, 2, sent, now, now),
                                         addr,
@@ -436,25 +441,34 @@ def test_capture_time_survives_acquisition_and_udp_outage(server_options, mode):
                 server.flush()
                 pump_until(lambda: local.get() == 83, reply=True)
 
-                # Step back to the original epoch. The old cached server
-                # timestamp now maps 30 seconds into the client's future.
-                offset -= 30_000_000_000
-
-                def reacquired():
-                    current = client.get_time_sync_status()
-                    return (
-                        current.state == state.TRACKING
-                        and abs(current.server_time_offset - offset) < 10_000_000
-                    )
-
-                pump_until(reacquired, reply=True)
+                # Trigger reacquisition with a forward step, then delay only
+                # the UDP replies. Neither clock needs to run backwards.
+                offset += 1_000_000_000
+                pump_until(
+                    lambda: client.get_time_sync_status().state == state.STALE,
+                    reply=True,
+                )
+                pump_until(
+                    lambda: client.get_time_sync_status().state == state.TRACKING,
+                    reply=True,
+                    reply_delay=0.040,
+                )
+                status = client.get_time_sync_status()
+                assert (
+                    abs(status.server_time_offset - (offset - 20_000_000)) < 10_000_000
+                )
                 cached = local.get_atomic()
                 assert cached.value == 83
                 assert cached.server_time == sent + 1_000_000
-                assert cached.time == 0
+                assert cached.time == cached.server_time - status.server_time_offset
+
+                # An older measurement must never reach the subscriber queue.
+                remote.set(49, sent)
+                server.flush()
                 remote.set(84, _now() + offset)
                 server.flush()
                 pump_until(lambda: local.get() == 84, reply=True)
+                assert [v.value for v in local.read_queue()] == [82, 83, 84]
 
                 client.stop_client()
                 events = poller.read_queue()

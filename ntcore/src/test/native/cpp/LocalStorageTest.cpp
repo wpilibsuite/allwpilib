@@ -26,6 +26,7 @@
 #include "net/MockNetworkInterface.hpp"
 #include "wpi/nt/ntcore_c.h"
 #include "wpi/nt/ntcore_cpp.hpp"
+#include "wpi/util/timestamp.hpp"
 
 namespace wpi::nt {
 
@@ -114,6 +115,62 @@ TEST_CASE_METHOD(LocalStorageTest,
   next.SetServerTime(201);
   storage.ServerSetValue(id, next);
   CHECK(storage.GetEntryValue(sub).GetDouble() == 52);
+}
+
+TEST_CASE_METHOD(LocalStorageTest,
+                 "Clock recovery preserves remote measurement order",
+                 "[ntcore][local-storage]") {
+  using namespace std::chrono_literals;
+  auto sub = storage.Subscribe(fooTopic, NT_INTEGER, "int", {});
+  auto id = storage.ServerAnnounce("foo", 0, "int", wpi::util::json::object(),
+                                   std::nullopt);
+  auto receive = [&](int64_t payload, std::chrono::nanoseconds local,
+                     std::chrono::nanoseconds server) {
+    auto value = Value::MakeInteger(payload, local.count());
+    value.SetServerTime(server.count());
+    storage.ServerSetValue(id, value);
+  };
+
+  // A 40 ms return-path delay biases the offset by -20 ms. A recent
+  // measurement can then map into the future even on monotonic clocks.
+  std::chrono::nanoseconds now{wpi::util::Now()};
+  receive(51, now, now);
+  storage.ReadQueue<int64_t>(sub);
+  storage.RebaseRemoteValues({tsp::ClockModel::State::TRACKING, now, -20ms});
+  receive(49, now + 10ms, now - 10ms);
+  CHECK(storage.GetEntryValue(sub).GetInteger() == 51);
+  CHECK(storage.GetEntryValue(sub).server_time() == now.count());
+  CHECK(storage.ReadQueue<int64_t>(sub).empty());
+
+  // A changing estimate can also reverse the local order of two captures.
+  receive(52, now + 21ms, now + 1ms);
+  receive(53, now + 20ms, now + 2ms);
+  CHECK(storage.GetEntryValue(sub).GetInteger() == 53);
+  receive(54, now + 19ms, now + 2ms);
+  CHECK(storage.GetEntryValue(sub).GetInteger() == 54);
+}
+
+TEST_CASE_METHOD(LocalStorageTest,
+                 "Server timestamps are scoped to a connection",
+                 "[ntcore][local-storage]") {
+  // A local publisher keeps the remote cache alive across a reconnect.
+  storage.Publish(fooTopic, NT_INTEGER, "int", {}, {});
+  auto sub = storage.Subscribe(fooTopic, NT_INTEGER, "int", {});
+  auto id = storage.ServerAnnounce("foo", 0, "int", wpi::util::json::object(),
+                                   std::nullopt);
+  auto first = Value::MakeInteger(51, 100);
+  first.SetServerTime(9000);
+  storage.ServerSetValue(id, first);
+  storage.ClearNetwork();
+  storage.StartNetwork(&network);
+  id = storage.ServerAnnounce("foo", 0, "int", wpi::util::json::object(),
+                              std::nullopt);
+  storage.RebaseRemoteValues({tsp::ClockModel::State::TRACKING});
+  CHECK(storage.GetEntryLastChange(sub) == 100);
+  auto second = Value::MakeInteger(52, 101);
+  second.SetServerTime(200);
+  storage.ServerSetValue(id, second);
+  CHECK(storage.GetEntryValue(sub).GetInteger() == 52);
 }
 
 TEST_CASE_METHOD(LocalStorageTest, "LocalStorageTest GetTopicsUnpublished",
