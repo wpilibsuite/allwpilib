@@ -4,16 +4,11 @@
 
 #include "wpi/hal/CAN.h"
 
-#include <atomic>
-#include <condition_variable>
-#include <mutex>
-
 #include "PortsInternal.hpp"
 #include "mockdata/CanDataInternal.hpp"
 #include "mockdata/SystemcoreDataInternal.hpp"
 #include "wpi/hal/ErrorHandling.hpp"
 #include "wpi/hal/Errors.h"
-#include "wpi/util/mutex.hpp"
 #include "wpi/util/scope"
 
 #if __has_include("../CANAPIInternal.hpp")
@@ -24,61 +19,12 @@
 
 using namespace wpi::hal;
 
-static thread_local int sendDepth = 0;
-static thread_local int receiveDepth = 0;
+// Nested sends and receives cannot wait for another dispatch that may be
+// waiting for this callback to return.
+static thread_local int messageDepth = 0;
 
 bool wpi::hal::can::IsInMessageCallback() {
-  return sendDepth != 0 || receiveDepth != 0;
-}
-
-// A receive callback may itself send. When the registry serializes callbacks,
-// a send callback must never wait behind a receive on another thread. Allow
-// ordinary receives to overlap and reserve exclusive access only for a read
-// nested in a send. Recursive receives share their caller's reservation.
-static wpi::util::mutex receiveMutex;
-static std::condition_variable_any receiveChanged;
-static int activeReceives = 0;
-
-void CanData::NotifyHandleClosed() {
-  // Synchronize with the predicate check even if the nested read is ongoing.
-  std::scoped_lock lock{receiveMutex};
-  receiveChanged.notify_all();
-}
-
-static int32_t BeginReceive(const std::atomic<bool>* closed) {
-  std::unique_lock lock{receiveMutex};
-  if (receiveDepth == 0 && sendDepth == 0) {
-    receiveChanged.wait(
-        lock, [&] { return activeReceives >= 0 || (closed && *closed); });
-  }
-  // A queued read must not consume a packet for a reopened device.
-  if (closed && *closed) {
-    return HAL_HANDLE_ERROR;
-  }
-  if (receiveDepth != 0) {
-    return 0;
-  }
-  if (sendDepth != 0) {
-    if (activeReceives != 0) {
-      return HAL_INCOMPATIBLE_STATE;
-    }
-    activeReceives = -1;
-  } else {
-    ++activeReceives;
-  }
-  return 0;
-}
-
-static void EndReceive() {
-  if (--receiveDepth == 0) {
-    std::scoped_lock lock{receiveMutex};
-    if (sendDepth != 0) {
-      activeReceives = 0;
-      receiveChanged.notify_all();
-    } else {
-      --activeReceives;
-    }
-  }
+  return messageDepth != 0;
 }
 
 namespace wpi::hal::init {
@@ -88,29 +34,9 @@ void InitializeCAN() {}
 void CanData::SendMessage(int32_t busId, uint32_t messageId,
                           const struct HAL_CANMessage* message,
                           int32_t periodMs, int32_t* status) {
-  ++sendDepth;
-  wpi::util::scope_exit finish{[] { --sendDepth; }};
+  ++messageDepth;
+  wpi::util::scope_exit finish{[] { --messageDepth; }};
   sendMessage(busId, messageId, message, periodMs, status);
-}
-
-void CanData::ReceiveMessage(int32_t busId, uint32_t messageId,
-                             HAL_CANReceiveMessage* message, int32_t* status,
-                             const std::atomic<bool>* closed) {
-  if (int32_t error = BeginReceive(closed)) {
-    *status = error;
-    return;
-  }
-  // Use a data size of 100 as call check. Difficult to add check to invoke
-  // handler
-  message->message.dataSize = 100;
-  auto tmpStatus = *status;
-  ++receiveDepth;
-  wpi::util::scope_exit finish{&EndReceive};
-  receiveMessage(busId, messageId, message, status);
-  // If no handler invoked, return message not found
-  if (message->message.dataSize == 100 && *status == tmpStatus) {
-    *status = HAL_ERR_CANSessionMux_MessageNotFound;
-  }
 }
 
 extern "C" {
@@ -118,7 +44,15 @@ extern "C" {
 void HAL_CAN_ReceiveMessage(int32_t busId, uint32_t messageId,
                             struct HAL_CANReceiveMessage* message,
                             int32_t* status) {
-  SimCanData->ReceiveMessage(busId, messageId, message, status);
+  // Detect a missing handler if neither the size nor the status changes.
+  message->message.dataSize = 100;
+  auto tmpStatus = *status;
+  ++messageDepth;
+  wpi::util::scope_exit finish{[] { --messageDepth; }};
+  SimCanData->receiveMessage(busId, messageId, message, status);
+  if (message->message.dataSize == 100 && *status == tmpStatus) {
+    *status = HAL_ERR_CANSessionMux_MessageNotFound;
+  }
 }
 
 HAL_CANStreamHandle HAL_CAN_OpenStreamSession(int32_t busId, uint32_t messageId,

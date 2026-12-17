@@ -79,9 +79,6 @@ struct CANStorage {
     std::scoped_lock lock{receivesMutex};
     closed = true;
     receiveChanged.notify_all();
-#ifndef __FIRST_SYSTEMCORE__
-    SimCanData->NotifyHandleClosed();
-#endif
   }
 
   // Exactly one sender takes responsibility for a deferred close, including
@@ -487,11 +484,7 @@ void ReadPacket(HAL_CANHandle handle, int32_t apiId,
         can->receiveChanged.notify_all();
       }
     }};
-#ifdef __FIRST_SYSTEMCORE__
     HAL_CAN_ReceiveMessage(can->busId, id, message, status);
-#else
-    SimCanData->ReceiveMessage(can->busId, id, message, status, &can->closed);
-#endif
   }
   if (can->closed) {
     *status = HAL_HANDLE_ERROR;

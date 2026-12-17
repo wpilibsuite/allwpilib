@@ -918,15 +918,15 @@ TEST_CASE("CAN receive cleanup and nested reads cannot block each other",
   } state{reader.handle, sender.handle};
 
   CANReceiveCallbackStore receive{HALSIM_RegisterCanReceiveMessageCallback(
-      [](const char*, void* param, int32_t, uint32_t id, HAL_CANReceiveMessage*,
-         int32_t*) {
+      [](const char*, void* param, int32_t, uint32_t id,
+         HAL_CANReceiveMessage* message, int32_t*) {
         if ((id & 0x3f) != 1) {
+          message->message.dataSize = 1;
           return;
         }
         auto& state = *static_cast<State*>(param);
         state.receiving.release();
         if (state.sending.try_acquire_for(std::chrono::seconds{2})) {
-          // Closing a read-only handle doesn't need the send callback lock.
           HAL_CleanCAN(state.reader);
           state.closed.release();
           state.finishedDuringReceive =
@@ -961,7 +961,7 @@ TEST_CASE("CAN receive cleanup and nested reads cannot block each other",
   CHECK(status == 0);
   CHECK(readStatus == HAL_HANDLE_ERROR);
   CHECK(state.finishedDuringReceive);
-  CHECK(state.nestedStatus == HAL_INCOMPATIBLE_STATE);
+  CHECK(state.nestedStatus == 0);
 }
 
 TEST_CASE("CAN timeout checks the age of both new and cached packets",
@@ -993,7 +993,7 @@ TEST_CASE("CAN timeout checks the age of both new and cached packets",
   CHECK(sample.message.data[0] == 17);
 }
 
-TEST_CASE("CAN latest follows delivery order when readers race in one tick",
+TEST_CASE("A CAN read nested in a send reserves only its own ID",
           "[hal][can]") {
   using namespace std::chrono_literals;
   int32_t status = 0;
@@ -1002,66 +1002,106 @@ TEST_CASE("CAN latest follows delivery order when readers race in one tick",
   struct State {
     HAL_CANHandle handle;
     std::binary_semaphore start{0};
+    std::binary_semaphore done{0};
+    bool finished = false;
+    int32_t conflict = 0;
+  } state{device.handle};
+  CANReceiveCallbackStore receive{HALSIM_RegisterCanReceiveMessageCallback(
+      [](const char*, void* param, int32_t, uint32_t id,
+         HAL_CANReceiveMessage* message, int32_t*) {
+        auto& s = *static_cast<State*>(param);
+        if (((id >> 6) & 0x3ff) == 41) {
+          s.start.release();
+          s.finished = s.done.try_acquire_for(2s);
+        } else {
+          // This callback cannot wait for the read that is waiting for us.
+          HAL_CANReceiveMessage nested{};
+          HAL_ReadCANPacketNew(s.handle, 41, &nested, &s.conflict);
+        }
+        message->message.dataSize = 1;
+      },
+      &state)};
+  CANSendCallbackStore send{HALSIM_RegisterCanSendMessageCallback(
+      [](const char*, void* param, int32_t, uint32_t, const HAL_CANMessage*,
+         int32_t, int32_t* status) {
+        HAL_CANReceiveMessage sample{};
+        HAL_ReadCANPacketNew(static_cast<State*>(param)->handle, 41, &sample,
+                             status);
+      },
+      &state)};
+  int32_t readStatus = HAL_HANDLE_ERROR;
+  std::thread reader{[&] {
+    if (state.start.try_acquire_for(2s)) {
+      HAL_CANReceiveMessage sample{};
+      HAL_ReadCANPacketNew(device.handle, 42, &sample, &readStatus);
+      state.done.release();
+    }
+  }};
+  HAL_CANMessage message{};
+  HAL_WriteCANPacket(device.handle, 40, &message, &status);
+  reader.join();
+  CHECK(status == 0);
+  CHECK(readStatus == 0);
+  CHECK(state.finished);
+  CHECK(state.conflict == HAL_INCOMPATIBLE_STATE);
+}
+
+TEST_CASE("CAN latest follows delivery order when readers race in one tick",
+          "[hal][can]") {
+  using namespace std::chrono_literals;
+  int32_t status = 0;
+  CANTestStore device{0, 3, &status};
+  REQUIRE(status == 0);
+  struct State {
+    std::binary_semaphore start{0};
     std::binary_semaphore reading{0};
     std::binary_semaphore done{0};
     std::atomic<int> deliveries{0};
-    int32_t nestedStatus = HAL_HANDLE_ERROR;
-  } state{device.handle};
+    bool queued = false;
+  } state;
   {
     CANReceiveCallbackStore callback{HALSIM_RegisterCanReceiveMessageCallback(
-        [](const char*, void* param, int32_t, uint32_t id,
+        [](const char*, void* param, int32_t, uint32_t,
            HAL_CANReceiveMessage* message, int32_t*) {
           auto& s = *static_cast<State*>(param);
-          if (((id >> 6) & 0x3ff) == 41) {
-            // Start a read of 42 while inside a different receive callback.
-            // With serialized listeners the worker waits for this callback,
-            // allowing a nested read to reach the backend first.
+          int delivery = ++s.deliveries;
+          if (delivery == 1) {
             s.start.release();
-            if (s.reading.try_acquire_for(2s)) {
-              static_cast<void>(s.done.try_acquire_for(20ms));
-              HAL_CANReceiveMessage nested{};
-              HAL_ReadCANPacketLatest(s.handle, 42, &nested, &s.nestedStatus);
-            }
-            return;
+            s.queued =
+                s.reading.try_acquire_for(2s) && !s.done.try_acquire_for(10ms);
           }
           message->timeStamp = 123;
           message->message.dataSize = 1;
-          message->message.data[0] = ++s.deliveries;
+          message->message.data[0] = delivery;
         },
         &state)};
     int32_t workerStatus = HAL_HANDLE_ERROR;
+    HAL_CANReceiveMessage second{};
     std::thread reader{[&] {
       if (state.start.try_acquire_for(2s)) {
-        HAL_CANReceiveMessage sample{};
         state.reading.release();
-        HAL_ReadCANPacketLatest(device.handle, 42, &sample, &workerStatus);
+        HAL_ReadCANPacketLatest(device.handle, 42, &second, &workerStatus);
         state.done.release();
       }
     }};
-    HAL_CANReceiveMessage trigger{};
-    HAL_ReadCANPacketNew(device.handle, 41, &trigger, &status);
+    HAL_CANReceiveMessage first{};
+    HAL_ReadCANPacketLatest(device.handle, 42, &first, &status);
     reader.join();
+    REQUIRE(status == 0);
     REQUIRE(workerStatus == 0);
-    CHECK(status == HAL_ERR_CANSessionMux_MessageNotFound);
-    // A callback can't wait for the worker's reservation. In that case
-    // consume the second frame now that the worker has returned.
-    if (state.nestedStatus == HAL_INCOMPATIBLE_STATE) {
-      HAL_CANReceiveMessage retry{};
-      HAL_ReadCANPacketLatest(device.handle, 42, &retry, &status);
-      REQUIRE(status == 0);
-    } else {
-      REQUIRE(state.nestedStatus == 0);
-    }
+    CHECK(state.queued);
+    CHECK(first.message.data[0] == 1);
+    CHECK(second.message.data[0] == 2);
   }
-  REQUIRE(state.deliveries.load() == 2);
   HAL_CANReceiveMessage cached{};
   HAL_ReadCANPacketLatest(device.handle, 42, &cached, &status);
   REQUIRE(status == 0);
   CHECK(cached.message.data[0] == 2);
 }
 
-TEST_CASE("CAN close and reset wake readers waiting on an active receive",
-          "[hal][can]") {
+TEST_CASE(
+    "CAN close and reset wake queued readers without consuming a new packet",
+    "[hal][can]") {
   using namespace std::chrono_literals;
   int32_t status = 0;
   CANTestStore device{0, 3, &status};
@@ -1073,14 +1113,20 @@ TEST_CASE("CAN close and reset wake readers waiting on an active receive",
     std::binary_semaphore reading{0};
     std::binary_semaphore done{0};
     std::atomic<int> calls{0};
+    std::optional<CANTestStore> reopened{};
+    std::atomic<bool> available{false};
     bool finished = false;
   } state{device.handle, GENERATE(false, true)};
   CAPTURE(state.reset);
   CANReceiveCallbackStore callback{HALSIM_RegisterCanReceiveMessageCallback(
-      [](const char*, void* param, int32_t, uint32_t, HAL_CANReceiveMessage*,
-         int32_t*) {
+      [](const char*, void* param, int32_t, uint32_t,
+         HAL_CANReceiveMessage* message, int32_t*) {
         auto& s = *static_cast<State*>(param);
         if (++s.calls != 1) {
+          if (s.available.exchange(false)) {
+            message->message.dataSize = 1;
+            message->message.data[0] = 17;
+          }
           return;
         }
         s.start.release();
@@ -1092,6 +1138,9 @@ TEST_CASE("CAN close and reset wake readers waiting on an active receive",
         } else {
           HAL_CleanCAN(s.handle);
         }
+        int32_t status = 0;
+        s.reopened.emplace(0, 3, &status);
+        s.available = true;
         s.finished = s.done.try_acquire_for(2s);
       },
       &state)};
@@ -1111,81 +1160,7 @@ TEST_CASE("CAN close and reset wake readers waiting on an active receive",
   CHECK(state.finished);
   CHECK(readStatus == HAL_HANDLE_ERROR);
   CHECK(status == HAL_HANDLE_ERROR);
-}
-
-TEST_CASE("A queued CAN read cannot consume a reopened device's packet",
-          "[hal][can]") {
-  using namespace std::chrono_literals;
-  int32_t status = 0;
-  CANTestStore device{0, 3, &status};
-  REQUIRE(status == 0);
-  struct State {
-    HAL_CANHandle handle;
-    bool reset;
-    std::binary_semaphore start{0};
-    std::binary_semaphore done{0};
-    std::optional<CANTestStore> reopened{};
-    bool available = false;
-    bool finished = false;
-  } state{device.handle, GENERATE(false, true)};
-  CAPTURE(state.reset);
-  CANReceiveCallbackStore receive{HALSIM_RegisterCanReceiveMessageCallback(
-      [](const char*, void* param, int32_t, uint32_t id,
-         HAL_CANReceiveMessage* message, int32_t*) {
-        auto& s = *static_cast<State*>(param);
-        if (id != 0) {
-          if (std::exchange(s.available, false)) {
-            message->message.dataSize = 1;
-            message->message.data[0] = 17;
-          }
-          return;
-        }
-        s.start.release();
-        // The worker owns this ID once a nested read can no longer reserve it.
-        auto deadline = std::chrono::steady_clock::now() + 2s;
-        int32_t probeStatus = 0;
-        do {
-          std::this_thread::yield();
-          HAL_CANReceiveMessage probe{};
-          HAL_ReadCANPacketNew(s.handle, 42, &probe, &probeStatus);
-        } while (probeStatus != HAL_INCOMPATIBLE_STATE &&
-                 std::chrono::steady_clock::now() < deadline);
-        if (probeStatus != HAL_INCOMPATIBLE_STATE) {
-          return;
-        }
-        if (s.reset) {
-          HandleBase::ResetGlobalHandles();
-        } else {
-          HAL_CleanCAN(s.handle);
-        }
-        s.reopened.emplace(0, 3, &probeStatus);
-        s.available = true;
-        s.finished = s.done.try_acquire_for(2s);
-      },
-      &state)};
-  CANSendCallbackStore send{HALSIM_RegisterCanSendMessageCallback(
-      [](const char*, void*, int32_t bus, uint32_t, const HAL_CANMessage*,
-         int32_t, int32_t*) {
-        HAL_CANReceiveMessage trigger{};
-        int32_t status = 0;
-        HAL_CAN_ReceiveMessage(bus, 0, &trigger, &status);
-      },
-      nullptr)};
-  int32_t readStatus = 0;
-  std::thread reader{[&] {
-    if (state.start.try_acquire_for(2s)) {
-      HAL_CANReceiveMessage sample{};
-      HAL_ReadCANPacketNew(device.handle, 42, &sample, &readStatus);
-      state.done.release();
-    }
-  }};
-  HAL_CANMessage message{};
-  HAL_CAN_SendMessage(0, 0, &message, 0, &status);
-  reader.join();
-  CHECK(state.finished);
-  CHECK(readStatus == HAL_HANDLE_ERROR);
   REQUIRE(state.reopened);
-  HAL_CANReceiveMessage sample{};
   HAL_ReadCANPacketNew(state.reopened->handle, 42, &sample, &status);
   REQUIRE(status == 0);
   CHECK(sample.message.data[0] == 17);
