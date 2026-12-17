@@ -307,13 +307,14 @@ class StorageImpl {
   wpi::util::Logger& m_logger;
   net::ClientMessageHandler* m_network{nullptr};
 
-  // Only UDP clients need to reconsider updates rejected since the last probe.
-  struct RejectedValue {
-    Value value;
-    std::chrono::nanoseconds received;
+  // UDP clients need only the bounds of possible clock-step rejections.
+  // Only the server knows which publisher's value it retained.
+  struct RejectionWindow {
+    std::chrono::nanoseconds first;
+    std::chrono::nanoseconds last;
   };
-  std::optional<wpi::util::DenseMap<LocalTopic*, RejectedValue>>
-      m_rejectedRemoteValues;
+  std::optional<wpi::util::DenseMap<LocalTopic*, RejectionWindow>>
+      m_remoteRejections;
 
   // handle mappings
   HandleMap<LocalTopic, 16> m_topics;

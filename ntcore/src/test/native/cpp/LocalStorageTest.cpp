@@ -84,7 +84,7 @@ TEST_CASE_METHOD(LocalStorageTest,
 }
 
 TEST_CASE_METHOD(LocalStorageTest,
-                 "Clock recovery rechecks only recent rejected remote values",
+                 "Clock recovery refreshes only ambiguous remote values",
                  "[ntcore][local-storage]") {
   using namespace std::chrono_literals;
   auto sub = storage.Subscribe(fooTopic, NT_INTEGER, "int", {});
@@ -106,12 +106,29 @@ TEST_CASE_METHOD(LocalStorageTest,
   REQUIRE(storage.GetEntryValue(sub).GetInteger() == 50);
   REQUIRE(storage.ReadQueue<int64_t>(sub).empty());
 
-  SECTION("A backward step explains the rejected update") {
+  SECTION("A delayed older update cannot displace the server's choice") {
+    auto delayed = Value::MakeInteger(49, update.time() - 1);
+    delayed.SetServerTime(now - 1);
+    storage.ServerSetValue(id, delayed);
     // A late callback for a probe from before the step must not discard it.
     model.referenceTime = std::chrono::nanoseconds{now} - 1ms;
     storage.UpdateRemoteClock(model, false);
     model.offset = 0ns;
     storage.UpdateRemoteClock(model, true);
+    CheckClientMessageCounts(network, {.subscribe = 2, .unsubscribe = 1});
+    auto& request = network.subscribeCalls.back();
+    CHECK(request.options.refresh);
+    CHECK_FALSE(request.options.prefixMatch);
+    REQUIRE(request.prefixes.size() == 1u);
+    CHECK(request.prefixes[0] == "foo");
+    CHECK(request.subuid != network.subscribeCalls.front().subuid);
+    CHECK(network.unsubscribeCalls.front() == request.subuid);
+    CHECK(storage.GetEntryValue(sub).GetInteger() == 50);
+    CHECK(storage.ReadQueue<int64_t>(sub).empty());
+
+    // The response arrives after recovery, in the new clock domain.
+    update.SetTime(now);
+    storage.ServerSetValue(id, update);
     auto recovered = storage.GetEntryValue(sub);
     CHECK(recovered.GetInteger() == 51);
     CHECK(recovered.time() == now);
@@ -125,21 +142,32 @@ TEST_CASE_METHOD(LocalStorageTest,
     storage.UpdateRemoteClock(model, true);
     CHECK(storage.ReadQueue<int64_t>(sub).empty());
   }
-  SECTION("Only the last rejected update is delivered") {
-    auto latest = Value::MakeInteger(52, update.time());
-    latest.SetServerTime(update.server_time());
-    storage.ServerSetValue(id, latest);
+  SECTION("An unchanged replay does not restore a future baseline") {
     model.offset = 0ns;
     storage.UpdateRemoteClock(model, true);
-    auto updates = storage.ReadQueue<int64_t>(sub);
-    REQUIRE(updates.size() == 1u);
-    CHECK(updates[0].value == 52);
+    original.SetTime(original.server_time());
+    storage.ServerSetValue(id, original);
+    CHECK(storage.GetEntryValue(sub).GetInteger() == 50);
+    CHECK(storage.GetEntryLastChange(sub) == 0);
+    CHECK(storage.ReadQueue<int64_t>(sub).empty());
+    update.SetTime(now);
+    storage.ServerSetValue(id, update);
+    CHECK(storage.GetEntryValue(sub).GetInteger() == 51);
+  }
+  SECTION("A hidden or topics-only subscriber does not request values") {
+    storage.Subscribe(fooTopic, NT_INTEGER, "int", {.hidden = true});
+    storage.SubscribeMultiple({{"f"}}, {.topicsOnly = true});
+    storage.Unsubscribe(sub);
+    model.offset = 0ns;
+    storage.UpdateRemoteClock(model, true);
+    CheckClientMessageCounts(network, {.subscribe = 2, .unsubscribe = 1});
   }
   SECTION("An outage without a step preserves ordering") {
     storage.UpdateRemoteClock(model, true);
     CHECK(storage.GetEntryValue(sub).GetInteger() == 50);
     CHECK(storage.GetEntryLastChange(sub) == now);
     CHECK(storage.ReadQueue<int64_t>(sub).empty());
+    CheckClientMessageCounts(network, {.subscribe = 1});
   }
   SECTION("A successful probe rules out a step before that probe") {
     model.referenceTime = std::chrono::nanoseconds{wpi::util::Now()};
@@ -149,6 +177,7 @@ TEST_CASE_METHOD(LocalStorageTest,
     CHECK(storage.GetEntryValue(sub).GetInteger() == 50);
     CHECK(storage.GetEntryLastChange(sub) == 0);
     CHECK(storage.ReadQueue<int64_t>(sub).empty());
+    CheckClientMessageCounts(network, {.subscribe = 1});
   }
   SECTION("A newer accepted update supersedes the rejected one") {
     auto accepted = Value::MakeInteger(52, now);
@@ -158,6 +187,7 @@ TEST_CASE_METHOD(LocalStorageTest,
     storage.UpdateRemoteClock(model, true);
     CHECK(storage.GetEntryValue(sub).GetInteger() == 52);
     CHECK(storage.GetEntryLastChange(sub) == 0);
+    CheckClientMessageCounts(network, {.subscribe = 1});
   }
 }
 
