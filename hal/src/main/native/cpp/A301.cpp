@@ -220,17 +220,16 @@ void SetEncoderPosition(HAL_A301Handle handle, uint32_t id, double position,
   HAL_WriteCANPacket(a301->canHandle, ApiId(id), &message, status);
 }
 
+using Clock = std::chrono::steady_clock;
+
 // Systemcore keeps a single unread frame per bus and full CAN ID. A newer
 // reply can replace an unread one. If the slot refills during a read, use
 // the latest available sample, even when simulated time is paused and
 // timestamps tie. Leave the supplied sample unchanged if nothing newer
 // is available. Omit it to discard replies under the send reservation.
 int32_t ReadAvailable(HAL_CANHandle handle, int32_t apiId,
+                      Clock::time_point deadline,
                       HAL_CANReceiveMessage* latest = nullptr) {
-  using Clock = std::chrono::steady_clock;
-  // A continuously publishing source must not block the transaction forever.
-  auto deadline =
-      Clock::now() + std::chrono::milliseconds{DEFAULT_READ_TIMEOUT_MS};
   do {
     HAL_CANReceiveMessage message{};
     int32_t status = 0;
@@ -257,14 +256,19 @@ HAL_CANReceiveMessage WriteAndReadPacket(
     A301Obj& a301, uint32_t writeId, const HAL_CANMessage& request,
     uint32_t readId, int32_t* status,
     int32_t timeoutMs = CONFIGURATION_READ_TIMEOUT_MS,
-    int32_t maxRetries = MAX_READ_RETRIES) {
+    int32_t maxRetries = MAX_READ_RETRIES,
+    Clock::time_point* replyDeadline = nullptr) {
   bool rtr = (writeId & HAL_CAN_IS_FRAME_REMOTE) != 0;
   for (int32_t retry = 0; retry <= maxRetries; ++retry) {
     int64_t sendTime = -1;
     can::WriteCANPacket(
         a301.canHandle, ApiId(writeId), &request, HAL_CAN_SEND_PERIOD_NO_REPEAT,
-        status, rtr, &sendTime,
-        [&] { return ReadAvailable(a301.canHandle, ApiId(readId)); });
+        status, rtr, &sendTime, [&] {
+          // Bound the pre-send drain independently of the reply timeout.
+          auto deadline =
+              Clock::now() + std::chrono::milliseconds{DEFAULT_READ_TIMEOUT_MS};
+          return ReadAvailable(a301.canHandle, ApiId(readId), deadline);
+        });
     if (sendTime == -1 || *status == HAL_HANDLE_ERROR) {
       return {};
     }
@@ -272,12 +276,12 @@ HAL_CANReceiveMessage WriteAndReadPacket(
       continue;
     }
 
-    using Clock = std::chrono::steady_clock;
     auto deadline = Clock::now() + std::chrono::milliseconds{timeoutMs};
     HAL_CANReceiveMessage message{};
     message.timeStamp = -1;  // A paused clock can start at zero.
     while (true) {
-      *status = ReadAvailable(a301.canHandle, ApiId(readId), &message);
+      *status =
+          ReadAvailable(a301.canHandle, ApiId(readId), deadline, &message);
       if (*status != 0) {
         return {};
       }
@@ -285,6 +289,9 @@ HAL_CANReceiveMessage WriteAndReadPacket(
         if (message.message.dataSize != Size) {
           *status = HAL_ERR_CANSessionMux_InvalidBuffer;
           return {};
+        }
+        if (replyDeadline) {
+          *replyDeadline = deadline;
         }
         return message;
       }
@@ -331,11 +338,12 @@ int32_t DecodeStatusPeriod(const uint8_t* data, int32_t* status) {
 }
 
 int32_t QueryStatusPeriod(A301Obj& a301, int32_t frameIndex, int32_t* status,
-                          int32_t timeoutMs, int32_t maxRetries) {
+                          int32_t timeoutMs, int32_t maxRetries,
+                          Clock::time_point* replyDeadline = nullptr) {
   auto response = WriteAndReadPacket<4>(
       a301, GET_STATUS_0_PERIOD_ID + frameIndex * API_STRIDE, {},
       GET_STATUS_0_PERIOD_RESPONSE_ID + frameIndex * API_STRIDE, status,
-      timeoutMs, maxRetries);
+      timeoutMs, maxRetries, replyDeadline);
   return *status == 0 ? DecodeStatusPeriod(response.message.data, status) : 0;
 }
 
@@ -929,14 +937,17 @@ void HAL_SetA301StatusFramePeriod(HAL_A301Handle handle,
     // The controller may adjust a period, but this could also be a late
     // success from a previous write. Check the distinct GET response ID
     // once under the same lock before changing the freshness window.
-    int32_t actual = QueryStatusPeriod(*a301, frameIndex, status,
-                                       CONFIGURATION_READ_TIMEOUT_MS, 0);
+    Clock::time_point deadline;
+    int32_t actual = QueryStatusPeriod(
+        *a301, frameIndex, status, CONFIGURATION_READ_TIMEOUT_MS, 0, &deadline);
     if (*status != 0) {
       return;
     }
     // A rejection can arrive on the SET ID while GET is in flight. In
     // that case the unchanged period would confirm the old success.
-    *status = ReadAvailable(a301->canHandle, ApiId(responseId), &response);
+    // Use the rest of the GET timeout for this check.
+    *status =
+        ReadAvailable(a301->canHandle, ApiId(responseId), deadline, &response);
     if (*status != 0) {
       return;
     }

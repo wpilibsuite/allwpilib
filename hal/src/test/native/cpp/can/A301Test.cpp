@@ -1313,6 +1313,9 @@ TEST_CASE("A301 status frame periods", "[hal][a301]") {
             } else if (!response->pending.Take(messageId)) {
               return;
             } else if ((messageId & ~0xffu) == 0x02034800) {
+              if (response->rejectDuringReadback && response->result != 0) {
+                std::this_thread::sleep_for(std::chrono::milliseconds{25});
+              }
               message->message.dataSize = response->setSize;
               message->message.data[0] = response->result;
               StoreU32LE(message->message.data + 1, response->period);
@@ -1364,7 +1367,7 @@ TEST_CASE("A301 status frame periods", "[hal][a301]") {
   REQUIRE(sentFrames.size() == 1);
 
   // An old success and the GET can agree because the controller rejected
-  // the new SET. The rejection arrived on the SET ID during the GET.
+  // the new SET. Even a slow read of that rejection must take precedence.
   response.rejectDuringReadback = true;
   HAL_SetA301StatusFramePeriod(a301.handle, HAL_A301_STATUS_2, 20, &status);
   REQUIRE(status == HAL_USE_LAST_ERROR);
@@ -1648,6 +1651,7 @@ TEST_CASE("A301 status period cache follows the controller", "[hal][a301]") {
   struct Controller {
     PendingReply pending;
     uint32_t period = 20;
+    bool delayAck = false;
   } controller;
   CallbackHandle sendCallback{
       HALSIM_RegisterCanSendMessageCallback(
@@ -1675,6 +1679,9 @@ TEST_CASE("A301 status period cache follows the controller", "[hal][a301]") {
               message->message.dataSize = 4;
               StoreU32LE(message->message.data, controller.period);
             } else if (id == (0x02034880u | 5)) {
+              if (controller.delayAck) {
+                std::this_thread::sleep_for(std::chrono::milliseconds{25});
+              }
               message->message.dataSize = 5;
               message->message.data[0] = 0;
               StoreU32LE(message->message.data + 1, controller.period);
@@ -1690,6 +1697,18 @@ TEST_CASE("A301 status period cache follows the controller", "[hal][a301]") {
   A301Handle first{HAL_InitializeA301(2, 5, "A301Test", &status)};
   REQUIRE(status == 0);
   HAL_A301PeriodicStatus2 frame{};
+  SECTION("a slow acknowledgement uses the configuration timeout") {
+    // One receive takes longer than the 20 ms pre-send drain budget.
+    controller.delayAck = true;
+    std::vector<SentFrame> frames;
+    auto sent = RecordSentFrames(frames);
+    HAL_SetA301StatusFramePeriod(first.handle, HAL_A301_STATUS_2, 1000,
+                                 &status);
+    REQUIRE(status == 0);
+    CHECK(frames.size() == 1);
+    HAL_GetA301PeriodicStatus2(first.handle, &frame, &status);
+    CHECK(status == 0);
+  }
   SECTION("reopening a controller with a retained period") {
     HAL_GetA301PeriodicStatus2(first.handle, &frame, &status);
     CHECK(status == HAL_CAN_TIMEOUT);
