@@ -100,9 +100,10 @@ class MockClientMessageHandler : public net::ClientMessageHandler {
     calls.emplace_back(UnsubscribeCall{subuid});
   }
 
-  void ClientSetValue(int pubuid, const Value& value) override {
+  bool ClientSetValue(int pubuid, const Value& value) override {
     setValueCalls.emplace_back(pubuid, value);
     calls.emplace_back(setValueCalls.back());
+    return true;
   }
 
   std::vector<Call> calls;

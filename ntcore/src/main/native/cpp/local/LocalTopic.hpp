@@ -81,8 +81,8 @@ struct LocalTopic {
   std::string name;
   bool special;
 
-  Value lastValue;  // also stores timestamp
-  Value lastValueNetwork;
+  Value lastValue;         // also stores timestamp
+  Value lastValueNetwork;  // duplicate filter for accepted network values
   NT_Type type{NT_UNASSIGNED};
   std::string typeStr;
   wpi::util::json properties = wpi::util::json::object();

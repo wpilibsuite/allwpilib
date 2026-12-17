@@ -652,7 +652,7 @@ TEST_CASE("Local queue keeps the newest value per publisher under pressure",
   queue.ClientSetValue(2, Value::MakeInteger(4, 100));
   // No space for another value. Retain the old ID's value, the most
   // recent timestamp for publisher 2, and the last equal-time update.
-  queue.ClientSetValue(1, Value::MakeInteger(5, 100));
+  CHECK(queue.ClientSetValue(1, Value::MakeInteger(5, 100)));
   ClientMessage buffer[8];
   auto messages = queue.ReadQueue(buffer);
   REQUIRE(messages.size() == 5u);
@@ -665,8 +665,9 @@ TEST_CASE("Local queue keeps the newest value per publisher under pressure",
 
   // Draining restores the entire budget.
   for (int i = 0; i < 4; ++i) {
-    queue.ClientSetValue(i, Value::MakeInteger(i, 1));
+    queue.ClientSetValue(i, Value::MakeInteger(i, 2));
   }
+  CHECK_FALSE(queue.ClientSetValue(1, Value::MakeInteger(99, 1)));
   CHECK(queue.ReadQueue(buffer).size() == 4u);
   CHECK(logger.messages.empty());
 }

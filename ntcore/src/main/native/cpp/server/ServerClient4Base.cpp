@@ -214,15 +214,16 @@ void ServerClient4Base::ClientUnsubscribe(int subuid) {
   }
 }
 
-void ServerClient4Base::ClientSetValue(int pubuid, const Value& value) {
+bool ServerClient4Base::ClientSetValue(int pubuid, const Value& value) {
   DEBUG4("ClientSetValue({}, {})", m_id, pubuid);
   auto publisherIt = m_publishers.find(pubuid);
   if (publisherIt == m_publishers.end()) {
     WARN("unrecognized client {} pubuid {}, ignoring set", m_id, pubuid);
-    return;  // ignore unrecognized pubuids
+    return false;
   }
   auto topic = publisherIt->getSecond().get()->GetTopic();
   m_storage.SetValue(this, topic, value);
+  return true;
 }
 
 bool ServerClient4Base::DoProcessIncomingMessages(
