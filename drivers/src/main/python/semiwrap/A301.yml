@@ -1,0 +1,146 @@
+classes:
+  wpi::A301:
+    force_no_trampoline: true
+    methods:
+      A301:
+        overloads:
+          CANPort:
+          CANPort, int:
+      GetBusId:
+      GetDeviceId:
+      GetFirmwareVersion:
+      GetFirmwareString:
+      HasActiveFault:
+      HasStickyFault:
+      HasActiveWarning:
+      HasStickyWarning:
+      GetFaults:
+      GetStickyFaults:
+      GetWarnings:
+      GetStickyWarnings:
+      ClearFaults:
+      GetBusVoltage:
+      GetAppliedOutput:
+      GetMotorCurrent:
+      GetMotorTemperature:
+      GetGearboxRPM:
+      GetRelativeEncoderPosition:
+      GetEncoderVelocity:
+      GetAbsoluteEncoderPosition:
+      SetRelativeEncoderPosition:
+      SetAbsoluteEncoderPosition:
+      SetVelocity:
+      SetRelativePosition:
+      SetRelativePositionWithSpeed:
+      SetAbsolutePosition:
+      SetAbsolutePositionWithSpeed:
+      SetCurrent:
+      SetIdleMode:
+      GetIdleMode:
+      EnableAbsolutePositionContinuousInput:
+      DisableAbsolutePositionContinuousInput:
+      IsAbsolutePositionContinuousInputEnabled:
+      SetAbsoluteEncoderRangeOffset:
+      GetAbsoluteEncoderRangeOffset:
+      SetThrottle:
+      GetThrottle:
+      SetVoltage:
+      SetInverted:
+      GetInverted:
+      SetStatusFramePeriod:
+      GetStatusFramePeriod:
+      FaultsPeriodMs:
+      GetFaultsPeriodMs:
+      WarningsPeriodMs:
+      GetWarningsPeriodMs:
+      BusVoltagePeriodMs:
+      GetBusVoltagePeriodMs:
+      AppliedOutputPeriodMs:
+      GetAppliedOutputPeriodMs:
+      MotorCurrentPeriodMs:
+      GetMotorCurrentPeriodMs:
+      MotorTemperaturePeriodMs:
+      GetMotorTemperaturePeriodMs:
+      RelativeEncoderPositionPeriodMs:
+      GetRelativeEncoderPositionPeriodMs:
+      EncoderVelocityPeriodMs:
+      GetEncoderVelocityPeriodMs:
+      AbsoluteEncoderPositionPeriodMs:
+      GetAbsoluteEncoderPositionPeriodMs:
+    attributes:
+      DEFAULT_DEVICE_ID:
+    enums:
+      PeriodicFrame:
+      GearboxRPM:
+      IdleMode:
+  wpi::A301::FirmwareVersion:
+    inline_code: |
+      .def("__repr__", [](const wpi::A301::FirmwareVersion& v) {
+        return py::str("A301.FirmwareVersion(major={!r}, minor={!r}, patch={!r}, prerelease={!r})")
+            .format(v.major, v.minor, v.patch, v.prerelease);
+      })
+    attributes:
+      major:
+      minor:
+      patch:
+      prerelease:
+      hardwareRevision:
+      raw:
+  wpi::A301::Faults:
+    inline_code: |
+      .def("__repr__", [](const wpi::A301::Faults& f) {
+        return py::str("A301.Faults(other={!r}, motor_type={!r}, sensor={!r}, can={!r}, "
+                       "temperature={!r}, gate_driver={!r}, esc_eeprom={!r}, firmware={!r}, "
+                       "motor_startup={!r}, raw_bits={!r})")
+            .format(f.other, f.motorType, f.sensor, f.can, f.temperature, f.gateDriver,
+                    f.escEeprom, f.firmware, f.motorStartup, f.rawBits);
+      })
+    attributes:
+      other:
+      motorType:
+      sensor:
+      can:
+      temperature:
+      gateDriver:
+      escEeprom:
+      firmware:
+      motorStartup:
+      rawBits:
+    methods:
+      Faults:
+        overloads:
+          "":
+          uint16_t:
+  wpi::A301::Warnings:
+    inline_code: |
+      .def("__repr__", [](const wpi::A301::Warnings& w) {
+        return py::str("A301.Warnings(brownout={!r}, overcurrent={!r}, esc_eeprom={!r}, "
+                       "ext_eeprom={!r}, sensor={!r}, stall={!r}, has_reset={!r}, other={!r}, "
+                       "overvoltage={!r}, motor_loop_speed={!r}, raw_bits={!r})")
+            .format(w.brownout, w.overcurrent, w.escEeprom, w.extEeprom, w.sensor, w.stall,
+                    w.hasReset, w.other, w.overvoltage, w.motorLoopSpeed, w.rawBits);
+      })
+    attributes:
+      brownout:
+      overcurrent:
+      escEeprom:
+      extEeprom:
+      sensor:
+      stall:
+      hasReset:
+      other:
+      overvoltage:
+      motorLoopSpeed:
+      rawBits:
+    methods:
+      Warnings:
+        overloads:
+          "":
+          uint16_t:
+
+inline_code: |
+  cls_A301.attr("BooleanStatusSignal") = py::type::of<wpi::A301::BooleanStatusSignal>();
+  cls_A301.attr("DoubleStatusSignal") = py::type::of<wpi::A301::DoubleStatusSignal>();
+  cls_A301.attr("FaultsStatusSignal") = py::type::of<wpi::A301::FaultsStatusSignal>();
+  cls_A301.attr("WarningsStatusSignal") = py::type::of<wpi::A301::WarningsStatusSignal>();
+  cls_A301.attr("GearboxRPMStatusSignal") = py::type::of<wpi::A301::GearboxRPMStatusSignal>();

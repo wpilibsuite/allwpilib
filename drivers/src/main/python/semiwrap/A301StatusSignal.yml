@@ -1,0 +1,50 @@
+extra_includes:
+- wpi/drivers/motor/A301.hpp
+
+classes:
+  wpi::A301StatusSignal:
+    template_params:
+    - T
+    force_no_trampoline: true
+    force_no_default_constructor: true
+    methods:
+      A301StatusSignal:
+        ignore: true
+      Get:
+        overloads:
+          '[const]':
+          T [const]:
+      IsValid:
+      GetError:
+      GetStatus:
+      GetTimestamp:
+      Map:
+        ignore: true
+    template_inline_code: |
+      cls_A301StatusSignal.def("__repr__", [name = std::string{clsName}](
+          const wpi::A301StatusSignal<T>& signal) {
+        return py::str("{}(value={!r}, error={!r}, timestamp={!r})")
+            .format(name, signal.Get(), signal.GetError(), signal.GetTimestamp());
+      });
+
+templates:
+  A301BooleanStatusSignal:
+    qualname: wpi::A301StatusSignal
+    params:
+    - bool
+  A301DoubleStatusSignal:
+    qualname: wpi::A301StatusSignal
+    params:
+    - double
+  A301FaultsStatusSignal:
+    qualname: wpi::A301StatusSignal
+    params:
+    - wpi::A301::Faults
+  A301WarningsStatusSignal:
+    qualname: wpi::A301StatusSignal
+    params:
+    - wpi::A301::Warnings
+  A301GearboxRPMStatusSignal:
+    qualname: wpi::A301StatusSignal
+    params:
+    - wpi::A301::GearboxRPM

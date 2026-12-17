@@ -6,6 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <functional>
 #include <optional>
 #include <semaphore>
 #include <thread>
@@ -26,11 +27,14 @@ namespace wpi::hal {
 static constexpr int32_t CAN_BUS_S0 = 0;
 
 struct CANTestStore {
-  CANTestStore(int32_t busId, int32_t deviceId, int32_t* status) {
-    this->deviceId = deviceId;
-    handle = HAL_InitializeCAN(
-        busId, HAL_CANManufacturer::HAL_CAN_MAN_TEAM_USE, deviceId,
-        HAL_CANDeviceType::HAL_CAN_DEV_MISCELLANEOUS, status);
+  CANTestStore(int32_t busId, int32_t deviceId, int32_t* status,
+               std::function<void()> onClosed = {})
+      : deviceId{deviceId} {
+    handle = onClosed ? can::InitializeCAN(busId, HAL_CAN_MAN_TEAM_USE,
+                                           deviceId, HAL_CAN_DEV_MISCELLANEOUS,
+                                           status, std::move(onClosed))
+                      : HAL_InitializeCAN(busId, HAL_CAN_MAN_TEAM_USE, deviceId,
+                                          HAL_CAN_DEV_MISCELLANEOUS, status);
   }
 
   ~CANTestStore() {
@@ -276,8 +280,6 @@ TEST_CASE("CAN stop callbacks can replace a later frame during cleanup",
 TEST_CASE("CAN cleanup retains a timer until its stop is accepted",
           "[hal][can]") {
   int32_t status = 0;
-  CANTestStore device{0, 3, &status};
-  REQUIRE(status == 0);
   struct State {
     bool transient;
     uint32_t id = 0;
@@ -288,6 +290,12 @@ TEST_CASE("CAN cleanup retains a timer until its stop is accepted",
     int completions = 0;
   } state{GENERATE(false, true)};
   CAPTURE(state.transient);
+  CANTestStore device{0, 3, &status, [&] {
+                        CHECK_FALSE(state.active);
+                        CHECK(state.otherStops == 1);
+                        ++state.completions;
+                      }};
+  REQUIRE(status == 0);
   CANSendCallbackStore callback{HALSIM_RegisterCanSendMessageCallback(
       [](const char*, void* param, int32_t, uint32_t id, const HAL_CANMessage*,
          int32_t period, int32_t* status) {
@@ -315,11 +323,7 @@ TEST_CASE("CAN cleanup retains a timer until its stop is accepted",
   REQUIRE(status == 0);
   HAL_WriteCANPacketRepeating(device.handle, 43, &message, 20, &status);
   REQUIRE(status == 0);
-  can::CleanCAN(device.handle, [&] {
-    CHECK_FALSE(state.active);
-    CHECK(state.otherStops == 1);
-    ++state.completions;
-  });
+  HAL_CleanCAN(device.handle);
   CHECK(state.otherStops == 1);
   CHECK(state.stops == 2);
   if (!state.transient) {
@@ -521,17 +525,18 @@ TEST_CASE("CAN replacement reserves both frames through stop and start",
 TEST_CASE("CAN close during a transition completes after the last listener",
           "[hal][can]") {
   int32_t status = 0;
-  CANTestStore device{0, 3, &status};
-  REQUIRE(status == 0);
-  HAL_CANMessage message{};
-  REQUIRE(
-      can::ReplaceRepeatingPacket(device.handle, 10, &message, 20, &status));
   struct State {
     HAL_CANHandle handle;
     bool onStop;
     std::vector<int> events;
     bool closed = false;
-  } state{device.handle, GENERATE(false, true), {}};
+  } state{HAL_INVALID_HANDLE, GENERATE(false, true), {}};
+  CANTestStore device{0, 3, &status, [&] { state.events.push_back(0); }};
+  state.handle = device.handle;
+  REQUIRE(status == 0);
+  HAL_CANMessage message{};
+  REQUIRE(
+      can::ReplaceRepeatingPacket(device.handle, 10, &message, 20, &status));
   CAPTURE(state.onStop);
   CANSendCallbackStore closer{HALSIM_RegisterCanSendMessageCallback(
       [](const char*, void* param, int32_t, uint32_t, const HAL_CANMessage*,
@@ -539,7 +544,7 @@ TEST_CASE("CAN close during a transition completes after the last listener",
         auto& s = *static_cast<State*>(param);
         if (!s.closed && (period < 0) == s.onStop) {
           s.closed = true;
-          can::CleanCAN(s.handle, [&s] { s.events.push_back(0); });
+          HAL_CleanCAN(s.handle);
         }
       },
       &state)};
@@ -561,13 +566,14 @@ TEST_CASE("CAN close during a transition completes after the last listener",
 TEST_CASE("CAN cleanup drains nested sends before releasing the device",
           "[hal][can]") {
   int32_t status = 0;
-  CANTestStore device{0, 3, &status};
-  REQUIRE(status == 0);
   struct State {
     HAL_CANHandle handle;
     int32_t nested = 0;
     std::vector<int> events;
-  } state{device.handle, 0, {}};
+  } state{HAL_INVALID_HANDLE, 0, {}};
+  CANTestStore device{0, 3, &status, [&] { state.events.push_back(1); }};
+  state.handle = device.handle;
+  REQUIRE(status == 0);
   CANSendCallbackStore callback{HALSIM_RegisterCanSendMessageCallback(
       [](const char*, void* param, int32_t, uint32_t, const HAL_CANMessage* msg,
          int32_t period, int32_t*) {
@@ -575,7 +581,7 @@ TEST_CASE("CAN cleanup drains nested sends before releasing the device",
         if (period > 0) {
           HAL_WriteCANPacket(s.handle, 11, msg, &s.nested);
         } else if (period == 0) {
-          can::CleanCAN(s.handle, [&s] { s.events.push_back(1); });
+          HAL_CleanCAN(s.handle);
         }
         s.events.push_back(period);
       },
