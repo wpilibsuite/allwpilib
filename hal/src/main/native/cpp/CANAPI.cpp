@@ -106,7 +106,8 @@ struct SendRequest {
 
   // A raw send has no handle. If accepted, it supersedes the previous owner.
   bool Send(int32_t* status, const std::shared_ptr<CANStorage>& can = {},
-            bool replace = false) const;
+            bool replace = false,
+            wpi::util::function_ref<void()> onScheduled = {}) const;
 
   // Report whether the backend applied the change independently of any
   // transmit error. The caller holds a reservation for this ID.
@@ -352,6 +353,13 @@ class CANHandles final : public HandleBase {
     return it->second;
   }
 
+  void PrepareForReset(HAL_CANHandle handle, std::function<void()> onClosed) {
+    std::scoped_lock lock{m_mutex};
+    if (auto it = m_handles.find(handle); it != m_handles.end()) {
+      it->second->onClosed = std::move(onClosed);
+    }
+  }
+
   void Free(HAL_CANHandle handle, std::function<void()> onClosed = {}) {
     std::shared_ptr<CANStorage> can;
     {
@@ -361,7 +369,9 @@ class CANHandles final : public HandleBase {
         return;
       }
       can = std::move(it->second);
-      can->onClosed = std::move(onClosed);
+      if (onClosed) {
+        can->onClosed = std::move(onClosed);
+      }
       can->MarkClosed();
       m_handles.erase(it);
     }
@@ -402,7 +412,8 @@ class CANHandles final : public HandleBase {
 CANHandles* canHandles;
 
 bool SendRequest::Send(int32_t* status, const std::shared_ptr<CANStorage>& can,
-                       bool replace) const {
+                       bool replace,
+                       wpi::util::function_ref<void()> onScheduled) const {
   // Reject invalid requests before changing ownership of an existing timer.
   if (busId < 0 || busId >= NUM_CAN_BUSES || !message ||
       message->dataSize > sizeof(message->data) ||
@@ -433,6 +444,9 @@ bool SendRequest::Send(int32_t* status, const std::shared_ptr<CANStorage>& can,
     if ((!op.stop || op.stopped) && (!can || !can->closed)) {
       *status = 0;
       op.accepted = Dispatch(status);
+      if (op.accepted && onScheduled) {
+        onScheduled();
+      }
     }
   }
   if (can && can->closed) {
@@ -558,20 +572,26 @@ bool wpi::hal::can::WriteCANPacket(HAL_CANHandle handle, int32_t apiId,
                                                                        can);
 }
 
-bool wpi::hal::can::ReplaceRepeatingPacket(HAL_CANHandle handle, int32_t apiId,
-                                           const HAL_CANMessage* message,
-                                           int32_t periodMs, int32_t* status) {
+bool wpi::hal::can::ReplaceRepeatingPacket(
+    HAL_CANHandle handle, int32_t apiId, const HAL_CANMessage* message,
+    int32_t periodMs, int32_t* status,
+    wpi::util::function_ref<void()> onScheduled) {
   auto can = canHandles->Get(handle, status);
   if (!can) {
     return false;
   }
   return SendRequest{can->busId, can->MessageId(apiId), message, periodMs}.Send(
-      status, can, true);
+      status, can, true, onScheduled);
 }
 
 void wpi::hal::can::CleanCAN(HAL_CANHandle handle,
                              std::function<void()> onClosed) {
   canHandles->Free(handle, std::move(onClosed));
+}
+
+void wpi::hal::can::PrepareForReset(HAL_CANHandle handle,
+                                    std::function<void()> onClosed) {
+  canHandles->PrepareForReset(handle, std::move(onClosed));
 }
 
 #ifdef __FIRST_SYSTEMCORE__

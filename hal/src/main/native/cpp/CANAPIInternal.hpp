@@ -7,6 +7,7 @@
 #include <functional>
 
 #include "wpi/hal/CANAPITypes.h"
+#include "wpi/util/function_ref.hpp"
 
 namespace wpi::hal::can {
 #ifndef __FIRST_SYSTEMCORE__
@@ -28,10 +29,14 @@ bool WriteCANPacket(HAL_CANHandle handle, int32_t apiId,
 
 // Manage one mutually exclusive repeating packet per handle. Switching IDs
 // stops the previous packet before starting its replacement. Other periodic
-// writes on this handle are independent. Returns true if the timer was set.
+// writes on this handle are independent. Publish any associated cache update
+// synchronously in onScheduled before releasing the reservation, so a later
+// writer cannot overtake it. The callback must not block or reenter CAN.
+// Returns true if the timer was set.
 bool ReplaceRepeatingPacket(HAL_CANHandle handle, int32_t apiId,
                             const HAL_CANMessage* message, int32_t periodMs,
-                            int32_t* status);
+                            int32_t* status,
+                            wpi::util::function_ref<void()> onScheduled = {});
 
 // Like HAL_CleanCAN, with a completion for the caller that closed the handle.
 // Runs after the last in-flight send and timer cleanup, which may be deferred
@@ -39,6 +44,10 @@ bool ReplaceRepeatingPacket(HAL_CANHandle handle, int32_t apiId,
 // after one retry, completion waits for a reset or a write that supersedes
 // the timer. Invalid handles are ignored.
 void CleanCAN(HAL_CANHandle handle, std::function<void()> onClosed);
+
+// During a global reset, register the same completion as CleanCAN without
+// dispatching stops. The CAN table wakes all writers before stopping timers.
+void PrepareForReset(HAL_CANHandle handle, std::function<void()> onClosed);
 
 // Fixed-length protocols must reject a malformed frame before it replaces
 // the last valid sample. A negative expectedSize accepts any CAN payload.

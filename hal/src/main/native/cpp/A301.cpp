@@ -15,11 +15,10 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <semaphore>
 #include <string>
 #include <thread>
 #include <unordered_map>
-#include <utility>
-#include <vector>
 
 #include "CANAPIInternal.hpp"
 #include "HALInitializer.hpp"
@@ -30,14 +29,6 @@
 #include "wpi/hal/handles/HandlesInternal.hpp"
 #include "wpi/util/mutex.hpp"
 #include "wpi/util/scope"
-
-#ifndef __FIRST_SYSTEMCORE__
-#if __has_include("sim/mockdata/CanDataInternal.hpp")
-#include "sim/mockdata/CanDataInternal.hpp"
-#else
-#include "../sim/mockdata/CanDataInternal.hpp"
-#endif
-#endif
 
 using namespace wpi::hal;
 
@@ -102,37 +93,20 @@ struct A301Obj {
   int32_t busId;
   int32_t deviceId;
   std::string allocationLocation;
-  std::atomic<bool> closed{false};
-#ifdef __FIRST_SYSTEMCORE__
-  wpi::util::recursive_mutex sendMutex;
-#else
-  // Send callbacks can write to any controller, even on another bus. Use
-  // the registry's recursive lock so a waiting writer holds no device lock.
-  wpi::util::recursive_spinlock& sendMutex = SimCanData->sendMessage.GetMutex();
-#endif
-  int sendDepth = 0;
-  HAL_A301Handle deferredFree = HAL_INVALID_HANDLE;
-  bool settingSetpoint = false;
-  uint32_t activeSetpointId = kDutyCycleSetpointId;
   std::atomic<double> throttle{0.0};
   std::array<std::atomic<int32_t>, 4> statusPeriods{10, 50, 20, 20};
-  wpi::util::recursive_mutex configurationMutex;
-  bool configurationActive = false;
+  // A configuration request owns the reply slot through any period cache
+  // update. A callback cannot wait for a transaction that needs it to return.
+  std::binary_semaphore configuration{1};
 
-  std::unique_lock<wpi::util::recursive_mutex> LockConfiguration(
-      int32_t* status) {
-    std::unique_lock lock{configurationMutex, std::defer_lock};
-    // A transaction on another thread may need this callback to return
-    // before it can send a retry or read the response.
-    if (can::IsInMessageCallback()) {
-      if (!lock.try_lock() || configurationActive) {
-        *status = HAL_INCOMPATIBLE_STATE;
-        return {};
-      }
-    } else {
-      lock.lock();
+  bool BeginConfiguration(int32_t* status) {
+    if (!can::IsInMessageCallback()) {
+      configuration.acquire();
+    } else if (!configuration.try_acquire()) {
+      *status = HAL_INCOMPATIBLE_STATE;
+      return false;
     }
-    return lock;
+    return true;
   }
 };
 
@@ -164,7 +138,14 @@ class A301Handles final : public HandleBase {
       *status = HAL_NO_AVAILABLE_RESOURCES;
       return HAL_INVALID_HANDLE;
     }
+    // Publish the CAN handle and the allocation together. Initializing the
+    // handle does not send frames or invoke callbacks.
     a301 = std::make_shared<A301Obj>();
+    a301->canHandle = HAL_InitializeCAN(busId, HAL_CAN_MAN_FIRST, deviceId,
+                                        HAL_CAN_DEV_MOTOR_CONTROLLER, status);
+    if (*status != 0) {
+      return HAL_INVALID_HANDLE;
+    }
     a301->busId = busId;
     a301->deviceId = deviceId;
     a301->allocationLocation = allocationLocation ? allocationLocation : "";
@@ -192,11 +173,38 @@ class A301Handles final : public HandleBase {
     return it->second.device;
   }
 
-  void Free(HAL_A301Handle handle);
-  void FinishFree(HAL_A301Handle handle, A301Obj& a301);
-  void ResetHandles() override;
+  void Free(HAL_A301Handle handle) {
+    HAL_CANHandle canHandle;
+    {
+      std::scoped_lock lock{m_mutex};
+      auto it = m_handles.find(handle);
+      if (it == m_handles.end() || it->second.state == State::kClosing) {
+        return;
+      }
+      it->second.state = State::kClosing;
+      canHandle = it->second.device->canHandle;
+    }
+    // A close from a CAN callback can finish after Free returns. Keep the
+    // bus/device pair reserved until the last send and timer stop complete.
+    can::CleanCAN(canHandle, [this, handle] { Release(handle); });
+  }
+
+  void ResetHandles() override {
+    // Let CAN wake writers on every bus before any stop callback runs.
+    std::scoped_lock lock{m_mutex};
+    for (auto& [handle, entry] : m_handles) {
+      entry.state = State::kClosing;
+      can::PrepareForReset(entry.device->canHandle,
+                           [this, handle] { Release(handle); });
+    }
+  }
 
  private:
+  void Release(HAL_A301Handle handle) {
+    std::scoped_lock lock{m_mutex};
+    m_handles.erase(handle);
+  }
+
   enum class State { kInitializing, kOpen, kClosing };
   struct Entry {
     std::shared_ptr<A301Obj> device;
@@ -247,132 +255,27 @@ double LoadFloatLE(const uint8_t* data) {
   return std::bit_cast<float>(LoadU32LE(data));
 }
 
-HAL_CANMessage MakeMessage(const uint8_t* data, uint8_t size) {
-  HAL_CANMessage message{};
-  message.dataSize = size;
-  if (size != 0) {
-    std::memcpy(message.data, data, size);
-  }
-  return message;
-}
-
 int32_t ReadPacket(const A301Obj& a301, uint32_t id,
                    HAL_CANReceiveMessage& message) {
-  if (a301.closed) {
-    return HAL_HANDLE_ERROR;
-  }
   int32_t status = 0;
   HAL_ReadCANPacketNew(a301.canHandle, ApiId(id), &message, &status);
-  return a301.closed ? HAL_HANDLE_ERROR : status;
-}
-
-// Keep the A301 allocation reserved until all nested sends have returned.
-// The CAN handle owns the repeating frames and their cancellation.
-// Returns whether a repeating payload was scheduled.
-bool SendFrame(A301Obj& a301, uint32_t id, const HAL_CANMessage& message,
-               int32_t periodMs, int32_t* status, int64_t* sendTime = nullptr) {
-  ++a301.sendDepth;
-  wpi::util::scope_exit finish{[&] {
-    if (--a301.sendDepth == 0 && a301.deferredFree != HAL_INVALID_HANDLE) {
-      // Clear the pending handle before sending the final stops.
-      auto handle = std::exchange(a301.deferredFree, HAL_INVALID_HANDLE);
-      gA301Handles->FinishFree(handle, a301);
-    }
-  }};
-  return can::WriteCANPacket(a301.canHandle, ApiId(id), &message, periodMs,
-                             status, (id & HAL_CAN_IS_FRAME_REMOTE) != 0,
-                             sendTime);
-}
-
-// Serialize sends with free without blocking status reads.
-bool WritePacket(A301Obj& a301, uint32_t id, const uint8_t* data, uint8_t size,
-                 int32_t* status,
-                 int32_t periodMs = HAL_CAN_SEND_PERIOD_NO_REPEAT,
-                 int64_t* sendTime = nullptr) {
-  auto message = MakeMessage(data, size);
-  std::scoped_lock lock{a301.sendMutex};
-  if (a301.closed) {
-    *status = HAL_HANDLE_ERROR;
-    return false;
-  }
-  bool scheduled = SendFrame(a301, id, message, periodMs, status, sendTime);
-  if (a301.closed) {
-    *status = HAL_HANDLE_ERROR;
-    return false;
-  }
-  return scheduled;
-}
-
-int32_t StopControlFrame(A301Obj& a301, uint32_t id) {
-  HAL_CANMessage message{};
-  bool closing = a301.closed;
-  int32_t status = 0;
-  // Systemcore can return the last send error after removing the timer.
-  // Stopping an already removed timer succeeds.
-  for (int attempt = 0; attempt < 2; ++attempt) {
-    status = 0;
-    SendFrame(a301, id, message, HAL_CAN_SEND_PERIOD_STOP_REPEATING, &status);
-    // A callback may have closed the device. Don't retry or start a setpoint.
-    if (!closing && a301.closed) {
-      return HAL_HANDLE_ERROR;
-    }
-    if (status == 0) {
-      break;
-    }
-  }
   return status;
 }
 
-void A301Handles::Free(HAL_A301Handle handle) {
-  std::shared_ptr<A301Obj> a301;
-  {
-    std::scoped_lock lock{m_mutex};
-    auto it = m_handles.find(handle);
-    if (it == m_handles.end()) {
-      return;
-    }
-    it->second.state = State::kClosing;
-    a301 = it->second.device;
-  }
-
-  std::scoped_lock sendLock{a301->sendMutex};
-  if (a301->closed.exchange(true)) {
+void SetEncoderPosition(HAL_A301Handle handle, uint32_t id, double position,
+                        int32_t* status) {
+  auto a301 = GetA301(handle, status);
+  if (!a301) {
     return;
   }
-  if (a301->sendDepth != 0) {
-    a301->deferredFree = handle;
+  if (!FitsFloat(position)) {
+    *status = HAL_PARAMETER_OUT_OF_RANGE;
     return;
   }
-  FinishFree(handle, *a301);
-}
-
-// Keep the device reserved through the last stop, without holding the
-// registry lock across CAN callbacks.
-void A301Handles::FinishFree(HAL_A301Handle handle, A301Obj& a301) {
-  if (a301.canHandle != HAL_INVALID_HANDLE) {
-    for (auto id : kControlIds) {
-      if (StopControlFrame(a301, id) == HAL_HANDLE_ERROR) {
-        break;  // A concurrent reset already cleaned the CAN handle.
-      }
-    }
-    HAL_CleanCAN(a301.canHandle);
-  }
-  std::scoped_lock lock{m_mutex};
-  m_handles.erase(handle);
-}
-
-void A301Handles::ResetHandles() {
-  std::vector<HAL_A301Handle> handles;
-  {
-    std::scoped_lock lock{m_mutex};
-    for (auto& [handle, entry] : m_handles) {
-      entry.state = State::kClosing;
-      handles.push_back(handle);
-    }
-  }
-  for (auto handle : handles) {
-    Free(handle);
-  }
+  HAL_CANMessage message{};
+  message.dataSize = 4;
+  StoreFloatLE(message.data, position);
+  HAL_WriteCANPacket(a301->canHandle, ApiId(id), &message, status);
 }
 
 // Systemcore consumes the pending frame on read. Some simulation backends
@@ -402,34 +305,26 @@ bool SameReply(const HAL_CANReceiveMessage& a, const HAL_CANReceiveMessage& b) {
          std::memcmp(a.message.data, b.message.data, size) == 0;
 }
 
-// Hold configurationMutex through the response and any associated cache update.
-std::array<uint8_t, 64> WriteAndReadPacket(
-    A301Obj& a301, uint32_t writeId, const uint8_t* writeData,
-    uint8_t writeSize, uint32_t readId, uint8_t expectedReadSize,
-    int32_t readTimeoutMs, bool rtr, int32_t* status,
+// The caller holds the configuration slot until it has applied the reply.
+template <size_t Size>
+std::array<uint8_t, Size> WriteAndReadPacket(
+    const A301Obj& a301, uint32_t writeId, const HAL_CANMessage& request,
+    uint32_t readId, int32_t* status,
+    int32_t readTimeoutMs = kConfigurationReadTimeoutMs,
     int32_t maxRetries = kMaxReadRetries) {
-  std::array<uint8_t, 64> data{};
-
-  a301.configurationActive = true;
-  wpi::util::scope_exit finish{[&] { a301.configurationActive = false; }};
-
+  std::array<uint8_t, Size> data{};
   auto cached = DrainReply(a301, readId, status);
   if (*status != 0 && *status != HAL_ERR_CANSessionMux_MessageNotFound) {
     return data;
   }
 
+  bool rtr = (writeId & HAL_CAN_IS_FRAME_REMOTE) != 0;
   int32_t lastSendStatus = 0;
   for (int32_t retry = 0; retry <= maxRetries; ++retry) {
-    lastSendStatus = 0;
     int64_t sendTime = 0;
-    if (rtr) {
-      WritePacket(a301, writeId | HAL_CAN_IS_FRAME_REMOTE, data.data(),
-                  expectedReadSize, &lastSendStatus,
-                  HAL_CAN_SEND_PERIOD_NO_REPEAT, &sendTime);
-    } else {
-      WritePacket(a301, writeId, writeData, writeSize, &lastSendStatus,
-                  HAL_CAN_SEND_PERIOD_NO_REPEAT, &sendTime);
-    }
+    can::WriteCANPacket(a301.canHandle, ApiId(writeId), &request,
+                        HAL_CAN_SEND_PERIOD_NO_REPEAT, &lastSendStatus, rtr,
+                        &sendTime);
     if (lastSendStatus == HAL_HANDLE_ERROR) {
       *status = HAL_HANDLE_ERROR;
       return data;
@@ -450,11 +345,11 @@ std::array<uint8_t, 64> WriteAndReadPacket(
         cached.reset();
       } else if (message.timeStamp >= sendTime &&
                  (!cached || !SameReply(*cached, message))) {
-        if (message.message.dataSize != expectedReadSize) {
+        if (message.message.dataSize != data.size()) {
           *status = HAL_ERR_CANSessionMux_InvalidBuffer;
           return data;
         }
-        std::memcpy(data.data(), message.message.data, expectedReadSize);
+        std::memcpy(data.data(), message.message.data, data.size());
         *status = 0;
         return data;
       }
@@ -466,6 +361,23 @@ std::array<uint8_t, 64> WriteAndReadPacket(
 
   *status = lastSendStatus != 0 ? lastSendStatus : HAL_CAN_TIMEOUT;
   return data;
+}
+
+template <size_t Size>
+std::array<uint8_t, Size> ReadConfiguration(A301Obj& a301, uint32_t requestId,
+                                            uint32_t responseId,
+                                            int32_t* status) {
+  if (!a301.BeginConfiguration(status)) {
+    return {};
+  }
+  wpi::util::scope_exit finish{[&] { a301.configuration.release(); }};
+  HAL_CANMessage request{};
+  if (requestId & HAL_CAN_IS_FRAME_REMOTE) {
+    request.dataSize = Size;
+    return WriteAndReadPacket<Size>(a301, requestId, request, responseId,
+                                    status, kDefaultReadTimeoutMs);
+  }
+  return WriteAndReadPacket<Size>(a301, requestId, request, responseId, status);
 }
 
 // Validate the unsigned wire value before narrowing it or changing the
@@ -484,14 +396,14 @@ int32_t CacheStatusPeriod(A301Obj& a301, int32_t frameIndex,
 int32_t ReadStatusPeriod(A301Obj& a301, int32_t frameIndex, int32_t* status,
                          int32_t timeoutMs = kConfigurationReadTimeoutMs,
                          int32_t maxRetries = kMaxReadRetries) {
-  auto configLock = a301.LockConfiguration(status);
-  if (!configLock) {
+  if (!a301.BeginConfiguration(status)) {
     return 0;
   }
-  auto response = WriteAndReadPacket(
-      a301, kGetStatus0PeriodId + frameIndex * kApiStride, nullptr, 0,
-      kGetStatus0PeriodResponseId + frameIndex * kApiStride, 4, timeoutMs,
-      false, status, maxRetries);
+  wpi::util::scope_exit finish{[&] { a301.configuration.release(); }};
+  auto response = WriteAndReadPacket<4>(
+      a301, kGetStatus0PeriodId + frameIndex * kApiStride, {},
+      kGetStatus0PeriodResponseId + frameIndex * kApiStride, status, timeoutMs,
+      maxRetries);
   if (*status != 0) {
     return 0;
   }
@@ -508,9 +420,6 @@ std::array<uint8_t, 8> ReadPeriodicPacket(A301Obj& a301,
                                         kMinimumPeriodicTimeoutMs);
   can::ReadCANPacketTimeout(a301.canHandle, ApiId(kStatusIds[frame]), &message,
                             timeoutMs, data.size(), status);
-  if (a301.closed) {
-    *status = HAL_HANDLE_ERROR;
-  }
   if (*status == 0 || *status == HAL_CAN_TIMEOUT) {
     *timestamp = message.timeStamp;
     std::memcpy(data.data(), message.message.data, data.size());
@@ -616,32 +525,24 @@ HAL_A301Handle HAL_InitializeA301(int32_t busId, int32_t deviceId,
     return HAL_INVALID_HANDLE;
   }
   wpi::util::scope_exit cleanup{[handle] { gA301Handles->Free(handle); }};
-  {
-    std::scoped_lock lock{a301->sendMutex};
-    if (a301->closed) {
-      *status = HAL_HANDLE_ERROR;
-      return HAL_INVALID_HANDLE;
-    }
-    a301->canHandle = HAL_InitializeCAN(busId, HAL_CAN_MAN_FIRST, deviceId,
-                                        HAL_CAN_DEV_MOTOR_CONTROLLER, status);
+  // Clear stale control modes before commanding zero. A stop can report
+  // the last transmit error even after removing the timer, so retry once.
+  for (auto id : kControlIds) {
+    HAL_StopCANPacketRepeating(a301->canHandle, ApiId(id), status);
     if (*status != 0) {
-      return HAL_INVALID_HANDLE;
-    }
-    for (auto id : kControlIds) {
-      *status = StopControlFrame(*a301, id);
+      HAL_StopCANPacketRepeating(a301->canHandle, ApiId(id), status);
       if (*status != 0) {
         return HAL_INVALID_HANDLE;
       }
     }
+  }
 
-    std::array<uint8_t, 8> zeroSetpoint{};
-    bool scheduled =
-        WritePacket(*a301, kDutyCycleSetpointId, zeroSetpoint.data(),
-                    zeroSetpoint.size(), status, kControlPeriodMs);
-    // Only tolerate a warning if the zero-output timer is running.
-    if (!scheduled || *status < 0) {
-      return HAL_INVALID_HANDLE;
-    }
+  HAL_CANMessage zero{};
+  zero.dataSize = 8;
+  if (!can::ReplaceRepeatingPacket(a301->canHandle, ApiId(kDutyCycleSetpointId),
+                                   &zero, kControlPeriodMs, status) ||
+      *status < 0) {
+    return HAL_INVALID_HANDLE;
   }
 
   // A reopened controller may still be using previously configured periods.
@@ -650,7 +551,7 @@ HAL_A301Handle HAL_InitializeA301(int32_t busId, int32_t deviceId,
        ++i) {
     int32_t periodStatus = 0;
     ReadStatusPeriod(*a301, i, &periodStatus, kInitialPeriodTimeoutMs, 0);
-    if (a301->closed || periodStatus == HAL_HANDLE_ERROR) {
+    if (periodStatus == HAL_HANDLE_ERROR) {
       *status = HAL_HANDLE_ERROR;
       return HAL_INVALID_HANDLE;
     }
@@ -696,13 +597,9 @@ void HAL_GetA301FirmwareVersion(HAL_A301Handle handle,
     return;
   }
 
-  auto lock = a301->LockConfiguration(status);
-  if (!lock) {
-    return;
-  }
-  auto data = WriteAndReadPacket(*a301, kGetFirmwareVersionId, nullptr, 0,
-                                 kGetFirmwareVersionId, 8,
-                                 kDefaultReadTimeoutMs, true, status);
+  auto data = ReadConfiguration<8>(
+      *a301, kGetFirmwareVersionId | HAL_CAN_IS_FRAME_REMOTE,
+      kGetFirmwareVersionId, status);
   version->major = data[0];
   version->minor = data[1];
   version->patch = (static_cast<uint16_t>(data[2]) << 8) | data[3];
@@ -836,34 +733,12 @@ void HAL_GetA301PeriodicStatus3(HAL_A301Handle handle,
 
 void HAL_SetA301RelativeEncoderPosition(HAL_A301Handle handle, double position,
                                         int32_t* status) {
-  auto a301 = GetA301(handle, status);
-  if (!a301) {
-    return;
-  }
-  if (!FitsFloat(position)) {
-    *status = HAL_PARAMETER_OUT_OF_RANGE;
-    return;
-  }
-  std::array<uint8_t, 4> data{};
-  StoreFloatLE(data.data(), position);
-  WritePacket(*a301, kSetRelativeEncoderPositionId, data.data(), data.size(),
-              status);
+  SetEncoderPosition(handle, kSetRelativeEncoderPositionId, position, status);
 }
 
 void HAL_SetA301AbsoluteEncoderPosition(HAL_A301Handle handle, double position,
                                         int32_t* status) {
-  auto a301 = GetA301(handle, status);
-  if (!a301) {
-    return;
-  }
-  if (!FitsFloat(position)) {
-    *status = HAL_PARAMETER_OUT_OF_RANGE;
-    return;
-  }
-  std::array<uint8_t, 4> data{};
-  StoreFloatLE(data.data(), position);
-  WritePacket(*a301, kSetAbsoluteEncoderPositionId, data.data(), data.size(),
-              status);
+  SetEncoderPosition(handle, kSetAbsoluteEncoderPositionId, position, status);
 }
 
 void HAL_SetA301Setpoint(HAL_A301Handle handle, double value,
@@ -899,36 +774,16 @@ void HAL_SetA301Setpoint(HAL_A301Handle handle, double value,
   }
 
   uint32_t id = kControlTypeIds[controlIndex];
-  std::array<uint8_t, 8> data{};
-  {
-    std::scoped_lock lock{a301->sendMutex};
-    if (a301->closed) {
-      *status = HAL_HANDLE_ERROR;
-      return;
-    }
-    // A callback can close the controller, but must not start another
-    // repeating frame during either half of the stop/start transition.
-    if (a301->settingSetpoint) {
-      *status = HAL_INCOMPATIBLE_STATE;
-      return;
-    }
-    a301->settingSetpoint = true;
-    wpi::util::scope_exit finish{[&] { a301->settingSetpoint = false; }};
-    if (a301->activeSetpointId != id) {
-      *status = StopControlFrame(*a301, a301->activeSetpointId);
-      if (*status != 0) {
-        return;
-      }
-    }
-    a301->activeSetpointId = id;
-    StoreFloatLE(data.data(), value);
-    StoreFloatLE(data.data() + 4, positionSpeed);
-    bool scheduled = WritePacket(*a301, id, data.data(), data.size(), status,
-                                 kControlPeriodMs);
-    if (scheduled && id == kDutyCycleSetpointId) {
-      a301->throttle = value;
-    }
-  }
+  HAL_CANMessage message{};
+  message.dataSize = 8;
+  StoreFloatLE(message.data, value);
+  StoreFloatLE(message.data + 4, positionSpeed);
+  can::ReplaceRepeatingPacket(a301->canHandle, ApiId(id), &message,
+                              kControlPeriodMs, status, [&] {
+                                if (id == kDutyCycleSetpointId) {
+                                  a301->throttle = value;
+                                }
+                              });
 }
 
 double HAL_GetA301Throttle(HAL_A301Handle handle, int32_t* status) {
@@ -947,9 +802,10 @@ void HAL_SetA301IdleMode(HAL_A301Handle handle, HAL_A301IdleMode idleMode,
     *status = HAL_PARAMETER_OUT_OF_RANGE;
     return;
   }
-  std::array<uint8_t, 4> data{};
-  StoreU32LE(data.data(), static_cast<uint32_t>(idleMode));
-  WritePacket(*a301, kSetIdleModeId, data.data(), data.size(), status);
+  HAL_CANMessage message{};
+  message.dataSize = 4;
+  StoreU32LE(message.data, static_cast<uint32_t>(idleMode));
+  HAL_WriteCANPacket(a301->canHandle, ApiId(kSetIdleModeId), &message, status);
 }
 
 HAL_A301IdleMode HAL_GetA301IdleMode(HAL_A301Handle handle, int32_t* status) {
@@ -957,13 +813,8 @@ HAL_A301IdleMode HAL_GetA301IdleMode(HAL_A301Handle handle, int32_t* status) {
   if (!a301) {
     return HAL_A301_IDLE_MODE_COAST;
   }
-  auto lock = a301->LockConfiguration(status);
-  if (!lock) {
-    return HAL_A301_IDLE_MODE_COAST;
-  }
-  auto data = WriteAndReadPacket(*a301, kGetIdleModeId, nullptr, 0,
-                                 kGetIdleModeResponseId, 4,
-                                 kConfigurationReadTimeoutMs, false, status);
+  auto data = ReadConfiguration<4>(*a301, kGetIdleModeId,
+                                   kGetIdleModeResponseId, status);
   return static_cast<HAL_A301IdleMode>(LoadU32LE(data.data()));
 }
 
@@ -974,8 +825,11 @@ void HAL_SetA301AbsolutePositionContinuousInput(HAL_A301Handle handle,
   if (!a301) {
     return;
   }
-  uint8_t data[] = {static_cast<uint8_t>(enabled != 0)};
-  WritePacket(*a301, kSetContinuousInputId, data, sizeof(data), status);
+  HAL_CANMessage message{};
+  message.dataSize = 1;
+  message.data[0] = enabled != 0;
+  HAL_WriteCANPacket(a301->canHandle, ApiId(kSetContinuousInputId), &message,
+                     status);
 }
 
 HAL_Bool HAL_GetA301AbsolutePositionContinuousInput(HAL_A301Handle handle,
@@ -984,13 +838,8 @@ HAL_Bool HAL_GetA301AbsolutePositionContinuousInput(HAL_A301Handle handle,
   if (!a301) {
     return false;
   }
-  auto lock = a301->LockConfiguration(status);
-  if (!lock) {
-    return false;
-  }
-  auto data = WriteAndReadPacket(*a301, kGetContinuousInputId, nullptr, 0,
-                                 kGetContinuousInputResponseId, 1,
-                                 kConfigurationReadTimeoutMs, false, status);
+  auto data = ReadConfiguration<1>(*a301, kGetContinuousInputId,
+                                   kGetContinuousInputResponseId, status);
   return data[0] & 1;
 }
 
@@ -1004,10 +853,11 @@ void HAL_SetA301AbsoluteEncoderRangeOffset(HAL_A301Handle handle, double offset,
     *status = HAL_PARAMETER_OUT_OF_RANGE;
     return;
   }
-  std::array<uint8_t, 4> data{};
-  StoreFloatLE(data.data(), offset);
-  WritePacket(*a301, kSetAbsoluteRangeOffsetId, data.data(), data.size(),
-              status);
+  HAL_CANMessage message{};
+  message.dataSize = 4;
+  StoreFloatLE(message.data, offset);
+  HAL_WriteCANPacket(a301->canHandle, ApiId(kSetAbsoluteRangeOffsetId),
+                     &message, status);
 }
 
 double HAL_GetA301AbsoluteEncoderRangeOffset(HAL_A301Handle handle,
@@ -1016,13 +866,8 @@ double HAL_GetA301AbsoluteEncoderRangeOffset(HAL_A301Handle handle,
   if (!a301) {
     return 0.0;
   }
-  auto lock = a301->LockConfiguration(status);
-  if (!lock) {
-    return 0.0;
-  }
-  auto data = WriteAndReadPacket(*a301, kGetAbsoluteRangeOffsetId, nullptr, 0,
-                                 kGetAbsoluteRangeOffsetResponseId, 4,
-                                 kConfigurationReadTimeoutMs, false, status);
+  auto data = ReadConfiguration<4>(*a301, kGetAbsoluteRangeOffsetId,
+                                   kGetAbsoluteRangeOffsetResponseId, status);
   return LoadFloatLE(data.data());
 }
 
@@ -1032,8 +877,10 @@ void HAL_SetA301Inverted(HAL_A301Handle handle, HAL_Bool inverted,
   if (!a301) {
     return;
   }
-  uint8_t data[] = {static_cast<uint8_t>(inverted != 0)};
-  WritePacket(*a301, kSetInvertedId, data, sizeof(data), status);
+  HAL_CANMessage message{};
+  message.dataSize = 1;
+  message.data[0] = inverted != 0;
+  HAL_WriteCANPacket(a301->canHandle, ApiId(kSetInvertedId), &message, status);
 }
 
 HAL_Bool HAL_GetA301Inverted(HAL_A301Handle handle, int32_t* status) {
@@ -1041,13 +888,8 @@ HAL_Bool HAL_GetA301Inverted(HAL_A301Handle handle, int32_t* status) {
   if (!a301) {
     return false;
   }
-  auto lock = a301->LockConfiguration(status);
-  if (!lock) {
-    return false;
-  }
-  auto data = WriteAndReadPacket(*a301, kGetInvertedId, nullptr, 0,
-                                 kGetInvertedResponseId, 1,
-                                 kConfigurationReadTimeoutMs, false, status);
+  auto data = ReadConfiguration<1>(*a301, kGetInvertedId,
+                                   kGetInvertedResponseId, status);
   return data[0] & 1;
 }
 
@@ -1056,7 +898,8 @@ void HAL_ClearA301Faults(HAL_A301Handle handle, int32_t* status) {
   if (!a301) {
     return;
   }
-  WritePacket(*a301, kClearFaultsId, nullptr, 0, status);
+  HAL_CANMessage message{};
+  HAL_WriteCANPacket(a301->canHandle, ApiId(kClearFaultsId), &message, status);
 }
 
 void HAL_SetA301StatusFramePeriod(HAL_A301Handle handle,
@@ -1075,16 +918,16 @@ void HAL_SetA301StatusFramePeriod(HAL_A301Handle handle,
   }
   periodMs = std::min(periodMs, kMaxStatusPeriodMs);
 
-  std::array<uint8_t, 4> request{};
-  StoreU32LE(request.data(), periodMs);
-  auto configLock = a301->LockConfiguration(status);
-  if (!configLock) {
+  if (!a301->BeginConfiguration(status)) {
     return;
   }
-  auto response = WriteAndReadPacket(
-      *a301, kSetStatus0PeriodId + frameIndex * kApiStride, request.data(),
-      request.size(), kSetStatus0PeriodResponseId + frameIndex * kApiStride, 5,
-      kConfigurationReadTimeoutMs, false, status);
+  wpi::util::scope_exit finish{[&] { a301->configuration.release(); }};
+  HAL_CANMessage request{};
+  request.dataSize = 4;
+  StoreU32LE(request.data, periodMs);
+  auto response = WriteAndReadPacket<5>(
+      *a301, kSetStatus0PeriodId + frameIndex * kApiStride, request,
+      kSetStatus0PeriodResponseId + frameIndex * kApiStride, status);
   if (*status != 0) {
     return;
   }

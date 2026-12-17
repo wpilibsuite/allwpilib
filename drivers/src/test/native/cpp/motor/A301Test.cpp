@@ -168,7 +168,7 @@ TEST_CASE("A301 caches only accepted throttle and voltage commands",
   CHECK(motor.GetThrottle() == 0.5);
 }
 
-TEST_CASE("A301 send callbacks can write while another writer is waiting",
+TEST_CASE("A301 independent writes complete during a send callback",
           "[drivers][a301]") {
   A301 source{CANPort::CAN_S0, 31};
   A301 other{CANPort::CAN_S1, 30};
@@ -177,7 +177,6 @@ TEST_CASE("A301 send callbacks can write while another writer is waiting",
   struct State {
     A301& target;
     std::binary_semaphore start{0};
-    std::binary_semaphore writing{0};
     std::binary_semaphore finished{0};
     bool finishedDuringCallback = false;
     double nestedThrottle = 0;
@@ -193,21 +192,18 @@ TEST_CASE("A301 send callbacks can write while another writer is waiting",
         if (id != (0x02035c40u | 31)) {
           return;
         }
-        // The competing writer must wait for this callback without holding
-        // a driver or controller lock needed by the nested write.
         state.start.release();
-        if (!state.writing.try_acquire_for(std::chrono::seconds{2})) {
+        state.finishedDuringCallback =
+            state.finished.try_acquire_for(std::chrono::seconds{2});
+        if (!state.finishedDuringCallback) {
           return;
         }
-        state.finishedDuringCallback =
-            state.finished.try_acquire_for(std::chrono::milliseconds{10});
         state.target.SetThrottle(0.25);
         state.nestedThrottle = state.target.GetThrottle();
       },
       &state);
   std::thread writer{[&] {
     if (state.start.try_acquire_for(std::chrono::seconds{2})) {
-      state.writing.release();
       state.target.SetThrottle(0.75);
       state.finished.release();
     }
@@ -216,10 +212,10 @@ TEST_CASE("A301 send callbacks can write while another writer is waiting",
   writer.join();
   HALSIM_CancelCanSendMessageCallback(callback);
 
-  CHECK_FALSE(state.finishedDuringCallback);
+  CHECK(state.finishedDuringCallback);
   CHECK(state.sends == 2);
   CHECK(state.nestedThrottle == 0.25);
-  CHECK(state.target.GetThrottle() == 0.75);
+  CHECK(state.target.GetThrottle() == 0.25);
 }
 
 TEST_CASE("A301 stop warnings cannot commit an unsent throttle",
@@ -253,7 +249,7 @@ TEST_CASE("A301 stop warnings cannot commit an unsent throttle",
   HALSIM_CancelCanSendMessageCallback(callback);
   HALSIM_SetSendError(nullptr);
 
-  CHECK(state.stops == 2);
+  CHECK(state.stops == 1);
   CHECK(state.starts == 0);
   CHECK(motor.GetThrottle() == 0.25);
   motor.SetVoltage(wpi::units::volt_t{6.0});
