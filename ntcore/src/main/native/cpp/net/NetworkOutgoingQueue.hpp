@@ -25,6 +25,7 @@
 #include "wpi/util/MathExtras.hpp"
 #include "wpi/util/SmallVector.hpp"
 #include "wpi/util/raw_ostream.hpp"
+#include "wpi/util/timestamp.hpp"
 
 namespace wpi::nt::net {
 
@@ -64,7 +65,7 @@ concept NetworkMessage =
     std::same_as<typename MessageType::ValueMsg, ServerValueMsg> ||
     std::same_as<typename MessageType::ValueMsg, ClientValueMsg>;
 
-enum class ValueSendMode { DISABLED = 0, ALL, NORMAL, IMM };
+enum class ValueSendMode { DISABLED = 0, ALL, NORMAL };
 
 template <NetworkMessage MessageType>
 class NetworkOutgoingQueue {
@@ -129,7 +130,8 @@ class NetworkOutgoingQueue {
 
   void SendValue(int id, const Value& value, ValueSendMode mode) {
     if (CanSendImmediately()) {
-      mode = ValueSendMode::IMM;
+      m_wire.SendBinary([&](auto& os) { EncodeValue(os, id, value); });
+      return;
     }
     // backpressure by stopping sending all if the buffer is too full
     if (mode == ValueSendMode::ALL && m_totalSize >= OUTGOING_LIMIT) {
@@ -137,9 +139,6 @@ class NetworkOutgoingQueue {
     }
     switch (mode) {
       case ValueSendMode::DISABLED:  // do nothing
-        break;
-      case ValueSendMode::IMM:  // send immediately
-        m_wire.SendBinary([&](auto& os) { EncodeValue(os, id, value); });
         break;
       case ValueSendMode::ALL: {  // append to outgoing
         auto& info = GetInfo(id);
@@ -187,8 +186,8 @@ class NetworkOutgoingQueue {
       return;
     }
 
-    if (!m_wire.Ready()) {
-      return;  // don't bother, still sending the last batch
+    if (!m_wire.Ready() || !CanSend()) {
+      return;
     }
 
     // what queues are ready to send?
@@ -282,11 +281,20 @@ class NetworkOutgoingQueue {
  private:
   using ValueMsg = typename MessageType::ValueMsg;
 
+  bool CanSend() const {
+    if constexpr (std::same_as<ValueMsg, ClientValueMsg>) {
+      // The local clock can advance past expiry before the UDP worker
+      // reports STALE. Check the live clock, even if SetNow() is in use.
+      return m_clock.IsValidAt(std::chrono::nanoseconds{wpi::util::Now()});
+    }
+    return true;
+  }
+
   bool CanSendImmediately() const {
     if constexpr (std::same_as<ValueMsg, ClientValueMsg>) {
       // Loopback must wait for the clock and must not overtake a queued
       // publish or value, including after a partial write.
-      return m_local && m_clock.IsValid() && m_totalSize == 0;
+      return m_local && m_totalSize == 0 && CanSend();
     }
     return m_local;
   }

@@ -144,6 +144,8 @@ TEST_CASE("TSP holds over brief loss and requires a fresh burst after expiry",
   CHECK(clock.GetModel().UncertaintyAt(START + 1s) > uncertainty);
   CHECK(clock.Update({START + 1250ms, OFFSET, 40us}));
   CHECK(clock.GetModel().state == State::TRACKING);
+  CHECK(clock.GetModel().IsValidAt(START + 4250ms - 1ns));
+  CHECK_FALSE(clock.GetModel().IsValidAt(START + 4250ms));
   CHECK(clock.Advance(START + 4250ms));
   CHECK(clock.GetModel().state == State::STALE);
   CHECK_FALSE(clock.GetModel().StatusAt(START + 4250ms).valid);

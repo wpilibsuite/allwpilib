@@ -58,6 +58,14 @@ struct ClockModel {
   }
 
   /**
+   * Checks the model's state and the age of a UDP estimate.
+   *
+   * @param now Current local time in nanoseconds.
+   * @return Whether the model is usable at this instant.
+   */
+  bool IsValidAt(std::chrono::nanoseconds now) const;
+
+  /**
    * Evaluates drift and a gradual phase correction at the given local time.
    *
    * @param localTime Local timestamp in nanoseconds.

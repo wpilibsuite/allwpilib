@@ -29,6 +29,7 @@
 #include "net/WireDecoder.hpp"
 #include "wpi/nt/NetworkTableValue.hpp"
 #include "wpi/util/raw_ostream.hpp"
+#include "wpi/util/timestamp.hpp"
 
 using namespace std::chrono_literals;
 using std::chrono::nanoseconds;
@@ -213,6 +214,7 @@ TEST_CASE(
     "[ntcore][network-outgoing-queue]") {
   RecordingWireConnection wire;
   NetworkOutgoingQueue<ClientMessage> queue{wire, false};
+  queue.SetClock({tsp::ClockModel::State::COARSE});
 
   queue.SendMessage(5, Publish(5, "test"));
 
@@ -239,6 +241,7 @@ TEST_CASE("NetworkOutgoingQueueTest FlushWaitsForMinimumPeriod",
           "[ntcore][network-outgoing-queue]") {
   RecordingWireConnection wire;
   NetworkOutgoingQueue<ClientMessage> queue{wire, false};
+  queue.SetClock({tsp::ClockModel::State::COARSE});
 
   queue.SendMessage(1, Publish(1, "first"));
   queue.SendOutgoing(5, false);
@@ -483,6 +486,7 @@ TEST_CASE(
     "[ntcore][network-outgoing-queue]") {
   RecordingWireConnection wire;
   NetworkOutgoingQueue<ClientMessage> queue{wire, false};
+  queue.SetClock({tsp::ClockModel::State::COARSE});
 
   queue.SetPeriod(1, 100);
   queue.SendMessage(1, Publish(1, "first"));
@@ -601,10 +605,10 @@ TEST_CASE("NetworkOutgoingQueueTest FlushBackpressureRetainsLastUnsentValue",
 TEST_CASE("NetworkOutgoingQueueTest ClientImmediateValueAppliesTimeOffset",
           "[ntcore][network-outgoing-queue]") {
   RecordingWireConnection wire;
-  NetworkOutgoingQueue<ClientMessage> queue{wire, false};
-  queue.SetClock({tsp::ClockModel::State::TRACKING, 0ns, 5us});
+  NetworkOutgoingQueue<ClientMessage> queue{wire, true};
+  queue.SetClock({tsp::ClockModel::State::COARSE, 0ns, 5us});
 
-  queue.SendValue(3, Value::MakeDouble(1.0, 10'000), ValueSendMode::IMM);
+  queue.SendValue(3, Value::MakeDouble(1.0, 10'000), ValueSendMode::NORMAL);
 
   REQUIRE(wire.binarySends.size() == 1u);
   auto [id, value] = DecodeBinary(wire.binarySends[0], -5'000);
@@ -626,11 +630,11 @@ TEST_CASE("Client clock adjustments stay in the wire timestamp range",
            {1, -1, 1}}));
   RecordingWireConnection wire;
   wire.version = NT_4_2;
-  NetworkOutgoingQueue<ClientMessage> queue{wire, false};
-  queue.SetClock({tsp::ClockModel::State::TRACKING, 0ns, nanoseconds{offset}});
+  NetworkOutgoingQueue<ClientMessage> queue{wire, true};
+  queue.SetClock({tsp::ClockModel::State::COARSE, 0ns, nanoseconds{offset}});
   auto value = Value::MakeInteger(7);
   value.SetTime(time);
-  queue.SendValue(3, value, ValueSendMode::IMM);
+  queue.SendValue(3, value, ValueSendMode::NORMAL);
   REQUIRE(wire.binarySends.size() == 1u);
   std::span<const uint8_t> input{wire.binarySends[0]};
   int id;
@@ -689,7 +693,8 @@ TEST_CASE("Loopback coalesces while waiting for a clock and drains in order",
   CHECK(wire.textWrites.empty());
   CHECK(wire.binaryWrites.empty());
 
-  client.SetClock({tsp::ClockModel::State::TRACKING, 0ns, 100us});
+  client.SetClock(
+      {tsp::ClockModel::State::TRACKING, nanoseconds{wpi::util::Now()}, 100us});
   wire.ready = false;
   client.SendOutgoing(10, true);
   ClientMessage next[] = {
@@ -710,7 +715,7 @@ TEST_CASE("NetworkOutgoingQueueTest LocalQueueSendsImmediately",
           "[ntcore][network-outgoing-queue]") {
   RecordingWireConnection wire;
   NetworkOutgoingQueue<ClientMessage> queue{wire, true};
-  queue.SetClock({tsp::ClockModel::State::TRACKING});
+  queue.SetClock({tsp::ClockModel::State::COARSE});
 
   queue.SendMessage(5, Publish(5, "local"));
   queue.SendValue(5, Value::MakeDouble(1.0, 10), ValueSendMode::NORMAL);
@@ -799,6 +804,7 @@ TEST_CASE("NetworkOutgoingQueueTest ReusedPublisherIdKeepsUnpublishFirst",
           "[ntcore][network-outgoing-queue]") {
   RecordingWireConnection wire;
   NetworkOutgoingQueue<ClientMessage> queue{wire, false};
+  queue.SetClock({tsp::ClockModel::State::COARSE});
   queue.SetPeriod(1, 1000);
   queue.SendMessage(1, Publish(1, "old"));
   queue.SendOutgoing(5, false);
@@ -843,16 +849,46 @@ TEST_CASE("ClientImpl waits for the connection's clock estimate",
   CHECK(wire.binarySends.empty());
 }
 
+TEST_CASE("Client sends wait for a fresh clock after a forward step",
+          "[ntcore][network-outgoing-queue]") {
+  using State = tsp::ClockModel::State;
+  bool local = GENERATE(true, false);
+  auto state = GENERATE(State::TRACKING, State::HOLDOVER);
+  RecordingWireConnection wire;
+  wire.version = NT_4_2;
+  NetworkOutgoingQueue<ClientMessage> queue{wire, local};
+  // The client clock advanced 30 s, but the UDP worker hasn't run yet.
+  nanoseconds now{wpi::util::Now()};
+  queue.SetClock({state, now - 30s, 31s});
+  queue.SendValue(3, Value::MakeInteger(63, now.count()),
+                  ValueSendMode::NORMAL);
+  queue.SendOutgoing(5, true);
+  REQUIRE(wire.binarySends.empty());
+  REQUIRE(wire.binaryWrites.empty());
+
+  queue.SetClock({State::TRACKING, now, 1s});
+  queue.SendOutgoing(10, true);
+  REQUIRE(wire.binaryWrites.size() == 1u);
+  std::span<const uint8_t> bytes{wire.binaryWrites.front()};
+  int id;
+  Value value;
+  std::string error;
+  REQUIRE(WireDecodeBinary(&bytes, &id, &value, &error, 0, NT_4_2));
+  CHECK(value.GetInteger() == 63);
+  CHECK(nanoseconds{value.server_time()} == now + 1s);
+}
+
 TEST_CASE("A queued capture uses the clock at capture time",
           "[ntcore][network-outgoing-queue]") {
   RecordingWireConnection wire;
   wire.version = NT_4_2;
   NetworkOutgoingQueue<ClientMessage> queue{wire, false};
-  constexpr nanoseconds CAPTURE = 1s;
-  queue.SendValue(3, Value::MakeInteger(7, CAPTURE.count()),
+  nanoseconds now{wpi::util::Now()};
+  auto capture = now - 1s;
+  queue.SendValue(3, Value::MakeInteger(7, capture.count()),
                   ValueSendMode::ALL);
-  tsp::ClockModel model{tsp::ClockModel::State::TRACKING, 2 * CAPTURE,
-                        123'456ns, 456ns, 50};
+  tsp::ClockModel model{tsp::ClockModel::State::TRACKING, now, 123'456ns, 456ns,
+                        50};
   queue.SetClock(model);
   queue.SendOutgoing(5, true);
   REQUIRE(wire.binaryWrites.size() == 1u);
@@ -861,24 +897,23 @@ TEST_CASE("A queued capture uses the clock at capture time",
   Value value;
   std::string error;
   REQUIRE(WireDecodeBinary(&bytes, &id, &value, &error, 0, NT_4_2));
-  CHECK(nanoseconds{value.server_time()} == CAPTURE + 123'456ns - 50us);
-  CHECK(model.ToLocal(value.server_time()) == CAPTURE.count());
+  CHECK(nanoseconds{value.server_time()} == capture + 123'456ns - 50us);
+  CHECK(model.ToLocal(value.server_time()) == capture.count());
 }
 
 TEST_CASE("Outgoing values use each connection's timestamp units",
           "[ntcore][network-outgoing-queue]") {
   auto version = GENERATE(NT_4_0, NT_4_1, NT_4_2);
-  auto mode =
-      GENERATE(ValueSendMode::NORMAL, ValueSendMode::ALL, ValueSendMode::IMM);
+  auto mode = GENERATE(ValueSendMode::NORMAL, ValueSendMode::ALL);
+  bool local = GENERATE(true, false);
   auto check = [&]<typename Message>() {
     RecordingWireConnection wire;
     wire.version = version;
-    NetworkOutgoingQueue<Message> queue{wire, false};
-    queue.SetClock({tsp::ClockModel::State::TRACKING, 0ns, 123ns});
+    NetworkOutgoingQueue<Message> queue{wire, local};
+    queue.SetClock({tsp::ClockModel::State::COARSE, 0ns, 123ns});
     queue.SendValue(3, Value::MakeInteger(7, 6001), mode);
     queue.SendOutgoing(5, true);
-    auto& writes =
-        mode == ValueSendMode::IMM ? wire.binarySends : wire.binaryWrites;
+    auto& writes = local ? wire.binarySends : wire.binaryWrites;
     REQUIRE(writes.size() == 1u);
     // Decode as 4.2 to inspect the raw wire integer without scaling.
     int id;
