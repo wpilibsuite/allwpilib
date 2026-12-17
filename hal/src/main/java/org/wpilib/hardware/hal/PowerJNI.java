@@ -19,27 +19,12 @@ public class PowerJNI extends JNIWrapper {
   public static native double getVinVoltage();
 
   /**
-   * Gets the 3V3 rail voltage.
-   *
-   * @return the 3V3 rail voltage (volts)
-   * @see "HAL_GetUserVoltage3V3"
-   */
-  public static native double getUserVoltage3V3();
-
-  /**
    * Gets the 3V3 rail current.
    *
    * @return the 3V3 rail current (amps)
    * @see "HAL_GetUserCurrent3V3"
    */
   public static native double getUserCurrent3V3();
-
-  /**
-   * Enables or disables the 3V3 rail.
-   *
-   * @param enabled whether the rail should be enabled
-   */
-  public static native void setUserEnabled3V3(boolean enabled);
 
   /**
    * Gets the active state of the 3V3 rail.
@@ -56,9 +41,6 @@ public class PowerJNI extends JNIWrapper {
    * @see "HAL_GetUserCurrentFaults3V3"
    */
   public static native int getUserCurrentFaults3V3();
-
-  /** Resets the overcurrent fault counters for all user rails to 0. */
-  public static native void resetUserCurrentFaults();
 
   /**
    * Set the voltages where the Systemcore will enter and recover from brownout.

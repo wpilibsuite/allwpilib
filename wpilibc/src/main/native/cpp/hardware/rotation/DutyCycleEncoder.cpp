@@ -7,7 +7,7 @@
 #include <memory>
 #include <utility>
 
-#include "wpi/hardware/rotation/DutyCycle.hpp"
+#include "wpi/hardware/discrete/DutyCycle.hpp"
 #include "wpi/math/util/MathUtil.hpp"
 #include "wpi/telemetry/TelemetryTable.hpp"
 #include "wpi/util/NullDeleter.hpp"

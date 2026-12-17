@@ -3,7 +3,7 @@
 // the WPILib BSD license file in the root directory of this project.
 
 #include "wpi/framework/TimedRobot.hpp"
-#include "wpi/hardware/rotation/DutyCycle.hpp"
+#include "wpi/hardware/discrete/DutyCycle.hpp"
 #include "wpi/telemetry/Telemetry.hpp"
 
 class Robot : public wpi::TimedRobot {

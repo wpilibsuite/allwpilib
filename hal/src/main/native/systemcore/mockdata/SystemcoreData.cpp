@@ -13,7 +13,6 @@ void HALSIM_ResetSystemcoreData(void) {}
   HAL_SIMDATAVALUE_STUB_CAPI_NOINDEX(TYPE, HALSIM, Systemcore##CAPINAME, RETURN)
 
 DEFINE_CAPI(double, VInVoltage, 0)
-DEFINE_CAPI(double, UserVoltage3V3, 0)
 DEFINE_CAPI(double, UserCurrent3V3, 0)
 DEFINE_CAPI(HAL_Bool, UserActive3V3, false)
 DEFINE_CAPI(int32_t, UserFaults3V3, 0)
@@ -21,6 +20,10 @@ DEFINE_CAPI(double, BrownoutVoltage, 6.75)
 DEFINE_CAPI(double, BrownoutRecoveryVoltage, 7.25)
 DEFINE_CAPI(double, CPUTemp, 45.0)
 DEFINE_CAPI(int32_t, TeamNumber, 0)
+DEFINE_CAPI(double, CPUUtilization, 0)
+DEFINE_CAPI(int64_t, RAMAvailable, 0)
+DEFINE_CAPI(int64_t, StorageAvailable, 0)
+DEFINE_CAPI(int32_t, BrownoutCount, 0)
 
 HAL_SIMDATAVALUE_STUB_CAPI(HAL_CANBusMode, HALSIM, SystemcoreCANBusMode,
                            HAL_CAN_BUS_MODE_UNKNOWN)

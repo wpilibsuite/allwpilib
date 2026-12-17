@@ -12,6 +12,7 @@
 #include <string>
 #include <utility>
 
+#include "MulticastServiceName.hpp"
 #include "wpi/net/uv/Loop.hpp"
 #include "wpi/util/Logger.hpp"
 #include "wpi/util/StringExtras.hpp"
@@ -19,8 +20,6 @@
 using namespace wpi::net;
 
 static constexpr std::string_view SYSTEM_CORE_SERVICE_TYPE = "_Systemcore._tcp";
-static constexpr std::string_view SYSTEM_CORE_SERVICE_PREFIX =
-    "Systemcore-FIRST";
 
 static std::string Ipv4AddressToString(uint32_t address) {
   return std::format("{}.{}.{}.{}", (address >> 24) & 0xff,
@@ -92,7 +91,7 @@ void SystemcoreResolverClient::Close() {
 
 void SystemcoreResolverClient::HandleResolved(
     MulticastResolverClient::ServiceData data) {
-  if (!wpi::util::starts_with(data.serviceName, SYSTEM_CORE_SERVICE_PREFIX)) {
+  if (!detail::IsSystemcoreServiceName(data.serviceName)) {
     return;
   }
 

@@ -15,6 +15,7 @@
 #include <string>
 #include <utility>
 
+#include "../cpp/MulticastServiceName.hpp"
 #include "wpi/util/ConvertUTF.hpp"
 #include "wpi/util/SmallString.hpp"
 #include "wpi/util/SmallVector.hpp"
@@ -114,14 +115,14 @@ static _Function_class_(DNS_QUERY_COMPLETION_ROUTINE) VOID WINAPI
   }
 
   for (DNS_RECORDW* Ptr : PtrRecords) {
-    if (std::wstring_view{Ptr->pName} != impl->serviceType) {
+    if (!detail::DnsNamesEqual(Ptr->pName, impl->serviceType)) {
       continue;
     }
 
     std::wstring_view nameHost = Ptr->Data.Ptr.pNameHost;
     DNS_RECORDW* foundSrv = nullptr;
     for (DNS_RECORDW* Srv : SrvRecords) {
-      if (std::wstring_view{Srv->pName} == nameHost) {
+      if (detail::DnsNamesEqual(Srv->pName, nameHost)) {
         foundSrv = Srv;
         break;
       }
@@ -131,13 +132,14 @@ static _Function_class_(DNS_QUERY_COMPLETION_ROUTINE) VOID WINAPI
       continue;
     }
 
+    auto instanceName =
+        detail::GetServiceInstanceName(nameHost, impl->serviceType);
     for (DNS_RECORDW* A : ARecords) {
-      if (std::wstring_view{A->pName} ==
-          std::wstring_view{foundSrv->Data.Srv.pNameTarget}) {
+      if (detail::DnsNamesEqual(A->pName, foundSrv->Data.Srv.pNameTarget)) {
         MulticastServiceResolver::ServiceData data;
         wpi::util::SmallString<128> storage;
         for (DNS_RECORDW* Txt : TxtRecords) {
-          if (std::wstring_view{Txt->pName} == nameHost) {
+          if (detail::DnsNamesEqual(Txt->pName, nameHost)) {
             for (DWORD i = 0; i < Txt->Data.Txt.dwStringCount; i++) {
               std::wstring_view wideView = Txt->Data.TXT.pStringArray[i];
               size_t splitIndex = wideView.find(L'=');
@@ -174,13 +176,9 @@ static _Function_class_(DNS_QUERY_COMPLETION_ROUTINE) VOID WINAPI
         data.hostName = std::string{storage};
         storage.clear();
 
-        int len = nameHost.find(impl->serviceType.c_str());
         std::span<const wpi::util::UTF16> wideServiceName{
-            reinterpret_cast<const wpi::util::UTF16*>(nameHost.data()),
-            nameHost.size()};
-        if (len != nameHost.npos) {
-          wideServiceName = wideServiceName.subspan(0, len - 1);
-        }
+            reinterpret_cast<const wpi::util::UTF16*>(instanceName.data()),
+            instanceName.size()};
         wpi::util::convertUTF16ToUTF8String(wideServiceName, storage);
 
         data.serviceName = std::string{storage};

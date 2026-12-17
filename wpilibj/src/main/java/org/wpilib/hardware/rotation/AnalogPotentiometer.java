@@ -5,7 +5,6 @@
 package org.wpilib.hardware.rotation;
 
 import org.wpilib.hardware.discrete.AnalogInput;
-import org.wpilib.system.RobotController;
 import org.wpilib.telemetry.TelemetryLoggable;
 import org.wpilib.telemetry.TelemetryTable;
 import org.wpilib.util.UsageReporting;
@@ -16,6 +15,9 @@ import org.wpilib.util.UsageReporting;
  * and offset constants passed to the constructor.
  */
 public class AnalogPotentiometer implements TelemetryLoggable, AutoCloseable {
+  /** Full-scale voltage of a Systemcore analog input. */
+  private static final double FULL_SCALE_VOLTAGE = 3.3;
+
   private AnalogInput m_analogInput;
   private boolean m_initAnalogInput;
   private double m_fullRange;
@@ -122,7 +124,7 @@ public class AnalogPotentiometer implements TelemetryLoggable, AutoCloseable {
     if (m_analogInput == null) {
       return m_offset;
     }
-    return (m_analogInput.getVoltage() / RobotController.getVoltage3V3()) * m_fullRange + m_offset;
+    return (m_analogInput.getVoltage() / FULL_SCALE_VOLTAGE) * m_fullRange + m_offset;
   }
 
   @Override

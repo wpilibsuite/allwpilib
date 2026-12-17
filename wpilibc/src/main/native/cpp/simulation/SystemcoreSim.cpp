@@ -30,23 +30,6 @@ void SystemcoreSim::SetVInVoltage(wpi::units::volt_t vInVoltage) {
   HALSIM_SetSystemcoreVInVoltage(vInVoltage.value());
 }
 
-std::unique_ptr<CallbackStore> SystemcoreSim::RegisterUserVoltage3V3Callback(
-    NotifyCallback callback, bool initialNotify) {
-  auto store = std::make_unique<CallbackStore>(
-      -1, callback, &HALSIM_CancelSystemcoreUserVoltage3V3Callback);
-  store->SetUid(HALSIM_RegisterSystemcoreUserVoltage3V3Callback(
-      &CallbackStoreThunk, store.get(), initialNotify));
-  return store;
-}
-
-wpi::units::volt_t SystemcoreSim::GetUserVoltage3V3() {
-  return wpi::units::volt_t{HALSIM_GetSystemcoreUserVoltage3V3()};
-}
-
-void SystemcoreSim::SetUserVoltage3V3(wpi::units::volt_t userVoltage3V3) {
-  HALSIM_SetSystemcoreUserVoltage3V3(userVoltage3V3.value());
-}
-
 std::unique_ptr<CallbackStore> SystemcoreSim::RegisterUserCurrent3V3Callback(
     NotifyCallback callback, bool initialNotify) {
   auto store = std::make_unique<CallbackStore>(
@@ -169,6 +152,74 @@ wpi::units::celsius_t SystemcoreSim::GetCPUTemp() {
 
 void SystemcoreSim::SetCPUTemp(wpi::units::celsius_t cpuTemp) {
   HALSIM_SetSystemcoreCPUTemp(cpuTemp.value());
+}
+
+std::unique_ptr<CallbackStore> SystemcoreSim::RegisterCPUUtilizationCallback(
+    NotifyCallback callback, bool initialNotify) {
+  auto store = std::make_unique<CallbackStore>(
+      -1, callback, &HALSIM_CancelSystemcoreCPUUtilizationCallback);
+  store->SetUid(HALSIM_RegisterSystemcoreCPUUtilizationCallback(
+      &CallbackStoreThunk, store.get(), initialNotify));
+  return store;
+}
+
+double SystemcoreSim::GetCPUUtilization() {
+  return HALSIM_GetSystemcoreCPUUtilization();
+}
+
+void SystemcoreSim::SetCPUUtilization(double cpuUtilization) {
+  HALSIM_SetSystemcoreCPUUtilization(cpuUtilization);
+}
+
+std::unique_ptr<CallbackStore> SystemcoreSim::RegisterRAMAvailableCallback(
+    NotifyCallback callback, bool initialNotify) {
+  auto store = std::make_unique<CallbackStore>(
+      -1, callback, &HALSIM_CancelSystemcoreRAMAvailableCallback);
+  store->SetUid(HALSIM_RegisterSystemcoreRAMAvailableCallback(
+      &CallbackStoreThunk, store.get(), initialNotify));
+  return store;
+}
+
+int64_t SystemcoreSim::GetRAMAvailable() {
+  return HALSIM_GetSystemcoreRAMAvailable();
+}
+
+void SystemcoreSim::SetRAMAvailable(int64_t ramAvailable) {
+  HALSIM_SetSystemcoreRAMAvailable(ramAvailable);
+}
+
+std::unique_ptr<CallbackStore> SystemcoreSim::RegisterStorageAvailableCallback(
+    NotifyCallback callback, bool initialNotify) {
+  auto store = std::make_unique<CallbackStore>(
+      -1, callback, &HALSIM_CancelSystemcoreStorageAvailableCallback);
+  store->SetUid(HALSIM_RegisterSystemcoreStorageAvailableCallback(
+      &CallbackStoreThunk, store.get(), initialNotify));
+  return store;
+}
+
+int64_t SystemcoreSim::GetStorageAvailable() {
+  return HALSIM_GetSystemcoreStorageAvailable();
+}
+
+void SystemcoreSim::SetStorageAvailable(int64_t storageAvailable) {
+  HALSIM_SetSystemcoreStorageAvailable(storageAvailable);
+}
+
+std::unique_ptr<CallbackStore> SystemcoreSim::RegisterBrownoutCountCallback(
+    NotifyCallback callback, bool initialNotify) {
+  auto store = std::make_unique<CallbackStore>(
+      -1, callback, &HALSIM_CancelSystemcoreBrownoutCountCallback);
+  store->SetUid(HALSIM_RegisterSystemcoreBrownoutCountCallback(
+      &CallbackStoreThunk, store.get(), initialNotify));
+  return store;
+}
+
+int32_t SystemcoreSim::GetBrownoutCount() {
+  return HALSIM_GetSystemcoreBrownoutCount();
+}
+
+void SystemcoreSim::SetBrownoutCount(int32_t brownoutCount) {
+  HALSIM_SetSystemcoreBrownoutCount(brownoutCount);
 }
 
 std::unique_ptr<CallbackStore> SystemcoreSim::RegisterTeamNumberCallback(
