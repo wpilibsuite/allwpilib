@@ -752,8 +752,12 @@ TEST_CASE("A301 ignores acknowledgements received while waiting to send",
     std::binary_semaphore sending{0};
     std::counting_semaphore<> reading{0};
     std::atomic<int> oldSuccesses{0};
+    int identical = 0;
+    int requests = 0;
     bool rejection = false;
   } state;
+  state.identical = GENERATE(1, 63, 64, 65, 126, 127, 128, 129);
+  CAPTURE(state.identical);
   CallbackHandle send{
       HALSIM_RegisterCanSendMessageCallback(
           [](const char*, void* param, int32_t, uint32_t id,
@@ -767,8 +771,11 @@ TEST_CASE("A301 ignores acknowledgements received while waiting to send",
               // the second writer is waiting for this request ID.
               s.sending.release();
               CHECK_FALSE(s.reading.try_acquire_for(20ms));
-              s.oldSuccesses = 2;
+              // Queue identical 900 ms successes followed by one 1000 ms
+              // success. Each is delivered once, all at the same timestamp.
+              s.oldSuccesses = s.identical + 1;
             } else {
+              ++s.requests;
               s.rejection = true;
             }
           },
@@ -809,7 +816,9 @@ TEST_CASE("A301 ignores acknowledgements received while waiting to send",
     if (state.sending.try_acquire_for(2s)) {
       HAL_SetA301StatusFramePeriod(motor.handle, HAL_A301_STATUS_2, 20,
                                    &periodStatus);
-      HAL_GetLastError(&periodStatus);
+      if (periodStatus == HAL_USE_LAST_ERROR) {
+        HAL_GetLastError(&periodStatus);
+      }
     }
   }};
   HAL_CANMessage blocker{};
@@ -818,7 +827,16 @@ TEST_CASE("A301 ignores acknowledgements received while waiting to send",
   CHECK(status == 0);
   CHECK(state.oldSuccesses == 0);
   CHECK_FALSE(state.rejection);
-  CHECK(periodStatus == HAL_INCOMPATIBLE_STATE);
+  if (state.identical == 127) {
+    // The 1000 ms reply changed on the last read. Don't send into that queue.
+    CHECK(state.requests == 0);
+    CHECK(periodStatus == HAL_CAN_TIMEOUT);
+  } else {
+    // If the identical frames filled the budget, the first request reveals
+    // a consumable queue. Only the retry can use its reply.
+    CHECK(state.requests == (state.identical >= 128 ? 2 : 1));
+    CHECK(periodStatus == HAL_INCOMPATIBLE_STATE);
+  }
   HAL_A301PeriodicStatus2 frame{};
   HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
   CHECK(status == HAL_CAN_TIMEOUT);
@@ -885,9 +903,13 @@ TEST_CASE("A301 rejects cached replies while simulation time is paused",
     CHECK(state.pending.id == 0);
   }
   SECTION("a malformed cached reply is replaced at the same timestamp") {
+    std::vector<SentFrame> frames;
+    auto send = RecordSentFrames(frames);
     CHECK(HAL_GetA301Inverted(motor.handle, &status));
     CHECK(status == 0);
-    CHECK(state.polls == 2);
+    // Verify the replacement is replayed without sending a second request.
+    CHECK(state.polls > 2);
+    CHECK(frames.size() == 1);
   }
   SECTION("a cached success cannot extend the timeout after rejection") {
     HAL_SetA301StatusFramePeriod(motor.handle, HAL_A301_STATUS_2, 250, &status);
