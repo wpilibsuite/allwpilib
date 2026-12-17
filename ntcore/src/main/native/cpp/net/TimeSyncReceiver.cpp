@@ -6,7 +6,7 @@
 
 #include <chrono>
 
-#include "wpi/nt/ntcore_cpp.hpp"
+#include "wpi/util/timestamp.hpp"
 
 #ifdef __linux__
 #include <sys/socket.h>
@@ -24,7 +24,6 @@
 #include "net/ReceiveClock.hpp"
 #include "net/TimeSyncStructs.hpp"
 #include "wpi/net/uv/Poll.hpp"
-#include "wpi/util/timestamp.hpp"
 #endif
 
 using namespace std::chrono_literals;
@@ -37,7 +36,7 @@ namespace {
 ReceiveClock::Reading ReadClocks() {
   auto read = [] {
     return ReceiveClock::Reading{
-        nanoseconds{wpi::util::NowDefault()}, nanoseconds{wpi::nt::Now()},
+        nanoseconds{wpi::util::NowDefault()}, nanoseconds{wpi::util::Now()},
         ReceiveClock::Realtime{nanoseconds{wpi::util::GetSystemTime()}},
         nanoseconds{wpi::util::NowDefault()}};
   };
@@ -155,7 +154,7 @@ void wpi::tsp::StartTimeSyncReceive(uv::Udp& udp,
   udp.received.connect([callback](uv::Buffer& buf, size_t size,
                                   const sockaddr& sender, unsigned flags) {
     if (!(flags & UV_UDP_PARTIAL)) {
-      callback(buf.bytes().first(size), sender, nanoseconds{wpi::nt::Now()});
+      callback(buf.bytes().first(size), sender, nanoseconds{wpi::util::Now()});
     }
   });
 

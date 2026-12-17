@@ -28,7 +28,7 @@ sequenceDiagram
     Note over C: Receive at T4
 ....
 
-The server and client clocks may have different epochs. Both use nanoseconds. The NetworkTables server uses the same clock for TSP and value timestamps (`wpi::nt::Now()` in ntcore).
+The server and client clocks may have different epochs. Both use nanoseconds. The NetworkTables server uses the same time base for TSP and value timestamps.
 
 The client periodically sends a <<tsp-ping,ping>> containing its local send time. The server replies immediately with a <<tsp-pong,pong>> containing the echoed send time and both server timestamps.
 
@@ -206,10 +206,12 @@ When using link:networktables4.adoc#websocket-time-sync[WebSocket RTT], ntcore t
 
 === Ownership and data flow
 
-. *Server UDP loop.* `NetworkServer` owns one link:../src/main/native/cpp/net/TimeSyncServer.cpp[TimeSyncServer] for all peers. A dedicated libuv loop isolates UDP processing from NetworkTables traffic. It records T2 at ping reception and reads `wpi::nt::Now()` for T3 just before packing the reply. It sends the pong directly to the sender and keeps no per-client clock state.
-. *Client UDP loop.* For a TSP connection, `NetworkClient` creates a link:../src/main/native/cpp/net/TimeSyncClient.cpp[TimeSyncClient] with its own libuv loop. This loop owns the connected IPv4 UDP socket, timer, outstanding ping and `ClockEstimator`. It uses the address and port of the connected WebSocket peer. It reads `wpi::nt::Now()` for T1 just before packing the ping and records T4 at pong reception. Both endpoints use nonblocking `TrySend`.
+. *Server UDP loop.* `NetworkServer` owns one link:../src/main/native/cpp/net/TimeSyncServer.cpp[TimeSyncServer] for all peers. A dedicated libuv loop isolates UDP processing from NetworkTables traffic. It records T2 at ping reception and reads `wpi::util::Now()` for T3 just before packing the reply. It sends the pong directly to the sender and keeps no per-client clock state.
+. *Client UDP loop.* For a TSP connection, `NetworkClient` creates a link:../src/main/native/cpp/net/TimeSyncClient.cpp[TimeSyncClient] with its own libuv loop. This loop owns the connected IPv4 UDP socket, timer, outstanding ping and `ClockEstimator`. It uses the address and port of the connected WebSocket peer. It reads `wpi::util::Now()` for T1 just before packing the ping and records T4 at pong reception. Both endpoints use nonblocking `TrySend`.
 . *Client NetworkTables loop.* The UDP loop posts `ClockModel` snapshots by value through `uv::Async<ClockModel>`. link:../src/main/native/cpp/NetworkClient.cpp[NetworkClient] applies them in order on the NetworkTables loop. `ClientImpl::SetClock` updates the model used for value conversion and records whether the connection has ever synchronized. Only the NetworkTables loop handles the client's WebSocket and outgoing network queue.
 . *Application threads.* link:../src/main/native/cpp/InstanceImpl.cpp[InstanceImpl] protects its copy of the model with a mutex and queues time synchronization events. Applications can query the current estimate or receive snapshots through a listener or poller. The UDP loop neither waits for the NetworkTables loop nor dispatches time synchronization events to applications.
+
+All four timestamps, estimator age checks and status snapshots use the live `wpi::util::Now()` clock. This preserves the configured clock source while bypassing the application timestamp cache set by `wpi::nt::SetNow()`. Reusing a cached timestamp across a robot loop could give identical T1 and T4 despite nonzero server processing time.
 
 On fallback, disconnect or shutdown, the client stops and joins the UDP worker before detaching and closing the asynchronous handoff. The fallback timer checks the connection it belongs to. A disconnect clears the pending local queue and resets clock status, so delayed work from the previous connection cannot install a model on the next one.
 
@@ -218,7 +220,7 @@ On fallback, disconnect or shutdown, the client stops and joins the UDP worker b
 
 On Linux, the link:../src/main/native/cpp/net/TimeSyncReceiver.cpp[UDP receiver] requests `SO_TIMESTAMPNS_NEW` on each TSP socket. The kernel attaches a software receive timestamp to each datagram. Both endpoints can use this feature independently, with no change to the wire format.
 
-The existing libuv loop waits for readability through `uv::Poll`. It sleeps between events and timer deadlines. On a wakeup, the receiver uses nonblocking `recvmsg()` to read up to 32 datagrams and their timestamps before yielding to other work. The UDP handle still owns sends. If the kernel or build headers lack timestamp support, ntcore uses the usual `uv::Udp` receive callback and reads `wpi::nt::Now()` there.
+The existing libuv loop waits for readability through `uv::Poll`. It sleeps between events and timer deadlines. On a wakeup, the receiver uses nonblocking `recvmsg()` to read up to 32 datagrams and their timestamps before yielding to other work. The UDP handle still owns sends. If the kernel or build headers lack timestamp support, ntcore uses the usual `uv::Udp` receive callback and reads `wpi::util::Now()` there.
 
 Linux reports receive times in `CLOCK_REALTIME`. To express T2 or T4 in the same clock as T3 or T1, link:../src/main/native/cpp/net/ReceiveClock.hpp[ReceiveClock] subtracts the packet's age on the realtime clock from the corresponding steady time. It brackets the realtime read with the NT clock and the default steady clock and uses their midpoint. A separate steady reading just before the NT read checks that the NT clock is on the same time base.
 
