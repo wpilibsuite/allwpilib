@@ -573,7 +573,8 @@ class BluetoothLEPacketClient::Impl
                   }
                 });
               }
-            });
+            },
+            config.addressType);
         if (auto self = weak.lock()) {
           self->m_exec->Send([self, config, remoteAddress, generation, request,
                               result = std::move(result)] {
@@ -809,7 +810,7 @@ class BluetoothLEPacketClient::Impl
     std::thread{[weakSelf, config, remoteAddress, generation] {
       std::string bluezDisconnectError;
       bool disconnected = linuxbluetooth::DisconnectBlueZDevice(
-          config.address, &bluezDisconnectError);
+          config.address, config.addressType, &bluezDisconnectError);
 
       if (auto self = weakSelf.lock()) {
         self->m_exec->Send([self, config, remoteAddress, generation,
@@ -1985,6 +1986,17 @@ BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
 BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
     std::chrono::milliseconds timeout, std::string_view stopOnTarget) {
   return linuxbluetooth::ScanBlueZDevices(timeout, stopOnTarget);
+}
+
+BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
+    std::chrono::milliseconds timeout, std::string_view target,
+    BluetoothAddressType type) {
+  return linuxbluetooth::ScanBlueZDevices(timeout, target, type);
+}
+
+BluetoothLEPairingResult BluetoothLEPacketClient::PairDevice(
+    std::string_view target, BluetoothAddressType type) {
+  return linuxbluetooth::PairBlueZDevice(target, true, {}, {}, type);
 }
 
 BluetoothLEPairingResult BluetoothLEPacketClient::PairDevice(

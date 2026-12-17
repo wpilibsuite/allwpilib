@@ -329,10 +329,15 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
       advertisementData[CBAdvertisementDataServiceDataKey];
   for (CBUUID* uuid in services) {
     NSData* value = services[uuid];
-    if (uuid.data.length != 16) {
+    // CoreBluetooth already supplies display-order UUIDs.
+    auto key = ToString(uuid.UUIDString.lowercaseString);
+    if (key.size() == 4)
+      key = "0000" + key;
+    if (key.size() == 8)
+      key += "-0000-1000-8000-00805f9b34fb";
+    if (key.size() != 36)
       continue;
-    }
-    auto& payload = device.serviceData[ToString(uuid.UUIDString.lowercaseString)];
+    auto& payload = device.serviceData[key];
     payload.resize(value.length);
     if (value.length) {
       [value getBytes:payload.data() length:value.length];
@@ -1195,6 +1200,17 @@ BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
       [[WPINetMacBluetoothLEDeviceScanner alloc] init];
   return [scanner scanForDuration:timeout.count() / 1000.0
                      stopOnTarget:ToNSString(stopOnTarget)];
+}
+
+BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
+    std::chrono::milliseconds timeout, std::string_view target,
+    BluetoothAddressType) {
+  return ScanDevices(timeout, target);
+}
+
+BluetoothLEPairingResult BluetoothLEPacketClient::PairDevice(
+    std::string_view target, BluetoothAddressType) {
+  return PairDevice(target);
 }
 
 BluetoothLEPairingResult BluetoothLEPacketClient::PairDevice(
