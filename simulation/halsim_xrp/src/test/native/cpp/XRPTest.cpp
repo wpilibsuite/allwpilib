@@ -39,6 +39,11 @@ using namespace wpilibxrp;
 namespace wpilibxrp {
 
 struct HALSimXRPTest {
+  using StartupGate = HALSimXRP::StartupGate;
+  static void SimulateDisabledSubmission(HALSimXRP& client) {
+    REQUIRE(client.m_startupGate.sawDisabled);
+    client.m_startupGate.submitted = true;
+  }
   static auto Config(XRPBluetoothAddressType type) {
     return HALSimXRP::MakeBluetoothConfig("11:22:33:44:55:66", type);
   }
@@ -75,6 +80,31 @@ struct HALSimXRPTest {
 }  // namespace wpilibxrp
 
 namespace {
+
+TEST_CASE("XRP startup waits for an ordered disabled control", "[xrp]") {
+  using Mode = wpi::net::BluetoothPacketSendMode;
+  HALSimXRPTest::StartupGate gate;
+  bool enabled = true;
+  CHECK(gate.Prepare(enabled) == Mode::BEST_EFFORT);
+  CHECK_FALSE(enabled);
+  enabled = true;  // A forced disabled packet was not a disabled DS cycle.
+  CHECK(gate.Prepare(enabled) == Mode::BEST_EFFORT);
+  CHECK_FALSE(enabled);
+
+  enabled = false;
+  CHECK(gate.Prepare(enabled) == Mode::QUEUED);
+  // The slot is occupied by a label. Only one disabled cycle occurs.
+  enabled = true;
+  CHECK(gate.Prepare(enabled) == Mode::QUEUED);
+  CHECK_FALSE(enabled);
+  gate.submitted = true;
+  enabled = true;
+  CHECK(gate.Prepare(enabled) == Mode::BEST_EFFORT);
+  CHECK(enabled);
+  gate = {};  // Reconnect must require another disabled cycle.
+  CHECK(gate.Prepare(enabled) == Mode::BEST_EFFORT);
+  CHECK_FALSE(enabled);
+}
 
 struct HALSimulationTest {
   HALSimulationTest() {
@@ -898,6 +928,16 @@ TEST_CASE_METHOD(HALSimulationTest,
   runner.ExecSync([&](auto&) { HAL_SimPeriodicAfter(); });
   snapshot = xrp->GetDataSnapshot();
   CHECK(snapshot.control.packet.sequence == 1);
+  // Without a transport the disabled write could not be submitted.
+  CHECK_FALSE(snapshot.control.enabled);
+  CHECK(snapshot.control.motors[0].value == 1.0f);
+
+  runner.ExecSync([&](auto&) {
+    HALSimXRPTest::SimulateDisabledSubmission(*xrp);
+    HAL_SimPeriodicAfter();
+  });
+  snapshot = xrp->GetDataSnapshot();
+  CHECK(snapshot.control.packet.sequence == 2);
   CHECK(snapshot.control.enabled);
   CHECK(snapshot.control.motors[0].value == 1.0f);
 

@@ -47,9 +47,12 @@ newly selected XRP.
 it.** No Bluetooth pairing or encryption is required. To switch computers,
 click **Disconnect** on the first computer, then connect from the second.
 
-After each connection, the simulator sends disabled controls until it observes
-a disabled Driver Station cycle. Disable and re-enable the robot if it was
-already enabled when the connection opened.
+After each connection, leave the Driver Station disabled for at least one
+cycle. The simulator holds controls disabled until it observes that cycle
+and submits a disabled update through the ordered command slot. If the slot
+is busy, it remembers the cycle and retries with disabled controls. Enabled
+updates cannot pass that write. Subsequent periodic updates are best effort.
+Reconnecting over the same radio link starts this check again.
 
 The client also has environment variable configuration for headless use.
 
