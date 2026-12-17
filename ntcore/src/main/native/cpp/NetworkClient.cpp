@@ -481,8 +481,10 @@ void NetworkClient::StartUdpTimeSync(const ConnectionInfo& connInfo) {
       if (model.state == tsp::ClockModel::State::TRACKING &&
           !m_options.timeSyncOnly) {
         // Update the cache before notifying listeners of the recovered clock.
-        m_localStorage.UpdateRemoteClock(model,
-                                         ready && m_clientImpl->HasSynced());
+        auto previous = ready && m_clientImpl->HasSynced()
+                            ? &m_clientImpl->GetClock()
+                            : nullptr;
+        m_localStorage.UpdateRemoteClock(model, previous);
       }
       m_clientImpl->SetClock(model);
       if (ready && !m_options.timeSyncOnly) {

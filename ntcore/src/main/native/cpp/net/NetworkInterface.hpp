@@ -19,10 +19,10 @@ class ILocalStorage : public ServerMessageHandler {
    * Applies an accepted UDP clock estimate to the remote value cache.
    *
    * @param model New mapping from local to server time.
-   * @param reacquired True for the first estimate after losing synchronization.
+   * @param previous Pre-outage clock on reacquisition, otherwise nullptr.
    */
   virtual void UpdateRemoteClock(const tsp::ClockModel& model,
-                                 bool reacquired) = 0;
+                                 const tsp::ClockModel* previous) = 0;
   virtual void ClearNetwork() = 0;
 };
 

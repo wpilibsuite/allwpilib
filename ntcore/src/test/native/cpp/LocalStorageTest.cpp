@@ -66,8 +66,9 @@ TEST_CASE_METHOD(LocalStorageTest,
 
   tsp::ClockModel model;
   model.state = tsp::ClockModel::State::TRACKING;
+  auto previous = model;
   model.offset = std::chrono::nanoseconds{3100};
-  storage.UpdateRemoteClock(model, true);
+  storage.UpdateRemoteClock(model, &previous);
   CHECK(storage.GetEntryLastChange(sub) == 100);
   CHECK(storage.GetEntryValue(sub).server_time() == 3200);
   CHECK(storage.ReadQueue<int64_t>(sub).empty());
@@ -93,7 +94,8 @@ TEST_CASE_METHOD(LocalStorageTest,
   tsp::ClockModel model;
   model.state = tsp::ClockModel::State::TRACKING;
   model.offset = 30s;
-  storage.UpdateRemoteClock(model, false);
+  auto previous = model;
+  storage.UpdateRemoteClock(model, nullptr);
 
   auto now = wpi::util::Now();
   auto original = Value::MakeInteger(50, now);
@@ -112,9 +114,9 @@ TEST_CASE_METHOD(LocalStorageTest,
     storage.ServerSetValue(id, delayed);
     // A late callback for a probe from before the step must not discard it.
     model.referenceTime = std::chrono::nanoseconds{now} - 1ms;
-    storage.UpdateRemoteClock(model, false);
+    storage.UpdateRemoteClock(model, nullptr);
     model.offset = 0ns;
-    storage.UpdateRemoteClock(model, true);
+    storage.UpdateRemoteClock(model, &previous);
     CheckClientMessageCounts(network, {.subscribe = 2, .unsubscribe = 1});
     auto& request = network.subscribeCalls.back();
     CHECK(request.options.refresh);
@@ -139,12 +141,12 @@ TEST_CASE_METHOD(LocalStorageTest,
     CHECK(updates[0].time == now);
     auto late = storage.Subscribe(fooTopic, NT_INTEGER, "int", {});
     CHECK(storage.GetEntryValue(late).GetInteger() == 51);
-    storage.UpdateRemoteClock(model, true);
+    storage.UpdateRemoteClock(model, &previous);
     CHECK(storage.ReadQueue<int64_t>(sub).empty());
   }
   SECTION("An unchanged replay does not restore a future baseline") {
     model.offset = 0ns;
-    storage.UpdateRemoteClock(model, true);
+    storage.UpdateRemoteClock(model, &previous);
     original.SetTime(original.server_time());
     storage.ServerSetValue(id, original);
     CHECK(storage.GetEntryValue(sub).GetInteger() == 50);
@@ -159,21 +161,34 @@ TEST_CASE_METHOD(LocalStorageTest,
     storage.SubscribeMultiple({{"f"}}, {.topicsOnly = true});
     storage.Unsubscribe(sub);
     model.offset = 0ns;
-    storage.UpdateRemoteClock(model, true);
+    storage.UpdateRemoteClock(model, &previous);
     CheckClientMessageCounts(network, {.subscribe = 2, .unsubscribe = 1});
   }
   SECTION("An outage without a step preserves ordering") {
-    storage.UpdateRemoteClock(model, true);
+    storage.UpdateRemoteClock(model, &previous);
     CHECK(storage.GetEntryValue(sub).GetInteger() == 50);
     CHECK(storage.GetEntryLastChange(sub) == now);
     CHECK(storage.ReadQueue<int64_t>(sub).empty());
     CheckClientMessageCounts(network, {.subscribe = 1});
   }
+  SECTION("Expected drift between reference times is not a backward step") {
+    previous.driftPpm = -100;
+    model.referenceTime = 2s;
+    model.offset = previous.OffsetAt(model.referenceTime);
+    storage.UpdateRemoteClock(model, &previous);
+    CheckClientMessageCounts(network, {.subscribe = 1});
+  }
+  SECTION("A forward step preserves ordering") {
+    model.offset = 31s;
+    storage.UpdateRemoteClock(model, &previous);
+    CHECK(storage.GetEntryValue(sub).GetInteger() == 50);
+    CheckClientMessageCounts(network, {.subscribe = 1});
+  }
   SECTION("A successful probe rules out a step before that probe") {
     model.referenceTime = std::chrono::nanoseconds{wpi::util::Now()};
-    storage.UpdateRemoteClock(model, false);
+    storage.UpdateRemoteClock(model, nullptr);
     model.offset = 0ns;
-    storage.UpdateRemoteClock(model, true);
+    storage.UpdateRemoteClock(model, &previous);
     CHECK(storage.GetEntryValue(sub).GetInteger() == 50);
     CHECK(storage.GetEntryLastChange(sub) == 0);
     CHECK(storage.ReadQueue<int64_t>(sub).empty());
@@ -184,11 +199,44 @@ TEST_CASE_METHOD(LocalStorageTest,
     accepted.SetServerTime(original.server_time());
     storage.ServerSetValue(id, accepted);
     model.offset = 0ns;
-    storage.UpdateRemoteClock(model, true);
+    storage.UpdateRemoteClock(model, &previous);
     CHECK(storage.GetEntryValue(sub).GetInteger() == 52);
     CHECK(storage.GetEntryLastChange(sub) == 0);
     CheckClientMessageCounts(network, {.subscribe = 1});
   }
+}
+
+TEST_CASE_METHOD(
+    LocalStorageTest,
+    "Clock recovery refreshes a delayed capture after a short step",
+    "[ntcore][local-storage]") {
+  using namespace std::chrono_literals;
+  auto sub = storage.Subscribe(fooTopic, NT_INTEGER, "int", {});
+  auto id = storage.ServerAnnounce("foo", 0, "int", wpi::util::json::object(),
+                                   std::nullopt);
+  tsp::ClockModel previous;
+  previous.state = tsp::ClockModel::State::TRACKING;
+  previous.offset = 100ms;
+  storage.UpdateRemoteClock(previous, nullptr);
+
+  // Both capture times precede receipt, even with the recovered offset.
+  auto capture = std::chrono::nanoseconds{wpi::util::Now()} - 150ms;
+  auto old = Value::MakeInteger(50, (capture - 1ms).count());
+  old.SetServerTime((capture - 1ms + previous.offset).count());
+  auto delayed = Value::MakeInteger(51, (capture - previous.offset).count());
+  delayed.SetServerTime(capture.count());
+  storage.ServerSetValue(id, old);
+  storage.ServerSetValue(id, delayed);
+  REQUIRE(storage.GetEntryValue(sub).GetInteger() == 50);
+
+  auto recovered = previous;
+  recovered.offset = 0ns;
+  storage.UpdateRemoteClock(recovered, &previous);
+  REQUIRE(network.subscribeCalls.back().options.refresh);
+  delayed.SetTime(capture.count());
+  storage.ServerSetValue(id, delayed);
+  CHECK(storage.GetEntryValue(sub).GetInteger() == 51);
+  CHECK(storage.GetEntryLastChange(sub) == capture.count());
 }
 
 TEST_CASE_METHOD(LocalStorageTest, "LocalStorageTest GetTopicsUnpublished",
