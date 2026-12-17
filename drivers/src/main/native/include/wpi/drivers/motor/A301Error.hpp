@@ -14,9 +14,9 @@ namespace wpi {
 /** REVLib-compatible error categories returned by high-level A301 commands. */
 enum class A301Error {
   /** No error occurred. */
-  OK = 0,
+  SUCCESS = 0,
   /** A general controller error occurred. */
-  ERROR = 1,
+  GENERAL_ERROR = 1,
   /** The operation timed out. */
   TIMEOUT = 2,
   /** The requested operation is not implemented. */
@@ -66,7 +66,7 @@ namespace detail {
 constexpr A301Error A301ErrorFromHalStatus(int32_t status) {
   switch (status) {
     case 0:
-      return A301Error::OK;
+      return A301Error::SUCCESS;
     case HAL_CAN_TIMEOUT:
     case HAL_ERR_CANSessionMux_MessageNotFound:
       return A301Error::TIMEOUT;
@@ -77,7 +77,7 @@ constexpr A301Error A301ErrorFromHalStatus(int32_t status) {
     case HAL_RESOURCE_OUT_OF_RANGE:
       return A301Error::INVALID_CAN_ID;
     case HAL_INCOMPATIBLE_STATE:
-      return A301Error::ERROR;
+      return A301Error::GENERAL_ERROR;
     case HAL_CAN_BUFFER_OVERRUN:
       return A301Error::CAN_DISCONNECTED;
     default:

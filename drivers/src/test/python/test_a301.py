@@ -3,6 +3,11 @@ import wpilib
 import wpilib_drivers
 
 
+def test_a301_error_codes():
+    assert wpilib_drivers.A301Error.SUCCESS.value == 0
+    assert wpilib_drivers.A301Error.GENERAL_ERROR.value == 1
+
+
 def test_a301_data_repr():
     version = wpilib_drivers.A301.FirmwareVersion()
     version.major, version.minor, version.patch, version.prerelease = 27, 1, 42, 3
@@ -58,33 +63,39 @@ def test_a301_high_level_api():
     a301.set_voltage(6.0)
     assert a301.get_throttle() == pytest.approx(0.5)
 
-    assert a301.set_velocity(125.0) == wpilib_drivers.A301Error.OK
-    assert a301.set_relative_position(3.0) == wpilib_drivers.A301Error.OK
+    assert a301.set_velocity(125.0) == wpilib_drivers.A301Error.SUCCESS
+    assert a301.set_relative_position(3.0) == wpilib_drivers.A301Error.SUCCESS
     assert (
-        a301.set_relative_position_with_speed(3.0, 50.0) == wpilib_drivers.A301Error.OK
+        a301.set_relative_position_with_speed(3.0, 50.0)
+        == wpilib_drivers.A301Error.SUCCESS
     )
-    assert a301.set_absolute_position(0.25) == wpilib_drivers.A301Error.OK
+    assert a301.set_absolute_position(0.25) == wpilib_drivers.A301Error.SUCCESS
     assert (
-        a301.set_absolute_position_with_speed(0.25, 50.0) == wpilib_drivers.A301Error.OK
+        a301.set_absolute_position_with_speed(0.25, 50.0)
+        == wpilib_drivers.A301Error.SUCCESS
     )
-    assert a301.set_current(10.0) == wpilib_drivers.A301Error.OK
-    assert a301.set_relative_encoder_position(2.0) == wpilib_drivers.A301Error.OK
-    assert a301.set_absolute_encoder_position(0.1) == wpilib_drivers.A301Error.OK
+    assert a301.set_current(10.0) == wpilib_drivers.A301Error.SUCCESS
+    assert a301.set_relative_encoder_position(2.0) == wpilib_drivers.A301Error.SUCCESS
+    assert a301.set_absolute_encoder_position(0.1) == wpilib_drivers.A301Error.SUCCESS
     assert (
         a301.set_idle_mode(wpilib_drivers.A301.IdleMode.BRAKE)
-        == wpilib_drivers.A301Error.OK
+        == wpilib_drivers.A301Error.SUCCESS
     )
     assert (
-        a301.enable_absolute_position_continuous_input() == wpilib_drivers.A301Error.OK
+        a301.enable_absolute_position_continuous_input()
+        == wpilib_drivers.A301Error.SUCCESS
     )
     assert (
-        a301.disable_absolute_position_continuous_input() == wpilib_drivers.A301Error.OK
+        a301.disable_absolute_position_continuous_input()
+        == wpilib_drivers.A301Error.SUCCESS
     )
-    assert a301.clear_faults() == wpilib_drivers.A301Error.OK
+    assert a301.clear_faults() == wpilib_drivers.A301Error.SUCCESS
 
     a301.set_inverted(True)
     assert a301.get_throttle() == pytest.approx(0.5)
-    assert a301.set_absolute_encoder_range_offset(0.25) == wpilib_drivers.A301Error.OK
+    assert (
+        a301.set_absolute_encoder_range_offset(0.25) == wpilib_drivers.A301Error.SUCCESS
+    )
     assert (
         a301.set_absolute_encoder_range_offset(0.75)
         == wpilib_drivers.A301Error.PARAM_INVALID

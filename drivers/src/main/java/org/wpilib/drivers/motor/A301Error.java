@@ -9,9 +9,9 @@ import org.wpilib.hardware.hal.HALUtil;
 /** REVLib-compatible error categories returned by high-level A301 commands. */
 public enum A301Error {
   /** No error occurred. */
-  OK(0),
+  SUCCESS(0),
   /** A general controller error occurred. */
-  ERROR(1),
+  GENERAL_ERROR(1),
   /** The operation timed out. */
   TIMEOUT(2),
   /** The requested operation is not implemented. */
@@ -74,12 +74,12 @@ public enum A301Error {
 
   static A301Error fromHalStatus(int status) {
     return switch (status) {
-      case 0 -> OK;
+      case 0 -> SUCCESS;
       case -1154, -44087 -> TIMEOUT;
       case HALUtil.PARAMETER_OUT_OF_RANGE -> PARAM_INVALID;
       case -1029 -> DUPLICATE_CAN_ID;
       case -1030 -> INVALID_CAN_ID;
-      case HALUtil.INCOMPATIBLE_STATE -> ERROR;
+      case HALUtil.INCOMPATIBLE_STATE -> GENERAL_ERROR;
       case -35007 -> CAN_DISCONNECTED;
       default -> HAL_ERROR;
     };

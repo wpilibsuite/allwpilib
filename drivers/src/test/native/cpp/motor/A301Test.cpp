@@ -32,18 +32,18 @@ TEST_CASE("A301 high-level API", "[drivers][a301]") {
   a301.SetVoltage(wpi::units::volt_t{6.0});
   CHECK(a301.GetThrottle() == Catch::Approx(0.5));
 
-  CHECK(a301.SetVelocity(125.0) == A301Error::OK);
-  CHECK(a301.SetRelativePosition(3.0) == A301Error::OK);
-  CHECK(a301.SetRelativePositionWithSpeed(3.0, 50.0) == A301Error::OK);
-  CHECK(a301.SetAbsolutePosition(0.25) == A301Error::OK);
-  CHECK(a301.SetAbsolutePositionWithSpeed(0.25, 50.0) == A301Error::OK);
-  CHECK(a301.SetCurrent(10.0) == A301Error::OK);
-  CHECK(a301.SetRelativeEncoderPosition(2.0) == A301Error::OK);
-  CHECK(a301.SetAbsoluteEncoderPosition(0.1) == A301Error::OK);
-  CHECK(a301.SetIdleMode(A301::IdleMode::BRAKE) == A301Error::OK);
-  CHECK(a301.EnableAbsolutePositionContinuousInput() == A301Error::OK);
-  CHECK(a301.DisableAbsolutePositionContinuousInput() == A301Error::OK);
-  CHECK(a301.ClearFaults() == A301Error::OK);
+  CHECK(a301.SetVelocity(125.0) == A301Error::SUCCESS);
+  CHECK(a301.SetRelativePosition(3.0) == A301Error::SUCCESS);
+  CHECK(a301.SetRelativePositionWithSpeed(3.0, 50.0) == A301Error::SUCCESS);
+  CHECK(a301.SetAbsolutePosition(0.25) == A301Error::SUCCESS);
+  CHECK(a301.SetAbsolutePositionWithSpeed(0.25, 50.0) == A301Error::SUCCESS);
+  CHECK(a301.SetCurrent(10.0) == A301Error::SUCCESS);
+  CHECK(a301.SetRelativeEncoderPosition(2.0) == A301Error::SUCCESS);
+  CHECK(a301.SetAbsoluteEncoderPosition(0.1) == A301Error::SUCCESS);
+  CHECK(a301.SetIdleMode(A301::IdleMode::BRAKE) == A301Error::SUCCESS);
+  CHECK(a301.EnableAbsolutePositionContinuousInput() == A301Error::SUCCESS);
+  CHECK(a301.DisableAbsolutePositionContinuousInput() == A301Error::SUCCESS);
+  CHECK(a301.ClearFaults() == A301Error::SUCCESS);
 
   a301.SetInverted(true);
   bool requested = false;
@@ -70,7 +70,7 @@ TEST_CASE("A301 high-level API", "[drivers][a301]") {
   CHECK(a301.GetInverted());
   HALSIM_CancelCanReceiveMessageCallback(callback);
   HALSIM_CancelCanSendMessageCallback(sendCallback);
-  CHECK(a301.SetAbsoluteEncoderRangeOffset(0.25) == A301Error::OK);
+  CHECK(a301.SetAbsoluteEncoderRangeOffset(0.25) == A301Error::SUCCESS);
   CHECK(a301.SetAbsoluteEncoderRangeOffset(0.75) == A301Error::PARAM_INVALID);
 
   auto voltage = a301.GetBusVoltage();
@@ -222,7 +222,7 @@ TEST_CASE("A301 stop warnings cannot commit an unsent throttle",
           "[drivers][a301]") {
   A301 motor{CANPort::CAN_S0, 31};
   motor.SetThrottle(0.25);
-  REQUIRE(motor.SetVelocity(125.0) == A301Error::OK);
+  REQUIRE(motor.SetVelocity(125.0) == A301Error::SUCCESS);
   struct State {
     int32_t warning;
     int stops = 0;
@@ -257,8 +257,12 @@ TEST_CASE("A301 stop warnings cannot commit an unsent throttle",
 }
 
 TEST_CASE("A301 status signal maps HAL errors", "[drivers][a301]") {
+  A301StatusSignal<int> rejected{0, HAL_INCOMPATIBLE_STATE, 300};
+  CHECK(rejected.GetError() == A301Error::GENERAL_ERROR);
+
   A301StatusSignal<int> valid{4, 0, 301};
   CHECK(valid.IsValid());
+  CHECK(valid.GetError() == A301Error::SUCCESS);
   CHECK(valid.Get() == 4);
   CHECK(valid.Get(8) == 4);
   CHECK(valid.GetTimestamp() == 301);

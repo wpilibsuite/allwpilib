@@ -13,7 +13,8 @@ import org.junit.jupiter.api.Test;
 class A301StatusSignalTest {
   @Test
   void convertsRevLibCompatibleErrors() {
-    assertEquals(A301Error.OK, A301Error.fromInt(0));
+    assertEquals(A301Error.SUCCESS, A301Error.fromInt(0));
+    assertEquals(A301Error.GENERAL_ERROR, A301Error.fromInt(1));
     assertEquals(A301Error.TIMEOUT, A301Error.fromHalStatus(-1154));
     assertEquals(A301Error.PARAM_INVALID, A301Error.fromHalStatus(-1028));
     assertEquals(A301Error.INVALID, A301Error.fromInt(Integer.MAX_VALUE));
@@ -24,14 +25,14 @@ class A301StatusSignalTest {
     var signal = A301StatusSignal.of(4, 0, 301L);
 
     assertTrue(signal.isValid());
-    assertEquals(A301Error.OK, signal.getError());
+    assertEquals(A301Error.SUCCESS, signal.getError());
     assertEquals(4, signal.get());
     assertEquals(4, signal.get(8));
     assertEquals(301L, signal.getTimestamp());
 
     var mapped = signal.map(value -> value * 2);
     assertEquals(8, mapped.get());
-    assertEquals(A301Error.OK, mapped.getError());
+    assertEquals(A301Error.SUCCESS, mapped.getError());
     assertEquals(301L, mapped.getTimestamp());
   }
 
