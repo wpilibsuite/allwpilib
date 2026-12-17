@@ -182,11 +182,7 @@ void ClientImpl::SendOutgoing(uint64_t curTimeMs, bool flush) {
     }
   }
 
-  // Keep WebSocket keepalives running while acquiring or reacquiring time.
-  if (!HasTimeOffset()) {
-    return;
-  }
-
+  // The queue gates application traffic on the clock independently of pings.
   m_outgoing.SendOutgoing(curTimeMs, flush);
 }
 

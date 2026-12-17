@@ -65,6 +65,13 @@ wpi::nt::TimeSyncEventData ClockModel::StatusAt(nanoseconds now) const {
   return status;
 }
 
+bool ClockModel::IsValidAt(nanoseconds now) const {
+  if (state == State::TRACKING || state == State::HOLDOVER) {
+    return now >= referenceTime && now - referenceTime < EXPIRE_AFTER;
+  }
+  return IsValid();
+}
+
 nanoseconds ClockModel::OffsetAt(nanoseconds localTime) const {
   if (driftPpm == 0 && correction == 0ns) {
     return offset;
@@ -121,8 +128,7 @@ bool ClockEstimator::Advance(nanoseconds now) {
   if (!m_model.IsValid()) {
     return false;
   }
-  if (now < m_model.referenceTime ||
-      now - m_model.referenceTime >= EXPIRE_AFTER) {
+  if (!m_model.IsValidAt(now)) {
     Invalidate();
     return true;
   }
