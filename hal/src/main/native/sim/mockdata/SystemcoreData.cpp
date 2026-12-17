@@ -33,18 +33,22 @@ void SystemcoreData::ResetData() {
   ramAvailable.Reset(kDefaultRAMAvailable);
   storageAvailable.Reset(kDefaultStorageAvailable);
   brownoutCount.Reset(0);
-  m_serialNumber = "";
+  {
+    std::scoped_lock lock(m_serialNumberMutex);
+    m_serialNumber.clear();
+  }
   m_comments = "";
 }
 
 int32_t SystemcoreData::RegisterSerialNumberCallback(
     HAL_SystemcoreStringCallback callback, void* param,
     HAL_Bool initialNotify) {
-  std::scoped_lock lock(m_serialNumberMutex);
+  std::unique_lock lock(m_serialNumberMutex);
   int32_t uid = m_serialNumberCallbacks.Register(callback, param);
   if (initialNotify) {
-    callback(GetSerialNumberName(), param, m_serialNumber.c_str(),
-             m_serialNumber.size());
+    auto value = m_serialNumber;
+    lock.unlock();
+    m_serialNumberCallbacks.InvokeOne(uid, value.c_str(), value.size());
   }
   return uid;
 }
@@ -65,9 +69,12 @@ void SystemcoreData::SetSerialNumber(std::string_view serialNumber) {
   if (serialNumber.size() > 16) {
     serialNumber = serialNumber.substr(0, 16);
   }
-  std::scoped_lock lock(m_serialNumberMutex);
-  m_serialNumber = std::string(serialNumber);
-  m_serialNumberCallbacks(m_serialNumber.c_str(), m_serialNumber.size());
+  std::string value{serialNumber};
+  std::unique_lock lock(m_serialNumberMutex);
+  m_serialNumber = value;
+  auto notify = m_serialNumberCallbacks.Snapshot();
+  lock.unlock();
+  notify(value.c_str(), value.size());
 }
 
 extern "C" {

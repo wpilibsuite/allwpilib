@@ -13,17 +13,13 @@ class SimCB {
 
   ~SimCB() { Cancel(); }
 
-  void Cancel() {
-    if (m_valid) {
-      m_cancel(m_uid);
-      m_valid = false;
-    }
-  }
+  // Concurrent callers must each drain active calls. The registry never
+  // reuses UIDs, so repeated cancellation is safe.
+  void Cancel() { m_cancel(m_uid); }
 
   std::function<void(void)> m_fn;
 
  private:
-  bool m_valid = true;
-  int32_t m_uid;
+  int32_t m_uid = 0;
   std::function<void(int32_t)> m_cancel;
 };

@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <mutex>
+#include <utility>
 
 #include "mockdata/SystemcoreDataInternal.hpp"
 #if __has_include("mrclib/Systemcore.h")
@@ -80,17 +81,15 @@ void HAL_SetBrownoutVoltages(double brownoutVoltage, double recoveryVoltage,
 
   auto& brownoutValue = SimSystemcoreData->brownoutVoltage;
   auto& recoveryValue = SimSystemcoreData->brownoutRecoveryVoltage;
-  std::scoped_lock lock{brownoutValue.GetMutex(), recoveryValue.GetMutex()};
-  bool brownoutChanged =
-      brownoutValue.SetNoNotify(brownoutMillivolts / MILLIVOLTS_PER_VOLT);
-  bool recoveryChanged =
-      recoveryValue.SetNoNotify(recoveryMillivolts / MILLIVOLTS_PER_VOLT);
-  if (brownoutChanged) {
-    brownoutValue.Notify();
-  }
-  if (recoveryChanged) {
-    recoveryValue.Notify();
-  }
+  // Commit both thresholds together and release both locks before notifying.
+  auto [notifyBrownout, notifyRecovery] = [&] {
+    std::scoped_lock lock{brownoutValue.GetMutex(), recoveryValue.GetMutex()};
+    return std::pair{
+        brownoutValue.SetDeferred(brownoutMillivolts / MILLIVOLTS_PER_VOLT),
+        recoveryValue.SetDeferred(recoveryMillivolts / MILLIVOLTS_PER_VOLT)};
+  }();
+  notifyBrownout();
+  notifyRecovery();
   *status = HAL_SUCCESS;
 }
 double HAL_GetCPUTemp(int32_t* status) {
