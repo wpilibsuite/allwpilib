@@ -26,6 +26,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <thread>
@@ -99,7 +100,8 @@ std::string GetDeviceTarget(dev::DeviceInformation const& info) {
   return detail::ExtractBluetoothAddress(winrt::to_string(info.Id()));
 }
 
-BluetoothAddressType GetDeviceAddressType(dev::DeviceInformation const& info) {
+std::optional<BluetoothAddressType> GetDeviceAddressType(
+    dev::DeviceInformation const& info) {
   try {
     auto properties = info.Properties();
     winrt::hstring addressTypeProperty{BLUETOOTH_LE_ADDRESS_TYPE_PROPERTY};
@@ -109,18 +111,21 @@ BluetoothAddressType GetDeviceAddressType(dev::DeviceInformation const& info) {
       if (addressType == BLUETOOTH_LE_ADDRESS_TYPE_PUBLIC) {
         return BluetoothAddressType::PUBLIC;
       }
+      if (addressType == 1) {
+        return BluetoothAddressType::RANDOM;
+      }
     }
   } catch (winrt::hresult_error const&) {
   }
 
-  return BluetoothAddressType::RANDOM;
+  return std::nullopt;
 }
 
 bool DeviceMatchesTarget(dev::DeviceInformation const& info,
                          std::string_view target) {
   std::string deviceTarget = GetDeviceTarget(info);
-  if (!deviceTarget.empty() && wpi::util::equals_lower(deviceTarget, target)) {
-    return true;
+  if (detail::ParseBluetoothAddress(target)) {
+    return wpi::util::equals_lower(deviceTarget, target);
   }
   return winrt::to_string(info.Id()) == target ||
          winrt::to_string(info.Name()) == target;
@@ -257,19 +262,26 @@ struct AdvertisementScan {
   std::mutex mutex;
   std::condition_variable cv;
   std::string stopOnTarget;
-  std::map<std::string, BluetoothLEDeviceInfo> devices;
+  std::optional<BluetoothAddressType> stopType;
+  std::map<std::pair<std::string, BluetoothAddressType>, BluetoothLEDeviceInfo>
+      devices;
 
   void Received(const adv::BluetoothLEAdvertisementReceivedEventArgs& args) {
     auto advertisement = args.Advertisement();
     auto address = detail::FormatBluetoothAddress(args.BluetoothAddress());
     auto name = winrt::to_string(advertisement.LocalName());
     std::scoped_lock lock{mutex};
-    auto& device = devices[address];
+    auto nativeType = args.BluetoothAddressType();
+    if (nativeType != bt::BluetoothAddressType::Public &&
+        nativeType != bt::BluetoothAddressType::Random) {
+      return;
+    }
+    auto type = nativeType == bt::BluetoothAddressType::Public
+                    ? BluetoothAddressType::PUBLIC
+                    : BluetoothAddressType::RANDOM;
+    auto& device = devices[{address, type}];
     device.target = address;
-    device.addressType =
-        args.BluetoothAddressType() == bt::BluetoothAddressType::Public
-            ? BluetoothAddressType::PUBLIC
-            : BluetoothAddressType::RANDOM;
+    device.addressType = type;
     if (!name.empty()) {
       device.name = std::move(name);
     }
@@ -278,18 +290,14 @@ struct AdvertisementScan {
     if (primary) {
       device.serviceData.clear();
     }
-    // AD type 0x21 contains the 128-bit UUID followed by the service data.
-    for (auto const& section : advertisement.GetSectionsByType(0x21)) {
-      auto data = FromBuffer(section.Data());
-      if (data.size() < 16) {
-        continue;
+    for (auto const& section : advertisement.DataSections()) {
+      auto ad = section.DataType();
+      if (ad == 0x16 || ad == 0x20 || ad == 0x21) {
+        detail::MergeServiceData(device, ad, FromBuffer(section.Data()));
       }
-      auto uuid =
-          detail::FormatBluetoothServiceUuid(std::span{data}.first<16>());
-      device.serviceData[uuid].assign(data.begin() + 16, data.end());
     }
     // A scan response may contain only the name. Wait for the primary report.
-    if (primary && !stopOnTarget.empty() &&
+    if (primary && (!stopType || *stopType == type) && !stopOnTarget.empty() &&
         wpi::util::equals_lower(address, stopOnTarget)) {
       stopOnTarget.clear();
       cv.notify_one();
@@ -704,6 +712,15 @@ class BluetoothLEPacketClient::Impl
           }
         }
 
+        // A pairing operation can resolve a private address. Do not carry
+        // the previous address across a change in identity.
+        if (device.BluetoothAddress() != bluetoothAddress ||
+            device.BluetoothAddressType() !=
+                ToWinrtBluetoothAddressType(config.addressType)) {
+          FailGeneration("Bluetooth identity changed; rescan the device",
+                         generation);
+          return;
+        }
         auto servicesResult =
             device
                 .GetGattServicesForUuidAsync(serviceUuid,
@@ -1073,8 +1090,9 @@ BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
   return ScanDevices(timeout, {});
 }
 
-BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
-    std::chrono::milliseconds timeout, std::string_view stopOnTarget) {
+static BluetoothLEDeviceScanResult ScanWindowsDevices(
+    std::chrono::milliseconds timeout, std::string_view stopOnTarget,
+    std::optional<BluetoothAddressType> type) {
   BluetoothLEDeviceScanResult result;
   result.supported = true;
   try {
@@ -1084,6 +1102,7 @@ BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
                             : FindKnownBluetoothDevices();
     auto reports = std::make_shared<AdvertisementScan>();
     reports->stopOnTarget = stopOnTarget;
+    reports->stopType = type;
     if (timeout > std::chrono::milliseconds{0}) {
       adv::BluetoothLEAdvertisementWatcher watcher{nullptr};
       adv::BluetoothLEAdvertisementWatcher::Received_revoker received;
@@ -1126,11 +1145,15 @@ BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
         continue;
       }
 
+      auto addressType = GetDeviceAddressType(info);
+      if (!addressType) {
+        continue;
+      }
       auto pairing = info.Pairing();
       auto& device = result.devices.emplace_back(
-          std::move(target), winrt::to_string(info.Name()),
-          GetDeviceAddressType(info), pairing.IsPaired(), pairing.CanPair());
-      if (auto it = reports->devices.find(device.target);
+          std::move(target), winrt::to_string(info.Name()), *addressType,
+          pairing.IsPaired(), pairing.CanPair());
+      if (auto it = reports->devices.find({device.target, device.addressType});
           it != reports->devices.end()) {
         if (!it->second.name.empty()) {
           device.name = std::move(it->second.name);
@@ -1159,8 +1182,18 @@ BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
   return result;
 }
 
-BluetoothLEPairingResult BluetoothLEPacketClient::PairDevice(
-    std::string_view target) {
+BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
+    std::chrono::milliseconds timeout, std::string_view target) {
+  return ScanWindowsDevices(timeout, target, std::nullopt);
+}
+BluetoothLEDeviceScanResult BluetoothLEPacketClient::ScanDevices(
+    std::chrono::milliseconds timeout, std::string_view target,
+    BluetoothAddressType type) {
+  return ScanWindowsDevices(timeout, target, type);
+}
+
+static BluetoothLEPairingResult PairWindowsDevice(
+    std::string_view target, std::optional<BluetoothAddressType> type) {
   BluetoothLEPairingResult result;
   result.supported = true;
   try {
@@ -1169,8 +1202,17 @@ BluetoothLEPairingResult BluetoothLEPacketClient::PairDevice(
     for (auto const& info : FindUnpairedBluetoothDevices()) {
       AppendUniqueDevice(&devices, info);
     }
+    auto matches = [&](auto const& info) {
+      auto addressType = GetDeviceAddressType(info);
+      return addressType && (!type || addressType == type) &&
+             DeviceMatchesTarget(info, target);
+    };
+    if (std::ranges::count_if(devices, matches) > 1) {
+      result.error = "Ambiguous Bluetooth target";
+      return result;
+    }
     for (auto const& info : devices) {
-      if (!DeviceMatchesTarget(info, target)) {
+      if (!matches(info)) {
         continue;
       }
 
@@ -1203,6 +1245,15 @@ BluetoothLEPairingResult BluetoothLEPacketClient::PairDevice(
   return result;
 }
 
+BluetoothLEPairingResult BluetoothLEPacketClient::PairDevice(
+    std::string_view target) {
+  return PairWindowsDevice(target, std::nullopt);
+}
+BluetoothLEPairingResult BluetoothLEPacketClient::PairDevice(
+    std::string_view target, BluetoothAddressType type) {
+  return PairWindowsDevice(target, type);
+}
+
 std::string BluetoothLEPacketClient::UnpairDevice(std::string_view target,
                                                   BluetoothAddressType type) {
   if (!detail::ParseBluetoothAddress(target)) {
@@ -1210,10 +1261,18 @@ std::string BluetoothLEPacketClient::UnpairDevice(std::string_view target,
   }
   try {
     EnsureWinrtApartment();
-    for (auto const& info : FindKnownBluetoothDevices()) {
-      if (GetDeviceAddressType(info) != type ||
-          !wpi::util::equals_lower(GetDeviceTarget(info), target) ||
-          !info.Pairing().IsPaired()) {
+    auto devices = FindKnownBluetoothDevices();
+    auto matches = [&](auto const& info) {
+      return GetDeviceAddressType(info) == type &&
+             wpi::util::equals_lower(GetDeviceTarget(info), target) &&
+             info.Pairing().IsPaired();
+    };
+    if (std::ranges::count_if(devices, matches) > 1) {
+      return "Multiple Bluetooth devices match. Remove the bond in Windows "
+             "settings.";
+    }
+    for (auto const& info : devices) {
+      if (!matches(info)) {
         continue;
       }
       auto status = info.Pairing().UnpairAsync().get().Status();
