@@ -15,5 +15,6 @@ module wpilib.drivers {
 
   exports org.wpilib.drivers.motor;
   exports org.wpilib.drivers.odometry;
+  exports org.wpilib.drivers.range;
   exports org.wpilib.drivers.vision.limelight;
 }

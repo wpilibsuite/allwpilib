@@ -28,6 +28,10 @@ dependencies {
 
 sourceSets.main.java.srcDir "${projectDir}/src/generated/main/java"
 
+tasks.withType(Jar).configureEach {
+    from(licenseFile)
+}
+
 nativeUtils.exportsConfigs {
     drivers {
     }
