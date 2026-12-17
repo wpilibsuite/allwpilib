@@ -14,7 +14,6 @@
 #include <limits>
 #include <memory>
 #include <mutex>
-#include <optional>
 #include <semaphore>
 #include <string>
 #include <thread>
@@ -217,40 +216,23 @@ void SetEncoderPosition(HAL_A301Handle handle, uint32_t id, double position,
   HAL_WriteCANPacket(a301->canHandle, ApiId(id), &message, status);
 }
 
-bool SameReply(const HAL_CANReceiveMessage& a, const HAL_CANReceiveMessage& b) {
-  return a.timeStamp == b.timeStamp &&
-         a.message.dataSize == b.message.dataSize &&
-         std::memcmp(a.message.data, b.message.data, a.message.dataSize) == 0;
-}
-
-// An empty queue makes even an identical, same-tick reply new. A simulator
-// that replays its last sample instead leaves that sample in cached.
-int32_t DrainReplies(HAL_CANHandle handle, int32_t apiId,
-                     std::optional<HAL_CANReceiveMessage>& cached) {
-  // Bound the work by read count because the simulation clock may be paused.
+// Run under the request ID reservation. Each successful read consumes one
+// packet, even if its timestamp and payload match the previous packet.
+// Only an empty queue establishes a boundary for a new same-tick reply.
+int32_t DrainReplies(HAL_CANHandle handle, int32_t apiId) {
   constexpr int MAX_READS = 128;
-  int identical = 0;
   for (int i = 0; i < MAX_READS; ++i) {
     HAL_CANReceiveMessage pending{};
     int32_t status = 0;
     HAL_ReadCANPacketNew(handle, apiId, &pending, &status);
     if (status == HAL_ERR_CANSessionMux_MessageNotFound) {
-      cached.reset();
       return 0;
     }
     if (status != 0) {
       return status;
     }
-    if (!cached || !SameReply(*cached, pending)) {
-      cached = pending;
-      identical = 1;
-    } else {
-      ++identical;
-    }
   }
-  // Only consider a replay if the entire second half was stable. Earlier
-  // duplicates can be separate queued frames, so always use the full budget.
-  return identical >= MAX_READS / 2 ? 0 : HAL_CAN_TIMEOUT;
+  return HAL_CAN_TIMEOUT;
 }
 
 // The caller holds the configuration slot until it has applied the reply.
@@ -264,11 +246,10 @@ std::array<uint8_t, Size> WriteAndReadPacket(
   bool rtr = (writeId & HAL_CAN_IS_FRAME_REMOTE) != 0;
   for (int32_t retry = 0; retry <= maxRetries; ++retry) {
     int64_t sendTime = -1;
-    std::optional<HAL_CANReceiveMessage> cached;
     can::WriteCANPacket(
         a301.canHandle, ApiId(writeId), &request, HAL_CAN_SEND_PERIOD_NO_REPEAT,
         status, rtr, &sendTime,
-        [&] { return DrainReplies(a301.canHandle, ApiId(readId), cached); });
+        [&] { return DrainReplies(a301.canHandle, ApiId(readId)); });
     if (sendTime == -1 || *status == HAL_HANDLE_ERROR) {
       return data;
     }
@@ -286,23 +267,7 @@ std::array<uint8_t, Size> WriteAndReadPacket(
         *status = readStatus;
         return data;
       }
-      if (readStatus == HAL_ERR_CANSessionMux_MessageNotFound) {
-        cached.reset();
-      } else if (message.timeStamp >= sendTime &&
-                 (!cached || !SameReply(*cached, message))) {
-        if (cached && message.timeStamp == sendTime) {
-          // A queue of identical packets can fill the entire drain budget.
-          // Confirm a same-tick replacement is actually replayed. If the
-          // queue empties or changes again, retry from a clean boundary.
-          std::optional<HAL_CANReceiveMessage> replacement;
-          *status = DrainReplies(a301.canHandle, ApiId(readId), replacement);
-          if (*status != 0) {
-            return data;
-          }
-          if (!replacement || !SameReply(*replacement, message)) {
-            break;
-          }
-        }
+      if (readStatus == 0 && message.timeStamp >= sendTime) {
         if (message.message.dataSize != data.size()) {
           *status = HAL_ERR_CANSessionMux_InvalidBuffer;
           return data;

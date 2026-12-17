@@ -610,6 +610,7 @@ TEST_CASE("A301 configuration request and response frames", "[hal][a301]") {
   struct Response {
     PendingReply pending;
     int oldFirmwareReplies = 0;
+    bool oldInvertedReply = false;
     uint32_t idleMode = HAL_A301_IDLE_MODE_BRAKE;
     uint8_t inverted = 0xfe;
   } response;
@@ -621,6 +622,13 @@ TEST_CASE("A301 configuration request and response frames", "[hal][a301]") {
             auto& response = *static_cast<Response*>(param);
             if (messageId == (0x02033800u | 5) && response.oldFirmwareReplies) {
               --response.oldFirmwareReplies;
+            } else if (messageId == (0x02035040u | 5) &&
+                       response.oldInvertedReply) {
+              // Deliver the malformed old frame once before the valid reply.
+              response.oldInvertedReply = false;
+              message->timeStamp = wpi::util::Now();
+              message->message.dataSize = 2;
+              return;
             } else if (!response.pending.Take(messageId)) {
               return;
             }
@@ -711,7 +719,9 @@ TEST_CASE("A301 configuration request and response frames", "[hal][a301]") {
   CHECK(HAL_GetA301IdleMode(a301.handle, &status) == HAL_A301_IDLE_MODE_BRAKE);
   REQUIRE(status == 0);
   // Read the controller's setting even when it differs from the last write.
+  response.oldInvertedReply = true;
   CHECK_FALSE(HAL_GetA301Inverted(a301.handle, &status));
+  CHECK_FALSE(response.oldInvertedReply);
   REQUIRE(status == 0);
   response.inverted = 0xff;
   CHECK(HAL_GetA301Inverted(a301.handle, &status));
@@ -752,12 +762,16 @@ TEST_CASE("A301 ignores acknowledgements received while waiting to send",
     std::binary_semaphore sending{0};
     std::counting_semaphore<> reading{0};
     std::atomic<int> oldSuccesses{0};
-    int identical = 0;
+    int first = 0;
+    int second = 0;
     int requests = 0;
+    bool observedEmpty = false;
+    bool sentBeforeEmpty = false;
     bool rejection = false;
   } state;
-  state.identical = GENERATE(1, 63, 64, 65, 126, 127, 128, 129);
-  CAPTURE(state.identical);
+  state.first = GENERATE(1, 63, 64, 65, 126, 127, 128, 129);
+  state.second = GENERATE(1, 129);
+  CAPTURE(state.first, state.second);
   CallbackHandle send{
       HALSIM_RegisterCanSendMessageCallback(
           [](const char*, void* param, int32_t, uint32_t id,
@@ -771,10 +785,11 @@ TEST_CASE("A301 ignores acknowledgements received while waiting to send",
               // the second writer is waiting for this request ID.
               s.sending.release();
               CHECK_FALSE(s.reading.try_acquire_for(20ms));
-              // Queue identical 900 ms successes followed by one 1000 ms
-              // success. Each is delivered once, all at the same timestamp.
-              s.oldSuccesses = s.identical + 1;
+              // Queue runs of 900 ms and 1000 ms acknowledgements. Each
+              // packet is delivered once, all at the same timestamp.
+              s.oldSuccesses = s.first + s.second;
             } else {
+              s.sentBeforeEmpty |= !s.observedEmpty;
               ++s.requests;
               s.rejection = true;
             }
@@ -790,6 +805,7 @@ TEST_CASE("A301 ignores acknowledgements received while waiting to send",
             message->timeStamp = wpi::util::Now();
             if (id == (0x02034880u | 5)) {
               if (!s.oldSuccesses && !s.rejection) {
+                s.observedEmpty = true;
                 s.reading.release();
                 return;
               }
@@ -797,7 +813,7 @@ TEST_CASE("A301 ignores acknowledgements received while waiting to send",
               if (s.oldSuccesses) {
                 message->message.data[0] = 0;
                 StoreU32LE(message->message.data + 1,
-                           --s.oldSuccesses ? 900 : 1000);
+                           --s.oldSuccesses >= s.second ? 900 : 1000);
               } else {
                 s.rejection = false;
                 message->message.data[0] = 1;
@@ -825,16 +841,17 @@ TEST_CASE("A301 ignores acknowledgements received while waiting to send",
   HAL_CAN_SendMessage(0, 0x02034c80u | 5, &blocker, 0, &status);
   writer.join();
   CHECK(status == 0);
-  CHECK(state.oldSuccesses == 0);
+  CHECK_FALSE(state.sentBeforeEmpty);
   CHECK_FALSE(state.rejection);
-  if (state.identical == 127) {
-    // The 1000 ms reply changed on the last read. Don't send into that queue.
+  int queued = state.first + state.second;
+  if (queued >= 128) {
+    // All reads delivered packets. No empty slot was observed before send.
+    CHECK(state.oldSuccesses == queued - 128);
     CHECK(state.requests == 0);
     CHECK(periodStatus == HAL_CAN_TIMEOUT);
   } else {
-    // If the identical frames filled the budget, the first request reveals
-    // a consumable queue. Only the retry can use its reply.
-    CHECK(state.requests == (state.identical >= 128 ? 2 : 1));
+    CHECK(state.oldSuccesses == 0);
+    CHECK(state.requests == 1);
     CHECK(periodStatus == HAL_INCOMPATIBLE_STATE);
   }
   HAL_A301PeriodicStatus2 frame{};
@@ -842,7 +859,7 @@ TEST_CASE("A301 ignores acknowledgements received while waiting to send",
   CHECK(status == HAL_CAN_TIMEOUT);
 }
 
-TEST_CASE("A301 rejects cached replies while simulation time is paused",
+TEST_CASE("A301 times out before sending if the reply queue never empties",
           "[hal][a301]") {
   HAL_Initialize();
   auto timing = PauseTimingIf(true);
@@ -850,76 +867,35 @@ TEST_CASE("A301 rejects cached replies while simulation time is paused",
   A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
   REQUIRE(status == 0);
   struct State {
-    PendingReply pending;
-    int polls = 0;
-    bool changing = false;
-    uint32_t sequence = 0;
-  } state;
+    bool changing;
+    uint32_t reads = 0;
+  } state{GENERATE(false, true)};
+  CAPTURE(state.changing);
+  std::vector<SentFrame> frames;
+  auto send = RecordSentFrames(frames);
   CallbackHandle receive{
       HALSIM_RegisterCanReceiveMessageCallback(
           [](const char*, void* param, int32_t, uint32_t id,
-             HAL_CANReceiveMessage* message, int32_t* status) {
-            auto& s = *static_cast<State*>(param);
-            message->timeStamp = wpi::util::Now();
-            // Keep returning the last sample through the first post-send read.
-            bool fresh = s.pending.id == id && ++s.polls >= 2;
-            if (id == (0x02033800u | 5)) {
-              message->message.dataSize = 8;
-              // Duplicate each queued frame so a matching pair alone cannot
-              // be mistaken for a continuously replayed sample.
-              StoreU32LE(message->message.data,
-                         s.changing ? s.sequence++ / 2 : 27);
-            } else if (id == (0x02034880u | 5)) {
-              message->message.dataSize = 5;
-              message->message.data[0] = fresh;
-              // Drain 900 ms, then replay 1000 ms until the rejection arrives.
-              StoreU32LE(message->message.data + 1,
-                         s.sequence++ == 0 ? 900 : 1000);
-            } else if (id == (0x0203b880u | 5)) {
-              message->message.dataSize = 8;
-              message->timeStamp -= 600'000'000;
-            } else if (id == (0x02035040u | 5)) {
-              message->message.dataSize = fresh ? 1 : 2;
-              message->message.data[0] = 1;
-            } else {
+             HAL_CANReceiveMessage* message, int32_t*) {
+            if (id != (0x02033800u | 5)) {
               return;
             }
-            *status = 0;
+            auto& s = *static_cast<State*>(param);
+            ++s.reads;
+            message->timeStamp = wpi::util::Now();
+            message->message.dataSize = 8;
+            StoreU32LE(message->message.data, s.changing ? s.reads / 2 : 27);
           },
           &state),
-      HALSIM_CancelCanReceiveMessageCallback};
+      HALSIM_CancelCanReceiveMessageCallback,
+  };
 
-  SECTION("firmware never changes") {
-    HAL_A301FirmwareVersion version{};
-    HAL_GetA301FirmwareVersion(motor.handle, &version, &status);
-    CHECK(status == HAL_CAN_TIMEOUT);
-    CHECK(version.raw == 0);
-  }
-  SECTION("a continuously changing queue cannot be drained") {
-    state.changing = true;
-    HAL_A301FirmwareVersion version{};
-    HAL_GetA301FirmwareVersion(motor.handle, &version, &status);
-    CHECK(status == HAL_CAN_TIMEOUT);
-    CHECK(state.pending.id == 0);
-  }
-  SECTION("a malformed cached reply is replaced at the same timestamp") {
-    std::vector<SentFrame> frames;
-    auto send = RecordSentFrames(frames);
-    CHECK(HAL_GetA301Inverted(motor.handle, &status));
-    CHECK(status == 0);
-    // Verify the replacement is replayed without sending a second request.
-    CHECK(state.polls > 2);
-    CHECK(frames.size() == 1);
-  }
-  SECTION("a cached success cannot extend the timeout after rejection") {
-    HAL_SetA301StatusFramePeriod(motor.handle, HAL_A301_STATUS_2, 250, &status);
-    REQUIRE(status == HAL_USE_LAST_ERROR);
-    HAL_GetLastError(&status);
-    CHECK(status == HAL_INCOMPATIBLE_STATE);
-    HAL_A301PeriodicStatus2 frame{};
-    HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
-    CHECK(status == HAL_CAN_TIMEOUT);
-  }
+  HAL_A301FirmwareVersion version{};
+  HAL_GetA301FirmwareVersion(motor.handle, &version, &status);
+  CHECK(status == HAL_CAN_TIMEOUT);
+  CHECK(version.raw == 0);
+  CHECK(state.reads == 128);
+  CHECK(frames.empty());
 }
 
 TEST_CASE("A301 propagates receive failures before and after a request",
