@@ -4,6 +4,7 @@
 
 #include "LocalStorageImpl.hpp"
 
+#include <chrono>
 #include <format>
 #include <memory>
 #include <string>
@@ -82,6 +83,9 @@ void StorageImpl::RemoveNetworkPublisher(LocalTopic* topic) {
          topic->name);
   // this acts as an unpublish
   bool didExist = topic->Exists();
+  if (m_rejectedRemoteValues) {
+    m_rejectedRemoteValues->erase(topic);
+  }
   topic->onNetwork = false;
   if (didExist && !topic->Exists()) {
     DEBUG4("Unpublished {}", topic->name);
@@ -156,6 +160,23 @@ void StorageImpl::StartNetwork(net::ClientMessageHandler* network) {
   }
 }
 
+void StorageImpl::UpdateRemoteClock(const tsp::ClockModel& model,
+                                    bool reacquired) {
+  if (!m_rejectedRemoteValues) {
+    m_rejectedRemoteValues.emplace();
+  }
+  if (reacquired) {
+    RebaseRemoteValues(model);
+    m_rejectedRemoteValues->clear();
+  } else if (!m_rejectedRemoteValues->empty()) {
+    // A good probe rules out a step before it. Its callback can arrive
+    // after a WebSocket update, so compare actual receipt times.
+    m_rejectedRemoteValues->remove_if([&](const auto& entry) {
+      return entry.second.received <= model.referenceTime;
+    });
+  }
+}
+
 void StorageImpl::RebaseRemoteValues(const tsp::ClockModel& model) {
   // Use the live clock even when the application caches its value timestamps.
   auto now = wpi::util::Now();
@@ -163,19 +184,35 @@ void StorageImpl::RebaseRemoteValues(const tsp::ClockModel& model) {
     if (!topic->lastValueFromNetwork || topic->lastValue.server_time() == 0) {
       continue;
     }
+    auto oldTime = topic->lastValue.time();
     auto time = model.ToLocal(topic->lastValue.server_time()).value_or(0);
-    // A backward server step can put a pre-step value in the future.
-    // Zero clears its ordering baseline without losing the server timestamp.
-    if (time > now) {
-      time = 0;
+    topic->lastValue.SetTime(time > now ? 0 : time);
+
+    // A backward step can put the old value in the future relative to
+    // receipt of its replacement, even if reacquisition took a long time.
+    auto it = m_rejectedRemoteValues->find(topic.get());
+    if (it == m_rejectedRemoteValues->end()) {
+      continue;
     }
-    topic->lastValue.SetTime(time);
+    auto received = it->second.received.count();
+    if (oldTime > received || time <= received) {
+      continue;
+    }
+    auto pending = it->second.value;
+    auto corrected = model.ToLocal(pending.server_time());
+    if (corrected && *corrected <= now) {
+      // Clear the old ordering baseline before normal remote delivery.
+      topic->lastValue.SetTime(0);
+      pending.SetTime(*corrected);
+      ServerSetValue(topic.get(), pending);
+    }
   }
 }
 
 void StorageImpl::ClearNetwork() {
   DEBUG4("ClearNetwork()");
   m_network = nullptr;
+  m_rejectedRemoteValues.reset();
   // treat as an unannounce all from the network side
   for (auto&& topic : m_topics) {
     RemoveNetworkPublisher(topic.get());
@@ -795,6 +832,7 @@ void StorageImpl::AddSchema(std::string_view name, std::string_view type,
 
 void StorageImpl::Reset() {
   m_network = nullptr;
+  m_rejectedRemoteValues.reset();
   m_topics.clear();
   m_publishers.clear();
   m_subscribers.clear();
@@ -862,6 +900,9 @@ bool StorageImpl::SetValue(LocalTopic* topic, const Value& value,
         IsWeakDefault(topic->lastValue)) {
       topic->type = value.type();
       if (topic->IsCached()) {
+        if (m_rejectedRemoteValues && !m_rejectedRemoteValues->empty()) {
+          m_rejectedRemoteValues->erase(topic);
+        }
         topic->lastValue = value;
         topic->lastValueFromNetwork = (eventFlags & NT_EVENT_VALUE_REMOTE) != 0;
         if (topic->lastValueFromNetwork) {
@@ -875,6 +916,12 @@ bool StorageImpl::SetValue(LocalTopic* topic, const Value& value,
         }
       }
     }
+  } else if (m_rejectedRemoteValues && topic->lastValueFromNetwork &&
+             (eventFlags & NT_EVENT_VALUE_REMOTE) != 0 &&
+             value.server_time() != 0) {
+    // A server step can reach the WebSocket before UDP detects it.
+    (*m_rejectedRemoteValues)[topic] = {
+        value, std::chrono::nanoseconds{wpi::util::Now()}};
   }
 
   return true;
