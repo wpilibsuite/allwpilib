@@ -398,19 +398,50 @@ def test_capture_time_survives_acquisition_and_udp_outage(server_options, mode):
                 server.flush()
                 pump_until(lambda: local.get() == 83, reply=True)
 
+                # Step back to the original epoch. The old cached server
+                # timestamp now maps 30 seconds into the client's future.
+                offset -= 30_000_000_000
+
+                def reacquired():
+                    current = client.get_time_sync_status()
+                    return (
+                        current.state == state.TRACKING
+                        and abs(current.server_time_offset - offset) < 10_000_000
+                    )
+
+                pump_until(reacquired, reply=True)
+                cached = local.get_atomic()
+                assert cached.value == 83
+                assert cached.server_time == sent + 1_000_000
+                assert cached.time == 0
+                remote.set(84, _now() + offset)
+                server.flush()
+                pump_until(lambda: local.get() == 84, reply=True)
+
                 client.stop_client()
                 events = poller.read_queue()
                 assert all(event.is_(EventFlags.TIME_SYNC) for event in events)
                 # Updates can repeat a state. Check the transitions in order,
                 # including holdover while the estimate is still usable.
                 updates = ((event.data.state, event.data.valid) for event in events)
-                assert [change for change, _ in groupby(updates)] == [
+                transitions = [change for change, _ in groupby(updates)]
+                assert transitions[:4] == [
                     (state.TRACKING, True),
                     (state.HOLDOVER, True),
                     (state.STALE, False),
                     (state.TRACKING, True),
+                ]
+                # The three disagreeing probes can straddle the holdover
+                # deadline if one or more replies are delayed or rejected.
+                recovery = [
+                    (state.STALE, False),
+                    (state.TRACKING, True),
                     (state.UNSYNCHRONIZED, False),
                 ]
+                assert transitions[4:] in (
+                    recovery,
+                    [(state.HOLDOVER, True), *recovery],
+                )
     finally:
         NetworkTableInstance.destroy(client)
         NetworkTableInstance.destroy(server)
