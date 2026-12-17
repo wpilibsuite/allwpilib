@@ -603,6 +603,18 @@ class BluetoothLEPacketClient::Impl
         }
         return false;
       }
+      bool oversized;
+      {
+        std::scoped_lock lock{m_gattMutex};
+        if (m_gattGeneration != generation || IsConnectCanceled(generation)) {
+          return false;
+        }
+        oversized = packet.size() > m_payloadMtu;
+      }
+      if (oversized) {
+        FailGeneration("Bluetooth GATT write capacity decreased", generation);
+        return false;
+      }
       auto writeOperation = controlCharacteristic.WriteValueAsync(
           buffer, gatt::GattWriteOption::WriteWithoutResponse);
       auto weak = weak_from_this();
@@ -759,6 +771,14 @@ class BluetoothLEPacketClient::Impl
         }
       }
 
+      auto weak = weak_from_this();
+      auto servicesChanged = device.GattServicesChanged(
+          winrt::auto_revoke, [weak, generation](auto const&, auto const&) {
+            if (auto self = weak.lock()) {
+              self->FailGeneration("Bluetooth services changed; reconnect",
+                                   generation);
+            }
+          });
       winrt::guid controlUuid = ParseUuid(config.gattControlCharacteristicUuid);
       winrt::guid statusUuid = ParseUuid(config.gattStatusCharacteristicUuid);
 
@@ -786,8 +806,27 @@ class BluetoothLEPacketClient::Impl
         return;
       }
 
-      auto controlCharacteristic = controlResult.Characteristics().GetAt(0);
-      auto statusCharacteristic = statusResult.Characteristics().GetAt(0);
+      auto select = [](auto const& result,
+                       gatt::GattCharacteristicProperties property) {
+        for (auto const& characteristic : result.Characteristics()) {
+          if ((characteristic.CharacteristicProperties() & property) ==
+              property) {
+            return characteristic;
+          }
+        }
+        return gatt::GattCharacteristic{nullptr};
+      };
+      auto controlCharacteristic =
+          select(controlResult,
+                 gatt::GattCharacteristicProperties::WriteWithoutResponse);
+      auto statusCharacteristic =
+          select(statusResult, gatt::GattCharacteristicProperties::Notify);
+      if (!controlCharacteristic || !statusCharacteristic) {
+        FailGeneration(
+            "Bluetooth GATT requires Write Without Response and Notify",
+            generation);
+        return;
+      }
       if (config.pairOnConnect) {
         controlCharacteristic.ProtectionLevel(
             gatt::GattProtectionLevel::EncryptionRequired);
@@ -798,7 +837,6 @@ class BluetoothLEPacketClient::Impl
       if (IsConnectCanceled(generation)) {
         return;
       }
-      auto weak = weak_from_this();
       // Install the receiver before enabling notifications on the peripheral
       // so it can deliver a packet as soon as the subscription takes effect.
       auto valueChanged = statusCharacteristic.ValueChanged(
@@ -822,6 +860,25 @@ class BluetoothLEPacketClient::Impl
             }
           });
 
+      auto session = service.Session();
+      auto pduChanged = session.MaxPduSizeChanged(
+          winrt::auto_revoke,
+          [weak, generation, minimum = config.minReceivePacketSize](
+              gatt::GattSession const& sender, auto const&) {
+            if (auto self = weak.lock();
+                self && !self->IsConnectCanceled(generation)) {
+              auto capacity = detail::GattValueCapacity(sender.MaxPduSize());
+              if (capacity < minimum) {
+                self->FailGeneration(
+                    "Bluetooth GATT receive capacity decreased", generation);
+                return;
+              }
+              std::scoped_lock lock{self->m_gattMutex};
+              if (self->m_gattGeneration == generation) {
+                self->m_payloadMtu = capacity;
+              }
+            }
+          });
       auto notifyStatus =
           statusCharacteristic
               .WriteClientCharacteristicConfigurationDescriptorAsync(
@@ -837,11 +894,9 @@ class BluetoothLEPacketClient::Impl
         return;
       }
 
-      auto session = service.Session();
       // The ATT write command and notification each use one byte for the
       // opcode and two for the characteristic handle.
-      size_t payloadMtu =
-          session.MaxPduSize() > 3 ? session.MaxPduSize() - 3 : 0;
+      size_t payloadMtu = detail::GattValueCapacity(session.MaxPduSize());
       if (payloadMtu < config.minReceivePacketSize) {
         FailGeneration(
             std::format("Bluetooth GATT MTU supports {} bytes; {} required",
@@ -855,6 +910,9 @@ class BluetoothLEPacketClient::Impl
         if (IsConnectCanceled(generation)) {
           return;
         }
+        m_session = session;
+        m_servicesChanged = std::move(servicesChanged);
+        m_pduChanged = std::move(pduChanged);
         m_device = device;
         m_controlCharacteristic = controlCharacteristic;
         m_statusCharacteristic = statusCharacteristic;
@@ -865,6 +923,12 @@ class BluetoothLEPacketClient::Impl
         m_payloadMtu = payloadMtu;
       }
 
+      // Close the race with a capacity event during installation.
+      if (detail::GattValueCapacity(session.MaxPduSize()) != payloadMtu) {
+        FailGeneration("Bluetooth GATT capacity changed during setup",
+                       generation);
+        return;
+      }
       if (device.ConnectionStatus() ==
           bt::BluetoothConnectionStatus::Disconnected) {
         FailGeneration("Bluetooth connection closed", generation);
@@ -890,14 +954,23 @@ class BluetoothLEPacketClient::Impl
 
   void DidReceivePacket(streams::IBuffer const& buffer, uint64_t generation) {
     std::vector<uint8_t> packet = FromBuffer(buffer);
-    if (packet.empty()) {
-      return;
+    {
+      std::scoped_lock lock{m_gattMutex};
+      if (m_gattGeneration != generation || packet.empty() ||
+          packet.size() > m_payloadMtu) {
+        return;
+      }
     }
+    bool accepted = false;
     UpdateStatus([&](auto& status) {
-      if (!IsConnectCanceled(generation)) {
+      if (!IsConnectCanceled(generation) && status.connected) {
         ++status.packetsReceived;
+        accepted = true;
       }
     });
+    if (!accepted) {
+      return;
+    }
     if (m_packetCallback) {
       m_exec->Send([weakSelf = weak_from_this(), packet = std::move(packet),
                     generation] {
@@ -971,6 +1044,9 @@ class BluetoothLEPacketClient::Impl
   void ClearGattState(uint64_t generation) {
     // Detach this connection's handlers and objects under the lock. Keep the
     // objects alive while removing their WinRT event handlers outside the lock.
+    gatt::GattSession session{nullptr};
+    bt::BluetoothLEDevice::GattServicesChanged_revoker servicesChanged;
+    gatt::GattSession::MaxPduSizeChanged_revoker pduChanged;
     gatt::GattCharacteristic::ValueChanged_revoker valueChanged;
     bt::BluetoothLEDevice::ConnectionStatusChanged_revoker connectionChanged;
     bt::BluetoothLEDevice device{nullptr};
@@ -981,6 +1057,9 @@ class BluetoothLEPacketClient::Impl
       if (m_gattGeneration != generation) {
         return;
       }
+      session = std::exchange(m_session, nullptr);
+      servicesChanged = std::move(m_servicesChanged);
+      pduChanged = std::move(m_pduChanged);
       valueChanged = std::move(m_valueChanged);
       connectionChanged = std::move(m_connectionChanged);
       device = std::exchange(m_device, nullptr);
@@ -990,6 +1069,8 @@ class BluetoothLEPacketClient::Impl
       m_payloadMtu = 0;
       m_gattGeneration = 0;
     }
+    servicesChanged.revoke();
+    pduChanged.revoke();
     valueChanged.revoke();
     connectionChanged.revoke();
   }
@@ -1049,6 +1130,9 @@ class BluetoothLEPacketClient::Impl
   bt::BluetoothLEDevice m_device{nullptr};
   gatt::GattCharacteristic m_controlCharacteristic{nullptr};
   gatt::GattCharacteristic m_statusCharacteristic{nullptr};
+  gatt::GattSession m_session{nullptr};
+  bt::BluetoothLEDevice::GattServicesChanged_revoker m_servicesChanged;
+  gatt::GattSession::MaxPduSizeChanged_revoker m_pduChanged;
   gatt::GattCharacteristic::ValueChanged_revoker m_valueChanged;
   bt::BluetoothLEDevice::ConnectionStatusChanged_revoker m_connectionChanged;
   size_t m_payloadMtu = 0;
