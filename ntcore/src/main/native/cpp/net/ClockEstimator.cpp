@@ -41,6 +41,20 @@ bool ClockStepped(nanoseconds previous, nanoseconds current) {
   // The change in (local - steady) is the difference in elapsed times.
   return std::chrono::abs(Difference(current, previous)) > STEP_THRESHOLD;
 }
+
+// Project the first reading after a step onto the old clock. A capture
+// later than this could not have preceded the step.
+nanoseconds StepBoundary(nanoseconds oldOffset, ClockReading first) {
+  nanoseconds::rep step;
+  nanoseconds::rep boundary;
+  if (wpi::util::SubOverflow(first.steadyOffset.count(), oldOffset.count(),
+                             step) ||
+      wpi::util::SubOverflow(first.local.count(), step, boundary)) {
+    return (nanoseconds::min)();
+  }
+  // The old clock could still have read exactly this value.
+  return nanoseconds{boundary} + 1ns;
+}
 }  // namespace
 
 ClockReading ClockReading::Now() {
@@ -141,6 +155,65 @@ nanoseconds ClockModel::UncertaintyAt(nanoseconds now) const {
       (std::max)(FloatNanoseconds::zero(), Difference(now, referenceTime));
   return uncertainty +
          nanoseconds{std::llround(age.count() * MAX_DRIFT_PPM / 1e6)};
+}
+
+void CaptureClock::SetModel(const ClockModel& model) {
+  constexpr size_t MAX_CLOCK_STEPS = 8;
+  if (model.state == State::STALE) {
+    // The UDP worker may observe the step before the next send.
+    ObserveStep(ClockReading::Now());
+  } else if (model.state == State::TRACKING || model.state == State::HOLDOVER) {
+    nanoseconds start{wpi::util::GetProgramStartTime()};
+    if (m_model.state != State::UNSYNCHRONIZED &&
+        Difference(model.steadyOffset, m_model.steadyOffset) > STEP_THRESHOLD) {
+      ClockReading first{model.referenceTime, model.steadyOffset};
+      if (m_firstAfterStep && m_firstAfterStep->local < first.local &&
+          !ClockStepped(m_firstAfterStep->steadyOffset, model.steadyOffset)) {
+        first = *m_firstAfterStep;
+      }
+      auto end = StepBoundary(m_model.steadyOffset, first);
+      // SetNowImpl records the first timestamp of a replacement clock.
+      // A program restart alone does not establish a clock step.
+      if (start != m_programStart && start > m_model.referenceTime &&
+          start <= first.local) {
+        end = start;
+      }
+      if (m_history.size() == MAX_CLOCK_STEPS) {
+        m_history.erase(m_history.begin());
+      }
+      // STALE retains the last fit, including its drift and pending slew.
+      m_history.push_back({end, m_model});
+    }
+    m_firstAfterStep.reset();
+    m_programStart = start;
+  }
+  m_model = model;
+}
+
+bool CaptureClock::CanSend(ClockReading now) {
+  if (m_model.IsValidAt(now)) {
+    return true;
+  }
+  ObserveStep(now);
+  return false;
+}
+
+void CaptureClock::ObserveStep(ClockReading now) {
+  if (!m_firstAfterStep && m_model.state != State::UNSYNCHRONIZED &&
+      Difference(now.steadyOffset, m_model.steadyOffset) > STEP_THRESHOLD) {
+    m_firstAfterStep = now;
+  }
+}
+
+nanoseconds CaptureClock::OffsetAt(nanoseconds capture) const {
+  const auto* clock = &m_model;
+  for (auto it = m_history.rbegin(); it != m_history.rend(); ++it) {
+    if (capture >= it->end) {
+      break;
+    }
+    clock = &it->model;
+  }
+  return clock->OffsetAt(capture);
 }
 
 void ClockEstimator::Invalidate() {

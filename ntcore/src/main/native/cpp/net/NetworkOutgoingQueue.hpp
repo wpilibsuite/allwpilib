@@ -270,9 +270,9 @@ class NetworkOutgoingQueue {
   }
 
   /** Sets the mapping applied at each value's local capture time. */
-  void SetClock(const tsp::ClockModel& model) { m_clock = model; }
+  void SetClock(const tsp::ClockModel& model) { m_clock.SetModel(model); }
   /** @return The mapping used for this connection. */
-  const tsp::ClockModel& GetClock() const { return m_clock; }
+  const tsp::ClockModel& GetClock() const { return m_clock.GetModel(); }
 
  public:
   WireConnection& m_wire;
@@ -280,15 +280,15 @@ class NetworkOutgoingQueue {
  private:
   using ValueMsg = typename MessageType::ValueMsg;
 
-  bool CanSend() const {
+  bool CanSend() {
     if constexpr (std::same_as<ValueMsg, ClientValueMsg>) {
       // The local clock can step or expire before the worker reports STALE.
-      return m_clock.IsValidAt(tsp::ClockReading::Now());
+      return m_clock.CanSend(tsp::ClockReading::Now());
     }
     return true;
   }
 
-  bool CanSendImmediately() const {
+  bool CanSendImmediately() {
     if constexpr (std::same_as<ValueMsg, ClientValueMsg>) {
       // Loopback must wait for the clock and must not overtake a queued
       // publish or value, including after a partial write.
@@ -414,7 +414,7 @@ class NetworkOutgoingQueue {
   wpi::util::DenseMap<int, HandleInfo> m_idMap;
   size_t m_totalSize{0};
   uint64_t m_lastSendMs{0};
-  tsp::ClockModel m_clock;
+  tsp::CaptureClock m_clock;
   unsigned int m_lastSetPeriodQueueIndex = 0;
   unsigned int m_lastSetPeriod = 100;
   bool m_local;
