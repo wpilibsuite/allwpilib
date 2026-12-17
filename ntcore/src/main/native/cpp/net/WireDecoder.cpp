@@ -277,6 +277,14 @@ static bool WireDecodeTextImpl(std::string_view in, T& out,
               options.topicsOnly = topicsOnly->get_bool();
             }
 
+            if (auto refresh = joptions->lookup("refresh")) {
+              if (!refresh->is_bool()) {
+                error = "refresh value must be a boolean";
+                goto err;
+              }
+              options.refresh = refresh->get_bool();
+            }
+
             // prefix match
             if (auto prefixMatch = joptions->lookup("prefix")) {
               if (!prefixMatch->is_bool()) {
