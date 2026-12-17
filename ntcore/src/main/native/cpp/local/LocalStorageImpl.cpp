@@ -4,6 +4,7 @@
 
 #include "LocalStorageImpl.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <format>
 #include <memory>
@@ -83,8 +84,8 @@ void StorageImpl::RemoveNetworkPublisher(LocalTopic* topic) {
          topic->name);
   // this acts as an unpublish
   bool didExist = topic->Exists();
-  if (m_rejectedRemoteValues) {
-    m_rejectedRemoteValues->erase(topic);
+  if (m_remoteRejections) {
+    m_remoteRejections->erase(topic);
   }
   topic->onNetwork = false;
   if (didExist && !topic->Exists()) {
@@ -162,24 +163,41 @@ void StorageImpl::StartNetwork(net::ClientMessageHandler* network) {
 
 void StorageImpl::UpdateRemoteClock(const tsp::ClockModel& model,
                                     bool reacquired) {
-  if (!m_rejectedRemoteValues) {
-    m_rejectedRemoteValues.emplace();
+  if (!m_remoteRejections) {
+    m_remoteRejections.emplace();
   }
   if (reacquired) {
     RebaseRemoteValues(model);
-    m_rejectedRemoteValues->clear();
-  } else if (!m_rejectedRemoteValues->empty()) {
+    m_remoteRejections->clear();
+  } else if (!m_remoteRejections->empty()) {
     // A good probe rules out a step before it. Its callback can arrive
     // after a WebSocket update, so compare actual receipt times.
-    m_rejectedRemoteValues->remove_if([&](const auto& entry) {
-      return entry.second.received <= model.referenceTime;
+    m_remoteRejections->remove_if([&](auto& entry) {
+      auto& window = entry.second;
+      if (window.last <= model.referenceTime) {
+        return true;
+      }
+      window.first = (std::max)(window.first, model.referenceTime);
+      return false;
     });
   }
+}
+
+static bool HasValueSubscription(const LocalTopic& topic) {
+  return std::ranges::any_of(topic.localSubscribers,
+                             [](auto sub) {
+                               return !sub->config.hidden &&
+                                      !sub->config.topicsOnly;
+                             }) ||
+         std::ranges::any_of(topic.multiSubscribers, [](auto sub) {
+           return !sub->options.hidden && !sub->options.topicsOnly;
+         });
 }
 
 void StorageImpl::RebaseRemoteValues(const tsp::ClockModel& model) {
   // Use the live clock even when the application caches its value timestamps.
   auto now = wpi::util::Now();
+  std::vector<std::string> refresh;
   for (auto&& topic : m_topics) {
     if (!topic->lastValueFromNetwork || topic->lastValue.server_time() == 0) {
       continue;
@@ -188,31 +206,35 @@ void StorageImpl::RebaseRemoteValues(const tsp::ClockModel& model) {
     auto time = model.ToLocal(topic->lastValue.server_time()).value_or(0);
     topic->lastValue.SetTime(time > now ? 0 : time);
 
-    // A backward step can put the old value in the future relative to
-    // receipt of its replacement, even if reacquisition took a long time.
-    auto it = m_rejectedRemoteValues->find(topic.get());
-    if (it == m_rejectedRemoteValues->end()) {
+    // Check the entire rejection window. A delayed packet can arrive
+    // after a short step has elapsed and obscure an earlier rejection.
+    auto it = m_remoteRejections->find(topic.get());
+    if (!m_network || it == m_remoteRejections->end() || time <= oldTime ||
+        oldTime > it->second.last.count() || time <= it->second.first.count() ||
+        !HasValueSubscription(*topic)) {
       continue;
     }
-    auto received = it->second.received.count();
-    if (oldTime > received || time <= received) {
-      continue;
-    }
-    auto pending = it->second.value;
-    auto corrected = model.ToLocal(pending.server_time());
-    if (corrected && *corrected <= now) {
-      // Clear the old ordering baseline before normal remote delivery.
-      topic->lastValue.SetTime(0);
-      pending.SetTime(*corrected);
-      ServerSetValue(topic.get(), pending);
-    }
+    // Even if a short step has elapsed by now, the retained value can
+    // have an earlier timestamp than our pre-step cache.
+    topic->lastValue.SetTime(0);
+    refresh.push_back(topic->name);
+  }
+
+  if (!refresh.empty()) {
+    // Regular subscriptions have positive IDs and prefix subscriptions
+    // have negative IDs. Use zero only for this one-shot exact replay.
+    constexpr int REFRESH_UID = 0;
+    PubSubOptionsImpl options;
+    options.refresh = true;
+    m_network->ClientSubscribe(REFRESH_UID, refresh, options);
+    m_network->ClientUnsubscribe(REFRESH_UID);
   }
 }
 
 void StorageImpl::ClearNetwork() {
   DEBUG4("ClearNetwork()");
   m_network = nullptr;
-  m_rejectedRemoteValues.reset();
+  m_remoteRejections.reset();
   // treat as an unannounce all from the network side
   for (auto&& topic : m_topics) {
     RemoveNetworkPublisher(topic.get());
@@ -832,7 +854,7 @@ void StorageImpl::AddSchema(std::string_view name, std::string_view type,
 
 void StorageImpl::Reset() {
   m_network = nullptr;
-  m_rejectedRemoteValues.reset();
+  m_remoteRejections.reset();
   m_topics.clear();
   m_publishers.clear();
   m_subscribers.clear();
@@ -892,6 +914,17 @@ bool StorageImpl::SetValue(LocalTopic* topic, const Value& value,
   if (topic->type != NT_UNASSIGNED && topic->type != value.type()) {
     return false;
   }
+  // A replay of the same pre-step value must not reinstall a future
+  // ordering baseline or generate a second notification.
+  if (topic->lastValueFromNetwork && topic->lastValue.time() == 0 &&
+      (eventFlags & NT_EVENT_VALUE_REMOTE) != 0 && isDuplicate &&
+      value.server_time() != 0 &&
+      value.server_time() == topic->lastValue.server_time()) {
+    if (value.time() <= wpi::util::Now()) {
+      topic->lastValue.SetTime(value.time());
+    }
+    return true;
+  }
   // Make sure value isn't older than last value
   if (!topic->lastValue || topic->lastValue.time() == 0 ||
       value.time() >= topic->lastValue.time()) {
@@ -900,8 +933,8 @@ bool StorageImpl::SetValue(LocalTopic* topic, const Value& value,
         IsWeakDefault(topic->lastValue)) {
       topic->type = value.type();
       if (topic->IsCached()) {
-        if (m_rejectedRemoteValues && !m_rejectedRemoteValues->empty()) {
-          m_rejectedRemoteValues->erase(topic);
+        if (m_remoteRejections && !m_remoteRejections->empty()) {
+          m_remoteRejections->erase(topic);
         }
         topic->lastValue = value;
         topic->lastValueFromNetwork = (eventFlags & NT_EVENT_VALUE_REMOTE) != 0;
@@ -916,12 +949,16 @@ bool StorageImpl::SetValue(LocalTopic* topic, const Value& value,
         }
       }
     }
-  } else if (m_rejectedRemoteValues && topic->lastValueFromNetwork &&
+  } else if (m_remoteRejections && topic->lastValueFromNetwork &&
              (eventFlags & NT_EVENT_VALUE_REMOTE) != 0 &&
              value.server_time() != 0) {
     // A server step can reach the WebSocket before UDP detects it.
-    (*m_rejectedRemoteValues)[topic] = {
-        value, std::chrono::nanoseconds{wpi::util::Now()}};
+    auto received = std::chrono::nanoseconds{wpi::util::Now()};
+    auto [it, inserted] = m_remoteRejections->try_emplace(
+        topic, RejectionWindow{received, received});
+    if (!inserted) {
+      it->second.last = received;
+    }
   }
 
   return true;

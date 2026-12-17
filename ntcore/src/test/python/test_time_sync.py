@@ -10,8 +10,10 @@ import pytest
 from ntcore import (
     ClientOptions,
     EventFlags,
+    MultiSubscriber,
     NetworkTableInstance,
     NetworkTableListenerPoller,
+    PubSubOptions,
     ServerOptions,
     TimeSyncEventData,
     TimeSyncMode,
@@ -313,6 +315,150 @@ def test_server_wire_timestamps_nanoseconds(server_options):
         NetworkTableInstance.destroy(server)
 
 
+def _pump_until(peers, udp, deadline, done, offset):
+    """Forward WebSocket traffic and optionally reply to UDP with a simulated clock."""
+    while not done():
+        assert time.monotonic() < deadline
+        ready, _, _ = select.select([*peers, udp], [], [], 0.01)
+        for sock in ready:
+            if sock is not udp:
+                data = sock.recv(4096)
+                assert data, "unexpected WebSocket disconnect"
+                peers[sock].sendall(data)
+            else:
+                ping, addr = udp.recvfrom(100)
+                version, kind, sent = struct.unpack("<BBQ", ping)
+                assert (version, kind) == (2, 1)
+                if offset is not None:
+                    now = _now() + offset
+                    udp.sendto(
+                        struct.pack("<BBQQQ", 2, 2, sent, now, now),
+                        addr,
+                    )
+
+
+@pytest.mark.parametrize(
+    ("step", "expected"), [(30_000_000_000, 51), (200_000_000, 50), (200_000_000, 51)]
+)
+def test_backward_step_uses_server_cache_with_multiple_publishers(
+    server_options, step, expected
+):
+    server = NetworkTableInstance.create()
+    client = NetworkTableInstance.create()
+    other = NetworkTableInstance.create()
+    fresh = NetworkTableInstance.create()
+    try:
+        server_options.port = 10051
+        server.start_server(server_options)
+        deadline = time.monotonic() + 10
+        while server.get_network_mode() & int(
+            NetworkTableInstance.NetworkMode.STARTING
+        ):
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        address = ("127.0.0.1", server_options.port)
+        publisher = server.get_integer_topic("target").publish()
+        other.set_server(*address)
+        other.start_client("other")
+        delayed = other.get_integer_topic("target").publish()
+        marker = other.get_integer_topic("marker").publish()
+        received = client.get_integer_topic("marker").subscribe(0)
+        sibling = server.get_integer_topic("target/sibling").publish()
+        sibling.set(88)
+        # Observe the same prefix without adding a second wire subscription.
+        unrelated = client.get_integer_topic("target/sibling").subscribe(
+            0, PubSubOptions(keep_duplicates=True, hidden=True)
+        )
+        observed = client.get_integer_topic("target").subscribe(
+            0, PubSubOptions(keep_duplicates=True, poll_storage=10)
+        )
+        with (
+            MultiSubscriber(client, ["tar"], PubSubOptions()),
+            socket.create_server(("127.0.0.1", 0)) as proxy,
+            socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp,
+        ):
+            proxy.settimeout(5)
+            udp.bind(proxy.getsockname())
+            client.set_server(*proxy.getsockname())
+            client.start_client(
+                "observer", ClientOptions(time_sync_mode=TimeSyncMode.REQUIRE_UDP)
+            )
+            downstream, _ = proxy.accept()
+            with downstream, socket.create_connection(address) as upstream:
+                peers = {downstream: upstream, upstream: downstream}
+                offset = step
+
+                def pump(done):
+                    _pump_until(peers, udp, deadline, done, offset)
+
+                pump(
+                    lambda: client.get_time_sync_status().valid
+                    and other.get_time_sync_status().valid
+                )
+                initial = _now() + step
+                publisher.set(50, initial)
+                server.flush()
+                pump(lambda: observed.get() == 50 and unrelated.get() == 88)
+                observed.read_queue()
+                unrelated.read_queue()
+
+                if expected == 51:
+                    # Confirm the original publisher's update in the new epoch
+                    # has been forwarded before the delayed packet follows it.
+                    barrier = server.get_integer_topic("barrier").publish()
+                    forwarded = client.get_integer_topic("barrier").subscribe(0)
+                    publisher.set(51, _now())
+                    barrier.set(1)
+                    server.flush()
+                    _pump_until(
+                        peers, udp, deadline, lambda: forwarded.get() == 1, None
+                    )
+
+                    if step == 200_000_000:
+                        # Let the shorter step elapse between rejections.
+                        _pump_until(
+                            peers, udp, deadline, lambda: _now() > initial, None
+                        )
+
+                # This second publisher's value is forwarded but never retained.
+                delayed.set(49, _now() - 1_000_000_000)
+                marker.set(1)
+                other.flush()
+                _pump_until(peers, udp, deadline, lambda: received.get() == 1, None)
+                assert observed.get() == 50
+                offset = 0
+                pump(
+                    lambda: client.get_time_sync_status().valid
+                    and abs(client.get_time_sync_status().server_time_offset)
+                    < 10_000_000
+                )
+                reference = fresh.get_integer_topic("target").subscribe(0)
+                fresh.set_server(*address)
+                fresh.start_client("fresh")
+                pump(lambda: reference.get() != 0)
+                assert reference.get() == expected
+                pump(
+                    lambda: observed.get() == reference.get()
+                    and observed.get_atomic().time != 0
+                )
+                assert (
+                    observed.get_atomic().server_time
+                    == reference.get_atomic().server_time
+                )
+                assert [item.value for item in observed.read_queue()] == (
+                    [51] if expected == 51 else []
+                )
+                publisher.set(52, _now())
+                server.flush()
+                pump(lambda: observed.get() == 52)
+                assert unrelated.read_queue() == []
+    finally:
+        NetworkTableInstance.destroy(fresh)
+        NetworkTableInstance.destroy(other)
+        NetworkTableInstance.destroy(client)
+        NetworkTableInstance.destroy(server)
+
+
 @pytest.mark.parametrize("mode", [TimeSyncMode.AUTO, TimeSyncMode.REQUIRE_UDP])
 def test_capture_time_survives_acquisition_and_udp_outage(server_options, mode):
     """Forward the WebSocket throughout, but control each UDP reply."""
@@ -357,24 +503,7 @@ def test_capture_time_survives_acquisition_and_udp_outage(server_options, mode):
                 peers = {downstream: upstream, upstream: downstream}
 
                 def pump_until(done, *, reply):
-                    while not done():
-                        assert time.monotonic() < deadline
-                        ready, _, _ = select.select([*peers, udp], [], [], 0.01)
-                        for sock in ready:
-                            if sock is not udp:
-                                data = sock.recv(4096)
-                                assert data, "unexpected WebSocket disconnect"
-                                peers[sock].sendall(data)
-                            else:
-                                ping, addr = udp.recvfrom(100)
-                                version, kind, sent = struct.unpack("<BBQ", ping)
-                                assert (version, kind) == (2, 1)
-                                if reply:
-                                    now = _now() + offset
-                                    udp.sendto(
-                                        struct.pack("<BBQQQ", 2, 2, sent, now, now),
-                                        addr,
-                                    )
+                    _pump_until(peers, udp, deadline, done, offset if reply else None)
 
                 pump_until(client.is_connected, reply=False)
                 assert client.get_time_sync_status().state == state.UNSYNCHRONIZED
@@ -463,6 +592,8 @@ def test_capture_time_survives_acquisition_and_udp_outage(server_options, mode):
                     )
 
                 pump_until(reacquired, reply=True)
+                # The server's retained value arrives over the WebSocket.
+                pump_until(lambda: watched.get() == 51, reply=True)
                 recovered = watched.get_atomic()
                 assert recovered.value == 51
                 assert recovered.server_time == changed
