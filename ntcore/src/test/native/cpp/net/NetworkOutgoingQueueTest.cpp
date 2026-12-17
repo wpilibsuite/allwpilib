@@ -23,6 +23,7 @@
 #include "MockMessageHandler.hpp"
 #include "ProtocolVersions.hpp"
 #include "net/ClientImpl.hpp"
+#include "net/ClientMessageQueue.hpp"
 #include "net/Message.hpp"
 #include "net/WireConnection.hpp"
 #include "net/WireDecoder.hpp"
@@ -639,10 +640,76 @@ TEST_CASE("Client clock adjustments stay in the wire timestamp range",
   CHECK(received.server_time() == expected);
 }
 
+TEST_CASE("Local queue keeps the newest value per publisher under pressure",
+          "[ntcore][client]") {
+  wpi::MockLogger logger;
+  detail::ClientMessageQueueImpl<4 * sizeof(ClientMessage), true> queue{logger};
+  queue.ClientSetValue(1, Value::MakeInteger(1, 500));
+  queue.ClientUnpublish(1);
+  queue.ClientPublish(1, "new", "int", wpi::util::json::object(), {});
+  queue.ClientSetValue(1, Value::MakeInteger(2, 100));
+  queue.ClientSetValue(2, Value::MakeInteger(3, 200));
+  queue.ClientSetValue(2, Value::MakeInteger(4, 100));
+  // No space for another value. Retain the old ID's value, the most
+  // recent timestamp for publisher 2, and the last equal-time update.
+  queue.ClientSetValue(1, Value::MakeInteger(5, 100));
+  ClientMessage buffer[8];
+  auto messages = queue.ReadQueue(buffer);
+  REQUIRE(messages.size() == 5u);
+  CHECK(std::get<ClientValueMsg>(messages[0].contents).value.GetInteger() == 1);
+  CHECK(std::holds_alternative<UnpublishMsg>(messages[1].contents));
+  CHECK(std::holds_alternative<PublishMsg>(messages[2].contents));
+  CHECK(std::get<ClientValueMsg>(messages[3].contents).value.GetInteger() == 5);
+  CHECK(std::get<ClientValueMsg>(messages[4].contents).value.GetInteger() == 3);
+  CHECK(logger.messages.empty());
+
+  // Draining restores the entire budget.
+  for (int i = 0; i < 4; ++i) {
+    queue.ClientSetValue(i, Value::MakeInteger(i, 1));
+  }
+  CHECK(queue.ReadQueue(buffer).size() == 4u);
+  CHECK(logger.messages.empty());
+}
+
+TEST_CASE("Loopback coalesces while waiting for a clock and drains in order",
+          "[ntcore][client]") {
+  RecordingWireConnection wire;
+  wire.version = NT_4_1;
+  wpi::util::Logger logger;
+  ClientImpl client{
+      0, wire, true, logger, [](const tsp::ClockModel&) {}, [](uint32_t) {}};
+  ClientMessage initial[] = {
+      Publish(1, "image"),
+      ClientMessage{ClientValueMsg{1, Value::MakeDouble(1, 10)}}};
+  client.HandleLocal(initial);
+  client.SendOutgoing(5, true);
+  CHECK(wire.textSends.empty());
+  CHECK(wire.binarySends.empty());
+  CHECK(wire.textWrites.empty());
+  CHECK(wire.binaryWrites.empty());
+
+  client.SetClock({tsp::ClockModel::State::TRACKING, 0ns, 100us});
+  wire.ready = false;
+  client.SendOutgoing(10, true);
+  ClientMessage next[] = {
+      ClientMessage{ClientValueMsg{1, Value::MakeDouble(2, 20'000)}}};
+  client.HandleLocal(next);
+  CHECK(wire.binarySends.empty());
+  wire.ready = true;
+  client.SendOutgoing(15, true);
+  REQUIRE(wire.textWrites.size() == 1u);
+  REQUIRE(wire.binaryWrites.size() == 1u);
+  auto [id, value] = DecodeBinary(wire.binaryWrites.front());
+  CHECK(id == 1);
+  CHECK(value.GetDouble() == 2);
+  CHECK(value.server_time() == 120'000);
+}
+
 TEST_CASE("NetworkOutgoingQueueTest LocalQueueSendsImmediately",
           "[ntcore][network-outgoing-queue]") {
   RecordingWireConnection wire;
   NetworkOutgoingQueue<ClientMessage> queue{wire, true};
+  queue.SetClock({tsp::ClockModel::State::TRACKING});
 
   queue.SendMessage(5, Publish(5, "local"));
   queue.SendValue(5, Value::MakeDouble(1.0, 10), ValueSendMode::NORMAL);

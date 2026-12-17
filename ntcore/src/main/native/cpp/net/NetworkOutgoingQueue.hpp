@@ -7,7 +7,6 @@
 #include <stdint.h>
 
 #include <algorithm>
-#include <cassert>
 #include <chrono>
 #include <concepts>
 #include <numeric>
@@ -116,7 +115,7 @@ class NetworkOutgoingQueue {
 
   template <typename T>
   void SendMessage(int id, T&& msg) {
-    if (m_local) {
+    if (CanSendImmediately()) {
       m_wire.SendText([&](auto& os) {
         if (!WireEncodeText(os, MessageType{std::forward<T>(msg)})) {
           os << "{}";
@@ -126,16 +125,11 @@ class NetworkOutgoingQueue {
       m_queues[GetInfo(id).queueIndex].Append(id, std::forward<T>(msg));
       m_totalSize += sizeof(Message);
     }
-
-    if (m_local) {
-      // local connections should never have outgoing messages queued
-      assert(m_totalSize == 0);
-    }
   }
 
   void SendValue(int id, const Value& value, ValueSendMode mode) {
-    if (m_local) {
-      mode = ValueSendMode::IMM;  // always send local immediately
+    if (CanSendImmediately()) {
+      mode = ValueSendMode::IMM;
     }
     // backpressure by stopping sending all if the buffer is too full
     if (mode == ValueSendMode::ALL && m_totalSize >= OUTGOING_LIMIT) {
@@ -181,19 +175,9 @@ class NetworkOutgoingQueue {
         break;
       }
     }
-    if (m_local) {
-      // local connections should never have outgoing messages queued
-      assert(m_totalSize == 0);
-    }
   }
 
   void SendOutgoing(uint64_t curTimeMs, bool flush) {
-    if (m_local) {
-      // local connections should never have outgoing messages queued
-      assert(m_totalSize == 0);
-      return;
-    }
-
     if (m_totalSize == 0) {
       return;  // nothing to do
     }
@@ -297,6 +281,15 @@ class NetworkOutgoingQueue {
 
  private:
   using ValueMsg = typename MessageType::ValueMsg;
+
+  bool CanSendImmediately() const {
+    if constexpr (std::same_as<ValueMsg, ClientValueMsg>) {
+      // Loopback must wait for the clock and must not overtake a queued
+      // publish or value, including after a partial write.
+      return m_local && m_clock.IsValid() && m_totalSize == 0;
+    }
+    return m_local;
+  }
 
   void DecreaseTotalSize(size_t size) {
     if (size >= m_totalSize) {

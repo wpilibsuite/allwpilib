@@ -6,9 +6,12 @@
 
 #include <span>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "Message.hpp"
 #include "MessageHandler.hpp"
+#include "wpi/util/DenseMap.hpp"
 #include "wpi/util/FastQueue.hpp"
 #include "wpi/util/Logger.hpp"
 #include "wpi/util/mutex.hpp"
@@ -107,6 +110,10 @@ class ClientMessageQueueImpl final : public ClientMessageHandler,
     std::scoped_lock lock{m_mutex};
     if constexpr (MaxValueSize != 0) {
       size_t addedSize = sizeof(ClientMessage) + value.size();
+      if (m_valueSize.size + addedSize > MaxValueSize &&
+          addedSize <= MaxValueSize && CoalesceValues(pubuid, value)) {
+        return;
+      }
       if (m_valueSize.size + addedSize > MaxValueSize) {
         if (!m_valueSize.errored) {
           WPI_ERROR(m_logger, "NT: dropping value set due to memory limits");
@@ -120,6 +127,55 @@ class ClientMessageQueueImpl final : public ClientMessageHandler,
   }
 
  private:
+  // A burst can fill the bounded queue between two network-thread reads.
+  // Reclaim superseded values before dropping an update. Keep control
+  // messages in order and never coalesce across publisher ID reuse.
+  // Return true if the pending value already accounts for this update.
+  bool CoalesceValues(int pubuid, const Value& value) {
+    std::vector<ClientMessage> pending;
+    pending.reserve(m_queue.size());
+    wpi::util::DenseMap<int, size_t> positions;
+    ClientMessage msg;
+    while (m_queue.try_dequeue(msg)) {
+      if (auto* val = std::get_if<ClientValueMsg>(&msg.contents)) {
+        auto [it, inserted] =
+            positions.try_emplace(val->pubuid, pending.size());
+        if (!inserted) {
+          auto& old =
+              std::get<ClientValueMsg>(pending[it->getSecond()].contents);
+          if (old.value.time() == 0 || val->value.time() >= old.value.time()) {
+            std::swap(old.value, val->value);
+          }
+          m_valueSize.size -= sizeof(ClientMessage) + val->value.size();
+          continue;
+        }
+      } else if (auto* unpub = std::get_if<UnpublishMsg>(&msg.contents)) {
+        positions.erase(unpub->pubuid);
+      } else if (auto* pub = std::get_if<PublishMsg>(&msg.contents)) {
+        positions.erase(pub->pubuid);
+      }
+      pending.emplace_back(std::move(msg));
+    }
+    // A single large pending value may fill the budget on its own.
+    bool replaced = false;
+    if (auto it = positions.find(pubuid); it != positions.end()) {
+      auto& old =
+          std::get<ClientValueMsg>(pending[it->getSecond()].contents).value;
+      auto size = m_valueSize.size - old.size() + value.size();
+      if (old.time() != 0 && value.time() < old.time()) {
+        replaced = true;
+      } else if (size <= MaxValueSize) {
+        old = value;
+        m_valueSize.size = size;
+        replaced = true;
+      }
+    }
+    for (auto& item : pending) {
+      m_queue.enqueue(std::move(item));
+    }
+    return replaced;
+  }
+
   wpi::util::FastQueue<ClientMessage, BLOCK_SIZE> m_queue{BLOCK_SIZE - 1};
   wpi::util::Logger& m_logger;
 

@@ -213,6 +213,8 @@ def test_capture_time_survives_acquisition_and_udp_outage(server_options, mode):
         remote = server.get_integer_topic("remote").publish()
         local = client.get_integer_topic("remote").subscribe(0)
         offset = 1_000_000_000
+        images = client.get_raw_topic("images").publish("raw")
+        received = server.get_raw_topic("images").subscribe("raw", b"")
         with (
             NetworkTableListenerPoller(client) as poller,
             socket.create_server(("127.0.0.1", 0)) as proxy,
@@ -254,6 +256,9 @@ def test_capture_time_survives_acquisition_and_udp_outage(server_options, mode):
                 assert client.get_time_sync_status().state == state.UNSYNCHRONIZED
                 for frame in (1, 2):
                     captured = _now() - 100_000_000
+                    # Exceed the local queue's 2 MiB budget in one burst.
+                    for image in range(20 * (frame - 1) + 1, 20 * frame + 1):
+                        images.set(bytes([image]) * (128 * 1024), captured)
                     publisher.set(frame, captured)
                     client.flush()
                     # Exercise the loopback immediate-send path before lock.
@@ -265,6 +270,7 @@ def test_capture_time_survives_acquisition_and_udp_outage(server_options, mode):
                     pump_until(lambda: time.monotonic() >= until, reply=False)
                     assert subscriber.get() == frame - 1
                     assert client.get_server_time_offset() is None
+                    assert received.get()[:1] == (b"" if frame == 1 else bytes([20]))
                     pump_until(lambda: subscriber.get() == frame, reply=True)
                     status = client.get_time_sync_status()
                     assert status.state == state.TRACKING
@@ -273,6 +279,9 @@ def test_capture_time_survives_acquisition_and_udp_outage(server_options, mode):
                     assert (
                         subscriber.get_atomic().time
                         == captured + status.server_time_offset
+                    )
+                    pump_until(
+                        lambda: received.get()[:1] == bytes([20 * frame]), reply=True
                     )
                     if frame == 1:
                         pump_until(
