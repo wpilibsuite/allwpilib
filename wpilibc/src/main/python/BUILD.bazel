@@ -29,6 +29,7 @@ generate_robotpy_pybind_build_info(
         "wpilib/src/rpy/Filesystem.h",
         "wpilib/src/rpy/Notifier.h",
         "wpilib/src/rpy/MotorControllerGroup.h",
+        "wpilib/src/rpy/PWMMotorControllerFollow.h",
     ] + ["//wpilibc:robotpy-native-wpilib.copy_headers"],
     package_root_file = "wpilib/__init__.py",
     pkgcfgs = PKG_CONFIG_DEPS,
