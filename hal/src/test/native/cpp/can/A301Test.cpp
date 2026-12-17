@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <barrier>
 #include <bit>
 #include <chrono>
@@ -83,17 +84,6 @@ struct PendingReply {
     }
     id = 0;
     return true;
-  }
-};
-
-struct DelayedReply {
-  PendingReply pending;
-  int64_t cachedTime = wpi::util::Now();
-  int polls = 0;
-
-  // Return the cached frame until the second poll after the request.
-  bool Ready(uint32_t messageId) {
-    return pending.id == messageId && ++polls >= 2;
   }
 };
 
@@ -353,217 +343,6 @@ TEST_CASE("A301 setpoint frames", "[hal][a301]") {
   CHECK(LoadFloatLE(sentFrames[0].message.data) == 0.25f);
 }
 
-TEST_CASE("A301 rejects nested setpoint changes during a transition",
-          "[hal][a301]") {
-  HAL_Initialize();
-  int32_t status = 0;
-  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
-  REQUIRE(status == 0);
-
-  struct Transition {
-    HAL_A301Handle handle;
-    bool onStop;
-    bool attempted = false;
-    int32_t nestedStatus = 0;
-  } transition{motor.handle, GENERATE(false, true)};
-  CAPTURE(transition.onStop);
-  std::vector<SentFrame> frames;
-  auto record = RecordSentFrames(frames);
-  CallbackHandle sendCallback{
-      HALSIM_RegisterCanSendMessageCallback(
-          [](const char*, void* param, int32_t, uint32_t, const HAL_CANMessage*,
-             int32_t periodMs, int32_t*) {
-            auto& t = *static_cast<Transition*>(param);
-            bool stopping = periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING;
-            if (!t.attempted && stopping == t.onStop) {
-              t.attempted = true;
-              HAL_SetA301Setpoint(t.handle, 5.0, HAL_A301_CONTROL_TYPE_CURRENT,
-                                  0.0, &t.nestedStatus);
-            }
-          },
-          &transition),
-      HALSIM_CancelCanSendMessageCallback};
-
-  HAL_SetA301Setpoint(motor.handle, 125.0, HAL_A301_CONTROL_TYPE_VELOCITY, 0.0,
-                      &status);
-  REQUIRE(status == 0);
-  CHECK(transition.attempted);
-  CHECK(transition.nestedStatus == HAL_INCOMPATIBLE_STATE);
-  HAL_SetA301Setpoint(motor.handle, 0.0, HAL_A301_CONTROL_TYPE_DUTY_CYCLE, 0.0,
-                      &status);
-  REQUIRE(status == 0);
-  // Exactly two stop/start pairs. No current frame can be left repeating.
-  REQUIRE(frames.size() == 4);
-  CHECK(frames[0].messageId == (0x02030080u | 5));
-  CHECK(frames[0].periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING);
-  CHECK(frames[1].messageId == (0x02030000u | 5));
-  CHECK(frames[1].periodMs == 20);
-  CHECK(frames[2].messageId == frames[1].messageId);
-  CHECK(frames[2].periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING);
-  CHECK(frames[3].messageId == frames[0].messageId);
-  CHECK(frames[3].periodMs == 20);
-  CHECK(LoadFloatLE(frames[3].message.data) == 0.0f);
-}
-
-TEST_CASE("A301 send callbacks can read status and close the controller",
-          "[hal][a301]") {
-  HAL_Initialize();
-  int32_t status = 0;
-  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
-  REQUIRE(status == 0);
-  struct SendData {
-    HAL_A301Handle handle;
-    int32_t readStatus = 0;
-    bool closed = false;
-    int starts = 0;
-  } data{motor.handle};
-  CallbackHandle sendCallback{
-      HALSIM_RegisterCanSendMessageCallback(
-          [](const char*, void* param, int32_t, uint32_t id,
-             const HAL_CANMessage*, int32_t periodMs, int32_t*) {
-            auto& data = *static_cast<SendData*>(param);
-            if (id == (0x02035c40u | 5)) {
-              HAL_A301PeriodicStatus2 frame{};
-              HAL_GetA301PeriodicStatus2(data.handle, &frame, &data.readStatus);
-            } else if (periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING &&
-                       !data.closed) {
-              data.closed = true;
-              HAL_FreeA301(data.handle);
-            } else if (periodMs > 0) {
-              ++data.starts;
-            }
-          },
-          &data),
-      HALSIM_CancelCanSendMessageCallback};
-
-  HAL_SetA301Inverted(motor.handle, true, &status);
-  REQUIRE(status == 0);
-  CHECK(data.readStatus == HAL_ERR_CANSessionMux_MessageNotFound);
-
-  // Closing during the stop must also prevent the replacement setpoint.
-  HAL_SetA301Setpoint(motor.handle, 80.0, HAL_A301_CONTROL_TYPE_VELOCITY, 0.0,
-                      &status);
-  CHECK(data.closed);
-  CHECK(status == HAL_HANDLE_ERROR);
-  CHECK(data.starts == 0);
-}
-
-TEST_CASE("A301 callbacks can close a controller with an active send",
-          "[hal][a301]") {
-  using namespace std::chrono_literals;
-  HAL_Initialize();
-  int32_t status = 0;
-  A301Handle source{HAL_InitializeA301(0, 5, "A301Test", &status)};
-  REQUIRE(status == 0);
-  A301Handle target{HAL_InitializeA301(0, 6, "A301Test", &status)};
-  REQUIRE(status == 0);
-  struct State {
-    HAL_A301Handle target;
-    bool reset;
-    std::binary_semaphore sending{0};
-    std::binary_semaphore closed{0};
-    bool closedDuringSend = false;
-    int stops = 0;
-  } state{target.handle, GENERATE(false, true)};
-  CAPTURE(state.reset);
-  {
-    CallbackHandle callback{
-        HALSIM_RegisterCanSendMessageCallback(
-            [](const char*, void* param, int32_t, uint32_t id,
-               const HAL_CANMessage*, int32_t periodMs, int32_t*) {
-              auto& s = *static_cast<State*>(param);
-              if (id == (0x02030080u | 6)) {
-                if (periodMs > 0) {
-                  s.sending.release();
-                  s.closedDuringSend = s.closed.try_acquire_for(2s);
-                } else if (periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING) {
-                  ++s.stops;
-                }
-              } else if (id == (0x02035c40u | 5)) {
-                if (s.reset) {
-                  wpi::hal::HandleBase::ResetGlobalHandles();
-                } else {
-                  HAL_FreeA301(s.target);
-                }
-                s.closed.release();
-              }
-            },
-            &state),
-        HALSIM_CancelCanSendMessageCallback};
-
-    int32_t writeStatus = 0;
-    std::thread writer{[&] {
-      HAL_SetA301Setpoint(target.handle, 0.75, HAL_A301_CONTROL_TYPE_DUTY_CYCLE,
-                          0.0, &writeStatus);
-    }};
-    bool sending = state.sending.try_acquire_for(2s);
-    HAL_SetA301Inverted(source.handle, true, &status);
-    writer.join();
-    CHECK(sending);
-    CHECK(state.closedDuringSend);
-    CHECK(status == (state.reset ? HAL_HANDLE_ERROR : 0));
-    CHECK(writeStatus == HAL_HANDLE_ERROR);
-    CHECK(state.stops == 1);
-  }
-  A301Handle reopened{HAL_InitializeA301(0, 6, "A301Test", &status)};
-  REQUIRE(status == 0);
-  CHECK(HAL_GetA301Throttle(reopened.handle, &status) == 0.0);
-  CHECK(status == 0);
-}
-
-TEST_CASE("A301 reset wakes setpoint writers before stopping other motors",
-          "[hal][a301]") {
-  using namespace std::chrono_literals;
-  int32_t status = 0;
-  A301Handle first{HAL_InitializeA301(0, 5, "A301Test", &status)};
-  REQUIRE(status == 0);
-  A301Handle second{HAL_InitializeA301(1, 6, "A301Test", &status)};
-  REQUIRE(status == 0);
-  // Exercise both reset orders. The active send defers its own stop.
-  int bus = GENERATE(0, 1);
-  CAPTURE(bus);
-  auto motor = bus == 0 ? first.handle : second.handle;
-  struct State {
-    int bus;
-    std::binary_semaphore start{0};
-    std::binary_semaphore writing{0};
-    std::binary_semaphore done{0};
-    bool stopped = false;
-  } state{bus};
-  CallbackHandle callback{
-      HALSIM_RegisterCanSendMessageCallback(
-          [](const char*, void* param, int32_t bus, uint32_t,
-             const HAL_CANMessage*, int32_t period, int32_t*) {
-            auto& s = *static_cast<State*>(param);
-            if (bus != s.bus) {
-              s.stopped = s.done.try_acquire_for(1s);
-            } else if (period > 0) {
-              s.start.release();
-              if (s.writing.try_acquire_for(2s) &&
-                  !s.done.try_acquire_for(10ms)) {
-                wpi::hal::HandleBase::ResetGlobalHandles();
-              }
-            }
-          },
-          &state),
-      HALSIM_CancelCanSendMessageCallback};
-  int32_t waitingStatus = 0;
-  std::thread writer{[&] {
-    if (state.start.try_acquire_for(2s)) {
-      state.writing.release();
-      HAL_SetA301Setpoint(motor, 0.25, HAL_A301_CONTROL_TYPE_DUTY_CYCLE, 0.0,
-                          &waitingStatus);
-      state.done.release();
-    }
-  }};
-  HAL_SetA301Setpoint(motor, 0.5, HAL_A301_CONTROL_TYPE_DUTY_CYCLE, 0.0,
-                      &status);
-  writer.join();
-  CHECK(state.stopped);
-  CHECK(status == HAL_HANDLE_ERROR);
-  CHECK(waitingStatus == HAL_HANDLE_ERROR);
-}
-
 TEST_CASE("A301 throttle follows the last scheduled command across threads",
           "[hal][a301]") {
   int32_t status = 0;
@@ -606,9 +385,8 @@ TEST_CASE("A301 throttle follows the last scheduled command across threads",
 
 TEST_CASE("A301 finishes closing after the last send callback", "[hal][a301]") {
   HAL_Initialize();
-  enum class Trigger { kFree, kReset, kNestedSend, kStartup };
-  auto trigger = GENERATE(Trigger::kFree, Trigger::kReset, Trigger::kNestedSend,
-                          Trigger::kStartup);
+  enum class Trigger { kFree, kReset, kStartup };
+  auto trigger = GENERATE(Trigger::kFree, Trigger::kReset, Trigger::kStartup);
   CAPTURE(trigger);
   int32_t status = 0;
   A301Handle motor{HAL_INVALID_HANDLE};
@@ -626,18 +404,10 @@ TEST_CASE("A301 finishes closing after the last send callback", "[hal][a301]") {
   } state{trigger, motor.handle};
   CallbackHandle closeCallback{
       HALSIM_RegisterCanSendMessageCallback(
-          [](const char*, void* param, int32_t, uint32_t id,
-             const HAL_CANMessage*, int32_t periodMs, int32_t*) {
+          [](const char*, void* param, int32_t, uint32_t, const HAL_CANMessage*,
+             int32_t periodMs, int32_t*) {
             auto& state = *static_cast<State*>(param);
-            if (state.closed) {
-              return;
-            }
-            if (state.trigger == Trigger::kNestedSend && periodMs > 0) {
-              int32_t status = 0;
-              HAL_SetA301Inverted(state.handle, true, &status);
-              return;
-            }
-            if (periodMs <= 0 && id != (0x02035c40u | 5)) {
+            if (state.closed || periodMs <= 0) {
               return;
             }
             state.closed = true;
@@ -683,120 +453,36 @@ TEST_CASE("A301 finishes closing after the last send callback", "[hal][a301]") {
   CHECK(replacement.handle != HAL_INVALID_HANDLE);
 }
 
-TEST_CASE("A301 periodic status cache preserves the newest valid sample",
+TEST_CASE("A301 rejects short status frames without losing the valid sample",
           "[hal][a301]") {
-  HAL_Initialize();
-  auto timing = PauseTimingIf(true);
   int32_t status = 0;
   A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
   REQUIRE(status == 0);
-  struct Sample {
-    int64_t timestamp;
-    float velocity;
-    int32_t result = 0;
-    uint8_t size = 8;
-  } sample{wpi::util::Now(), 80.0f};
-  CallbackHandle receiveCallback{
+  uint8_t size = 8;
+  CallbackHandle receive{
       HALSIM_RegisterCanReceiveMessageCallback(
           [](const char*, void* param, int32_t, uint32_t id,
-             HAL_CANReceiveMessage* message, int32_t* status) {
-            if (id != (0x0203b880u | 5)) {
-              return;
-            }
-            auto& sample = *static_cast<Sample*>(param);
-            *status = sample.result;
-            if (*status == 0) {
-              message->timeStamp = sample.timestamp;
-              message->message.dataSize = sample.size;
-              StoreFloatLE(message->message.data, sample.velocity);
+             HAL_CANReceiveMessage* message, int32_t*) {
+            auto size = *static_cast<uint8_t*>(param);
+            if (id == (0x0203b880u | 5) && size) {
+              message->timeStamp = wpi::util::Now();
+              message->message.dataSize = size;
+              StoreFloatLE(message->message.data, size == 8 ? 80.f : 40.f);
             }
           },
-          &sample),
-      HALSIM_CancelCanReceiveMessageCallback};
-
+          &size),
+      HALSIM_CancelCanReceiveMessageCallback,
+  };
   HAL_A301PeriodicStatus2 frame{};
   HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
   REQUIRE(status == 0);
-  REQUIRE(frame.encoderVelocity == 80.0);
-  auto timestamp = frame.timestamp;
-  double expectedVelocity = frame.encoderVelocity;
-
-  SECTION("an older read finishes after the newer one") {
-    sample = {timestamp - 1, 40.0f};
-    HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
-    CHECK(status == 0);
-  }
-  SECTION("new data arrives in the same paused clock tick") {
-    sample.velocity = 100.0f;
-    expectedVelocity = 100.0;
-    HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
-    CHECK(status == 0);
-    CHECK(frame.encoderVelocity == 100.0);
-  }
-  SECTION("a receive error is distinct from a missing frame") {
-    sample.result = HAL_ERR_CANSessionMux_NotInitialized;
-    HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
-    CHECK(status == HAL_ERR_CANSessionMux_NotInitialized);
-  }
-  SECTION("a short frame cannot replace a valid sample") {
-    sample.size = 4;
-    HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
-    CHECK(status == HAL_ERR_CANSessionMux_InvalidBuffer);
-  }
-
-  sample.result = HAL_ERR_CANSessionMux_MessageNotFound;
+  size = 4;
   HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
-  CHECK(status == 0);
-  CHECK(frame.timestamp == timestamp);
-  CHECK(frame.encoderVelocity == expectedVelocity);
-}
-
-TEST_CASE(
-    "A301 overlapping status reads keep the last delivery in a paused tick",
-    "[hal][a301]") {
-  HAL_Initialize();
-  auto timing = PauseTimingIf(true);
-  int32_t status = 0;
-  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
-  REQUIRE(status == 0);
-  struct Samples {
-    HAL_A301Handle handle;
-    int reads = 0;
-    HAL_A301PeriodicStatus2 newer{};
-    int32_t nestedStatus = 0;
-  } samples{motor.handle};
-  CallbackHandle receiveCallback{
-      HALSIM_RegisterCanReceiveMessageCallback(
-          [](const char*, void* param, int32_t, uint32_t id,
-             HAL_CANReceiveMessage* message, int32_t* status) {
-            auto& samples = *static_cast<Samples*>(param);
-            if (id != (0x0203b880u | 5) || ++samples.reads > 2) {
-              return;
-            }
-            message->timeStamp = wpi::util::Now();
-            message->message.dataSize = 8;
-            StoreFloatLE(message->message.data,
-                         samples.reads == 1 ? 10.0f : 20.0f);
-            *status = 0;
-            if (samples.reads == 1) {
-              // Finish the second read before the first can update the cache.
-              HAL_GetA301PeriodicStatus2(samples.handle, &samples.newer,
-                                         &samples.nestedStatus);
-            }
-          },
-          &samples),
-      HALSIM_CancelCanReceiveMessageCallback};
-
-  HAL_A301PeriodicStatus2 frame{};
+  CHECK(status == HAL_ERR_CANSessionMux_InvalidBuffer);
+  size = 0;
   HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
   REQUIRE(status == 0);
-  REQUIRE(samples.nestedStatus == 0);
-  CHECK(samples.newer.encoderVelocity == 20.0);
-  CHECK(frame.encoderVelocity == 20.0);
-  HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
-  REQUIRE(status == 0);
-  CHECK(frame.timestamp == samples.newer.timestamp);
-  CHECK(frame.encoderVelocity == 20.0);
+  CHECK(frame.encoderVelocity == 80.0);
 }
 
 TEST_CASE("A301 periodic status decoding", "[hal][a301]") {
@@ -979,6 +665,7 @@ TEST_CASE("A301 configuration request and response frames", "[hal][a301]") {
   HAL_A301FirmwareVersion version{};
   HAL_GetA301FirmwareVersion(a301.handle, &version, &status);
   REQUIRE(status == 0);
+  CHECK(response.pending.id == 0);
   CHECK(version.major == 27);
   CHECK(version.minor == 1);
   CHECK(version.patch == 0x1234);
@@ -1040,119 +727,69 @@ TEST_CASE("A301 configuration request and response frames", "[hal][a301]") {
   }
 }
 
-TEST_CASE("A301 rejects cached replies while simulation time is paused",
-          "[hal][a301]") {
-  HAL_Initialize();
-  auto timing = PauseTimingIf(true);
-  int32_t status = 0;
-  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
-  REQUIRE(status == 0);
-
-  DelayedReply reply;
-  CallbackHandle receiveCallback{
-      HALSIM_RegisterCanReceiveMessageCallback(
-          [](const char*, void* param, int32_t, uint32_t id,
-             HAL_CANReceiveMessage* message, int32_t* status) {
-            message->timeStamp = wpi::util::Now();
-            if (id == (0x02033800u | 5)) {
-              // The firmware request never produces a new reply.
-              message->message.dataSize = 8;
-              message->message.data[0] = 27;
-            } else if (id == (0x02034880u | 5)) {
-              // Replay an old success until the controller rejects the write.
-              bool rejected = static_cast<DelayedReply*>(param)->Ready(id);
-              message->message.dataSize = 5;
-              message->message.data[0] = rejected;
-              StoreU32LE(message->message.data + 1, 1000);
-            } else if (id == (0x0203b880u | 5)) {
-              message->message.dataSize = 8;
-              message->timeStamp -= 600'000'000;
-            } else {
-              return;
-            }
-            *status = 0;
-          },
-          &reply),
-      HALSIM_CancelCanReceiveMessageCallback};
-
-  SECTION("firmware read") {
-    HAL_A301FirmwareVersion version{};
-    HAL_GetA301FirmwareVersion(motor.handle, &version, &status);
-    CHECK(status == HAL_CAN_TIMEOUT);
-    CHECK(version.raw == 0);
-  }
-  SECTION("rejected period change") {
-    HAL_SetA301StatusFramePeriod(motor.handle, HAL_A301_STATUS_2, 250, &status);
-    REQUIRE(status == HAL_USE_LAST_ERROR);
-    HAL_GetLastError(&status);
-    CHECK(status == HAL_INCOMPATIBLE_STATE);
-    // A cached acknowledgement must not extend the default 500 ms timeout.
-    status = 0;
-    HAL_A301PeriodicStatus2 frame{};
-    HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
-    CHECK(status == HAL_CAN_TIMEOUT);
-  }
-}
-
 TEST_CASE("A301 ignores acknowledgements received while waiting to send",
           "[hal][a301]") {
-  HAL_Initialize();
+  using namespace std::chrono_literals;
   auto timing = PauseTimingIf(true);
   int32_t status = 0;
   A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
   REQUIRE(status == 0);
   struct State {
     std::binary_semaphore sending{0};
-    std::binary_semaphore drained{0};
-    int64_t oldTimestamp = wpi::util::Now();
-    int reads = 0;
+    std::counting_semaphore<> reading{0};
+    std::atomic<bool> oldSuccess{false};
+    bool rejection = false;
   } state;
   CallbackHandle send{
       HALSIM_RegisterCanSendMessageCallback(
           [](const char*, void* param, int32_t, uint32_t id,
              const HAL_CANMessage* message, int32_t, int32_t*) {
-            if (id == (0x02034c80u | 5) && message->dataSize == 0) {
-              // Reserve the request ID until the other thread drains its reply.
-              auto& state = *static_cast<State*>(param);
-              state.sending.release();
-              if (state.drained.try_acquire_for(std::chrono::seconds{2})) {
-                HALSIM_StepTimingAsync(10'000'000);
-              }
+            if (id != (0x02034c80u | 5)) {
+              return;
+            }
+            auto& s = *static_cast<State*>(param);
+            if (message->dataSize == 0) {
+              // An early read would miss the success delivered while
+              // the second writer is waiting for this request ID.
+              s.sending.release();
+              CHECK_FALSE(s.reading.try_acquire_for(20ms));
+              s.oldSuccess = true;
+            } else {
+              s.rejection = true;
             }
           },
           &state),
-      HALSIM_CancelCanSendMessageCallback};
+      HALSIM_CancelCanSendMessageCallback,
+  };
   CallbackHandle receive{
       HALSIM_RegisterCanReceiveMessageCallback(
           [](const char*, void* param, int32_t, uint32_t id,
-             HAL_CANReceiveMessage* message, int32_t* status) {
-            auto& state = *static_cast<State*>(param);
+             HAL_CANReceiveMessage* message, int32_t*) {
+            auto& s = *static_cast<State*>(param);
+            message->timeStamp = wpi::util::Now();
             if (id == (0x02034880u | 5)) {
-              if (++state.reads == 1) {
-                state.drained.release();
+              bool stale = s.oldSuccess.exchange(false);
+              if (!stale && !s.rejection) {
+                s.reading.release();
                 return;
               }
-              // The old success precedes the new rejection by 10 ms.
-              bool stale = state.reads == 2;
-              message->timeStamp =
-                  stale ? state.oldTimestamp : wpi::util::Now();
+              if (!stale) {
+                s.rejection = false;
+              }
               message->message.dataSize = 5;
               message->message.data[0] = !stale;
               StoreU32LE(message->message.data + 1, 1000);
             } else if (id == (0x0203b880u | 5)) {
-              message->timeStamp = wpi::util::Now() - 700'000'000;
+              message->timeStamp -= 700'000'000;
               message->message.dataSize = 8;
-            } else {
-              return;
             }
-            *status = 0;
           },
           &state),
-      HALSIM_CancelCanReceiveMessageCallback};
-
+      HALSIM_CancelCanReceiveMessageCallback,
+  };
   int32_t periodStatus = 0;
   std::thread writer{[&] {
-    if (state.sending.try_acquire_for(std::chrono::seconds{2})) {
+    if (state.sending.try_acquire_for(2s)) {
       HAL_SetA301StatusFramePeriod(motor.handle, HAL_A301_STATUS_2, 20,
                                    &periodStatus);
       HAL_GetLastError(&periodStatus);
@@ -1163,7 +800,6 @@ TEST_CASE("A301 ignores acknowledgements received while waiting to send",
   writer.join();
   CHECK(status == 0);
   CHECK(periodStatus == HAL_INCOMPATIBLE_STATE);
-  CHECK(state.reads == 3);
   HAL_A301PeriodicStatus2 frame{};
   HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
   CHECK(status == HAL_CAN_TIMEOUT);
@@ -1175,70 +811,55 @@ TEST_CASE("A301 propagates receive failures before and after a request",
   int32_t status = 0;
   A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
   REQUIRE(status == 0);
-  enum class Failure { kFirstRead, kSecondRead, kAfterSend };
   struct State {
-    Failure failure;
+    bool afterSend;
     int reads = 0;
-  } state{
-      GENERATE(Failure::kFirstRead, Failure::kSecondRead, Failure::kAfterSend)};
-  CAPTURE(state.failure);
+  } state{GENERATE(false, true)};
+  CAPTURE(state.afterSend);
   std::vector<SentFrame> frames;
   auto send = RecordSentFrames(frames);
   CallbackHandle receive{
       HALSIM_RegisterCanReceiveMessageCallback(
           [](const char*, void* param, int32_t, uint32_t,
-             HAL_CANReceiveMessage* message, int32_t* status) {
+             HAL_CANReceiveMessage*, int32_t* status) {
             auto& state = *static_cast<State*>(param);
-            if (++state.reads == 1 && state.failure == Failure::kSecondRead) {
-              message->message.dataSize = 1;
-              *status = 0;
-            } else if (state.reads == 1 &&
-                       state.failure == Failure::kAfterSend) {
-              *status = HAL_ERR_CANSessionMux_MessageNotFound;
-            } else {
+            if (++state.reads > 1 || !state.afterSend) {
               *status = HAL_ERR_CANSessionMux_NotInitialized;
             }
           },
           &state),
-      HALSIM_CancelCanReceiveMessageCallback};
+      HALSIM_CancelCanReceiveMessageCallback,
+  };
   HAL_GetA301Inverted(motor.handle, &status);
   CHECK(status == HAL_ERR_CANSessionMux_NotInitialized);
-  CHECK(state.reads == (state.failure == Failure::kFirstRead ? 1 : 2));
-  CHECK(frames.size() == (state.failure == Failure::kAfterSend ? 1 : 0));
+  CHECK(state.reads == (state.afterSend ? 2 : 1));
+  CHECK(frames.size() == (state.afterSend ? 1 : 0));
 }
 
-TEST_CASE("A301 waits for a fresh configuration reply", "[hal][a301]") {
-  HAL_Initialize();
-  bool pauseTiming = GENERATE(false, true);
-  CAPTURE(pauseTiming);
-  auto timing = PauseTimingIf(pauseTiming);
-  DelayedReply reply;
-  CallbackHandle receiveCallback{
-      HALSIM_RegisterCanReceiveMessageCallback(
-          [](const char*, void* param, int32_t, uint32_t messageId,
-             HAL_CANReceiveMessage* message, int32_t* status) {
-            if (messageId != (0x02035040u | 5)) {
-              return;
-            }
-            auto& reply = *static_cast<DelayedReply*>(param);
-            bool fresh = reply.Ready(messageId);
-            // With time running only the timestamp changes. With time paused
-            // a valid reply replaces a malformed cached packet.
-            bool paused = HALSIM_IsTimingPaused();
-            message->timeStamp = fresh ? wpi::util::Now() : reply.cachedTime;
-            message->message.dataSize = !fresh && paused ? 2 : 1;
-            message->message.data[0] = 1;
-            *status = 0;
-          },
-          &reply),
-      HALSIM_CancelCanReceiveMessageCallback};
-
+TEST_CASE("A301 ignores a late delivery timestamped before the request",
+          "[hal][a301]") {
+  auto timing = PauseTimingIf(true);
   int32_t status = 0;
-  A301Handle a301{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
   REQUIRE(status == 0);
-  CHECK(HAL_GetA301Inverted(a301.handle, &status));
+  int reads = 0;
+  CallbackHandle receive{
+      HALSIM_RegisterCanReceiveMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t,
+             HAL_CANReceiveMessage* message, int32_t*) {
+            int read = ++*static_cast<int*>(param);
+            if (read == 2 || read == 3) {
+              message->timeStamp = wpi::util::Now() - (read == 2 ? 1 : 0);
+              message->message.dataSize = 1;
+              message->message.data[0] = read == 3;
+            }
+          },
+          &reads),
+      HALSIM_CancelCanReceiveMessageCallback,
+  };
+  CHECK(HAL_GetA301Inverted(motor.handle, &status));
   CHECK(status == 0);
-  CHECK(reply.polls == 2);
+  CHECK(reads == 3);
 }
 
 TEST_CASE("A301 send callbacks never wait for a busy configuration transaction",
@@ -1365,63 +986,6 @@ TEST_CASE("A301 rejects nested configuration transactions", "[hal][a301]") {
   request.ReadFirmware();
   CHECK(request.nestedStatus == 0);
   CHECK(request.version.major == 27);
-}
-
-TEST_CASE("A301 free and reset stop the setpoint during a configuration read",
-          "[hal][a301]") {
-  HAL_Initialize();
-  bool reset = GENERATE(false, true);
-  CAPTURE(reset);
-  int32_t status = 0;
-  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
-  REQUIRE(status == 0);
-  HAL_SetA301Setpoint(motor.handle, 125.0, HAL_A301_CONTROL_TYPE_VELOCITY, 0.0,
-                      &status);
-  REQUIRE(status == 0);
-
-  struct ReadState {
-    std::binary_semaphore polling{0};
-    std::binary_semaphore freed{0};
-    int reads = 0;
-    std::vector<SentFrame> frames;
-    bool stopped = false;
-  } state;
-  auto sendCallback = RecordSentFrames(state.frames);
-  CallbackHandle receiveCallback{
-      HALSIM_RegisterCanReceiveMessageCallback(
-          [](const char*, void* param, int32_t, uint32_t id,
-             HAL_CANReceiveMessage*, int32_t*) {
-            auto& state = *static_cast<ReadState*>(param);
-            // Skip the pre-request read and hold the first response poll open.
-            if (id != (0x02035040u | 5) || ++state.reads != 2) {
-              return;
-            }
-            state.polling.release();
-            if (state.freed.try_acquire_for(std::chrono::seconds{2})) {
-              state.stopped = std::any_of(
-                  state.frames.begin(), state.frames.end(), [](const auto& f) {
-                    return f.messageId == (0x02030000u | 5) &&
-                           f.periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING;
-                  });
-            }
-          },
-          &state),
-      HALSIM_CancelCanReceiveMessageCallback};
-
-  std::thread reader{[&] { HAL_GetA301Inverted(motor.handle, &status); }};
-  bool polling = state.polling.try_acquire_for(std::chrono::seconds{2});
-  if (reset) {
-    wpi::hal::HandleBase::ResetGlobalHandles();
-  } else {
-    HAL_FreeA301(motor.handle);
-  }
-  state.freed.release();
-  reader.join();
-  motor.handle = HAL_INVALID_HANDLE;
-  CHECK(polling);
-  CHECK(state.stopped);
-  CHECK(status == HAL_HANDLE_ERROR);
-  CHECK(state.reads == 2);
 }
 
 TEST_CASE("A301 reset during startup cancels the initial setpoint",

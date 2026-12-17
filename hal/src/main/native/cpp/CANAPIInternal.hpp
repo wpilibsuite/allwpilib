@@ -19,13 +19,25 @@ constexpr bool IsInMessageCallback() {
 }
 #endif
 
+// Register cleanup at allocation so both HAL_CleanCAN and a handle reset
+// release the device after all sends and timer stops have finished. If
+// a stop is rejected twice, cleanup waits for a reset or a replacement.
+HAL_CANHandle InitializeCAN(int32_t busId, HAL_CANManufacturer manufacturer,
+                            int32_t deviceId, HAL_CANDeviceType deviceType,
+                            int32_t* status, std::function<void()> onClosed);
+
+// A handle is invalid as soon as close begins, even if cleanup is deferred.
+bool IsOpen(HAL_CANHandle handle);
+
 // Return whether a timer was installed or updated, independently of transmit
 // status. For one-shot requests, optionally timestamp the actual dispatch
 // after reserving the frame ID and (on Systemcore) the CAN write loop.
+// If replyApiId is supplied, consume the pending reply under the request
+// reservation, before dispatch. sendTime is untouched on a pre-send error.
 bool WriteCANPacket(HAL_CANHandle handle, int32_t apiId,
                     const HAL_CANMessage* message, int32_t periodMs,
                     int32_t* status, bool remote = false,
-                    int64_t* sendTime = nullptr);
+                    int64_t* sendTime = nullptr, int32_t replyApiId = -1);
 
 // Manage one mutually exclusive repeating packet per handle. Switching IDs
 // stops the previous packet before starting its replacement. Other periodic
@@ -37,17 +49,6 @@ bool ReplaceRepeatingPacket(HAL_CANHandle handle, int32_t apiId,
                             const HAL_CANMessage* message, int32_t periodMs,
                             int32_t* status,
                             wpi::util::function_ref<void()> onScheduled = {});
-
-// Like HAL_CleanCAN, with a completion for the caller that closed the handle.
-// Runs after the last in-flight send and timer cleanup, which may be deferred
-// if a simulation callback closed the handle. If a stop is still rejected
-// after one retry, completion waits for a reset or a write that supersedes
-// the timer. Invalid handles are ignored.
-void CleanCAN(HAL_CANHandle handle, std::function<void()> onClosed);
-
-// During a global reset, register the same completion as CleanCAN without
-// dispatching stops. The CAN table wakes all writers before stopping timers.
-void PrepareForReset(HAL_CANHandle handle, std::function<void()> onClosed);
 
 // Fixed-length protocols must reject a malformed frame before it replaces
 // the last valid sample. A negative expectedSize accepts any CAN payload.

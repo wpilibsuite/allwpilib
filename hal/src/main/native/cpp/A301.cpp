@@ -14,7 +14,6 @@
 #include <limits>
 #include <memory>
 #include <mutex>
-#include <optional>
 #include <semaphore>
 #include <string>
 #include <thread>
@@ -99,6 +98,11 @@ struct A301Obj {
   // update. A callback cannot wait for a transaction that needs it to return.
   std::binary_semaphore configuration{1};
 
+  // Reuse the CAN allocation ID, which is never recycled, even on reset.
+  HAL_A301Handle Handle() const {
+    return createHandle(0, HAL_HandleEnum::A301, 0) | (canHandle & 0xffffff);
+  }
+
   bool BeginConfiguration(int32_t* status) {
     if (!can::IsInMessageCallback()) {
       configuration.acquire();
@@ -110,118 +114,49 @@ struct A301Obj {
   }
 };
 
-// A call can be suspended between Java's closed check and the JNI lookup.
-// Use all 24 bits below the type as an allocation ID. Never recycle an ID,
-// even across simulation resets, so a delayed call cannot hit another motor.
-class A301Handles final : public HandleBase {
- public:
-  HAL_A301Handle Allocate(int32_t busId, int32_t deviceId,
-                          const char* allocationLocation,
-                          std::shared_ptr<A301Obj>& a301, int32_t* status) {
-    std::scoped_lock lock{m_mutex};
-    for (const auto& [handle, entry] : m_handles) {
-      const auto& device = *entry.device;
-      if (device.busId == busId && device.deviceId == deviceId) {
-        *status =
-            MakeErrorPreviouslyAllocated(HAL_RESOURCE_IS_ALLOCATED, "A301",
-                                         deviceId, device.allocationLocation);
-        return HAL_INVALID_HANDLE;
-      }
-    }
-    // A reset can run a send callback after taking the A301 snapshot but
-    // before resetting CAN. A new controller would lose its CAN handle.
-    if (IsResettingHandles()) {
-      *status = HAL_HANDLE_ERROR;
-      return HAL_INVALID_HANDLE;
-    }
-    if (!isHandleType(m_nextHandle, HAL_HandleEnum::A301)) {
-      *status = HAL_NO_AVAILABLE_RESOURCES;
-      return HAL_INVALID_HANDLE;
-    }
-    // Publish the CAN handle and the allocation together. Initializing the
-    // handle does not send frames or invoke callbacks.
-    a301 = std::make_shared<A301Obj>();
-    a301->canHandle = HAL_InitializeCAN(busId, HAL_CAN_MAN_FIRST, deviceId,
-                                        HAL_CAN_DEV_MOTOR_CONTROLLER, status);
-    if (*status != 0) {
-      return HAL_INVALID_HANDLE;
-    }
-    a301->busId = busId;
-    a301->deviceId = deviceId;
-    a301->allocationLocation = allocationLocation ? allocationLocation : "";
-    auto handle = m_nextHandle++;
-    m_handles.emplace(handle, Entry{a301});
-    return handle;
-  }
+// Reserve a bus/device pair through the last timer stop, including a close
+// requested by a send callback. CAN owns handle invalidation and reset.
+wpi::util::mutex devicesMutex;
+std::unordered_map<HAL_A301Handle, std::shared_ptr<A301Obj>> devices;
 
-  bool FinishInitialization(HAL_A301Handle handle) {
-    std::scoped_lock lock{m_mutex};
-    auto it = m_handles.find(handle);
-    if (it == m_handles.end() || it->second.state != State::kInitializing) {
-      return false;
-    }
-    it->second.state = State::kOpen;
-    return true;
-  }
-
-  std::shared_ptr<A301Obj> Get(HAL_A301Handle handle) {
-    std::scoped_lock lock{m_mutex};
-    auto it = m_handles.find(handle);
-    if (it == m_handles.end() || it->second.state != State::kOpen) {
+std::shared_ptr<A301Obj> AllocateA301(int32_t busId, int32_t deviceId,
+                                      const char* allocationLocation,
+                                      int32_t* status) {
+  std::scoped_lock lock{devicesMutex};
+  for (const auto& [handle, device] : devices) {
+    if (device->busId == busId && device->deviceId == deviceId) {
+      *status =
+          MakeErrorPreviouslyAllocated(HAL_RESOURCE_IS_ALLOCATED, "A301",
+                                       deviceId, device->allocationLocation);
       return nullptr;
     }
-    return it->second.device;
   }
-
-  void Free(HAL_A301Handle handle) {
-    HAL_CANHandle canHandle;
-    {
-      std::scoped_lock lock{m_mutex};
-      auto it = m_handles.find(handle);
-      if (it == m_handles.end() || it->second.state == State::kClosing) {
-        return;
-      }
-      it->second.state = State::kClosing;
-      canHandle = it->second.device->canHandle;
-    }
-    // A close from a CAN callback can finish after Free returns. Keep the
-    // bus/device pair reserved until the last send and timer stop complete.
-    can::CleanCAN(canHandle, [this, handle] { Release(handle); });
+  auto a301 = std::make_shared<A301Obj>();
+  a301->busId = busId;
+  a301->deviceId = deviceId;
+  a301->allocationLocation = allocationLocation ? allocationLocation : "";
+  a301->canHandle =
+      can::InitializeCAN(busId, HAL_CAN_MAN_FIRST, deviceId,
+                         HAL_CAN_DEV_MOTOR_CONTROLLER, status, [a301] {
+                           std::scoped_lock lock{devicesMutex};
+                           devices.erase(a301->Handle());
+                         });
+  if (a301->canHandle == HAL_INVALID_HANDLE) {
+    return nullptr;
   }
-
-  void ResetHandles() override {
-    // Let CAN wake writers on every bus before any stop callback runs.
-    std::scoped_lock lock{m_mutex};
-    for (auto& [handle, entry] : m_handles) {
-      entry.state = State::kClosing;
-      can::PrepareForReset(entry.device->canHandle,
-                           [this, handle] { Release(handle); });
-    }
-  }
-
- private:
-  void Release(HAL_A301Handle handle) {
-    std::scoped_lock lock{m_mutex};
-    m_handles.erase(handle);
-  }
-
-  enum class State { kInitializing, kOpen, kClosing };
-  struct Entry {
-    std::shared_ptr<A301Obj> device;
-    State state = State::kInitializing;
-  };
-
-  wpi::util::mutex m_mutex;
-  HAL_A301Handle m_nextHandle = createHandle(0, HAL_HandleEnum::A301, 0);
-  std::unordered_map<HAL_A301Handle, Entry> m_handles;
-};
-
-A301Handles* gA301Handles;
+  devices.emplace(a301->Handle(), a301);
+  return a301;
+}
 
 std::shared_ptr<A301Obj> GetA301(HAL_A301Handle handle, int32_t* status) {
-  auto a301 = gA301Handles->Get(handle);
-  *status = a301 ? 0 : HAL_HANDLE_ERROR;
-  return a301;
+  std::scoped_lock lock{devicesMutex};
+  auto it = devices.find(handle);
+  if (it == devices.end() || !can::IsOpen(it->second->canHandle)) {
+    *status = HAL_HANDLE_ERROR;
+    return nullptr;
+  }
+  *status = 0;
+  return it->second;
 }
 
 void StoreU32LE(uint8_t* data, uint32_t value) {
@@ -255,13 +190,6 @@ double LoadFloatLE(const uint8_t* data) {
   return std::bit_cast<float>(LoadU32LE(data));
 }
 
-int32_t ReadPacket(const A301Obj& a301, uint32_t id,
-                   HAL_CANReceiveMessage& message) {
-  int32_t status = 0;
-  HAL_ReadCANPacketNew(a301.canHandle, ApiId(id), &message, &status);
-  return status;
-}
-
 void SetEncoderPosition(HAL_A301Handle handle, uint32_t id, double position,
                         int32_t* status) {
   auto a301 = GetA301(handle, status);
@@ -278,33 +206,6 @@ void SetEncoderPosition(HAL_A301Handle handle, uint32_t id, double position,
   HAL_WriteCANPacket(a301->canHandle, ApiId(id), &message, status);
 }
 
-// Systemcore consumes the pending frame on read. Some simulation backends
-// keep returning it, so probe once more before sending the request. An empty
-// receive slot lets us recognize a new, identical reply in the same clock tick.
-std::optional<HAL_CANReceiveMessage> DrainReply(const A301Obj& a301,
-                                                uint32_t id, int32_t* status) {
-  HAL_CANReceiveMessage pending{};
-  *status = ReadPacket(a301, id, pending);
-  if (*status != 0) {
-    return std::nullopt;
-  }
-  HAL_CANReceiveMessage cached{};
-  *status = ReadPacket(a301, id, cached);
-  if (*status != 0) {
-    return std::nullopt;
-  }
-  return cached;
-}
-
-// Even a malformed cached reply should be ignored until a new one arrives.
-// A paused simulation can deliver different data at the same timestamp.
-bool SameReply(const HAL_CANReceiveMessage& a, const HAL_CANReceiveMessage& b) {
-  auto size = a.message.dataSize;
-  return a.timeStamp == b.timeStamp && size == b.message.dataSize &&
-         size <= sizeof(a.message.data) &&
-         std::memcmp(a.message.data, b.message.data, size) == 0;
-}
-
 // The caller holds the configuration slot until it has applied the reply.
 template <size_t Size>
 std::array<uint8_t, Size> WriteAndReadPacket(
@@ -313,38 +214,30 @@ std::array<uint8_t, Size> WriteAndReadPacket(
     int32_t readTimeoutMs = kConfigurationReadTimeoutMs,
     int32_t maxRetries = kMaxReadRetries) {
   std::array<uint8_t, Size> data{};
-  auto cached = DrainReply(a301, readId, status);
-  if (*status != 0 && *status != HAL_ERR_CANSessionMux_MessageNotFound) {
-    return data;
-  }
-
   bool rtr = (writeId & HAL_CAN_IS_FRAME_REMOTE) != 0;
-  int32_t lastSendStatus = 0;
   for (int32_t retry = 0; retry <= maxRetries; ++retry) {
-    int64_t sendTime = 0;
+    int64_t sendTime = -1;
     can::WriteCANPacket(a301.canHandle, ApiId(writeId), &request,
-                        HAL_CAN_SEND_PERIOD_NO_REPEAT, &lastSendStatus, rtr,
-                        &sendTime);
-    if (lastSendStatus == HAL_HANDLE_ERROR) {
-      *status = HAL_HANDLE_ERROR;
+                        HAL_CAN_SEND_PERIOD_NO_REPEAT, status, rtr, &sendTime,
+                        ApiId(readId));
+    if (sendTime == -1 || *status == HAL_HANDLE_ERROR) {
       return data;
     }
-    if (lastSendStatus != 0) {
+    if (*status != 0) {
       continue;
     }
 
     for (int32_t elapsed = 0; elapsed <= readTimeoutMs; ++elapsed) {
       HAL_CANReceiveMessage message{};
-      int32_t readStatus = ReadPacket(a301, readId, message);
+      int32_t readStatus = 0;
+      HAL_ReadCANPacketNew(a301.canHandle, ApiId(readId), &message,
+                           &readStatus);
       if (readStatus != 0 &&
           readStatus != HAL_ERR_CANSessionMux_MessageNotFound) {
         *status = readStatus;
         return data;
       }
-      if (readStatus == HAL_ERR_CANSessionMux_MessageNotFound) {
-        cached.reset();
-      } else if (message.timeStamp >= sendTime &&
-                 (!cached || !SameReply(*cached, message))) {
+      if (readStatus == 0 && message.timeStamp >= sendTime) {
         if (message.message.dataSize != data.size()) {
           *status = HAL_ERR_CANSessionMux_InvalidBuffer;
           return data;
@@ -357,9 +250,8 @@ std::array<uint8_t, Size> WriteAndReadPacket(
         std::this_thread::sleep_for(std::chrono::milliseconds{1});
       }
     }
+    *status = HAL_CAN_TIMEOUT;
   }
-
-  *status = lastSendStatus != 0 ? lastSendStatus : HAL_CAN_TIMEOUT;
   return data;
 }
 
@@ -432,13 +324,6 @@ HAL_Bool Bit(uint8_t value, int bit) {
 }
 
 }  // namespace
-
-namespace wpi::hal::init {
-void InitializeA301() {
-  static A301Handles handles;
-  gA301Handles = &handles;
-}
-}  // namespace wpi::hal::init
 
 extern "C" {
 
@@ -517,14 +402,11 @@ HAL_A301Handle HAL_InitializeA301(int32_t busId, int32_t deviceId,
     return HAL_INVALID_HANDLE;
   }
 
-  // Register before starting the timer so reset can cancel an in-progress open.
-  std::shared_ptr<A301Obj> a301;
-  auto handle =
-      gA301Handles->Allocate(busId, deviceId, allocationLocation, a301, status);
-  if (handle == HAL_INVALID_HANDLE) {
+  auto a301 = AllocateA301(busId, deviceId, allocationLocation, status);
+  if (!a301) {
     return HAL_INVALID_HANDLE;
   }
-  wpi::util::scope_exit cleanup{[handle] { gA301Handles->Free(handle); }};
+  wpi::util::scope_exit cleanup{[&] { HAL_CleanCAN(a301->canHandle); }};
   // Clear stale control modes before commanding zero. A stop can report
   // the last transmit error even after removing the timer, so retry once.
   for (auto id : kControlIds) {
@@ -557,16 +439,19 @@ HAL_A301Handle HAL_InitializeA301(int32_t busId, int32_t deviceId,
     }
   }
 
-  if (!gA301Handles->FinishInitialization(handle)) {
+  if (!can::IsOpen(a301->canHandle)) {
     *status = HAL_HANDLE_ERROR;
     return HAL_INVALID_HANDLE;
   }
   cleanup.release();
-  return handle;
+  return a301->Handle();
 }
 
 void HAL_FreeA301(HAL_A301Handle handle) {
-  gA301Handles->Free(handle);
+  int32_t status = 0;
+  if (auto a301 = GetA301(handle, &status)) {
+    HAL_CleanCAN(a301->canHandle);
+  }
 }
 
 HAL_Bool HAL_CheckA301DeviceId(int32_t deviceId) {

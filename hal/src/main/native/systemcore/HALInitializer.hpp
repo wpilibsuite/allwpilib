@@ -12,7 +12,6 @@
 
 namespace wpi::hal::init {
 extern void InitializeCTREPCM();
-extern void InitializeA301();
 extern void InitializeREVPH();
 extern void InitializeAddressableLED();
 extern void InitializeAnalogInput();
