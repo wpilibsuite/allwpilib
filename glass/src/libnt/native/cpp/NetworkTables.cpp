@@ -1353,14 +1353,12 @@ void NetworkTablesModel::Update() {
     } else if (auto timeSyncData = event.GetTimeSyncEventData()) {
       if (timeSyncData->valid) {
         m_serverTimeOffset = timeSyncData->serverTimeOffset;
-      } else {
+      } else if (timeSyncData->state ==
+                 wpi::nt::TimeSyncEventData::State::UNSYNCHRONIZED) {
+        // Clear both only when the session ends. During STALE, ntcore
+        // still translates values using the previous clock model.
         m_serverTimeOffset.reset();
-        // STALE keeps the same session. The robot publishes its start time
-        // only once, so retain it until disconnect or unpublish.
-        if (timeSyncData->state ==
-            wpi::nt::TimeSyncEventData::State::UNSYNCHRONIZED) {
-          m_serverProgramStartTime.reset();
-        }
+        m_serverProgramStartTime.reset();
       }
       ApplyServerTime();
     }
