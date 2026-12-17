@@ -82,6 +82,7 @@ cc_test(
     name = "halsim_xrp-test",
     size = "small",
     srcs = glob(["src/test/native/cpp/*.cpp"]) + [
+        "tools/BenchmarkEcho.hpp",
         "src/main/native/cpp/HALSimXRP.cpp",
         "src/main/native/cpp/XRP.cpp",
         "src/main/native/include/wpi/halsim/xrp/HALSimXRP.hpp",
