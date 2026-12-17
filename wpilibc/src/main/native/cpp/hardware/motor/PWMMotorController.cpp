@@ -14,10 +14,85 @@
 
 using namespace wpi;
 
+void PWMMotorController::SetThrottle(double throttle) {
+  if (m_isInverted) {
+    throttle = -throttle;
+  }
+  SetDutyCycleInternal(throttle);
+  for (auto& follower : m_followers) {
+    follower->SetThrottle(throttle);
+  }
+
+  Feed();
+}
+
+double PWMMotorController::GetThrottle() const {
+  return GetDutyCycleInternal() * (m_isInverted ? -1.0 : 1.0);
+}
+
+wpi::units::volt_t PWMMotorController::GetVoltage() const {
+  return GetThrottle() * RobotController::GetBatteryVoltage();
+}
+
+void PWMMotorController::SetInverted(bool isInverted) {
+  m_isInverted = isInverted;
+}
+
+bool PWMMotorController::GetInverted() const {
+  return m_isInverted;
+}
+
+void PWMMotorController::StopMotor() {
+  m_pwm.SetDisabled();
+
+  if (m_simThrottle) {
+    m_simThrottle.Set(0.0);
+  }
+
+  for (auto& follower : m_followers) {
+    follower->StopMotor();
+  }
+}
+
+std::string PWMMotorController::GetDescription() const {
+  return std::format("PWM {}", GetChannel());
+}
+
+int PWMMotorController::GetChannel() const {
+  return m_pwm.GetChannel();
+}
+
+void PWMMotorController::EnableDeadbandElimination(bool eliminateDeadband) {
+  m_eliminateDeadband = eliminateDeadband;
+}
+
+void PWMMotorController::Follow(PWMMotorController& leader) & {
+  Unfollow();
+  leader.m_followers.push_back(this);
+  m_leader = &leader;
+}
+
+void PWMMotorController::Unfollow() {
+  if (m_leader) {
+    std::erase(m_leader->m_followers, this);
+    m_leader = nullptr;
+  }
+}
+
 PWMMotorController::~PWMMotorController() {
+  UnregisterMotorSafety();
   Unfollow();
   for (auto follower : m_followers) {
     follower->m_leader = nullptr;
+  }
+}
+
+PWMMotorController::PWMMotorController(int channel) : m_pwm{channel} {
+  m_simDevice = wpi::hal::SimDevice{"PWMMotorController", channel};
+  if (m_simDevice) {
+    m_simThrottle = m_simDevice.CreateDouble(
+        "Throttle", wpi::hal::SimDevice::Direction::OUTPUT, 0.0);
+    m_pwm.SetSimDevice(m_simDevice);
   }
 }
 
@@ -85,84 +160,6 @@ PWMMotorController& PWMMotorController::operator=(PWMMotorController&& rhs) {
   }
 
   return *this;
-}
-
-void PWMMotorController::Follow(PWMMotorController& leader) & {
-  Unfollow();
-  leader.m_followers.push_back(this);
-  m_leader = &leader;
-}
-
-void PWMMotorController::Unfollow() {
-  if (m_leader) {
-    std::erase(m_leader->m_followers, this);
-    m_leader = nullptr;
-  }
-}
-
-void PWMMotorController::SetThrottle(double throttle) {
-  if (m_isInverted) {
-    throttle = -throttle;
-  }
-  SetDutyCycleInternal(throttle);
-  for (auto& follower : m_followers) {
-    follower->SetThrottle(throttle);
-  }
-
-  Feed();
-}
-
-double PWMMotorController::GetThrottle() const {
-  return GetDutyCycleInternal() * (m_isInverted ? -1.0 : 1.0);
-}
-
-wpi::units::volt_t PWMMotorController::GetVoltage() const {
-  return GetThrottle() * RobotController::GetBatteryVoltage();
-}
-
-void PWMMotorController::SetInverted(bool isInverted) {
-  m_isInverted = isInverted;
-}
-
-bool PWMMotorController::GetInverted() const {
-  return m_isInverted;
-}
-
-void PWMMotorController::StopMotor() {
-  m_pwm.SetDisabled();
-
-  if (m_simThrottle) {
-    m_simThrottle.Set(0.0);
-  }
-
-  for (auto& follower : m_followers) {
-    follower->StopMotor();
-  }
-}
-
-std::string PWMMotorController::GetDescription() const {
-  return std::format("PWM {}", GetChannel());
-}
-
-int PWMMotorController::GetChannel() const {
-  return m_pwm.GetChannel();
-}
-
-void PWMMotorController::EnableDeadbandElimination(bool eliminateDeadband) {
-  m_eliminateDeadband = eliminateDeadband;
-}
-
-PWMMotorController::PWMMotorController(int channel) : m_pwm{channel} {
-  m_simDevice = wpi::hal::SimDevice{"PWMMotorController", channel};
-  if (m_simDevice) {
-    m_simThrottle = m_simDevice.CreateDouble(
-        "Throttle", wpi::hal::SimDevice::Direction::OUTPUT, 0.0);
-    m_pwm.SetSimDevice(m_simDevice);
-  }
-}
-
-PWMMotorController::~PWMMotorController() {
-  UnregisterMotorSafety();
 }
 
 void PWMMotorController::LogTo(wpi::telemetry::TelemetryTable& table) const {
