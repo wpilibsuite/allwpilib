@@ -53,7 +53,9 @@ struct BluetoothLEDeviceInfo {
   bool pairable = false;
   /**
    * Service data seen during this scan, keyed by lowercase 128-bit UUID.
-   * Values exclude the UUID. Empty for cached devices without a new report.
+   * Values exclude the UUID. Only one value per UUID is retained. A later
+   * report can replace earlier data. Empty for cached devices without a new
+   * report.
    */
   std::map<std::string, std::vector<uint8_t>, std::less<>> serviceData{};
 };
@@ -231,6 +233,17 @@ class BluetoothLEPacketClient {
       std::chrono::milliseconds timeout, std::string_view stopOnTarget);
 
   /**
+   * Scans for an advertisement from a typed address.
+   * @param timeout Maximum scan duration.
+   * @param stopOnTarget Address or peripheral identifier.
+   * @param type Address type, ignored for opaque macOS identifiers.
+   * @return Scan result, including any discovery error.
+   */
+  static BluetoothLEDeviceScanResult ScanDevices(
+      std::chrono::milliseconds timeout, std::string_view stopOnTarget,
+      BluetoothAddressType type);
+
+  /**
    * Attempts to pair with a Bluetooth LE device and waits for the result.
    * Linux also marks the device trusted in BlueZ. On macOS, the system handles
    * pairing during connection when needed.
@@ -239,6 +252,15 @@ class BluetoothLEPacketClient {
    * @return pairing result.
    */
   static BluetoothLEPairingResult PairDevice(std::string_view target);
+
+  /**
+   * Pairs with a specific typed Bluetooth LE address.
+   * @param target Device address from discovery.
+   * @param type Address type from discovery.
+   * @return Pairing result or platform-specific instructions.
+   */
+  static BluetoothLEPairingResult PairDevice(std::string_view target,
+                                             BluetoothAddressType type);
 
   /**
    * Forgets the local bond for the specified device. Run on a worker thread.
