@@ -69,6 +69,16 @@ TEST_CASE("Bluetooth scan responses merge values by canonical UUID",
         std::vector<uint8_t>{4});
 }
 
+TEST_CASE("GATT capacity is independent of outgoing packet limits",
+          "[bluetooth]") {
+  CHECK(detail::GattValueCapacity(0) == 0);
+  CHECK(detail::GattValueCapacity(23) == 20);
+  CHECK(detail::GattValueCapacity(95) == 92);
+  CHECK(detail::GattValueCapacity(247) == 244);
+  CHECK(detail::GattValueCapacity(515) == 512);
+  CHECK(detail::GattValueCapacity(517) == 512);
+}
+
 TEST_CASE("Bluetooth discovery extracts addresses from Windows device IDs",
           "[bluetooth]") {
   CHECK(detail::ExtractBluetoothAddress("id#0123456789ab") ==

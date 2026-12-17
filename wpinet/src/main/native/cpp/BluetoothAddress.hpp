@@ -99,6 +99,10 @@ inline void MergeServiceData(BluetoothLEDeviceInfo& device, uint8_t type,
   device.serviceData[uuid].assign(payload.begin(), payload.end());
 }
 
+inline size_t GattValueCapacity(size_t mtu) {
+  return mtu > 3 ? std::min<size_t>(512, mtu - 3) : 0;
+}
+
 // Windows device IDs can embed an address in either form. Prefer the first
 // colon-separated address, even if a compact address appears earlier.
 inline std::string ExtractBluetoothAddress(std::string_view text) {
