@@ -66,7 +66,7 @@ wpi::util::json LocalTopic::SetFlags(unsigned int flags) {
   if ((flags & NT_UNCACHED) != 0) {
     lastValue = {};
     lastValueNetwork = {};
-    lastValueFromNetwork = false;
+    lastValueSource = ValueSource::LOCAL;
   }
   this->m_flags = flags;
   return update;
@@ -181,7 +181,7 @@ void LocalTopic::ResetIfDoesNotExist() {
   }
   lastValue = {};
   lastValueNetwork = {};
-  lastValueFromNetwork = false;
+  lastValueSource = ValueSource::LOCAL;
   type = NT_UNASSIGNED;
   typeStr.clear();
   m_flags = 0;
@@ -221,6 +221,6 @@ void LocalTopic::RefreshFlags() {
   if ((m_flags & NT_UNCACHED) != 0) {
     lastValue = {};
     lastValueNetwork = {};
-    lastValueFromNetwork = false;
+    lastValueSource = ValueSource::LOCAL;
   }
 }

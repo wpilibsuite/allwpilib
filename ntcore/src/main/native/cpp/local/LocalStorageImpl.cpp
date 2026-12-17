@@ -160,12 +160,13 @@ void StorageImpl::RebaseRemoteValues(const tsp::ClockModel& model) {
   // Use the live clock even when the application caches its value timestamps.
   auto now = wpi::util::Now();
   for (auto&& topic : m_topics) {
-    if (!topic->lastValueFromNetwork || topic->lastValue.server_time() == 0) {
+    if (topic->lastValueSource != ValueSource::REMOTE ||
+        topic->lastValue.server_time() == 0) {
       continue;
     }
     auto time = model.ToLocal(topic->lastValue.server_time()).value_or(0);
-    // A corrected offset can put a cached value in the future. Clear its
-    // ordering baseline without losing the original server timestamp.
+    // A future local time must not block local writes. Remote updates
+    // still compare against the original server timestamp.
     if (time > now) {
       time = 0;
     }
@@ -179,6 +180,11 @@ void StorageImpl::ClearNetwork() {
   // treat as an unannounce all from the network side
   for (auto&& topic : m_topics) {
     RemoveNetworkPublisher(topic.get());
+    // A local publisher can keep a remote value cached across connections.
+    // Its server timestamp belongs to the previous server's clock.
+    if (topic->lastValueSource == ValueSource::REMOTE) {
+      topic->lastValueSource = ValueSource::PREVIOUS_REMOTE;
+    }
   }
 }
 
@@ -854,17 +860,24 @@ bool StorageImpl::SetValue(LocalTopic* topic, const Value& value,
   if (topic->type != NT_UNASSIGNED && topic->type != value.type()) {
     return false;
   }
-  // Make sure value isn't older than last value
-  if (!topic->lastValue || topic->lastValue.time() == 0 ||
-      value.time() >= topic->lastValue.time()) {
+  // Local conversions can change order as the clock estimate changes.
+  // Two remote values from this connection share a stable server clock.
+  const bool remote = (eventFlags & NT_EVENT_VALUE_REMOTE) != 0;
+  const bool useServerTime =
+      remote && topic->lastValueSource == ValueSource::REMOTE;
+  auto lastTime =
+      useServerTime ? topic->lastValue.server_time() : topic->lastValue.time();
+  auto time = useServerTime ? value.server_time() : value.time();
+  if (!topic->lastValue || lastTime == 0 || time >= lastTime) {
     // TODO: notify option even if older value
     if (!suppressIfDuplicate || !isDuplicate ||
         IsWeakDefault(topic->lastValue)) {
       topic->type = value.type();
       if (topic->IsCached()) {
         topic->lastValue = value;
-        topic->lastValueFromNetwork = (eventFlags & NT_EVENT_VALUE_REMOTE) != 0;
-        if (topic->lastValueFromNetwork) {
+        topic->lastValueSource =
+            remote ? ValueSource::REMOTE : ValueSource::LOCAL;
+        if (remote) {
           topic->lastValueNetwork = value;
         }
       }
@@ -1060,8 +1073,8 @@ LocalSubscriber* StorageImpl::AddLocalSubscriber(LocalTopic* topic,
   // Seed new subscribers from the local cache. The network duplicate
   // filter can differ if a publication was rejected by the queue.
   if (subscriber->active &&
-      (topic->lastValueFromNetwork ? !config.disableRemote
-                                   : !config.disableLocal)) {
+      (topic->lastValueSource == ValueSource::LOCAL ? !config.disableLocal
+                                                    : !config.disableRemote)) {
     subscriber->pollStorage.emplace_back(topic->lastValue);
     if (!subscriber->config.disableSignal) {
       subscriber->handle.Set();
