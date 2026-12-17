@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <variant>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -18,6 +19,7 @@
 #include "MockListenerStorage.hpp"
 #include "MockLogger.hpp"
 #include "TestPrinters.hpp"
+#include "net/ClientMessageQueue.hpp"
 #include "net/ClockEstimator.hpp"
 #include "net/MockMessageHandler.hpp"
 #include "net/MockNetworkInterface.hpp"
@@ -1118,6 +1120,54 @@ TEST_CASE_METHOD(LocalStorageTest, "LocalStorageTest MultiSubSpecial",
   CheckValueNotifyHandles(listenerStorage.valueNotifyCalls[0], {2});
   CheckValueNotifyHandles(listenerStorage.valueNotifyCalls[1], {1});
   CheckValueNotifyHandles(listenerStorage.valueNotifyCalls[2], {2});
+}
+
+TEST_CASE_METHOD(LocalStorageTest,
+                 "A dropped value can be retried after the queue drains",
+                 "[ntcore][local-storage]") {
+  net::LocalClientMessageQueue queue{logger};
+  auto first = storage.Publish(fooTopic, NT_RAW, "raw", {}, {});
+  auto second = storage.Publish(barTopic, NT_RAW, "raw", {}, {});
+  auto sub = storage.Subscribe(barTopic, NT_RAW, "raw", {});
+  auto a = Value::MakeRaw(std::vector<uint8_t>(1100 * 1024, 1), 10);
+  auto b = Value::MakeRaw(std::vector<uint8_t>(1100 * 1024, 2), 20);
+  SECTION("Live publications") {
+    storage.ClearNetwork();
+    storage.StartNetwork(&queue);
+    REQUIRE(storage.SetEntryValue(first, a));
+    REQUIRE(storage.SetEntryValue(second, b));
+  }
+  SECTION("Replaying cached values on reconnect") {
+    REQUIRE(storage.SetEntryValue(first, a));
+    REQUIRE(storage.SetEntryValue(second, b));
+    storage.ClearNetwork();
+    storage.StartNetwork(&queue);
+  }
+  // Both fit individually, but only one fits in the 2 MiB queue.
+  net::ClientMessage buffer[8];
+  auto batch = queue.ReadQueue(buffer);
+  REQUIRE(batch.size() == 4u);  // two publishes, one value and one subscribe
+  REQUIRE(queue.empty());
+  CHECK(storage.GetEntryValue(sub) == b);
+  REQUIRE(logger.messages.size() == 1u);
+  CHECK(logger.messages.front().msg.find("dropping value") !=
+        std::string::npos);
+
+  // The accepted publisher still suppresses an identical value.
+  REQUIRE(storage.SetEntryValue(first, a));
+  CHECK(queue.empty());
+
+  b.SetTime(30);
+  REQUIRE(storage.SetEntryValue(second, b));
+  auto retry = queue.ReadQueue(buffer);
+  REQUIRE(retry.size() == 1u);
+  auto& sent = std::get<net::ClientValueMsg>(retry.front().contents);
+  CHECK(sent.pubuid == static_cast<int>(Handle{second}.GetIndex()));
+  CHECK(sent.value == b);
+  CHECK(sent.value.time() == 30);
+  REQUIRE(storage.SetEntryValue(second, b));
+  CHECK(queue.empty());
+  storage.ClearNetwork();
 }
 
 TEST_CASE_METHOD(LocalStorageTest, "LocalStorageTest NetworkDuplicateDetect",

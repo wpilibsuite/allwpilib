@@ -106,32 +106,41 @@ class ClientMessageQueueImpl final : public ClientMessageHandler,
     m_queue.enqueue(ClientMessage{UnsubscribeMsg{subuid}});
   }
 
-  void ClientSetValue(int pubuid, const Value& value) final {
+  bool ClientSetValue(int pubuid, const Value& value) final {
     std::scoped_lock lock{m_mutex};
     if constexpr (MaxValueSize != 0) {
       size_t addedSize = sizeof(ClientMessage) + value.size();
       if (m_valueSize.size + addedSize > MaxValueSize &&
-          addedSize <= MaxValueSize && CoalesceValues(pubuid, value)) {
-        return;
+          addedSize <= MaxValueSize) {
+        auto result = CoalesceValues(pubuid, value);
+        if (result != CoalesceResult::APPEND) {
+          return result == CoalesceResult::REPLACED;
+        }
       }
       if (m_valueSize.size + addedSize > MaxValueSize) {
         if (!m_valueSize.errored) {
           WPI_ERROR(m_logger, "NT: dropping value set due to memory limits");
           m_valueSize.errored = true;
         }
-        return;  // avoid potential out of memory
+        return false;
       }
-      m_valueSize.size += addedSize;
     }
-    m_queue.enqueue(ClientMessage{ClientValueMsg{pubuid, value}});
+    if (!m_queue.enqueue(ClientMessage{ClientValueMsg{pubuid, value}})) {
+      return false;
+    }
+    if constexpr (MaxValueSize != 0) {
+      m_valueSize.size += sizeof(ClientMessage) + value.size();
+    }
+    return true;
   }
 
  private:
+  enum class CoalesceResult { APPEND, REPLACED, OUTDATED };
+
   // A burst can fill the bounded queue between two network-thread reads.
   // Reclaim superseded values before dropping an update. Keep control
   // messages in order and never coalesce across publisher ID reuse.
-  // Return true if the pending value already accounts for this update.
-  bool CoalesceValues(int pubuid, const Value& value) {
+  CoalesceResult CoalesceValues(int pubuid, const Value& value) {
     std::vector<ClientMessage> pending;
     pending.reserve(m_queue.size());
     wpi::util::DenseMap<int, size_t> positions;
@@ -157,23 +166,23 @@ class ClientMessageQueueImpl final : public ClientMessageHandler,
       pending.emplace_back(std::move(msg));
     }
     // A single large pending value may fill the budget on its own.
-    bool replaced = false;
+    auto result = CoalesceResult::APPEND;
     if (auto it = positions.find(pubuid); it != positions.end()) {
       auto& old =
           std::get<ClientValueMsg>(pending[it->getSecond()].contents).value;
       auto size = m_valueSize.size - old.size() + value.size();
       if (old.time() != 0 && value.time() < old.time()) {
-        replaced = true;
+        result = CoalesceResult::OUTDATED;
       } else if (size <= MaxValueSize) {
         old = value;
         m_valueSize.size = size;
-        replaced = true;
+        result = CoalesceResult::REPLACED;
       }
     }
     for (auto& item : pending) {
       m_queue.enqueue(std::move(item));
     }
-    return replaced;
+    return result;
   }
 
   wpi::util::FastQueue<ClientMessage, BLOCK_SIZE> m_queue{BLOCK_SIZE - 1};

@@ -135,8 +135,11 @@ void StorageImpl::StartNetwork(net::ClientMessageHandler* network) {
       }
     }
     if (anyPublisher && topic->lastValue) {
-      network->ClientSetValue(Handle{anyPublisher->handle}.GetIndex(),
-                              topic->lastValue);
+      // A previous connection may have accepted a value that this
+      // connection cannot queue. In that case allow an identical retry.
+      bool queued = network->ClientSetValue(
+          Handle{anyPublisher->handle}.GetIndex(), topic->lastValue);
+      topic->lastValueNetwork = queued ? topic->lastValue : Value{};
     }
   }
   for (auto&& subscriber : m_subscribers) {
@@ -167,7 +170,6 @@ void StorageImpl::RebaseRemoteValues(const tsp::ClockModel& model) {
       time = 0;
     }
     topic->lastValue.SetTime(time);
-    topic->lastValueNetwork.SetTime(time);
   }
 }
 
@@ -1048,18 +1050,14 @@ LocalSubscriber* StorageImpl::AddLocalSubscriber(LocalTopic* topic,
                                {{topic->name}}, config);
   }
 
-  // queue current value
-  if (subscriber->active) {
-    if (!topic->lastValueFromNetwork && !config.disableLocal) {
-      subscriber->pollStorage.emplace_back(topic->lastValue);
-      if (!subscriber->config.disableSignal) {
-        subscriber->handle.Set();
-      }
-    } else if (topic->lastValueFromNetwork && !config.disableRemote) {
-      subscriber->pollStorage.emplace_back(topic->lastValueNetwork);
-      if (!subscriber->config.disableSignal) {
-        subscriber->handle.Set();
-      }
+  // Seed new subscribers from the local cache. The network duplicate
+  // filter can differ if a publication was rejected by the queue.
+  if (subscriber->active &&
+      (topic->lastValueFromNetwork ? !config.disableRemote
+                                   : !config.disableLocal)) {
+    subscriber->pollStorage.emplace_back(topic->lastValue);
+    if (!subscriber->config.disableSignal) {
+      subscriber->handle.Set();
     }
   }
   return subscriber;
@@ -1134,10 +1132,11 @@ bool StorageImpl::PublishLocalValue(LocalPublisher* publisher,
                            (publisher->topic->lastValueNetwork == value);
     }
     if (!isNetworkDuplicate && m_network) {
-      if (publisher->topic->IsCached()) {
+      bool queued = m_network->ClientSetValue(
+          Handle{publisher->handle}.GetIndex(), value);
+      if (queued && publisher->topic->IsCached()) {
         publisher->topic->lastValueNetwork = value;
       }
-      m_network->ClientSetValue(Handle{publisher->handle}.GetIndex(), value);
     }
     return SetValue(publisher->topic, value, NT_EVENT_VALUE_LOCAL,
                     suppressDuplicates, publisher);
