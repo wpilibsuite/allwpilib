@@ -23,7 +23,6 @@
 #include "wpi/gui/wpigui_internal.hpp"
 #include "wpi/nt/IntegerTopic.hpp"
 #include "wpi/nt/NetworkTableInstance.hpp"
-#include "wpi/nt/NetworkTableListener.hpp"
 #include "wpi/nt/ntcore_cpp.hpp"
 #include "wpi/util/MessagePack.hpp"
 #include "wpi/util/mpack.h"
@@ -233,29 +232,29 @@ TEST_CASE(
       [&] { return context->timestampDisplayServerStartTime == 12345; }));
   REQUIRE(context->timestampDisplayServerTimeOffset);
 
-  // Age the estimate past expiry without disturbing the WebSocket.
-  wpi::nt::NetworkTableListenerPoller events{client};
-  events.AddTimeSyncListener(false);
-  wpi::util::SetNowImpl([]() -> int64_t {
-    return wpi::util::NowDefault() + std::chrono::nanoseconds{5s}.count();
-  });
-  bool stale = false;
-  REQUIRE(waitFor([&] {
-    for (auto& event : events.ReadQueue()) {
-      auto state = event.GetTimeSyncEventData()->state;
-      stale |= state == State::STALE;
-      if (stale && state == State::TRACKING) {
-        return true;
-      }
-    }
-    return false;
-  }));
+  // Freeze the clock in a different epoch. Repeated receive timestamps
+  // keep the estimator stale until we resume the live clock.
+  auto offset = context->timestampDisplayServerTimeOffset;
+  auto localTime = 12345 - *offset + std::chrono::nanoseconds{5s}.count();
+  auto displayed = wpi::glass::TimestampToDisplayTime(localTime);
+  wpi::util::SetNowImpl([]() -> int64_t { return 1; });
+  REQUIRE(waitFor(
+      [&] { return client.GetTimeSyncStatus().state == State::STALE; }));
+  model.Update();
+  CHECK(context->timestampDisplayServerTimeOffset == offset);
+  CHECK(context->timestampDisplayServerStartTime == 12345);
+  CHECK(wpi::glass::TimestampToDisplayTime(localTime) == displayed);
+
+  wpi::util::SetNowImpl(nullptr);
+  REQUIRE(waitFor(
+      [&] { return client.GetTimeSyncStatus().state == State::TRACKING; }));
   model.Update();
   CHECK(context->timestampDisplayServerTimeOffset);
   CHECK(context->timestampDisplayServerStartTime == 12345);
   CHECK(wpi::glass::ServerTimestampToDisplayTime(12345) == 0.0);
   client.StopClient();
   model.Update();
+  CHECK_FALSE(context->timestampDisplayServerTimeOffset);
   CHECK_FALSE(context->timestampDisplayServerStartTime);
 }
 
