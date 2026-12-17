@@ -25,6 +25,7 @@
 #include "net/MockNetworkInterface.hpp"
 #include "wpi/nt/ntcore_c.h"
 #include "wpi/nt/ntcore_cpp.hpp"
+#include "wpi/util/timestamp.hpp"
 
 namespace wpi::nt {
 
@@ -66,7 +67,7 @@ TEST_CASE_METHOD(LocalStorageTest,
   tsp::ClockModel model;
   model.state = tsp::ClockModel::State::TRACKING;
   model.offset = std::chrono::nanoseconds{3100};
-  storage.RebaseRemoteValues(model);
+  storage.UpdateRemoteClock(model, true);
   CHECK(storage.GetEntryLastChange(sub) == 100);
   CHECK(storage.GetEntryValue(sub).server_time() == 3200);
   CHECK(storage.ReadQueue<int64_t>(sub).empty());
@@ -80,6 +81,84 @@ TEST_CASE_METHOD(LocalStorageTest,
   remote.SetServerTime(3201);
   storage.ServerSetValue(id, remote);
   CHECK(storage.GetEntryValue(sub).GetInteger() == 83);
+}
+
+TEST_CASE_METHOD(LocalStorageTest,
+                 "Clock recovery rechecks only recent rejected remote values",
+                 "[ntcore][local-storage]") {
+  using namespace std::chrono_literals;
+  auto sub = storage.Subscribe(fooTopic, NT_INTEGER, "int", {});
+  auto id = storage.ServerAnnounce("foo", 0, "int", wpi::util::json::object(),
+                                   std::nullopt);
+  tsp::ClockModel model;
+  model.state = tsp::ClockModel::State::TRACKING;
+  model.offset = 30s;
+  storage.UpdateRemoteClock(model, false);
+
+  auto now = wpi::util::Now();
+  auto original = Value::MakeInteger(50, now);
+  original.SetServerTime(now + model.offset.count());
+  storage.ServerSetValue(id, original);
+  storage.ReadQueue<int64_t>(sub);
+  auto update = Value::MakeInteger(51, now - model.offset.count());
+  update.SetServerTime(now);
+  storage.ServerSetValue(id, update);
+  REQUIRE(storage.GetEntryValue(sub).GetInteger() == 50);
+  REQUIRE(storage.ReadQueue<int64_t>(sub).empty());
+
+  SECTION("A backward step explains the rejected update") {
+    // A late callback for a probe from before the step must not discard it.
+    model.referenceTime = std::chrono::nanoseconds{now} - 1ms;
+    storage.UpdateRemoteClock(model, false);
+    model.offset = 0ns;
+    storage.UpdateRemoteClock(model, true);
+    auto recovered = storage.GetEntryValue(sub);
+    CHECK(recovered.GetInteger() == 51);
+    CHECK(recovered.time() == now);
+    CHECK(recovered.server_time() == now);
+    auto updates = storage.ReadQueue<int64_t>(sub);
+    REQUIRE(updates.size() == 1u);
+    CHECK(updates[0].value == 51);
+    CHECK(updates[0].time == now);
+    auto late = storage.Subscribe(fooTopic, NT_INTEGER, "int", {});
+    CHECK(storage.GetEntryValue(late).GetInteger() == 51);
+    storage.UpdateRemoteClock(model, true);
+    CHECK(storage.ReadQueue<int64_t>(sub).empty());
+  }
+  SECTION("Only the last rejected update is delivered") {
+    auto latest = Value::MakeInteger(52, update.time());
+    latest.SetServerTime(update.server_time());
+    storage.ServerSetValue(id, latest);
+    model.offset = 0ns;
+    storage.UpdateRemoteClock(model, true);
+    auto updates = storage.ReadQueue<int64_t>(sub);
+    REQUIRE(updates.size() == 1u);
+    CHECK(updates[0].value == 52);
+  }
+  SECTION("An outage without a step preserves ordering") {
+    storage.UpdateRemoteClock(model, true);
+    CHECK(storage.GetEntryValue(sub).GetInteger() == 50);
+    CHECK(storage.GetEntryLastChange(sub) == now);
+    CHECK(storage.ReadQueue<int64_t>(sub).empty());
+  }
+  SECTION("A successful probe rules out a step before that probe") {
+    model.referenceTime = std::chrono::nanoseconds{wpi::util::Now()};
+    storage.UpdateRemoteClock(model, false);
+    model.offset = 0ns;
+    storage.UpdateRemoteClock(model, true);
+    CHECK(storage.GetEntryValue(sub).GetInteger() == 50);
+    CHECK(storage.GetEntryLastChange(sub) == 0);
+    CHECK(storage.ReadQueue<int64_t>(sub).empty());
+  }
+  SECTION("A newer accepted update supersedes the rejected one") {
+    auto accepted = Value::MakeInteger(52, now);
+    accepted.SetServerTime(original.server_time());
+    storage.ServerSetValue(id, accepted);
+    model.offset = 0ns;
+    storage.UpdateRemoteClock(model, true);
+    CHECK(storage.GetEntryValue(sub).GetInteger() == 52);
+    CHECK(storage.GetEntryLastChange(sub) == 0);
+  }
 }
 
 TEST_CASE_METHOD(LocalStorageTest, "LocalStorageTest GetTopicsUnpublished",

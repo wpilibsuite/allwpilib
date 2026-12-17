@@ -332,6 +332,10 @@ def test_capture_time_survives_acquisition_and_udp_outage(server_options, mode):
         publisher = client.get_integer_topic("capture").publish()
         remote = server.get_integer_topic("remote").publish()
         local = client.get_integer_topic("remote").subscribe(0)
+        once = server.get_integer_topic("once").publish()
+        watched = client.get_integer_topic("once").subscribe(0)
+        marker = server.get_integer_topic("marker").publish()
+        received_marker = client.get_integer_topic("marker").subscribe(0)
         offset = 1_000_000_000
         images = client.get_raw_topic("images").publish("raw")
         received = server.get_raw_topic("images").subscribe("raw", b"")
@@ -433,12 +437,23 @@ def test_capture_time_survives_acquisition_and_udp_outage(server_options, mode):
                 assert cached.server_time == sent
                 assert abs(cached.time - (sent - offset)) < 10_000_000
                 remote.set(83, sent + 1_000_000)
+                once.set(50, sent + 1_000_000)
                 server.flush()
-                pump_until(lambda: local.get() == 83, reply=True)
+                pump_until(
+                    lambda: local.get() == 83 and watched.get() == 50, reply=True
+                )
 
                 # Step back to the original epoch. The old cached server
                 # timestamp now maps 30 seconds into the client's future.
                 offset -= 30_000_000_000
+                # Deliver a one-time update before any UDP probe can detect
+                # the step. A fresh topic confirms WebSocket delivery.
+                changed = _now() + offset
+                once.set(51, changed)
+                marker.set(1, changed)
+                server.flush()
+                pump_until(lambda: received_marker.get() == 1, reply=False)
+                assert watched.get() == 50
 
                 def reacquired():
                     current = client.get_time_sync_status()
@@ -448,6 +463,10 @@ def test_capture_time_survives_acquisition_and_udp_outage(server_options, mode):
                     )
 
                 pump_until(reacquired, reply=True)
+                recovered = watched.get_atomic()
+                assert recovered.value == 51
+                assert recovered.server_time == changed
+                assert abs(recovered.time - (changed - offset)) < 10_000_000
                 cached = local.get_atomic()
                 assert cached.value == 83
                 assert cached.server_time == sent + 1_000_000

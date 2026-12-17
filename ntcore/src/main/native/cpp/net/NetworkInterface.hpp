@@ -16,11 +16,13 @@ class ILocalStorage : public ServerMessageHandler {
  public:
   virtual void StartNetwork(ClientMessageHandler* network) = 0;
   /**
-   * Recomputes cached remote capture times after clock reacquisition.
+   * Applies an accepted UDP clock estimate to the remote value cache.
    *
-   * @param model Newly acquired mapping from local to server time.
+   * @param model New mapping from local to server time.
+   * @param reacquired True for the first estimate after losing synchronization.
    */
-  virtual void RebaseRemoteValues(const tsp::ClockModel& model) = 0;
+  virtual void UpdateRemoteClock(const tsp::ClockModel& model,
+                                 bool reacquired) = 0;
   virtual void ClearNetwork() = 0;
 };
 

@@ -72,7 +72,7 @@ class MockLocalStorage : public ILocalStorage {
     startNetworkCalls.emplace_back(network);
   }
 
-  void RebaseRemoteValues(const tsp::ClockModel&) override {}
+  void UpdateRemoteClock(const tsp::ClockModel&, bool) override {}
 
   void ClearNetwork() override { ++clearNetworkCalls; }
 
