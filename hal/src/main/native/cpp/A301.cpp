@@ -102,9 +102,7 @@ struct Configuration {
 };
 
 struct A301Obj {
-  explicit A301Obj(Configuration& config) : configuration{config} {}
-
-  Configuration& configuration;
+  std::shared_ptr<Configuration> configuration;
   HAL_CANHandle canHandle = HAL_INVALID_HANDLE;
   int32_t busId;
   int32_t deviceId;
@@ -121,8 +119,8 @@ struct A301Obj {
     // An old receive callback may be waiting for a reopen to complete.
     // Neither callbacks nor optional startup probes may wait on that slot.
     if (wait && !can::IsInMessageCallback()) {
-      configuration.slot.acquire();
-    } else if (!configuration.slot.try_acquire()) {
+      configuration->slot.acquire();
+    } else if (!configuration->slot.try_acquire()) {
       *status = HAL_INCOMPATIBLE_STATE;
       return false;
     }
@@ -132,10 +130,18 @@ struct A301Obj {
 
 // Reserve a bus/device pair through the last timer stop, including a close
 // requested by a send callback. CAN owns handle invalidation and reset.
-struct DeviceRegistry {
+struct DeviceRegistry final : HandleBase {
   wpi::util::mutex mutex;
-  std::map<std::pair<int32_t, int32_t>, Configuration> configurations;
+  std::map<std::pair<int32_t, int32_t>, std::shared_ptr<Configuration>>
+      configurations;
   std::unordered_map<HAL_A301Handle, std::shared_ptr<A301Obj>> devices;
+
+  void ResetHandles() override {
+    std::scoped_lock lock{mutex};
+    // In-flight callbacks retain their old slot and pending replies until
+    // they finish. The next simulation starts with fresh state.
+    configurations.clear();
+  }
 };
 
 DeviceRegistry& GetDeviceRegistry() {
@@ -157,8 +163,12 @@ std::shared_ptr<A301Obj> AllocateA301(int32_t busId, int32_t deviceId,
       return nullptr;
     }
   }
-  auto a301 =
-      std::make_shared<A301Obj>(registry.configurations[{busId, deviceId}]);
+  auto& config = registry.configurations[{busId, deviceId}];
+  if (!config) {
+    config = std::make_shared<Configuration>();
+  }
+  auto a301 = std::make_shared<A301Obj>();
+  a301->configuration = config;
   a301->busId = busId;
   a301->deviceId = deviceId;
   a301->allocationLocation = allocationLocation ? allocationLocation : "";
@@ -274,7 +284,7 @@ std::array<uint8_t, Size> WriteAndReadPacket(A301Obj& a301, uint32_t writeId,
   // Replies have no transaction ID. In FIFO order the first outstanding
   // replies belong to earlier calls, even if received after this send.
   // Retries within this call all ask for the same thing.
-  auto& replies = a301.configuration.replies[readId];
+  auto& replies = a301.configuration->replies[readId];
   auto& older = replies.pending;
   // A single timeout followed by a successful retry can still leave a
   // reply in flight. Allow recovery after an unanswered startup probe,
@@ -385,7 +395,7 @@ std::array<uint8_t, Size> ReadConfiguration(A301Obj& a301, uint32_t requestId,
   if (!a301.BeginConfiguration(status)) {
     return {};
   }
-  wpi::util::scope_exit finish{[&] { a301.configuration.slot.release(); }};
+  wpi::util::scope_exit finish{[&] { a301.configuration->slot.release(); }};
   HAL_CANMessage request{};
   if (requestId & HAL_CAN_IS_FRAME_REMOTE) {
     request.dataSize = Size;
@@ -411,7 +421,7 @@ int32_t ReadStatusPeriod(A301Obj& a301, int32_t frameIndex, int32_t* status,
   if (!a301.BeginConfiguration(status, !startup)) {
     return 0;
   }
-  wpi::util::scope_exit finish{[&] { a301.configuration.slot.release(); }};
+  wpi::util::scope_exit finish{[&] { a301.configuration->slot.release(); }};
   auto response = WriteAndReadPacket<4>(
       a301, GET_STATUS_0_PERIOD_ID + frameIndex * API_STRIDE, {},
       GET_STATUS_0_PERIOD_RESPONSE_ID + frameIndex * API_STRIDE, status,
@@ -957,7 +967,7 @@ void HAL_SetA301StatusFramePeriod(HAL_A301Handle handle,
   if (!a301->BeginConfiguration(status)) {
     return;
   }
-  wpi::util::scope_exit finish{[&] { a301->configuration.slot.release(); }};
+  wpi::util::scope_exit finish{[&] { a301->configuration->slot.release(); }};
   HAL_CANMessage request{};
   request.dataSize = 4;
   StoreU32LE(request.data, periodMs);

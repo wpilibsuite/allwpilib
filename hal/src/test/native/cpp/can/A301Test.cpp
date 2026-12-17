@@ -28,6 +28,7 @@
 #include "wpi/hal/handles/HandlesInternal.hpp"
 #include "wpi/hal/simulation/CanData.h"
 #include "wpi/hal/simulation/MockHooks.h"
+#include "wpi/hal/simulation/Reset.h"
 #include "wpi/util/scope"
 #include "wpi/util/timestamp.hpp"
 
@@ -1220,6 +1221,7 @@ TEST_CASE("A301 reset during startup cancels the initial setpoint",
   A301Handle reopened{HAL_InitializeA301(bus, 5, "A301Test", &status)};
   REQUIRE(status == 0);
   CHECK(reopened.handle != HAL_INVALID_HANDLE);
+  CHECK(startup.requests == 2);
 }
 
 TEST_CASE("A301 can reopen before an old configuration read returns",
@@ -1552,6 +1554,50 @@ TEST_CASE("A301 startup tracks unanswered queries by bus and device",
   CHECK(probeCount(0, 11) == 0);
   CHECK(probeCount(1, 11) == 4);
   CHECK(probeCount(0, 12) == 4);
+}
+
+TEST_CASE("A301 simulation reset forgets unanswered startup queries",
+          "[hal][a301]") {
+  HAL_Initialize();
+  int32_t status = 0;
+  {
+    A301Handle first{HAL_InitializeA301(0, 13, "A301Test", &status)};
+    REQUIRE(status == 0);
+  }
+  auto checkReopen = [&](int expectedQueries, int32_t expectedStatus) {
+    struct Controller {
+      PendingReply pending;
+      int queries = 0;
+    } controller;
+    CallbackHandle receive{
+        HALSIM_RegisterCanReceiveMessageCallback(
+            [](const char*, void* param, int32_t, uint32_t id,
+               HAL_CANReceiveMessage* message, int32_t*) {
+              auto& c = *static_cast<Controller*>(param);
+              message->timeStamp = wpi::util::Now();
+              if (id == (0x0203b880u | 13)) {
+                message->timeStamp -= 700'000'000;
+                message->message.dataSize = 8;
+              } else if ((id & ~0xffu) == 0x02034000 && c.pending.Take(id)) {
+                ++c.queries;
+                message->message.dataSize = 4;
+                StoreU32LE(message->message.data, 1000);
+              }
+            },
+            &controller),
+        HALSIM_CancelCanReceiveMessageCallback};
+    A301Handle reopened{HAL_InitializeA301(0, 13, "A301Test", &status)};
+    REQUIRE(status == 0);
+    CHECK(controller.queries == expectedQueries);
+    HAL_A301PeriodicStatus2 frame{};
+    HAL_GetA301PeriodicStatus2(reopened.handle, &frame, &status);
+    CHECK(status == expectedStatus);
+  };
+
+  checkReopen(0, HAL_CAN_TIMEOUT);
+  wpi::hal::HandleBase::ResetGlobalHandles();
+  HALSIM_ResetAllSimData();
+  checkReopen(4, 0);
 }
 
 TEST_CASE("A301 status period cache follows the controller", "[hal][a301]") {

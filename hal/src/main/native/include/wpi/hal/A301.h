@@ -14,9 +14,10 @@
  *
  * Configuration replies have no transaction ID. The driver assumes at most
  * one reply per request, in send order for each bus, device and response ID.
- * Outstanding requests survive closing and reopening the device. A missing
- * reply may cause an extra retry. During recovery, the driver assumes that
- * replies still missing after 500 ms of inactivity on that ID were lost.
+ * Outstanding requests survive closing and reopening the device. A global
+ * HAL handle reset clears them. A missing reply may cause an extra retry.
+ * During recovery, the driver assumes that replies still missing after
+ * 500 ms of inactivity on that ID were lost.
  * @{
  */
 
