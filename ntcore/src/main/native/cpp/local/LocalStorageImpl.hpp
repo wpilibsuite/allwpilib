@@ -24,6 +24,10 @@
 #include "wpi/util/Synchronization.h"
 #include "wpi/util/json.hpp"
 
+namespace wpi::tsp {
+struct ClockModel;
+}  // namespace wpi::tsp
+
 namespace wpi::util {
 class Logger;
 }  // namespace wpi::util
@@ -58,14 +62,11 @@ class StorageImpl {
                                bool ack);
 
   void ServerSetValue(LocalTopic* topic, const Value& value) {
-    if (SetValue(topic, value, NT_EVENT_VALUE_REMOTE, false, nullptr)) {
-      if (topic->IsCached()) {
-        topic->lastValueNetwork = value;
-        topic->lastValueFromNetwork = true;
-      }
-    }
+    SetValue(topic, value, NT_EVENT_VALUE_REMOTE, false, nullptr);
   }
 
+  /** Recompute remote cache timestamps using the reacquired clock model. */
+  void RebaseRemoteValues(const tsp::ClockModel& model);
   void StartNetwork(net::ClientMessageHandler* network);
   void ClearNetwork();
 

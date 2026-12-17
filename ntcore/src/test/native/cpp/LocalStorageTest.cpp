@@ -5,6 +5,7 @@
 #include "LocalStorage.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <span>
 #include <string>
 #include <string_view>
@@ -17,6 +18,7 @@
 #include "MockListenerStorage.hpp"
 #include "MockLogger.hpp"
 #include "TestPrinters.hpp"
+#include "net/ClockEstimator.hpp"
 #include "net/MockMessageHandler.hpp"
 #include "net/MockNetworkInterface.hpp"
 #include "wpi/nt/ntcore_c.h"
@@ -36,6 +38,47 @@ class LocalStorageTest {
   NT_Topic barTopic{storage.GetTopic("bar")};
   NT_Topic bazTopic{storage.GetTopic("baz")};
 };
+
+TEST_CASE_METHOD(LocalStorageTest,
+                 "Clock recovery rebases only cached remote values",
+                 "[ntcore][local-storage]") {
+  auto sub = storage.Subscribe(fooTopic, NT_INTEGER, "int", {});
+  auto id = storage.ServerAnnounce("foo", 0, "int", wpi::util::json::object(),
+                                   std::nullopt);
+  auto remote = Value::MakeInteger(82, 3100);
+  remote.SetServerTime(3200);
+  storage.ServerSetValue(id, remote);
+  REQUIRE(storage.GetEntryLastChange(sub) == 3100);
+  storage.ReadQueue<int64_t>(sub);
+
+  auto pub = storage.Publish(barTopic, NT_INTEGER, "int", {}, {});
+  auto local = storage.Subscribe(barTopic, NT_INTEGER, "int", {});
+  REQUIRE(storage.SetEntryValue(pub, Value::MakeInteger(7, 500)));
+  auto bar = storage.ServerAnnounce("bar", 0, "int", wpi::util::json::object(),
+                                    std::nullopt);
+  // A rejected, older remote update must not change the origin of the cache.
+  auto older = Value::MakeInteger(8, 400);
+  older.SetServerTime(500);
+  storage.ServerSetValue(bar, older);
+
+  tsp::ClockModel model;
+  model.state = tsp::ClockModel::State::TRACKING;
+  model.offset = std::chrono::nanoseconds{3100};
+  storage.RebaseRemoteValues(model);
+  CHECK(storage.GetEntryLastChange(sub) == 100);
+  CHECK(storage.GetEntryValue(sub).server_time() == 3200);
+  CHECK(storage.ReadQueue<int64_t>(sub).empty());
+  CHECK(storage.GetEntryLastChange(local) == 500);
+  auto late = storage.Subscribe(fooTopic, NT_INTEGER, "int", {});
+  auto initial = storage.ReadQueue<int64_t>(late);
+  REQUIRE(initial.size() == 1u);
+  CHECK(initial[0].time == 100);
+
+  remote = Value::MakeInteger(83, 101);
+  remote.SetServerTime(3201);
+  storage.ServerSetValue(id, remote);
+  CHECK(storage.GetEntryValue(sub).GetInteger() == 83);
+}
 
 TEST_CASE_METHOD(LocalStorageTest, "LocalStorageTest GetTopicsUnpublished",
                  "[ntcore][local-storage]") {
