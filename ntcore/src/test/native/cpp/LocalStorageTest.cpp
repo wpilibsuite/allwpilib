@@ -481,6 +481,29 @@ TEST_CASE_METHOD(LocalStorageTest, "LocalStorageTest SetDefaultPublish",
   CheckSubscribe(network.subscribeCalls[0], {"foo"});
 }
 
+TEST_CASE_METHOD(LocalStorageTest,
+                 "An explicit write supersedes an identical weak default",
+                 "[ntcore][local-storage]") {
+  auto pub = storage.Publish(fooTopic, NT_INTEGER, "int", {}, {});
+  SECTION("Default replayed on startup") {
+    storage.ClearNetwork();
+    REQUIRE(storage.SetDefaultEntryValue(pub, Value::MakeInteger(7)));
+    storage.StartNetwork(&network);
+  }
+  SECTION("Default published while connected") {
+    REQUIRE(storage.SetDefaultEntryValue(pub, Value::MakeInteger(7)));
+  }
+  auto sub = storage.Subscribe(fooTopic, NT_INTEGER, "int", {});
+  REQUIRE(network.setValueCalls.size() == 1u);
+  CHECK(network.setValueCalls[0].value.time() == 0);
+
+  REQUIRE(storage.SetEntryValue(pub, Value::MakeInteger(7, 123)));
+  REQUIRE(storage.SetEntryValue(pub, Value::MakeInteger(7, 456)));
+  REQUIRE(network.setValueCalls.size() == 2u);
+  CHECK(network.setValueCalls[1].value.time() == 123);
+  CHECK(storage.GetEntryLastChange(sub) == 123);
+}
+
 TEST_CASE_METHOD(LocalStorageTest, "LocalStorageTest SetDefaultEntry",
                  "[ntcore][local-storage]") {
   auto entry = storage.GetEntry(fooTopic, NT_BOOLEAN, "boolean", {});
