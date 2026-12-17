@@ -921,7 +921,7 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
     // three-byte ATT header.
     NSUInteger payloadMtu = [peripheral
         maximumWriteValueLengthForType:CBCharacteristicWriteWithoutResponse];
-    payloadMtu = MIN(payloadMtu, 512u);
+    payloadMtu = std::min<NSUInteger>(payloadMtu, 512);
     if (payloadMtu < _minReceivePacketSize) {
       _bridge.SetError(
           std::format("Bluetooth GATT MTU supports {} bytes; {} required",

@@ -142,8 +142,9 @@ bool ParseUuid128(std::string_view uuid, std::array<uint8_t, 16>* out) {
     }
 
     if (!wpi::util::isHexDigit(uuid[pos]) ||
-        !wpi::util::isHexDigit(uuid[pos + 1]))
+        !wpi::util::isHexDigit(uuid[pos + 1])) {
       return false;
+    }
     auto byte = wpi::util::parse_integer<uint8_t>(uuid.substr(pos, 2), 16);
     if (!byte) {
       return false;
@@ -230,8 +231,9 @@ Uuid ExpandUuid(uint16_t value) {
 }
 
 Uuid ReadUuid(std::span<const uint8_t> value) {
-  if (value.size() == 2)
+  if (value.size() == 2) {
     return ExpandUuid(wpi::util::support::endian::read16le(value.data()));
+  }
   Uuid uuid;
   std::copy_n(value.begin(), uuid.size(), uuid.begin());
   return uuid;
@@ -242,8 +244,9 @@ std::optional<bool> SocketEncryption(int fd) {
   socklen_t len = sizeof(security);
   if (::getsockopt(fd, WPI_SOL_BLUETOOTH, WPI_BT_SECURITY, &security, &len) <
           0 ||
-      len < sizeof(security))
+      len < sizeof(security)) {
     return std::nullopt;
+  }
   return security.level >= WPI_BT_SECURITY_MEDIUM && security.key_size > 0;
 }
 
@@ -255,11 +258,13 @@ std::string LocalAddress(int fd) {
   sockaddr_l2 local{};
   socklen_t len = sizeof(local);
   if (::getsockname(fd, reinterpret_cast<sockaddr*>(&local), &len) < 0 ||
-      len < sizeof(local) || local.l2_family != WPI_AF_BLUETOOTH)
+      len < sizeof(local) || local.l2_family != WPI_AF_BLUETOOTH) {
     return {};
+  }
   uint64_t address = 0;
-  for (int i = 5; i >= 0; --i)
+  for (int i = 5; i >= 0; --i) {
     address = (address << 8) | local.l2_bdaddr.b[i];
+  }
   return detail::FormatBluetoothAddress(address);
 }
 
@@ -271,8 +276,9 @@ std::optional<uint16_t> LinkHandle(int fd) {
   } info{};
   socklen_t length = sizeof(info);
   if (::getsockopt(fd, 6, 2, &info, &length) < 0 ||
-      length < sizeof(info.handle))
+      length < sizeof(info.handle)) {
     return std::nullopt;
+  }
   return info.handle;
 }
 
@@ -424,8 +430,9 @@ class BluetoothLEPacketClient::Impl
       return false;
     }
 
-    if (discover)
+    if (discover) {
       uuids->metadata = metadata;
+    }
     uint64_t request;
     {
       std::scoped_lock lock{m_statusMutex};
@@ -559,8 +566,9 @@ class BluetoothLEPacketClient::Impl
     wpi::util::scope_exit restoreErrno{[&] { errno = savedErrno; }};
     TraceConnection(event);
     TraceEndpoint(m_socket);
-    if (m_channelSocket >= 0)
+    if (m_channelSocket >= 0) {
       TraceEndpoint(m_channelSocket);
+    }
   }
 
   void TraceEndpoint(int fd) const {
@@ -735,8 +743,9 @@ class BluetoothLEPacketClient::Impl
       m_channelPoll->Close();
       m_channelPoll.reset();
     }
-    if (m_channelSocket >= 0)
+    if (m_channelSocket >= 0) {
       ::close(std::exchange(m_channelSocket, -1));
+    }
     m_linkHandle.reset();
   }
 
@@ -751,19 +760,22 @@ class BluetoothLEPacketClient::Impl
     if (!UpdateConnectionStatus([&](auto& status) {
           status.error = m_channelError;
           status.status = "L2CAP unavailable; connecting GATT";
-        }))
+        })) {
       return;
-    if (m_peerMtuExchanged)
+    }
+    if (m_peerMtuExchanged) {
       BeginPacketSubscription();
-    else
+    } else {
       RequestMtu();
+    }
   }
 
   void CheckChannel() {
     int code = 0;
     socklen_t size = sizeof(code);
-    if (::getsockopt(m_channelSocket, SOL_SOCKET, SO_ERROR, &code, &size) < 0)
+    if (::getsockopt(m_channelSocket, SOL_SOCKET, SO_ERROR, &code, &size) < 0) {
       code = errno;
+    }
     if (code || !SocketAlive(m_channelSocket)) {
       PacketFallback(std::format("L2CAP setup failed: {}",
                                  code ? std::strerror(code) : "closed"));
@@ -782,11 +794,13 @@ class BluetoothLEPacketClient::Impl
     auto poll = m_channelPoll;
     ReadGattPackets();
     if (poll != m_channelPoll || m_invalidated ||
-        m_activeRequest != m_requestGeneration)
+        m_activeRequest != m_requestGeneration) {
       return;
+    }
     poll->Start(UV_READABLE | UV_DISCONNECT);
-    if (poll != m_channelPoll)
+    if (poll != m_channelPoll) {
       return;
+    }
     m_gattState = GattDiscoveryState::CHANNEL_READY;
     m_activeTransport = BluetoothPacketTransport::L2CAP;
     StopConnectTimer();
@@ -803,8 +817,9 @@ class BluetoothLEPacketClient::Impl
   void OpenChannel(uint16_t psm) {
     Trace("SPSM read gen={} handle=0x{:04x} psm=0x{:04x}", m_connectGeneration,
           m_psmHandle, psm);
-    if (!SetConnecting("Opening discovered Bluetooth L2CAP channel"))
+    if (!SetConnecting("Opening discovered Bluetooth L2CAP channel")) {
       return;
+    }
     m_gattState = GattDiscoveryState::OPENING_CHANNEL;
     sockaddr_l2 local{};
     socklen_t len = sizeof(local);
@@ -859,41 +874,49 @@ class BluetoothLEPacketClient::Impl
       auto self = weak.lock();
       if (!self || generation != self->m_connectGeneration ||
           self->m_activeRequest != self->m_requestGeneration ||
-          !self->m_channelPoll || self->m_channelPoll != identity.lock())
+          !self->m_channelPoll || self->m_channelPoll != identity.lock()) {
         return {};
+      }
       return self;
     };
     poll->error.connect([current](uv::Error error) {
       if (auto self = current()) {
-        if (self->IsConnecting())
+        if (self->IsConnecting()) {
           self->PacketFallback(
               std::format("L2CAP channel error: {}", error.str()));
-        else
+        } else {
           self->FailConnection("Bluetooth L2CAP channel failed");
+        }
       }
     });
     poll->pollEvent.connect([current](int events) {
       auto self = current();
-      if (!self)
-        return;
-      if (self->IsConnecting()) {
-        if (events & UV_DISCONNECT)
-          self->PacketFallback("L2CAP channel refused");
-        else if (events & UV_WRITABLE)
-          self->CheckChannel();
+      if (!self) {
         return;
       }
-      if ((events & UV_WRITABLE) && !(events & UV_DISCONNECT))
+      if (self->IsConnecting()) {
+        if (events & UV_DISCONNECT) {
+          self->PacketFallback("L2CAP channel refused");
+        } else if (events & UV_WRITABLE) {
+          self->CheckChannel();
+        }
+        return;
+      }
+      if ((events & UV_WRITABLE) && !(events & UV_DISCONNECT)) {
         self->FlushPendingPacket();
-      if ((events & UV_READABLE) && current())
+      }
+      if ((events & UV_READABLE) && current()) {
         self->ReadPackets();
-      if ((events & UV_DISCONNECT) && current())
+      }
+      if ((events & UV_DISCONNECT) && current()) {
         self->CloseOnLoop("Bluetooth channel closed");
+      }
     });
-    if (rc == 0)
+    if (rc == 0) {
       CheckChannel();
-    else
+    } else {
       poll->Start(UV_WRITABLE | UV_DISCONNECT);
+    }
   }
 
   bool ConfigureBluetoothSocket(int fd, std::string_view transportName) {
@@ -1146,8 +1169,9 @@ class BluetoothLEPacketClient::Impl
     bool& attempted =
         retryLink ? m_linkRetryAttempted : m_gattSocketRetryAttempted;
     bool rediscover = cause == SocketRetry::DISCOVERY_RESET;
-    if (rediscover ? m_discoveryRetries >= 2 : attempted)
+    if (rediscover ? m_discoveryRetries >= 2 : attempted) {
       return false;
+    }
     auto timer = uv::Timer::Create(m_loop);
     if (!timer) {
       return false;
@@ -1159,8 +1183,9 @@ class BluetoothLEPacketClient::Impl
       // its physical link. Let that teardown finish before opening ATT.
       delay =
           ++m_discoveryRetries == 1 ? uv::Timer::Time{100} : LINK_RETRY_DELAY;
-    } else
+    } else {
       attempted = true;
+    }
     Trace("scheduling {} retry gen={} delay_ms={}",
           rediscover  ? "fresh discovery"
           : retryLink ? "link ENOSYS"
@@ -1223,8 +1248,9 @@ class BluetoothLEPacketClient::Impl
     if (DiscoveringPsm() &&
         (socketError == ENOSYS || socketError == ECONNABORTED ||
          socketError == ECONNRESET) &&
-        StartSocketRetryOnLoop(SocketRetry::DISCOVERY_RESET))
+        StartSocketRetryOnLoop(SocketRetry::DISCOVERY_RESET)) {
       return;
+    }
     if (DiscoveringPsm() && socketError == EBUSY) {
       FailConnection(
           "Bluetooth ATT is in use; disconnect the other client and retry");
@@ -1448,8 +1474,9 @@ class BluetoothLEPacketClient::Impl
 
   void HandleSocketDisconnect() {
     if (DiscoveringPsm() && IsConnecting() &&
-        StartSocketRetryOnLoop(SocketRetry::DISCOVERY_RESET))
+        StartSocketRetryOnLoop(SocketRetry::DISCOVERY_RESET)) {
       return;
+    }
     if (m_activeTransport == BluetoothPacketTransport::L2CAP &&
         IsConnecting()) {
       BeginGattFallback("Bluetooth L2CAP connection closed", m_config,
@@ -1540,8 +1567,9 @@ class BluetoothLEPacketClient::Impl
       }
       return;
     }
-    if (m_requireEncryption)
+    if (m_requireEncryption) {
       RememberProtectedPeer();
+    }
     if (m_activeTransport == BluetoothPacketTransport::GATT) {
       StartGattDiscovery();
       return;
@@ -1572,8 +1600,9 @@ class BluetoothLEPacketClient::Impl
       ssize_t received = ReceivePacket(
           m_channelSocket >= 0 ? m_channelSocket : m_socket, packet);
       if (received > 0) {
-        if (m_invalidated)
+        if (m_invalidated) {
           return;
+        }
         if (m_requireEncryption &&
             !IsEncrypted(m_channelSocket >= 0 ? m_channelSocket : m_socket)) {
           FailConnection("Lost Bluetooth L2CAP encryption");
@@ -1592,8 +1621,9 @@ class BluetoothLEPacketClient::Impl
 
       if (received == 0) {
         if (DiscoveringPsm() && IsConnecting() &&
-            StartSocketRetryOnLoop(SocketRetry::DISCOVERY_RESET))
+            StartSocketRetryOnLoop(SocketRetry::DISCOVERY_RESET)) {
           return;
+        }
         CloseOnLoop("Bluetooth connection closed");
         return;
       }
@@ -1664,8 +1694,9 @@ class BluetoothLEPacketClient::Impl
               [weak = weak_from_this(), generation = m_connectGeneration] {
                 if (auto self = weak.lock();
                     self && generation == self->m_connectGeneration &&
-                    !self->m_protocol.empty())
+                    !self->m_protocol.empty()) {
                   self->FailConnection("Bluetooth ATT reply timed out");
+                }
               });
           m_protocolTimer->Start(uv::Timer::Time{30000});
         }
@@ -1697,8 +1728,9 @@ class BluetoothLEPacketClient::Impl
       return;
     }
     poll->Start(UV_READABLE | UV_DISCONNECT);
-    if (poll == m_poll && !m_channelPoll)
+    if (poll == m_poll && !m_channelPoll) {
       FlushPendingPacket();
+    }
   }
 
   void SendGattPdu(std::vector<uint8_t> pdu) {
@@ -1721,17 +1753,19 @@ class BluetoothLEPacketClient::Impl
   void StartGattDiscovery() {
     // A two-byte read and a single 128-bit declaration fit the default
     // bearer. Only packet GATT needs a larger MTU.
-    if (DiscoveringPsm())
+    if (DiscoveringPsm()) {
       SendGattFindServiceRequest();
-    else
+    } else {
       RequestMtu();
+    }
   }
 
   void FinishMtu() {
-    if (DiscoveringPsm())
+    if (DiscoveringPsm()) {
       BeginPacketSubscription();
-    else
+    } else {
       SendGattFindServiceRequest();
+    }
   }
 
   void RequestMtu() {
@@ -1844,8 +1878,9 @@ class BluetoothLEPacketClient::Impl
       return;
     }
     m_securityRetried = true;
-    if (!SetConnecting("Checking Bluetooth bond for encryption"))
+    if (!SetConnecting("Checking Bluetooth bond for encryption")) {
       return;
+    }
     std::thread{[weak = weak_from_this(), request = m_activeRequest,
                  generation = m_connectGeneration, config = m_config, local] {
       bool bonded = linuxbluetooth::HasBlueZBond(config.address,
@@ -1853,8 +1888,9 @@ class BluetoothLEPacketClient::Impl
       if (auto self = weak.lock()) {
         self->m_exec->Send([self, request, generation, bonded, local] {
           if (self->m_requestGeneration != request ||
-              self->m_connectGeneration != generation)
+              self->m_connectGeneration != generation) {
             return;
+          }
           if (!bonded || LocalAddress(self->m_socket) != local ||
               !SocketAlive(self->m_socket)) {
             self->FailConnection(
@@ -1883,10 +1919,11 @@ class BluetoothLEPacketClient::Impl
   void WaitEncrypted() {
     if (IsEncrypted(m_socket)) {
       RememberProtectedPeer();
-      if (m_lastRequest.empty())
+      if (m_lastRequest.empty()) {
         StartGattDiscovery();
-      else
+      } else {
         SendGattPdu(std::move(m_lastRequest));
+      }
       return;
     }
     uv::Timer::SingleShot(m_loop, uv::Timer::Time{20},
@@ -1894,15 +1931,17 @@ class BluetoothLEPacketClient::Impl
                            generation = m_connectGeneration] {
                             if (auto self = weak.lock();
                                 self && self->m_requestGeneration == request &&
-                                self->m_connectGeneration == generation)
+                                self->m_connectGeneration == generation) {
                               self->WaitEncrypted();
+                            }
                           });
   }
 
   void HandleGattError(std::span<const uint8_t> pdu) {
     if (!m_requestOpcode ||
-        (pdu.size() >= 2 && (pdu[1] & 0x7f) != m_requestOpcode))
+        (pdu.size() >= 2 && (pdu[1] & 0x7f) != m_requestOpcode)) {
       return;
+    }
     if (pdu.size() != 5) {
       FailConnection("Malformed Bluetooth GATT error response");
       return;
@@ -1917,8 +1956,9 @@ class BluetoothLEPacketClient::Impl
            requestOpcode != ATT_OP_FIND_INFORMATION_REQUEST) ||
           handle < m_requestHandle ||
           handle >
-              wpi::util::support::endian::read16le(m_lastRequest.data() + 3))
+              wpi::util::support::endian::read16le(m_lastRequest.data() + 3)) {
         return;
+      }
     }
     m_requestOpcode = 0;
     uint8_t errorCode = pdu[4];
@@ -1931,8 +1971,9 @@ class BluetoothLEPacketClient::Impl
     }
     if (m_gattState == GattDiscoveryState::WAIT_MTU_RESPONSE &&
         requestOpcode == ATT_OP_EXCHANGE_MTU_REQUEST && errorCode == 6) {
-      if (!m_peerMtuExchanged)
+      if (!m_peerMtuExchanged) {
         m_gattMtu = DEFAULT_ATT_MTU;
+      }
       FinishMtu();
       return;
     }
@@ -1994,8 +2035,9 @@ class BluetoothLEPacketClient::Impl
     uint16_t serverMtu = wpi::util::support::endian::read16le(pdu.data() + 1);
     m_gattMtu = std::max<uint16_t>(
         DEFAULT_ATT_MTU, std::min<uint16_t>(m_gattRequestedMtu, serverMtu));
-    if (m_peerMtuExchanged)
+    if (m_peerMtuExchanged) {
       m_gattMtu = std::min(m_gattMtu, m_peerMtu);
+    }
     Trace("GATT MTU gen={} requested={} server={} negotiated={}",
           m_connectGeneration, m_gattRequestedMtu, serverMtu, m_gattMtu);
     FinishMtu();
@@ -2089,14 +2131,16 @@ class BluetoothLEPacketClient::Impl
         }
       } else {
         if (m_gattUuids->metadata == characteristic.uuid128) {
-          if (m_psmHandle || !(characteristic.properties & 2))
+          if (m_psmHandle || !(characteristic.properties & 2)) {
             m_duplicatePsm = true;
+          }
           m_psmHandle = value;
         }
         if (!m_gattControlValueHandle &&
             characteristic.uuid128 == m_gattUuids->control &&
-            (characteristic.properties & 4))
+            (characteristic.properties & 4)) {
           m_gattControlValueHandle = value;
+        }
         if (!m_gattStatusValueHandle &&
             characteristic.uuid128 == m_gattUuids->status &&
             (characteristic.properties & 0x10)) {
@@ -2130,8 +2174,9 @@ class BluetoothLEPacketClient::Impl
         PacketFallback("Missing, ambiguous or unreadable SPSM");
         return;
       }
-      if (!SetConnecting("Reading Bluetooth SPSM"))
+      if (!SetConnecting("Reading Bluetooth SPSM")) {
         return;
+      }
       m_gattState = GattDiscoveryState::WAIT_PSM_RESPONSE;
       std::vector<uint8_t> request{0x0a};
       AppendLe16(&request, m_psmHandle);
@@ -2319,8 +2364,9 @@ class BluetoothLEPacketClient::Impl
             pdu.size());
     }
     uint8_t opcode = pdu[0] & 0x7f;
-    if ((opcode & 0x40) || m_invalidated)
+    if ((opcode & 0x40) || m_invalidated) {
       return;
+    }
     if (opcode == 0x1d) {
       if (pdu.size() >= 3 && (!m_requireEncryption || IsEncrypted(m_socket)) &&
           m_changedHandle &&
@@ -2377,15 +2423,18 @@ class BluetoothLEPacketClient::Impl
       return;
     }
     if (opcode == 0x23) {
-      if (pdu.size() > m_gattMtu)
+      if (pdu.size() > m_gattMtu) {
         return;
+      }
       // Validate the entire list before publishing a single value.
       for (size_t i = 1; i < pdu.size();) {
-        if (pdu.size() - i < 4)
+        if (pdu.size() - i < 4) {
           return;
+        }
         auto len = wpi::util::support::endian::read16le(pdu.data() + i + 2);
-        if (len > 512 || len > pdu.size() - i - 4)
+        if (len > 512 || len > pdu.size() - i - 4) {
           return;
+        }
         i += 4 + len;
       }
       auto generation = m_connectGeneration;
@@ -2400,8 +2449,9 @@ class BluetoothLEPacketClient::Impl
       }
       return;
     }
-    if (opcode == 0x1e)
+    if (opcode == 0x1e) {
       return;
+    }
     if ((opcode & 1) && m_requestOpcode && m_requireEncryption &&
         !IsEncrypted(m_socket)) {
       FailConnection("Lost Bluetooth ATT encryption");
@@ -2412,8 +2462,9 @@ class BluetoothLEPacketClient::Impl
       return;
     }
     if (opcode != ATT_OP_NOTIFICATION && opcode != ATT_OP_ERROR_RESPONSE) {
-      if (!m_requestOpcode || opcode != m_requestOpcode + 1)
+      if (!m_requestOpcode || opcode != m_requestOpcode + 1) {
         return;
+      }
       m_requestOpcode = 0;
       // A reopened fixed bearer can inherit a larger MTU from another
       // process. Accept complete, validated discovery pages up to our receive
@@ -2449,10 +2500,11 @@ class BluetoothLEPacketClient::Impl
         break;
       case 0x0b:
         if (m_gattState == GattDiscoveryState::WAIT_PSM_RESPONSE) {
-          if (pdu.size() == 3 && pdu[1] >= 0x80 && pdu[2] == 0)
+          if (pdu.size() == 3 && pdu[1] >= 0x80 && pdu[2] == 0) {
             OpenChannel(pdu[1]);
-          else
+          } else {
             PacketFallback("Invalid Bluetooth SPSM read");
+          }
         }
         break;
       case ATT_OP_NOTIFICATION:
@@ -2481,8 +2533,9 @@ class BluetoothLEPacketClient::Impl
 
       if (received == 0) {
         if (DiscoveringPsm() && IsConnecting() &&
-            StartSocketRetryOnLoop(SocketRetry::DISCOVERY_RESET))
+            StartSocketRetryOnLoop(SocketRetry::DISCOVERY_RESET)) {
           return;
+        }
         CloseOnLoop("Bluetooth connection closed");
         return;
       }
@@ -2494,12 +2547,14 @@ class BluetoothLEPacketClient::Impl
         return;
       }
 
-      if (errno == EMSGSIZE)
+      if (errno == EMSGSIZE) {
         continue;
+      }
       if ((errno == ECONNRESET || errno == ECONNABORTED) && DiscoveringPsm() &&
           IsConnecting() &&
-          StartSocketRetryOnLoop(SocketRetry::DISCOVERY_RESET))
+          StartSocketRetryOnLoop(SocketRetry::DISCOVERY_RESET)) {
         return;
+      }
       FailConnection(ErrnoString("Bluetooth GATT receive failed"));
       return;
     }
@@ -2563,8 +2618,9 @@ class BluetoothLEPacketClient::Impl
         }
         if (m_invalidated ||
             (m_requireEncryption &&
-             !IsEncrypted(m_channelSocket >= 0 ? m_channelSocket : m_socket)))
+             !IsEncrypted(m_channelSocket >= 0 ? m_channelSocket : m_socket))) {
           return false;
+        }
         if (!m_channelPoll && !m_protocol.empty()) {
           sent = -1;
           errno = EAGAIN;
@@ -2586,10 +2642,11 @@ class BluetoothLEPacketClient::Impl
       if (mode == BluetoothPacketSendMode::QUEUED) {
         m_pendingPacket.assign(pdu.begin(), pdu.end());
         m_pendingDeadline = deadline;
-        if (m_channelPoll)
+        if (m_channelPoll) {
           m_channelPoll->Start(UV_READABLE | UV_WRITABLE | UV_DISCONNECT);
-        else
+        } else {
           m_poll->Start(UV_READABLE | UV_WRITABLE | UV_DISCONNECT);
+        }
         return true;
       }
       return false;
@@ -2612,10 +2669,11 @@ class BluetoothLEPacketClient::Impl
     auto pending = std::move(m_pendingPacket);
     m_pendingPacket.clear();
     auto poll = m_poll;
-    if (m_channelPoll)
+    if (m_channelPoll) {
       m_channelPoll->Start(UV_READABLE | UV_DISCONNECT);
-    else
+    } else {
       poll->Start(UV_READABLE | UV_DISCONNECT);
+    }
     if (poll != m_poll) {
       return;
     }

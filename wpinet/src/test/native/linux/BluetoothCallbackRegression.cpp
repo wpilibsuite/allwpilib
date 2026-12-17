@@ -122,8 +122,9 @@ extern "C" int bind(int fd, const sockaddr* address, socklen_t size) {
       dlsym(RTLD_NEXT, "bind"));
   if (address->sa_family == AF_BLUETOOTH && scenario.starts_with("psm-")) {
     auto& local = *reinterpret_cast<const BluetoothAddress*>(address);
-    if (!local.cid)
+    if (!local.cid) {
       validEndpoint &= local.address[0] == 9 && local.type == 1;
+    }
   }
   return address->sa_family == AF_BLUETOOTH ? 0 : real(fd, address, size);
 }
@@ -150,8 +151,9 @@ extern "C" int connect(int fd, const sockaddr* address, socklen_t size) {
         errno = ECONNREFUSED;
         return -1;
       }
-      if (scenario == "psm-inline")
+      if (scenario == "psm-inline") {
         return 0;
+      }
     }
   }
   if (scenario.starts_with("send-") || scenario.starts_with("destroy-") ||
@@ -236,11 +238,13 @@ extern "C" ssize_t send(int fd, const void* data, size_t size, int flags) {
         response = {1, 6, 1, 0, 0x0a};
       } else {
         response = {0x07, 1, 0, 6, 0};
-        if (scenario == "att-duplicate-cccd")
+        if (scenario == "att-duplicate-cccd") {
           response[3] = 7;
+        }
         if (scenario.starts_with("psm-") && scenario != "psm-absent" &&
-            scenario != "psm-early-shrink")
+            scenario != "psm-early-shrink") {
           response[3] = scenario == "psm-duplicate" ? 10 : 8;
+        }
       }
       break;
     case 0x08:  // Read characteristic declarations
@@ -267,9 +271,9 @@ extern "C" ssize_t send(int fd, const void* data, size_t size, int flags) {
                         : uuid == 3                    ? 16
                         : scenario == "psm-unreadable" ? 0
                                                        : 2;
-        if (handle > pdu[3])
+        if (handle > pdu[3]) {
           response = {1, 8, pdu[1], 0, 10};
-        else {
+        } else {
           response = {9, 21,    handle,
                       0, flags, static_cast<uint8_t>(handle + 1),
                       0, uuid};
@@ -284,17 +288,20 @@ extern "C" ssize_t send(int fd, const void* data, size_t size, int flags) {
       } else {
         response = {0x09, 21};
         for (uint8_t uuid : {2, 3}) {
-          if (scenario == "att-mtu-23" && (pdu[1] == 2) != (uuid == 2))
+          if (scenario == "att-mtu-23" && (pdu[1] == 2) != (uuid == 2)) {
             continue;
+          }
           uint8_t handle = 2 * (uuid - 1);
           response.insert(response.end(),
                           {handle, 0, static_cast<uint8_t>(uuid == 2 ? 4 : 16),
                            static_cast<uint8_t>(handle + 1), 0, uuid});
           response.insert(response.end(), 15, 0);
-          if (scenario == "att-properties")
+          if (scenario == "att-properties") {
             response[response.size() - 19] = 8;
-          if (scenario == "att-handles")
+          }
+          if (scenario == "att-handles") {
             response[response.size() - 18] = handle;
+          }
         }
       }
       break;
@@ -306,52 +313,65 @@ extern "C" ssize_t send(int fd, const void* data, size_t size, int flags) {
         const uint8_t changed[] = {0x1d, 12, 0, 8, 0, 8, 0};
         real(connection->peer, changed, sizeof(changed), MSG_NOSIGNAL);
       }
-      if (scenario == "psm-empty")
+      if (scenario == "psm-empty") {
         response = {0x0b};
-      if (scenario == "psm-byte")
+      }
+      if (scenario == "psm-byte") {
         response.pop_back();
-      if (scenario == "psm-long")
+      }
+      if (scenario == "psm-long") {
         response.push_back(0);
-      if (scenario == "psm-zero")
+      }
+      if (scenario == "psm-zero") {
         response[1] = 0;
-      if (scenario == "psm-sig")
+      }
+      if (scenario == "psm-sig") {
         response[1] = 127;
-      if (scenario == "psm-large")
+      }
+      if (scenario == "psm-large") {
         response[2] = 1;
-      if (scenario == "psm-denied" || scenario == "psm-capacity")
+      }
+      if (scenario == "psm-denied" || scenario == "psm-capacity") {
         response = {1, 10, 8, 0, 17};
-      if (scenario == "psm-out-of-sync")
+      }
+      if (scenario == "psm-out-of-sync") {
         response = {1, 10, 8, 0, 0x12};
+      }
       if (scenario == "psm-security" || scenario == "psm-bond-refused" ||
-          (scenario == "psm-bond" && !encrypted))
+          (scenario == "psm-bond" && !encrypted)) {
         response = {1, 10, 8, 0, 15};
+      }
       break;
     case 0x04:  // Notification descriptor at handle 6
-      if (scenario == "att-duplicate-cccd")
+      if (scenario == "att-duplicate-cccd") {
         response = {5, 1, 6, 0, 2, 41, 7, 0, 2, 41};
-      else if (scenario == "att-descriptor")
+      } else if (scenario == "att-descriptor") {
         response = {5, 1, 5, 0, 2, 41};
-      else if (pdu[1] == 13)
+      } else if (pdu[1] == 13) {
         response = {5, 1, 13, 0, 2, 41};
-      else if (scenario == "att-short")
+      } else if (scenario == "att-short") {
         response = {5, 2,    6, 0,    0xfb, 0x34, 0x9b, 0x5f, 0x80, 0,
                     0, 0x80, 0, 0x10, 0,    0,    2,    41,   0,    0};
-      else
+      } else {
         response = {0x05, 1, 6, 0, 0x02, 0x29};
+      }
       break;
     case 0x12:  // Enable notifications
-      if (scenario.starts_with("psm-") && pdu[1] != 13)
+      if (scenario.starts_with("psm-") && pdu[1] != 13) {
         operations.push_back(-2);
-      if (scenario == "psm-changed")
+      }
+      if (scenario == "psm-changed") {
         validEndpoint &= size == 5 && pdu[1] == 13 && pdu[3] == 2;
+      }
       if (scenario.ends_with("-early-shrink")) {
         // Exercise the interval between the capacity check and readiness.
         const uint8_t request[] = {0x02, 23, 0};
         real(connection->peer, request, sizeof(request), MSG_NOSIGNAL);
       }
       response = {0x13};
-      if (scenario == "att-write")
+      if (scenario == "att-write") {
         response.push_back(0);
+      }
       break;
     default:
       return result;
@@ -837,8 +857,9 @@ static int RunAttRegression() {
   using namespace wpi::net;
   auto loop = uv::Loop::Create();
   auto pump = [&] {
-    for (int i = 0; i < 16; ++i)
+    for (int i = 0; i < 16; ++i) {
       loop->Run(uv::Loop::Mode::NO_WAIT);
+    }
   };
   std::vector<size_t> sizes;
   bool ready = false;
@@ -870,8 +891,9 @@ static int RunAttRegression() {
              scenario == "att-early-shrink";
   bool passed = sizes.empty() && client->GetStatus().connected != bad &&
                 !client->GetStatus().connecting;
-  if (scenario == "att-early-shrink")
+  if (scenario == "att-early-shrink") {
     passed &= !ready && !client->GetStatus().error.empty();
+  }
   int peer = connections.front().peer;
   if (!bad && passed) {
     uint8_t data[520];
@@ -936,8 +958,9 @@ static int RunPsmRegression() {
   using namespace wpi::net;
   auto loop = uv::Loop::Create();
   auto pump = [&] {
-    for (int i = 0; i < 32; ++i)
+    for (int i = 0; i < 32; ++i) {
       loop->Run(uv::Loop::Mode::NO_WAIT);
+    }
   };
   int received = 0;
   bool ready = false;
@@ -949,16 +972,18 @@ static int RunPsmRegression() {
         if ((scenario == "psm-cancel-read" &&
              status.status == "Reading Bluetooth SPSM") ||
             (scenario == "psm-cancel-open" &&
-             status.status == "Opening discovered Bluetooth L2CAP channel"))
+             status.status == "Opening discovered Bluetooth L2CAP channel")) {
           client->Disconnect();
+        }
       });
   BluetoothLEPacketClientConfig config;
   config.address = "AA:BB:CC:DD:EE:01";
   config.gattServiceUuid = "00000000-0000-0000-0000-000000000001";
   config.gattControlCharacteristicUuid = "00000000-0000-0000-0000-000000000002";
   config.gattStatusCharacteristicUuid = "00000000-0000-0000-0000-000000000003";
-  if (scenario == "psm-sdu")
+  if (scenario == "psm-sdu") {
     config.maxPacketSize = 600;
+  }
   config.gattPsmCharacteristicUuid = "00000000-0000-0000-0000-000000000004";
   config.minReceivePacketSize = 92;
   bool passed = true;
@@ -993,17 +1018,22 @@ static int RunPsmRegression() {
                   scenario == "psm-duplicate" || scenario == "psm-unreadable" ||
                   scenario == "psm-cancel-read";
     std::vector<int> expected;
-    if (scenario.starts_with("psm-bond"))
+    if (scenario.starts_with("psm-bond")) {
       expected.push_back(-1);
-    if (!unread)
+    }
+    if (!unread) {
       expected.push_back(-1);
+    }
     if (channel || scenario == "psm-lost" || scenario == "psm-refused" ||
-        scenario == "psm-async")
+        scenario == "psm-async") {
       expected.push_back(psm);
-    if ((!channel && !failed) || scenario == "psm-early-shrink")
+    }
+    if ((!channel && !failed) || scenario == "psm-early-shrink") {
       expected.push_back(-2);
-    if (scenario == "psm-early-shrink")
+    }
+    if (scenario == "psm-early-shrink") {
       passed &= !ready && !status.error.empty();
+    }
     passed &= validEndpoint && operations == expected &&
               status.connected != failed && !status.connecting;
     passed &= status.transport == (failed    ? BluetoothPacketTransport::NONE
@@ -1069,14 +1099,16 @@ static int RunPsmRegression() {
     }
     client->Disconnect();
     pump();
-    if (!passed || scenario != "psm-fresh")
+    if (!passed || scenario != "psm-fresh") {
       break;
+    }
   }
   client.reset();
   pump();
   loop->Run();
-  for (auto& c : connections)
+  for (auto& c : connections) {
     close(c.peer);
+  }
   wpi::util::println("{}: passed={:d}", scenario, passed);
   return passed ? 0 : 1;
 }
@@ -1084,10 +1116,12 @@ static int RunPsmRegression() {
 int main(int argc, char** argv) {
   using namespace wpi::net;
   scenario = argc > 1 ? argv[1] : "cancel-l2cap";
-  if (scenario.starts_with("psm-"))
+  if (scenario.starts_with("psm-")) {
     return RunPsmRegression();
-  if (scenario.starts_with("att-"))
+  }
+  if (scenario.starts_with("att-")) {
     return RunAttRegression();
+  }
   if (scenario.starts_with("receive-")) {
     return RunReceiveRegression();
   }

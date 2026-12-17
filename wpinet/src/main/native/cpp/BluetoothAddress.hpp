@@ -64,13 +64,16 @@ inline std::string FormatBluetoothServiceUuid(
 
 // AD types 0x16, 0x20 and 0x21 carry a little-endian UUID prefix.
 inline std::string ServiceDataUuid(std::span<const uint8_t> bytes) {
-  if (bytes.size() == 16)
+  if (bytes.size() == 16) {
     return FormatBluetoothServiceUuid(bytes.first<16>());
-  if (bytes.size() != 2 && bytes.size() != 4)
+  }
+  if (bytes.size() != 2 && bytes.size() != 4) {
     return {};
+  }
   uint32_t value = 0;
-  for (auto byte : bytes | std::views::reverse)
+  for (auto byte : bytes | std::views::reverse) {
     value = (value << 8) | byte;
+  }
   return std::format("{:08x}-0000-1000-8000-00805f9b34fb", value);
 }
 
@@ -92,8 +95,9 @@ inline void MergeServiceData(BluetoothLEDeviceInfo& device, uint8_t type,
     default:
       return;
   }
-  if (bytes.size() < width)
+  if (bytes.size() < width) {
     return;
+  }
   auto uuid = ServiceDataUuid(bytes.first(width));
   auto payload = bytes.subspan(width);
   device.serviceData[uuid].assign(payload.begin(), payload.end());

@@ -824,8 +824,9 @@ const BlueZDeviceInfo* FindBluetoothDevice(
     if ((!type || info.device.addressType == *type) &&
         (wpi::util::equals_lower(info.device.target, target) ||
          info.path == target)) {
-      if (found)
+      if (found) {
         return nullptr;
+      }
       found = &info;
     }
   }
@@ -1032,8 +1033,9 @@ BluetoothLEPairingResult PairBlueZDevice(
     }
   }
 
-  if (!bluez.GetManagedObjects(&objects, &result.error))
+  if (!bluez.GetManagedObjects(&objects, &result.error)) {
     return result;
+  }
   // BlueZ may replace a private address with the identity address on
   // the same device object after pairing. Never switch object or adapter.
   auto refreshed =
@@ -1045,8 +1047,9 @@ BluetoothLEPairingResult PairBlueZDevice(
     return result;
   }
   device = &*refreshed;
-  if (identity)
+  if (identity) {
     *identity = device->device;
+  }
   if (adapterAddress) {
     auto local =
         std::ranges::find(objects.adapters, adapter, &BlueZAdapterInfo::path);
@@ -1076,11 +1079,13 @@ bool HasBlueZBond(std::string_view target, BluetoothAddressType type,
   BlueZClient bluez;
   BlueZObjects objects;
   std::string error;
-  if (!bluez.Connect(&error) || !bluez.GetManagedObjects(&objects, &error))
+  if (!bluez.Connect(&error) || !bluez.GetManagedObjects(&objects, &error)) {
     return false;
+  }
   auto peer = FindBluetoothDevice(objects.devices, target, type);
-  if (!peer || !peer->connected || !peer->bonded || !peer->device.paired)
+  if (!peer || !peer->connected || !peer->bonded || !peer->device.paired) {
     return false;
+  }
   auto adapter = std::ranges::find(objects.adapters, peer->adapter,
                                    &BlueZAdapterInfo::path);
   return adapter != objects.adapters.end() &&

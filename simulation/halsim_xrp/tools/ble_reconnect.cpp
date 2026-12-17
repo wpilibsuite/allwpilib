@@ -72,8 +72,9 @@ int main(int argc, char** argv) {
           failed = true;
         }
       });
-  if (!client)
+  if (!client) {
     return 2;
+  }
   BluetoothLEPacketClientConfig config;
   config.address = argv[2];
   config.addressType = BluetoothAddressType::PUBLIC;
@@ -97,8 +98,9 @@ int main(int argc, char** argv) {
         static_cast<int64_t>(
             duration_cast<microseconds>(start.time_since_epoch()).count()));
     std::printf("BEGIN %d\n", i);
-    if (!client->Connect(config))
+    if (!client->Connect(config)) {
       return 2;
+    }
     int64_t length = mode == "steady"  ? 190000000
                      : mode == "burst" ? 9000000
                                        : 220000;
@@ -126,12 +128,14 @@ int main(int argc, char** argv) {
     result = failed || !echoed;
     std::fprintf(stderr, "END %" PRId64 "\n", now());
     client->Disconnect();
-    for (int j = 0; j < 6; ++j)
+    for (int j = 0; j < 6; ++j) {
       loop->Run(uv::Loop::Mode::NO_WAIT);
+    }
     std::fprintf(stderr, "CLOSED %" PRId64 "\n", now());
     std::fflush(stdout);
-    if (result)
+    if (result) {
       break;
+    }
   }
   client.reset();
   loop->Run();
