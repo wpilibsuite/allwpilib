@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import org.wpilib.annotation.NoDiscard;
+import org.wpilib.command3.internal.Commandsv3UsageReporting;
 import org.wpilib.tunable.ComplexTunable;
 import org.wpilib.tunable.TunableConfig;
 import org.wpilib.tunable.TunableOption;
@@ -234,8 +235,12 @@ public interface Command extends ComplexTunable {
   default Command withTimeout(Time timeout) {
     requireNonNullParam(timeout, "timeout", "Command.withTimeout");
 
-    return race(this, waitFor(timeout).named("Timeout: " + timeout.toLongString()))
-        .named(name() + " [" + timeout.toLongString() + " timeout]");
+    Commandsv3UsageReporting.reportUsage("Command/WithTimeout");
+
+    String timeoutString = timeout.toLongString();
+    return new ParallelGroupBuilder()
+        .optional(this, waitFor(timeout).named("Timeout: " + timeoutString))
+        .named(name() + " [" + timeoutString + " timeout]");
   }
 
   /**
@@ -253,6 +258,8 @@ public interface Command extends ComplexTunable {
    * @return the tunable
    */
   default ComplexTunable tunableUsing(Scheduler scheduler) {
+    Commandsv3UsageReporting.reportUsage("Command/Tunable");
+
     Command cmd = this;
     return new ComplexTunable() {
       @Override
@@ -319,6 +326,7 @@ public interface Command extends ComplexTunable {
    */
   static NeedsExecutionBuilderStage requiring(Mechanism requirement, Mechanism... rest) {
     // parameters will be null checked by the builder
+    Commandsv3UsageReporting.reportUsage("Command/Requiring (vararg)");
     return new StagedCommandBuilder().requiring(requirement, rest);
   }
 
@@ -333,6 +341,7 @@ public interface Command extends ComplexTunable {
    */
   static NeedsExecutionBuilderStage requiring(Collection<Mechanism> requirements) {
     // parameters will be null checked by the builder
+    Commandsv3UsageReporting.reportUsage("Command/Requiring (Collection)");
     return new StagedCommandBuilder().requiring(requirements);
   }
 
@@ -348,6 +357,7 @@ public interface Command extends ComplexTunable {
    */
   static ParallelGroupBuilder parallel(Command... commands) {
     // parameters will be null checked by the builder
+    Commandsv3UsageReporting.reportUsage("Command/Parallel");
     return new ParallelGroupBuilder().requiring(commands);
   }
 
@@ -364,6 +374,7 @@ public interface Command extends ComplexTunable {
    */
   static ParallelGroupBuilder race(Command... commands) {
     // parameters will be null checked by the builder
+    Commandsv3UsageReporting.reportUsage("Command/Race");
     return new ParallelGroupBuilder().optional(commands);
   }
 
@@ -380,6 +391,7 @@ public interface Command extends ComplexTunable {
    */
   static SequentialGroupBuilder sequence(Command... commands) {
     // parameters will be null checked by the builder
+    Commandsv3UsageReporting.reportUsage("Command/Sequence");
     return new SequentialGroupBuilder().andThen(commands);
   }
 
@@ -425,8 +437,9 @@ public interface Command extends ComplexTunable {
   default ParallelGroupBuilder until(BooleanSupplier endCondition) {
     requireNonNullParam(endCondition, "endCondition", "Command.until");
 
+    Commandsv3UsageReporting.reportUsage("Command/Until");
     return new ParallelGroupBuilder()
-        .optional(this, Command.waitUntil(endCondition).named("Until Condition"));
+        .optional(this, waitUntil(endCondition).named("Until Condition"));
   }
 
   /**
@@ -446,6 +459,7 @@ public interface Command extends ComplexTunable {
    */
   default SequentialGroupBuilder andThen(Command next) {
     // parameter will be null checked by the builder
+    Commandsv3UsageReporting.reportUsage("Command/AndThen");
     return new SequentialGroupBuilder().andThen(this).andThen(next);
   }
 
@@ -467,6 +481,7 @@ public interface Command extends ComplexTunable {
    * @return A parallel group builder
    */
   default ParallelGroupBuilder alongWith(Command... parallel) {
+    Commandsv3UsageReporting.reportUsage("Command/AlongWith");
     return new ParallelGroupBuilder().requiring(this).requiring(parallel);
   }
 
@@ -481,6 +496,7 @@ public interface Command extends ComplexTunable {
    * @return A parallel group builder
    */
   default ParallelGroupBuilder raceWith(Command... parallel) {
+    Commandsv3UsageReporting.reportUsage("Command/RaceWith");
     return new ParallelGroupBuilder().optional(this).optional(parallel);
   }
 

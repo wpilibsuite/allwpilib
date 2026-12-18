@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.wpilib.command3.internal.Commandsv3UsageReporting;
 
 /**
  * A sequence of commands that run one after another. Each successive command only starts after its
@@ -51,6 +52,8 @@ public final class SequentialGroup implements Command {
 
     m_priority =
         commands.stream().mapToInt(Command::priority).max().orElse(Command.DEFAULT_PRIORITY);
+
+    Commandsv3UsageReporting.reportUsage("SequentialGroup");
   }
 
   @Override

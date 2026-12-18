@@ -7,6 +7,7 @@ package org.wpilib.command3.button;
 import static org.wpilib.util.ErrorMessages.requireNonNullParam;
 
 import org.wpilib.command3.Trigger;
+import org.wpilib.command3.internal.Commandsv3UsageReporting;
 import org.wpilib.networktables.BooleanSubscriber;
 import org.wpilib.networktables.BooleanTopic;
 import org.wpilib.networktables.NetworkTable;
@@ -35,6 +36,8 @@ public class NetworkButton extends Trigger {
   public NetworkButton(BooleanSubscriber sub) {
     super(() -> sub.getTopic().getInstance().isConnected() && sub.get());
     requireNonNullParam(sub, "sub", "NetworkButton");
+
+    Commandsv3UsageReporting.reportCountable("NetworkButton");
   }
 
   /**

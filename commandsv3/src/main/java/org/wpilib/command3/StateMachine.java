@@ -13,6 +13,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import org.wpilib.annotation.NoDiscard;
 import org.wpilib.annotation.PostConstructionInitializer;
+import org.wpilib.command3.internal.Commandsv3UsageReporting;
 
 /**
  * A declarative state machine that can be used to implement complex command routines. State machine
@@ -76,6 +77,8 @@ public final class StateMachine implements Command {
   public StateMachine(String name) {
     requireNonNullParam(name, "name", "StateMachine");
     m_name = name;
+
+    Commandsv3UsageReporting.reportUsage("StateMachine");
   }
 
   /**
