@@ -1,0 +1,45 @@
+defaults:
+  subpackage: limelight_sim
+
+classes:
+  wpi::limelight::sim::LimelightHardware:
+    methods:
+      LimelightHardware:
+        overloads:
+          int, int, wpi::units::degree_t, wpi::units::hertz_t:
+          int, int, wpi::units::hertz_t, std::array<double, 9>, std::array<double, 5>, bool, int:
+      GetLabel:
+      GetHardwareType:
+      GetWidthPixels:
+      GetHeightPixels:
+      GetFrameRate:
+      HasIMU:
+      GetCameraMatrix:
+      GetDistortion:
+    attributes:
+      LIMELIGHT_3:
+      LIMELIGHT_3A:
+      LIMELIGHT_3G:
+      LIMELIGHT_4:
+      LIMELIGHT_2_PLUS:
+      ARDUCAM_OV9281_USB:
+      ARDUCAM_OV9782_GOBILDA_GLOBAL:
+      ARDUCAM_OV2311_USB:
+      INNOMAKER_OV9281_USB:
+      LOGITECH_C930:
+      LOGITECH_C270_720P_MODEL_B:
+      LOGITECH_C270_960P_MODEL_A:
+      LOGI_C270_HD_720P_MODEL_C:
+      LOGITECH_C310:
+      LOGITECH_C920:
+      LOGITECH_BRIO_101:
+      LOGITECH_BRIO_100:
+      NEXIGO_N60_FHD:
+      LOGITECH_C922_PRO_STREAM:
+      LOGITECH_1080P_PRO_STREAM:
+      WAVESHARE_OV9281_USB:
+      UC60_GOBILDA_ROLLING:
+      THRIFTYBOT_THRIFTYCAM:
+      THRIFTYBOT_THRIFTIESTCAM:
+      MICROSOFT_LIFECAM_HD_3000:
+      SONY_PS3_EYE:
