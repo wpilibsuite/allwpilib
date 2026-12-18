@@ -55,7 +55,10 @@ public class DataLog implements AutoCloseable {
     DataLogJNI.resume(m_impl);
   }
 
-  /** Stops appending all records to the log, and closes the log file. */
+  /**
+   * Stops accepting data records and requests a final flush and close. Background writers return
+   * without waiting for I/O. Use {@link #close()} to wait for pending writes to finish.
+   */
   public void stop() {
     DataLogJNI.stop(m_impl);
   }
