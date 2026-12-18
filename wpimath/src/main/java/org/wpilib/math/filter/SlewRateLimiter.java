@@ -5,6 +5,7 @@
 package org.wpilib.math.filter;
 
 import org.wpilib.math.util.MathSharedStore;
+import org.wpilib.util.UsageReporting;
 
 /**
  * A class that limits the rate of change of an input value. Useful for implementing voltage,
@@ -13,6 +14,8 @@ import org.wpilib.math.util.MathSharedStore;
  * org.wpilib.math.trajectory.TrapezoidProfile} instead.
  */
 public class SlewRateLimiter {
+  private static int instances;
+
   private double m_positiveRateLimit;
   private double m_negativeRateLimit;
   private double m_prevVal;
@@ -33,6 +36,9 @@ public class SlewRateLimiter {
     m_negativeRateLimit = negativeRateLimit;
     m_prevVal = initialValue;
     m_prevTime = MathSharedStore.getTimestamp();
+
+    instances++;
+    UsageReporting.reportUsage("SlewRateLimiter", String.valueOf(instances));
   }
 
   /**

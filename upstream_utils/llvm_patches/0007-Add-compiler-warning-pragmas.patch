@@ -5,7 +5,7 @@ Subject: [PATCH 07/32] Add compiler warning pragmas
 
 ---
  llvm/include/llvm/ADT/FunctionExtras.h    | 12 ++++++++++++
- llvm/include/llvm/ADT/SmallVector.h       |  9 +++++++++
+ llvm/include/llvm/ADT/SmallVector.h       | 11 +++++++++++
  llvm/include/llvm/Support/MathExtras.h    |  9 +++++++++
  llvm/include/llvm/Support/MemAlloc.h      | 13 +++++++++++++
  llvm/lib/Support/raw_ostream.cpp          |  4 ++++
@@ -13,7 +13,7 @@ Subject: [PATCH 07/32] Add compiler warning pragmas
  llvm/unittests/ADT/FunctionExtrasTest.cpp |  6 ++++++
  llvm/unittests/ADT/SmallVectorTest.cpp    |  4 ++++
  llvm/unittests/Support/AlignOfTest.cpp    |  7 +++----
- 9 files changed, 64 insertions(+), 4 deletions(-)
+ 9 files changed, 66 insertions(+), 4 deletions(-)
 
 diff --git a/llvm/include/llvm/ADT/FunctionExtras.h b/llvm/include/llvm/ADT/FunctionExtras.h
 index 0d9fd7df09f6822ac43daef6dd4f7cc5899693a2..2703fe71fb4b89375546ef37d91fec24a73fd811 100644
@@ -46,7 +46,7 @@ index 0d9fd7df09f6822ac43daef6dd4f7cc5899693a2..2703fe71fb4b89375546ef37d91fec24
  
  #endif // LLVM_ADT_FUNCTIONEXTRAS_H
 diff --git a/llvm/include/llvm/ADT/SmallVector.h b/llvm/include/llvm/ADT/SmallVector.h
-index e589300ce5ace50dbc7125b98951b2db2d71245d..9b11e0b40832247b857bc883bce97b8371770c4d 100644
+index e589300ce5ace50dbc7125b98951b2db2d71245d..6de933c149f0f74f834307016f43fe1e1afc6f15 100644
 --- a/llvm/include/llvm/ADT/SmallVector.h
 +++ b/llvm/include/llvm/ADT/SmallVector.h
 @@ -16,6 +16,15 @@
@@ -65,6 +65,15 @@ index e589300ce5ace50dbc7125b98951b2db2d71245d..9b11e0b40832247b857bc883bce97b83
  #include "llvm/Support/Compiler.h"
  #include <algorithm>
  #include <cassert>
+@@ -193,6 +202,8 @@ protected:
+     assert(isSafeToReferenceAfterResize(Elt, NewSize) &&
+            "Attempting to reference an element of the vector in an operation "
+            "that invalidates it");
++    (void)Elt;
++    (void)NewSize;
+   }
+ 
+   /// Check whether Elt will be invalidated by increasing the size of the
 diff --git a/llvm/include/llvm/Support/MathExtras.h b/llvm/include/llvm/Support/MathExtras.h
 index ce393a9ab336c509ad18f38e349caf1195f0cb9c..de6905fff10dd4aca8e8eb722c5129a138185f22 100644
 --- a/llvm/include/llvm/Support/MathExtras.h

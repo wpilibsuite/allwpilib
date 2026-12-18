@@ -27,6 +27,7 @@ install(DIRECTORY src/generated/main/native/include/ DESTINATION "${include_dest
 
 configure_file(drivers-config.cmake.in ${WPILIB_BINARY_DIR}/drivers-config.cmake)
 install(FILES ${WPILIB_BINARY_DIR}/drivers-config.cmake DESTINATION share/drivers)
+install(FILES ${allwpilib_SOURCE_DIR}/ThirdPartyNotices.txt DESTINATION share/drivers)
 install(EXPORT drivers DESTINATION share/drivers)
 
 if(WPILIB_WITH_TESTS)

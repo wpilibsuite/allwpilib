@@ -1,0 +1,13 @@
+defaults:
+  subpackage: limelight
+
+classes:
+  wpi::limelight::CameraIntrinsics:
+    attributes:
+      customCalibration:
+      hfov:
+      vfov:
+      resolutionWidthPixels:
+      resolutionHeightPixels:
+      cameraMatrix:
+      distortionCoefficients:

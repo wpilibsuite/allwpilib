@@ -11,6 +11,7 @@
 #include "mockdata/CTREPCMDataInternal.hpp"
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/handles/IndexedHandleResource.hpp"
+#include "wpi/util/SmallVector.hpp"
 
 using namespace wpi::hal;
 
@@ -179,12 +180,20 @@ void HAL_SetCTREPCMSolenoids(HAL_CTREPCMHandle handle, int32_t mask,
   }
 
   auto& data = SimCTREPCMData[pcm->module].solenoidOutput;
-  std::scoped_lock lock{pcm->lock};
-  for (int i = 0; i < NUM_CTRE_SOLENOID_CHANNELS; i++) {
-    auto indexMask = (1 << i);
-    if ((mask & indexMask) != 0) {
-      data[i] = (values & indexMask) != 0;
+  wpi::util::SmallVector<decltype(data[0].SetDeferred(false)),
+                         NUM_CTRE_SOLENOID_CHANNELS>
+      notifications;
+  {
+    std::scoped_lock lock{pcm->lock};
+    for (int i = 0; i < NUM_CTRE_SOLENOID_CHANNELS; ++i) {
+      auto indexMask = (1 << i);
+      if ((mask & indexMask) != 0) {
+        notifications.push_back(data[i].SetDeferred((values & indexMask) != 0));
+      }
     }
+  }
+  for (auto& notify : notifications) {
+    notify();
   }
 }
 

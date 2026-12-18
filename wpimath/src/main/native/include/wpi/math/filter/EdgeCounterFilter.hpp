@@ -79,6 +79,8 @@ class WPILIB_DLLEXPORT EdgeCounterFilter {
   constexpr int GetRequiredEdges() const { return m_requiredEdges; }
 
  private:
+  inline static int instances = 0;
+
   int m_requiredEdges;
   wpi::units::second_t m_windowTime;
 

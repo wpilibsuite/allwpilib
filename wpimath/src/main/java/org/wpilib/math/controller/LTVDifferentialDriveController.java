@@ -21,6 +21,7 @@ import org.wpilib.math.trajectory.DifferentialSample;
 import org.wpilib.math.util.MathUtil;
 import org.wpilib.math.util.Nat;
 import org.wpilib.math.util.StateSpaceUtil;
+import org.wpilib.util.UsageReporting;
 
 /**
  * The linear time-varying differential drive controller has a similar form to the LQR, but the
@@ -35,6 +36,8 @@ import org.wpilib.math.util.StateSpaceUtil;
  * in one shot.
  */
 public class LTVDifferentialDriveController {
+  private static int instances;
+
   private final double m_trackwidth;
 
   // Continuous velocity dynamics
@@ -80,6 +83,9 @@ public class LTVDifferentialDriveController {
     m_Q = StateSpaceUtil.costMatrix(qelems);
     m_R = StateSpaceUtil.costMatrix(relems);
     m_dt = dt;
+
+    instances++;
+    UsageReporting.reportUsage("LTVDifferentialDriveController", String.valueOf(instances));
   }
 
   /**

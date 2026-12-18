@@ -13,6 +13,25 @@ import org.wpilib.math.geometry.Rotation2d;
 @SuppressWarnings("resource")
 class MecanumDriveTest {
   @Test
+  void motorCallbacksReadyWhenSafetyEnabled() {
+    var motor = new MockPWMMotorController();
+    motor.setThrottle(1.0);
+    var drive =
+        new MecanumDrive(
+            motor::setThrottle, motor::setThrottle, motor::setThrottle, motor::setThrottle) {
+          @Override
+          public void setSafetyEnabled(boolean enabled) {
+            super.setSafetyEnabled(enabled);
+            if (enabled) {
+              stopMotor();
+            }
+          }
+        };
+    drive.setSafetyEnabled(false);
+    assertEquals(0.0, motor.getThrottle());
+  }
+
+  @Test
   void testCartesianIK() {
     // Forward
     var velocities = MecanumDrive.driveCartesianIK(1.0, 0.0, 0.0);

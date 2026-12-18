@@ -257,8 +257,9 @@ class Selectable final : public wpi::tunables::detail::SelectableBase {
   void Remove(std::string_view name);
   void SetDefault(std::string_view name);
   void Clear();
+  std::string GetSelectedName() const;
   CopyType GetSelected() const;
-  void OnChange(std::function<void(T)> listener);
+  void OnChange(std::function<void(std::string, T)> listener);
 };
 ```
 

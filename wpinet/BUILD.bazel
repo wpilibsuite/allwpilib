@@ -112,6 +112,13 @@ cc_library(
         "src/main/native/cpp/*.hpp",
     ]),
     strip_include_prefix = "src/main/native/cpp",
+    visibility = ["//wpinet/src/test/native:__pkg__"],
+)
+
+pkg_files(
+    name = "wpinet-systemcore-pkg",
+    srcs = glob(["src/main/native/systemcore/*.cpp"]),
+    strip_prefix = "src/main/native",
 )
 
 wpilib_cc_library(
@@ -119,7 +126,10 @@ wpilib_cc_library(
     srcs = glob([
         "src/main/native/cpp/*.cpp",
         "src/main/native/cpp/uv/*.cpp",
-    ]) + ["native-srcs"],
+    ]) + ["native-srcs"] + select({
+        "@wpilib_toolchains//constraints/is_systemcore:systemcore": glob(["src/main/native/systemcore/*.cpp"]),
+        "//conditions:default": [],
+    }),
     hdrs = glob([
         "src/main/native/include/**/*.h",
         "src/main/native/include/**/*.hpp",
@@ -138,6 +148,7 @@ wpilib_cc_library(
     extra_src_pkg_files = [
         ":thirdparty-ada-src-pkg",
         ":thirdparty-libuv-src-pkg",
+        ":wpinet-systemcore-pkg",
         "//wpinet/src/main/java:wpinet-java-jni-hdrs-pkg",
     ],
     includes = ["src/main/native/include"],
@@ -150,6 +161,9 @@ wpilib_cc_library(
         "@platforms//os:windows": [
             "windowsapp.lib",
         ],
+        "//conditions:default": [],
+    }) + select({
+        "@wpilib_toolchains//constraints/is_systemcore:systemcore": ["-lsystemd"],
         "//conditions:default": [],
     }),
     strip_include_prefix = "src/main/native/include",
@@ -230,10 +244,20 @@ wpilib_cc_shared_library(
     deps = [":wpinetjni"],
 )
 
+config_setting(
+    name = "linux_systemcore",
+    constraint_values = [
+        "@platforms//os:linux",
+        "@wpilib_toolchains//constraints/is_systemcore:true",
+    ],
+)
+
 cc_binary(
     name = "netconsoleServer",
     srcs = ["src/netconsoleServer/native/cpp/main.cpp"],
     linkopts = select({
+        # Systemcore provides openpty() in libc.
+        ":linux_systemcore": [],
         "@platforms//os:linux": ["-lutil"],
         "//conditions:default": [],
     }),

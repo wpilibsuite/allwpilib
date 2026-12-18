@@ -27,13 +27,16 @@ if(WPILIB_WITH_GUI)
     )
 endif()
 
+file(GLOB_RECURSE fields_native_src src/main/native/cpp/*.cpp)
+
+file(GLOB fields_protobuf_native_src src/generated/main/native/cpp/wpi/fields/protobuf/*.cpp)
+
 add_library(
     fields
     ${field_resources_src}
     src/generated/main/native/cpp/fields/fields.cpp
-    src/main/native/cpp/FieldTag.cpp
-    src/main/native/cpp/FieldImage.cpp
-    src/main/native/cpp/Field.cpp
+    ${fields_native_src}
+    ${fields_protobuf_native_src}
 )
 set_target_properties(fields PROPERTIES DEBUG_POSTFIX "d")
 

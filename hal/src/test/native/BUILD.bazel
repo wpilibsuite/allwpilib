@@ -4,6 +4,7 @@ cc_test(
     name = "hal_tests",
     size = "small",
     srcs = glob(["**/*.cpp"]),
+    includes = ["../../main/native/cpp"],
     deps = [
         "//hal:wpiHal",
         "//thirdparty/catch2",

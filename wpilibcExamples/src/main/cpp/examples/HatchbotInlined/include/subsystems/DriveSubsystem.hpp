@@ -8,7 +8,7 @@
 #include "wpi/commands2/SubsystemBase.hpp"
 #include "wpi/drive/DifferentialDrive.hpp"
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 
 class DriveSubsystem : public wpi::cmd::SubsystemBase {
  public:
@@ -65,8 +65,8 @@ class DriveSubsystem : public wpi::cmd::SubsystemBase {
       [&](double output) { right1.SetThrottle(output); }};
 
   // The left-side drive encoder
-  wpi::Encoder leftEncoder;
+  wpi::QuadratureEncoder leftEncoder;
 
   // The right-side drive encoder
-  wpi::Encoder rightEncoder;
+  wpi::QuadratureEncoder rightEncoder;
 };

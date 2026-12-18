@@ -395,7 +395,10 @@ public final class Selectable<V> implements ComplexTunable {
   public void clear() {...}
 
   // registers a listener that is called when the selection changes
-  public void onChange(Consumer<V> listener) {...}
+  public void onChange(BiConsumer<String, V> listener) {...}
+
+  // returns the currently selected value's name, or the default if no selection has been made
+  public String getSelectedName() {...}
 
   // returns the currently selected value, or the default if no selection has been made
   public V getSelected() {...}
@@ -411,7 +414,7 @@ Example usage for autonomous selection:
 Selectable<Command> autoChooser = new Selectable<>();
 autoChooser.addDefault("Drive Straight", new DriveStraightCommand(robot));
 autoChooser.add("Score Preload", new ScorePreloadCommand(robot));
-autoChooser.onChange(command -> System.out.println("Auto selected: " + command.getName()));
+autoChooser.onChange((_, command) -> System.out.println("Auto selected: " + command.getName()));
 Tunables.publish("auto", autoChooser);
 ```
 
@@ -737,16 +740,16 @@ This publishes to normalized paths `/arm/pivot/maxSpeed` and `/arm/pivot/maxAcce
 Use `Selectable<Command>` for the same autonomous-chooser workflow teams previously used with `SendableChooser`.
 
 ```java
-public final class RobotContainer {
+public final class Robot extends TimedRobot {
   private final DriveSubsystem m_drive = new DriveSubsystem();
   private final Selectable<Command> m_autoChooser = new Selectable<>();
   private String m_selectedAutoName = "Leave Community";
 
-  public RobotContainer() {
+  public Robot() {
     m_autoChooser.addDefault("Leave Community", new DriveDistance(m_drive, 3.0));
     m_autoChooser.add("Score And Leave", new ScoreAndLeave(m_drive));
     m_autoChooser.add("Do Nothing", Commands.none());
-    m_autoChooser.onChange(command -> m_selectedAutoName = command.getName());
+    m_autoChooser.onChange((_, command) -> m_selectedAutoName = command.getName());
 
     Tunables.publish("Auto", m_autoChooser);
   }
@@ -778,7 +781,7 @@ public final class DriveSubsystem extends SubsystemBase {
     m_driveMode.addDefault("Field Relative", DriveMode.FIELD_RELATIVE);
     m_driveMode.add("Robot Relative", DriveMode.ROBOT_RELATIVE);
     m_driveMode.add("Precision", DriveMode.PRECISION);
-    m_driveMode.onChange(this::setDriveMode);
+    m_driveMode.onChange((_, mode) -> setDriveMode(mode));
 
     Tunables.publish("Drive/mode", m_driveMode);
   }
@@ -931,7 +934,7 @@ public void robotPeriodic() {
 private final SendableChooser<Command> m_autoChooser =
     new SendableChooser<>();
 
-public RobotContainer() {
+public Robot() {
   m_autoChooser.setDefaultOption(
       "Leave Community", new DriveDistance(m_drive, 3.0));
   m_autoChooser.addOption("Score And Leave", new ScoreAndLeave(m_drive));
@@ -949,7 +952,7 @@ public Command getAutonomousCommand() {
 private final Selectable<Command> m_autoChooser =
     new Selectable<>();
 
-public RobotContainer() {
+public Robot() {
   m_autoChooser.addDefault(
       "Leave Community", new DriveDistance(m_drive, 3.0));
   m_autoChooser.add("Score And Leave", new ScoreAndLeave(m_drive));
@@ -969,7 +972,7 @@ The same pattern works for non-command options:
 private final SendableChooser<String> m_driveModeChooser =
     new SendableChooser<>();
 
-public RobotContainer() {
+public Robot() {
   m_driveModeChooser.setDefaultOption("Field Relative", "field");
   m_driveModeChooser.addOption("Robot Relative", "robot");
   SmartDashboard.putData("Drive Mode", m_driveModeChooser);
@@ -986,7 +989,7 @@ public void teleopPeriodic() {
 private final Selectable<DriveMode> m_driveMode =
     new Selectable<>();
 
-public RobotContainer() {
+public Robot() {
   m_driveMode.addDefault("Field Relative", DriveMode.FIELD_RELATIVE);
   m_driveMode.add("Robot Relative", DriveMode.ROBOT_RELATIVE);
   Tunables.publish("Drive/mode", m_driveMode);

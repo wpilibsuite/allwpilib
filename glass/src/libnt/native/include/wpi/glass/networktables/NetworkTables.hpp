@@ -153,12 +153,21 @@ class NetworkTablesModel : public Model {
     /** JSON representation of the topic properties. */
     wpi::util::json properties;
 
+    /** Whether the topic properties are valid JSON. */
+    bool propertiesValidJson{true};
+
     /** Specific common property flags. */
     bool persistent{false};
     bool retained{false};
 
+    /** Fallback subscriber list computed from client and server metadata. */
+    std::vector<wpi::nt::meta::TopicSubscriber> derivedSubscribers;
+
     /** Publisher (created when the value changes). */
     NT_Publisher publisher{0};
+
+    /** Whether this entry is shown only because an exact subscriber exists. */
+    bool subscriberOnly{false};
 
    private:
     friend class NetworkTablesModel;
@@ -247,6 +256,8 @@ class NetworkTablesModel : public Model {
   Entry* AddEntryForUpdate(NT_Topic topic);
   Entry* FindEntry(std::string_view name);
   void UpdateTopicMetadata(Entry& entry);
+  bool UpdateSubscriberOnlyEntries();
+  void UpdateDerivedTopicSubscribers();
   void RebuildTree();
   void RebuildTreeImpl(std::vector<TreeNode>* tree, int category);
   void UpdateClients(std::span<const uint8_t> data);
@@ -287,6 +298,7 @@ enum NetworkTablesFlags_ {
   NetworkTablesFlags_ShowTimestamp = 1 << 5,
   NetworkTablesFlags_ShowServerTimestamp = 1 << 6,
   NetworkTablesFlags_CreateNoncanonicalKeys = 1 << 7,
+  NetworkTablesFlags_ShowPubSub = 1 << 8,
   NetworkTablesFlags_Precision = 0xff
       << NETWORK_TABLES_FLAGS_PRECISION_BIT_SHIFT,
   NetworkTablesFlags_Default = NetworkTablesFlags_TreeView |
@@ -319,6 +331,7 @@ class NetworkTablesFlagsSettings {
   bool* m_pCombinedView = nullptr;
   bool* m_pShowSpecial = nullptr;
   bool* m_pShowProperties = nullptr;
+  bool* m_pShowPubSub = nullptr;
   bool* m_pShowTimestamp = nullptr;
   bool* m_pShowServerTimestamp = nullptr;
   bool* m_pCreateNoncanonicalKeys = nullptr;

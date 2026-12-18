@@ -10,7 +10,7 @@ import org.wpilib.drivers.motor.PWMSparkMax;
 import org.wpilib.fields.Field;
 import org.wpilib.fields.Fields;
 import org.wpilib.hardware.imu.OnboardIMU;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 import org.wpilib.math.controller.PIDController;
 import org.wpilib.math.controller.SimpleMotorFeedforward;
 import org.wpilib.math.estimator.DifferentialDrivePoseEstimator;
@@ -32,8 +32,8 @@ import org.wpilib.math.util.ComputerVisionUtil;
 import org.wpilib.networktables.DoubleArrayEntry;
 import org.wpilib.networktables.DoubleArrayTopic;
 import org.wpilib.simulation.DifferentialDrivetrainSim;
-import org.wpilib.simulation.EncoderSim;
 import org.wpilib.simulation.OnboardIMUSim;
+import org.wpilib.simulation.QuadratureEncoderSim;
 import org.wpilib.smartdashboard.Field2d;
 import org.wpilib.system.RobotController;
 import org.wpilib.system.Timer;
@@ -53,8 +53,8 @@ public class Drivetrain {
   private final PWMSparkMax rightLeader = new PWMSparkMax(3);
   private final PWMSparkMax rightFollower = new PWMSparkMax(4);
 
-  private final Encoder leftEncoder = new Encoder(0, 1);
-  private final Encoder rightEncoder = new Encoder(2, 3);
+  private final QuadratureEncoder leftEncoder = new QuadratureEncoder(0, 1);
+  private final QuadratureEncoder rightEncoder = new QuadratureEncoder(2, 3);
 
   private final OnboardIMU imu = new OnboardIMU(OnboardIMU.MountOrientation.FLAT);
 
@@ -91,8 +91,8 @@ public class Drivetrain {
   private final SimpleMotorFeedforward feedforward = new SimpleMotorFeedforward(1, 3);
 
   // Simulation classes
-  private final EncoderSim leftEncoderSim = new EncoderSim(leftEncoder);
-  private final EncoderSim rightEncoderSim = new EncoderSim(rightEncoder);
+  private final QuadratureEncoderSim leftEncoderSim = new QuadratureEncoderSim(leftEncoder);
+  private final QuadratureEncoderSim rightEncoderSim = new QuadratureEncoderSim(rightEncoder);
   private final LinearSystem<N2, N2, N2> drivetrainSystem =
       Models.differentialDriveFromSysId(1.98, 0.2, 1.5, 0.3);
   private final DifferentialDrivetrainSim drivetrainSimulator =
@@ -249,8 +249,8 @@ public class Drivetrain {
     // simulation, and write the simulated positions and velocities to our
     // simulated encoder and gyro.
     drivetrainSimulator.setInputs(
-        leftLeader.getThrottle() * RobotController.getInputVoltage(),
-        rightLeader.getThrottle() * RobotController.getInputVoltage());
+        leftLeader.getThrottle() * RobotController.getBatteryVoltage(),
+        rightLeader.getThrottle() * RobotController.getBatteryVoltage());
     drivetrainSimulator.update(0.02);
 
     leftEncoderSim.setDistance(drivetrainSimulator.getLeftPosition());

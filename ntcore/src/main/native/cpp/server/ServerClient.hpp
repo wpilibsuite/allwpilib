@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "net/NetworkOutgoingQueue.hpp"
+#include "net/NetworkPing.hpp"
 #include "server/Functions.hpp"
 #include "server/ServerPublisher.hpp"
 #include "server/ServerSubscriber.hpp"
@@ -74,6 +75,7 @@ class ServerClient {
   std::string_view GetName() const { return m_name; }
   int GetId() const { return m_id; }
   bool IsLocal() const { return m_local; }
+  void MarkDisconnected() { m_disconnected = true; }
 
   virtual void UpdatePeriod(TopicClientData& tcd, ServerTopic* topic) {}
 
@@ -81,9 +83,9 @@ class ServerClient {
   std::string m_name;
   std::string m_connInfo;
   bool m_local;  // local to machine
+  bool m_disconnected = false;
   SetPeriodicFunc m_setPeriodic;
-  // TODO: make this per-topic?
-  uint32_t m_periodMs{UINT32_MAX};
+  uint32_t m_periodMs{net::NetworkPing::PING_INTERVAL_MS};
   ServerStorage& m_storage;
   int m_id;
 

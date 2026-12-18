@@ -1,0 +1,49 @@
+defaults:
+  subpackage: limelight
+
+classes:
+  wpi::limelight::PoseEstimateConfig:
+    attributes:
+      REJECT_TAG_COUNT:
+      REJECT_AMBIGUITY:
+      REJECT_TAG_DISTANCE:
+      REJECT_TAG_AREA:
+      REJECT_FIELD_BOUNDS:
+      REJECT_DECODE_ERROR:
+      REJECT_NONFINITE:
+      REJECT_NO_TIMESTAMP:
+      REJECT_MISSING_POSE:
+      REJECT_BAD_METADATA:
+      REJECT_NO_FIELDED_TAGS:
+      REJECT_STALE:
+      UNTRUSTED_XY:
+      UNTRUSTED_THETA:
+      MIN_THETA_STD_DEV:
+    methods:
+      WithMinTagCount:
+      WithMaxSingleTagAmbiguity:
+      WithMaxSingleTagDistance:
+      WithMaxAvgTagDistance:
+      WithMinAvgTagArea:
+      WithFieldBounds:
+      WithFieldBoundsMargin:
+      DefaultMT1:
+      DefaultMT2:
+      NoFiltering:
+        overloads:
+          "":
+          wpi::units::meter_t, wpi::units::radian_t:
+      WithStdDevXY:
+        overloads:
+          wpi::units::meter_t [const]:
+          wpi::units::meter_t, wpi::units::meter_t, wpi::units::meter_t [const]:
+      WithStdDevTheta:
+        overloads:
+          wpi::units::radian_t [const]:
+          wpi::units::radian_t, wpi::units::radian_t, wpi::units::radian_t [const]:
+      WithStdDevDistanceScaling:
+        overloads:
+          double [const]:
+          double, wpi::units::meter_t, wpi::units::meter_t [const]:
+      WithStdDevTagCountDivision:
+      DescribeRejection:

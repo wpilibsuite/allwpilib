@@ -4,6 +4,9 @@
 
 #pragma once
 
+#include <memory>
+
+#include "wpi/simulation/CallbackStore.hpp"
 #include "wpi/units/acceleration.hpp"
 #include "wpi/units/angle.hpp"
 #include "wpi/units/angular_velocity.hpp"
@@ -25,6 +28,31 @@ class OnboardIMUSim {
   void SetAccelZ(wpi::units::meters_per_second_squared_t accel);
 
   void SetYaw(wpi::units::radian_t angle);
+
+  /**
+   * Register a callback to be run whenever the yaw trim changes.
+   *
+   * @param callback the callback
+   * @param initialNotify whether to call the callback with the initial state
+   * @return the CallbackStore object associated with this callback
+   */
+  [[nodiscard]]
+  std::unique_ptr<CallbackStore> RegisterYawTrimCallback(
+      NotifyCallback callback, bool initialNotify);
+
+  /**
+   * Get the yaw trim.
+   *
+   * @return the yaw trim per revolution
+   */
+  wpi::units::radian_t GetYawTrim() const;
+
+  /**
+   * Define the yaw trim.
+   *
+   * @param yawTrim the new yaw trim per revolution
+   */
+  void SetYawTrim(wpi::units::radian_t yawTrim);
 };
 
 }  // namespace wpi::sim

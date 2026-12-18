@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -12,8 +13,14 @@
 #include "wpi/units/base.hpp"
 #include "wpi/units/math.hpp"
 #include "wpi/units/time.hpp"
+#include "wpi/util/SymbolExports.hpp"
+#include "wpi/util/UsageReporting.hpp"
 
 namespace wpi::math {
+namespace detail {
+WPILIB_DLLEXPORT
+int IncrementAndGetExponentialProfileInstances();
+}  // namespace detail
 
 /**
  * A trajectory that follows an exponential curve-shaped velocity profile.
@@ -232,7 +239,10 @@ class ExponentialProfile
    */
   ExponentialProfile(const Constraints& constraints,
                      std::vector<Sample> samples)
-      : Trajectory<Sample>(std::move(samples)), m_constraints{constraints} {}
+      : Trajectory<Sample>(std::move(samples)), m_constraints{constraints} {
+    int instances = detail::IncrementAndGetExponentialProfileInstances();
+    wpi::util::ReportUsage("ExponentialProfile", std::to_string(instances));
+  }
 
   /**
    * Returns the acceleration of the system at the given velocity and input.

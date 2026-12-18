@@ -28,6 +28,14 @@ def main():
                 # error: conflicting types for '_mm_prefetch' [clang-diagnostic-error]
                 if not next_arg.startswith("/usr/lib/gcc/"):
                     out_args += ["-isystem", next_arg]
+            elif arg == "-I":
+                next_arg = next(iter_args)
+
+                # Include external dependency headers and JNI headers via -isystem to suppress warnings
+                if "caches" in next_arg or "jni" in next_arg or "jvm" in next_arg:
+                    out_args += ["-isystem", next_arg]
+                else:
+                    out_args += [arg, next_arg]
             # Replace GCC warning argument with one Clang recognizes
             elif arg == "-Wno-maybe-uninitialized":
                 out_args.append("-Wno-uninitialized")

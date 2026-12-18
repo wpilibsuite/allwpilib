@@ -4,12 +4,15 @@
 
 #include "wpi/math/estimator/MecanumDrivePoseEstimator.hpp"
 
+#include <string>
+
 #include "wpi/math/estimator/PoseEstimator.hpp"
 #include "wpi/math/geometry/Pose2d.hpp"
 #include "wpi/math/geometry/Rotation2d.hpp"
 #include "wpi/math/kinematics/MecanumDriveKinematics.hpp"
 #include "wpi/math/kinematics/MecanumDriveOdometry.hpp"
 #include "wpi/math/kinematics/MecanumDriveWheelPositions.hpp"
+#include "wpi/util/UsageReporting.hpp"
 #include "wpi/util/array.hpp"
 
 using namespace wpi::math;
@@ -30,4 +33,6 @@ wpi::math::MecanumDrivePoseEstimator::MecanumDrivePoseEstimator(
                                          initialPose},
                     stateStdDevs, visionMeasurementStdDevs) {
   ResetPose(initialPose);
+
+  wpi::util::ReportUsage("PoseEstimator", "MecanumDrivePoseEstimator");
 }

@@ -13,7 +13,7 @@ import org.wpilib.epilogue.Logged;
 import org.wpilib.epilogue.NotLogged;
 import org.wpilib.examples.rapidreactcommandbot.Constants.DriveConstants;
 import org.wpilib.hardware.imu.OnboardIMU;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 import org.wpilib.math.controller.ProfiledPIDController;
 import org.wpilib.math.controller.SimpleMotorFeedforward;
 import org.wpilib.math.trajectory.TrapezoidProfile;
@@ -35,15 +35,15 @@ public class Drive extends SubsystemBase {
       new DifferentialDrive(leftLeader::setThrottle, rightLeader::setThrottle);
 
   // The left-side drive encoder
-  private final Encoder leftEncoder =
-      new Encoder(
+  private final QuadratureEncoder leftEncoder =
+      new QuadratureEncoder(
           DriveConstants.LEFT_ENCODER_PORTS[0],
           DriveConstants.LEFT_ENCODER_PORTS[1],
           DriveConstants.LEFT_ENCODER_REVERSED);
 
   // The right-side drive encoder
-  private final Encoder rightEncoder =
-      new Encoder(
+  private final QuadratureEncoder rightEncoder =
+      new QuadratureEncoder(
           DriveConstants.RIGHT_ENCODER_PORTS[0],
           DriveConstants.RIGHT_ENCODER_PORTS[1],
           DriveConstants.RIGHT_ENCODER_REVERSED);

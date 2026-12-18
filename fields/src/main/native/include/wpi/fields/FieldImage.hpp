@@ -8,20 +8,13 @@
 #include <string_view>
 
 #include "wpi/util/SymbolExports.hpp"
+#include "wpi/util/protobuf/Protobuf.hpp"
 
 namespace wpi::util {
 class json;
 }  // namespace wpi::util
 
 namespace wpi::fields {
-
-class FieldImage;
-
-WPILIB_DLLEXPORT
-void to_json(wpi::util::json& json, const FieldImage& image);
-
-WPILIB_DLLEXPORT
-void from_json(const wpi::util::json& json, FieldImage& image);
 
 /** Field image metadata. */
 class WPILIB_DLLEXPORT FieldImage final {
@@ -93,8 +86,7 @@ class WPILIB_DLLEXPORT FieldImage final {
   int m_bottom = 0;
   int m_right = 0;
 
-  friend void to_json(wpi::util::json& json, const FieldImage& image);
-  friend void from_json(const wpi::util::json& json, FieldImage& image);
+  friend wpi::util::Protobuf<FieldImage>;
 };
 
 WPILIB_DLLEXPORT
@@ -104,3 +96,5 @@ WPILIB_DLLEXPORT
 void from_json(const wpi::util::json& json, FieldImage& image);
 
 }  // namespace wpi::fields
+
+#include "wpi/fields/proto/FieldImageProto.hpp"

@@ -6,7 +6,7 @@
 
 #include "wpi/commands2/SubsystemBase.hpp"
 #include "wpi/drive/DifferentialDrive.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/units/acceleration.hpp"
 #include "wpi/units/angle.hpp"
 #include "wpi/units/length.hpp"
@@ -107,8 +107,8 @@ class Drivetrain : public wpi::cmd::SubsystemBase {
   wpi::xrp::XRPMotor leftMotor{0};
   wpi::xrp::XRPMotor rightMotor{1};
 
-  wpi::Encoder leftEncoder{4, 5};
-  wpi::Encoder rightEncoder{6, 7};
+  wpi::QuadratureEncoder leftEncoder{4, 5};
+  wpi::QuadratureEncoder rightEncoder{6, 7};
 
   wpi::DifferentialDrive drive{
       [&](double output) { leftMotor.SetThrottle(output); },

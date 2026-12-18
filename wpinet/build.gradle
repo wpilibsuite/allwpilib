@@ -67,6 +67,20 @@ ext {
     nativeTestSuiteName = "${nativeName}Test"
 
     splitSetup = {
+        if (it.targetPlatform.name == nativeUtils.wpi.platforms.systemcore) {
+            it.sources {
+                wpinetSystemCoreCpp(CppSourceSet) {
+                    source {
+                        srcDirs 'src/main/native/systemcore'
+                        include '**/*.cpp'
+                    }
+                    exportedHeaders {
+                        srcDirs 'src/main/native/include', 'src/main/native/cpp'
+                        include '**/*.h'
+                    }
+                }
+            }
+        }
         it.sources {
             adaCpp(CppSourceSet) {
                 source {
@@ -156,7 +170,7 @@ ext {
         if (it.targetPlatform.operatingSystem.isWindows()) {
             def cppWinrtIncludeDir = findWindowsCppWinrtIncludeDir()
             if (cppWinrtIncludeDir != null) {
-                it.cppCompiler.args << "/I${cppWinrtIncludeDir.absolutePath}"
+                it.cppCompiler.args << "/I${cppWinrtIncludeDir.absolutePath}".toString()
             }
             if (it in SharedLibraryBinarySpec) {
                 it.cppCompiler.define 'BUILDING_UV_SHARED'
@@ -287,6 +301,9 @@ cppHeadersZip {
 }
 
 cppSourcesZip {
+    from('src/main/native/systemcore') {
+        into '/systemcore'
+    }
     from('src/main/native/thirdparty/ada/src') {
         into '/'
     }
@@ -314,6 +331,24 @@ model {
 }
 
 model {
+    testSuites {
+        withType(GoogleTestTestSuiteSpec) {
+            binaries.all { binary ->
+                if (binary.targetPlatform.operatingSystem.isMacOsX()) {
+                    binary.objcppCompiler.args << "-fobjc-arc"
+                    addWpinetPlatformLinkerArgs(binary)
+                    binary.sources {
+                        bluetoothTests(ObjectiveCppSourceSet) {
+                            source {
+                                srcDirs 'src/test/native/macOS'
+                                include '*.mm'
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     binaries {
         all {
             if (it.component.name == nativeName) {
@@ -356,7 +391,9 @@ model {
             binaries.all { binary ->
                 lib project: ':wpinet', library: 'wpinet', linkage: 'static'
                 lib project: ':wpiutil', library: 'wpiutil', linkage: 'static'
-                if (binary.targetPlatform.operatingSystem.isLinux()) {
+                // Systemcore provides openpty() in libc and may omit libutil.
+                if (binary.targetPlatform.operatingSystem.isLinux() &&
+                        binary.targetPlatform.name != nativeUtils.wpi.platforms.systemcore) {
                     linker.args "-lutil"
                 }
             }

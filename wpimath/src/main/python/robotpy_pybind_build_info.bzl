@@ -1,5 +1,6 @@
 # THIS FILE IS AUTO GENERATED
 
+load("@allwpilib_pip_deps//:requirements.bzl", "requirement")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("//shared/bazel/rules/gen:gen-version-file.bzl", "generate_version_file")
 load("//shared/bazel/rules/robotpy:robotpy_rules.bzl", "create_pybind_library", "robotpy_library")
@@ -12,6 +13,10 @@ def wpimath_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
         "snake_case",
         "--name-transform-enum-value",
         "CAPS_CASE",
+        "--name-transform-known-word",
+        "2D",
+        "--name-transform-known-word",
+        "3D",
         "--name-transform-known-word",
         "3V3",
         "--name-transform-known-word",
@@ -27,11 +32,15 @@ def wpimath_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
         "--name-transform-known-word",
         "FPGA",
         "--name-transform-known-word",
+        "FPS",
+        "--name-transform-known-word",
         "HAL",
         "--name-transform-known-word",
         "HTTP",
         "--name-transform-known-word",
         "I2C",
+        "--name-transform-known-word",
+        "ID",
         "--name-transform-known-word",
         "IMU",
         "--name-transform-known-word",
@@ -39,9 +48,19 @@ def wpimath_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
         "--name-transform-known-word",
         "JSON",
         "--name-transform-known-word",
+        "LED",
+        "--name-transform-known-word",
+        "MB",
+        "--name-transform-known-word",
         "mDNS",
         "--name-transform-known-word",
+        "MT1",
+        "--name-transform-known-word",
+        "MT2",
+        "--name-transform-known-word",
         "NT",
+        "--name-transform-known-word",
+        "OCR",
         "--name-transform-known-word",
         "OpMode",
         "--name-transform-known-word",
@@ -61,6 +80,10 @@ def wpimath_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
         "--name-transform-known-word",
         "SPI",
         "--name-transform-known-word",
+        "TX",
+        "--name-transform-known-word",
+        "TY",
+        "--name-transform-known-word",
         "URI",
         "--name-transform-known-word",
         "URL",
@@ -68,6 +91,8 @@ def wpimath_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
         "USB",
         "--name-transform-known-word",
         "VIn",
+        "--name-transform-known-word",
+        "XY",
     ]
 
     WPIMATH_HEADER_GEN = [
@@ -1549,12 +1574,13 @@ def define_pybind_library(name, pkgcfgs = [], extra_pybind_hdrs = [], extra_pyi_
             "//tunables/src/main/python",
             "//wpimath:robotpy-native-wpimath",
             "//wpiutil/src/main/python",
+            requirement("protobuf"),
         ],
         strip_path_prefixes = ["wpimath/src/main/python/"],
         summary = "Binary wrapper for WPILib Math library",
         project_urls = {"Source code": "https://github.com/robotpy/mostrobotpy"},
         author_email = "RobotPy Development Team <robotpy@googlegroups.com>",
-        requires = ["robotpy-native-wpimath==0.0.0", "robotpy-telemetry==0.0.0", "robotpy-tunables==0.0.0", "robotpy-wpiutil==0.0.0"],
+        requires = ["robotpy-native-wpimath==0.0.0", "robotpy-telemetry==0.0.0", "robotpy-tunables==0.0.0", "robotpy-wpiutil==0.0.0", "protobuf>=7.36.2,<8"],
         python_requires = ">=3.12",
         entry_points = {
             "pkg_config": ["wpimath-casters = wpimath", "wpimath = wpimath"],

@@ -13,6 +13,10 @@ classes:
       MotorType:
     methods:
       RobotDriveBase:
+        overloads:
+          "":
+          bool:
+            ignore: true
       SetDeadband:
       SetMaxOutput:
       FeedWatchdog:

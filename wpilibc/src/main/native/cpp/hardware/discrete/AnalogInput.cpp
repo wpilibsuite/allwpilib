@@ -25,13 +25,6 @@ AnalogInput::AnalogInput(int channel) {
   wpi::util::ReportUsage("IO", channel, "AnalogInput");
 }
 
-int AnalogInput::GetValue() const {
-  int32_t status = 0;
-  int value = HAL_GetAnalogValue(m_port, &status);
-  WPILIB_CheckErrorStatus(status, "Channel {}", m_channel);
-  return value;
-}
-
 double AnalogInput::GetVoltage() const {
   int32_t status = 0;
   double voltage = HAL_GetAnalogVoltage(m_port, &status);

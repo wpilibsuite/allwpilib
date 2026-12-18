@@ -4,7 +4,10 @@
 
 #include "wpi/hal/IMU.h"
 
+#include <cmath>
+
 #include "mockdata/IMUDataInternal.hpp"
+#include "wpi/hal/Errors.h"
 
 using namespace wpi::hal;
 
@@ -61,5 +64,13 @@ double HAL_GetIMUYawLandscape(int64_t* timestamp) {
 }
 double HAL_GetIMUYawPortrait(int64_t* timestamp) {
   return SimIMUData->yaw;
+}
+void HAL_SetIMUYawTrim(double yawTrim, int32_t* status) {
+  if (!std::isfinite(yawTrim)) {
+    *status = HAL_PARAMETER_OUT_OF_RANGE;
+    return;
+  }
+  SimIMUData->yawTrim = yawTrim;
+  *status = HAL_SUCCESS;
 }
 }  // extern "C"

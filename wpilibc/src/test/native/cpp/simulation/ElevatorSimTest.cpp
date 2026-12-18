@@ -8,12 +8,12 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include "motorcontrol/TestPWMMotorController.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/math/controller/PIDController.hpp"
 #include "wpi/math/system/DCMotor.hpp"
 #include "wpi/math/system/Models.hpp"
-#include "wpi/simulation/EncoderSim.hpp"
-#include "wpi/simulation/RoboRioSim.hpp"
+#include "wpi/simulation/QuadratureEncoderSim.hpp"
+#include "wpi/simulation/SystemcoreSim.hpp"
 #include "wpi/system/RobotController.hpp"
 #include "wpi/units/time.hpp"
 
@@ -26,19 +26,20 @@ TEST_CASE("ElevatorSimTest StateSpaceSim", "[wpilibc][simulation]") {
   wpi::math::PIDController controller(10, 0.0, 0.0);
 
   wpi::TestPWMMotorController motor(0);
-  wpi::Encoder encoder(0, 1);
-  wpi::sim::EncoderSim encoderSim(encoder);
+  wpi::QuadratureEncoder encoder(0, 1);
+  wpi::sim::QuadratureEncoderSim encoderSim(encoder);
 
-  wpi::sim::RoboRioSim::ResetData();
+  wpi::sim::SystemcoreSim::ResetData();
   encoderSim.ResetData();
 
   for (size_t i = 0; i < 100; ++i) {
     controller.SetSetpoint(2.0);
     auto nextVoltage = controller.Calculate(encoderSim.GetDistance());
-    motor.SetThrottle(nextVoltage / wpi::RobotController::GetInputVoltage());
+    motor.SetThrottle(nextVoltage /
+                      wpi::RobotController::GetBatteryVoltage().value());
 
     wpi::math::Vectord<1> u{motor.GetThrottle() *
-                            wpi::RobotController::GetInputVoltage()};
+                            wpi::RobotController::GetBatteryVoltage().value()};
     sim.SetInput(u);
     sim.Update(20_ms);
 

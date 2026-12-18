@@ -25,6 +25,11 @@ ServerClient4::ServerClient4(std::string_view name, std::string_view connInfo,
       m_ping{wire},
       m_incoming{logger},
       m_outgoing{wire, local} {
+  // Publish replies and NT 4.1 pings don't require a subscription.
+  if (!m_local || m_wire.GetVersion() >= 0x0401) {
+    m_setPeriodic(m_periodMs);
+  }
+
   // create client meta topics
   m_metaPub = storage.CreateMetaTopic(std::format("$clientpub${}", name));
   m_metaSub = storage.CreateMetaTopic(std::format("$clientsub${}", name));
@@ -40,7 +45,8 @@ bool ServerClient4::ProcessIncomingText(std::string_view data) {
   // can't directly process, because we don't know how big it is
   WireDecodeText(data, m_incoming, m_logger);
   if (queueWasEmpty &&
-      DoProcessIncomingMessages(m_incoming, MAX_IMM_PROCESSING)) {
+      DoProcessIncomingMessages(m_incoming, MAX_IMM_PROCESSING) &&
+      !m_disconnected) {
     m_wire.StopRead();
     return true;
   }
@@ -51,11 +57,7 @@ bool ServerClient4::ProcessIncomingBinary(std::span<const uint8_t> data) {
   constexpr int MAX_IMM_PROCESSING = 10;
   // if we've already queued, keep queuing
   int count = m_incoming.empty() ? 0 : MAX_IMM_PROCESSING;
-  for (;;) {
-    if (data.empty()) {
-      break;
-    }
-
+  while (!data.empty() && !m_disconnected) {
     // decode message
     int pubuid;
     Value value;
@@ -81,7 +83,7 @@ bool ServerClient4::ProcessIncomingBinary(std::span<const uint8_t> data) {
       m_incoming.ClientSetValue(pubuid, value);
     }
   }
-  if (count >= MAX_IMM_PROCESSING) {
+  if (count >= MAX_IMM_PROCESSING && !m_disconnected) {
     m_wire.StopRead();
     return true;
   }
@@ -90,12 +92,17 @@ bool ServerClient4::ProcessIncomingBinary(std::span<const uint8_t> data) {
 
 void ServerClient4::SendValue(ServerTopic* topic, const Value& value,
                               net::ValueSendMode mode) {
-  m_outgoing.SendValue(topic->id, value, mode);
+  if (!m_disconnected) {
+    m_outgoing.SendValue(topic->id, value, mode);
+  }
 }
 
 void ServerClient4::SendAnnounce(ServerTopic* topic,
                                  std::optional<int> pubuid) {
-  auto& sent = m_announceSent[topic];
+  if (m_disconnected) {
+    return;
+  }
+  auto& sent = topic->clients[this].announced;
   // Allow publish-triggered announcements (with pubuid) even if a
   // subscription-triggered announcement was already sent, as the spec requires
   // the server to respond to publish messages with an announcement containing
@@ -110,10 +117,10 @@ void ServerClient4::SendAnnounce(ServerTopic* topic,
       net::WireEncodeAnnounce(os, topic->name, topic->id, topic->typeStr,
                               topic->properties, pubuid);
     });
-    if (unsent < 0) {
+    if (unsent < 0 || m_disconnected) {
       return;  // error
     }
-    if (unsent == 0 && m_wire.Flush() == 0) {
+    if (unsent == 0 && (m_wire.Flush() <= 0 || m_disconnected)) {
       return;
     }
   }
@@ -123,20 +130,18 @@ void ServerClient4::SendAnnounce(ServerTopic* topic,
 }
 
 void ServerClient4::SendUnannounce(ServerTopic* topic) {
-  auto& sent = m_announceSent[topic];
-  if (!sent) {
+  if (m_disconnected) {
     return;
   }
-  sent = false;
 
   if (m_local) {
     int unsent = m_wire.WriteText([&](auto& os) {
       net::WireEncodeUnannounce(os, topic->name, topic->id);
     });
-    if (unsent < 0) {
+    if (unsent < 0 || m_disconnected) {
       return;  // error
     }
-    if (unsent == 0 && m_wire.Flush() == 0) {
+    if (unsent == 0 && (m_wire.Flush() <= 0 || m_disconnected)) {
       return;
     }
   }
@@ -148,7 +153,7 @@ void ServerClient4::SendUnannounce(ServerTopic* topic) {
 void ServerClient4::SendPropertiesUpdate(ServerTopic* topic,
                                          const wpi::util::json& update,
                                          bool ack) {
-  if (!m_announceSent.lookup(topic)) {
+  if (m_disconnected) {
     return;
   }
 
@@ -156,10 +161,10 @@ void ServerClient4::SendPropertiesUpdate(ServerTopic* topic,
     int unsent = m_wire.WriteText([&](auto& os) {
       net::WireEncodePropertiesUpdate(os, topic->name, update, ack);
     });
-    if (unsent < 0) {
+    if (unsent < 0 || m_disconnected) {
       return;  // error
     }
-    if (unsent == 0 && m_wire.Flush() == 0) {
+    if (unsent == 0 && (m_wire.Flush() <= 0 || m_disconnected)) {
       return;
     }
   }
@@ -169,7 +174,7 @@ void ServerClient4::SendPropertiesUpdate(ServerTopic* topic,
 
 void ServerClient4::SendOutgoing(uint64_t curTimeMs, bool flush) {
   if (m_wire.GetVersion() >= 0x0401) {
-    if (!m_ping.Send(curTimeMs)) {
+    if (!m_ping.Send(curTimeMs) || m_disconnected) {
       return;
     }
   }
@@ -177,8 +182,12 @@ void ServerClient4::SendOutgoing(uint64_t curTimeMs, bool flush) {
 }
 
 void ServerClient4::UpdatePeriod(TopicClientData& tcd, ServerTopic* topic) {
-  uint32_t period = net::CalculatePeriod(
-      tcd.subscribers, [](auto& x) { return x->GetPeriodMs(); });
+  // Pending messages still need to drain after the last unsubscribe.
+  uint32_t period = PubSubOptionsImpl::DEFAULT_PERIODIC_MS;
+  if (!tcd.subscribers.empty()) {
+    period = net::CalculatePeriod(tcd.subscribers,
+                                  [](auto& x) { return x->GetPeriodMs(); });
+  }
   DEBUG4("updating {} period to {} ms", topic->name, period);
   m_outgoing.SetPeriod(topic->id, period);
 }

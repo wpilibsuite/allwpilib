@@ -56,43 +56,6 @@ public class AnalogInputJNI extends JNIWrapper {
   public static native void setAnalogInputSimDevice(int handle, int device);
 
   /**
-   * Gets a sample straight from the channel on this module.
-   *
-   * <p>The sample is a 12-bit value representing the 0V to 3.3V range of the A/D converter in the
-   * module. The units are in A/D converter codes. Use GetVoltage() to get the analog value in
-   * calibrated units.
-   *
-   * @param analogPortHandle Handle to the analog port to use.
-   * @return A sample straight from the channel on this module.
-   * @see "HAL_GetAnalogValue"
-   */
-  public static native short getAnalogValue(int analogPortHandle);
-
-  /**
-   * Converts a voltage to a raw value for a specified channel.
-   *
-   * <p>This process depends on the calibration of each channel, so the channel must be specified.
-   *
-   * <p>todo This assumes raw values. Oversampling not supported as is.
-   *
-   * @param analogPortHandle Handle to the analog port to use.
-   * @param voltage The voltage to convert.
-   * @return The raw value for the channel.
-   * @see "HAL_GetAnalogVoltsToValue"
-   */
-  public static native int getAnalogVoltsToValue(int analogPortHandle, double voltage);
-
-  /**
-   * Get the analog voltage from a raw value.
-   *
-   * @param analogPortHandle Handle to the analog port the values were read from.
-   * @param value The raw analog value
-   * @return The voltage relating to the value
-   * @see "HAL_GetAnalogValueToVolts"
-   */
-  public static native double getAnalogValueToVolts(int analogPortHandle, int value);
-
-  /**
    * Gets a scaled sample straight from the channel on this module.
    *
    * <p>The value is scaled to units of Volts.

@@ -8,6 +8,7 @@ def define_native_wrapper(name, pyproject_toml = None):
         name = "{}.copy_headers".format(name),
         srcs = native.glob(["src/main/native/include/**"]) + ["//drivers:generated-native-include-files"] + [
             "//:LICENSE.md",
+            "//:ThirdPartyNotices.txt",
         ],
         out = "native/wpilib_drivers/include",
         root_paths = ["src/main/native/include/"],

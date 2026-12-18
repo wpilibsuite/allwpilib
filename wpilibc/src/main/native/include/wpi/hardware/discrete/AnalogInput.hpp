@@ -15,14 +15,7 @@ namespace wpi {
 /**
  * Analog input class.
  *
- * Connected to each analog channel is an averaging and oversampling engine.
- * This engine accumulates the specified ( by SetAverageBits() and
- * SetOversampleBits() ) number of samples before returning a new value. This is
- * not a sliding window average. The only difference between the oversampled
- * samples and the averaged samples is that the oversampled samples are simply
- * accumulated effectively increasing the resolution, while the averaged samples
- * are divided by the number of samples to retain the resolution, but get more
- * stable values.
+ * Reads the voltage on an analog input channel.
  */
 class AnalogInput : public wpi::telemetry::TelemetryLoggable {
  public:
@@ -39,23 +32,12 @@ class AnalogInput : public wpi::telemetry::TelemetryLoggable {
   ~AnalogInput() override = default;
 
   /**
-   * Get a sample straight from this channel.
-   *
-   * The sample is a 12-bit value representing the 0V to 3.3V range of the A/D
-   * converter in the module.  The units are in A/D converter codes.  Use
-   * GetVoltage() to get the analog value in calibrated units.
-   *
-   * @return A sample straight from this channel.
-   * @Common This is one of the commonly used methods for this class
-   */
-  int GetValue() const;
-
-  /**
    * Get a scaled sample straight from this channel.
    *
    * The value is scaled to units of Volts.
    *
    * @return A scaled sample straight from this channel.
+   * @Common This is one of the commonly used methods for this class
    */
   double GetVoltage() const;
 

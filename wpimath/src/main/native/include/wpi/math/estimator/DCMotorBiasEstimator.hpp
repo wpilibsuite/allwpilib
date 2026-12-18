@@ -5,6 +5,7 @@
 #pragma once
 
 #include <stdexcept>
+#include <string>
 
 #include "wpi/units/angle.hpp"
 #include "wpi/units/base.hpp"
@@ -14,8 +15,14 @@
 #include "wpi/units/time.hpp"
 #include "wpi/units/voltage.hpp"
 #include "wpi/util/MathExtras.hpp"
+#include "wpi/util/SymbolExports.hpp"
+#include "wpi/util/UsageReporting.hpp"
 
 namespace wpi::math {
+namespace detail {
+WPILIB_DLLEXPORT
+int IncrementAndGetDCMotorBiasEstimatorInstances();
+}  // namespace detail
 
 /**
  * This class estimates the input bias required to make the expected motor
@@ -179,6 +186,11 @@ class DCMotorBiasEstimator {
         wpi::units::math::exp(-dt / (timeConstant / 5.0));
     m_l1 = 1.0 + m_A - p_v - p_d;
     m_l2 = (1.0 - p_v) * (1.0 - p_d) / m_B;
+
+    if !consteval {
+      int instances = detail::IncrementAndGetDCMotorBiasEstimatorInstances();
+      wpi::util::ReportUsage("DCMotorBiasEstimator", std::to_string(instances));
+    }
   }
 
   /**

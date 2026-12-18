@@ -6,7 +6,7 @@ package org.wpilib.examples.differentialdrivebot;
 
 import org.wpilib.drivers.motor.PWMSparkMax;
 import org.wpilib.hardware.imu.OnboardIMU;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 import org.wpilib.math.controller.PIDController;
 import org.wpilib.math.controller.SimpleMotorFeedforward;
 import org.wpilib.math.kinematics.ChassisVelocities;
@@ -28,8 +28,8 @@ public class Drivetrain {
   private final PWMSparkMax rightLeader = new PWMSparkMax(3);
   private final PWMSparkMax rightFollower = new PWMSparkMax(4);
 
-  private final Encoder leftEncoder = new Encoder(0, 1);
-  private final Encoder rightEncoder = new Encoder(2, 3);
+  private final QuadratureEncoder leftEncoder = new QuadratureEncoder(0, 1);
+  private final QuadratureEncoder rightEncoder = new QuadratureEncoder(2, 3);
 
   private final OnboardIMU imu = new OnboardIMU(OnboardIMU.MountOrientation.FLAT);
 

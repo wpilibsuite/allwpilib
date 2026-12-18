@@ -1,0 +1,10 @@
+defaults:
+  subpackage: limelight
+
+classes:
+  wpi::limelight::PipelineConfiguration:
+    methods:
+      FromString:
+      FromDeployDirectory:
+      GetContents:
+      GetSizeBytes:

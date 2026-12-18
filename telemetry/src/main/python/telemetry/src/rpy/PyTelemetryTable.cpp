@@ -11,6 +11,7 @@
 
 #include <wpybuffer.h>
 
+#include "pybind11/gil_safe_call_once.h"
 #include "pybind11/stl.h"
 #include "wpi/telemetry/TelemetryBackend.hpp"
 #include "wpi/telemetry/TelemetryEntry.hpp"
@@ -30,6 +31,27 @@ bool IsWpiStruct(py::handle value) {
 
 bool IsWpiStructType(py::handle value) {
   return PyType_Check(value.ptr()) && py::hasattr(value, "WPIStruct");
+}
+
+// Returns the wpiutil.protobuf module, importing it once. This is hit on every
+// log of a sequence or plain object, so avoid repeating the import.
+py::module_& ProtobufModule() {
+  PYBIND11_CONSTINIT static py::gil_safe_call_once_and_store<py::module_>
+      storage;
+  return storage
+      .call_once_and_store_result(
+          [] { return py::module_::import("wpiutil.protobuf"); })
+      .get_stored();
+}
+
+// Returns the wpiutil.protobuf serializer for a value, if it has one.
+std::optional<py::object> GetProtobufSerializer(py::handle value) {
+  py::object serializer =
+      ProtobufModule().attr("get_serializer")(py::type::of(value));
+  if (serializer.is_none()) {
+    return std::nullopt;
+  }
+  return serializer;
 }
 
 std::optional<py::object> GetOptionalAttr(py::handle value, const char* name) {
@@ -160,6 +182,9 @@ void PyTelemetryTable::Log(std::string_view name, py::object value,
   } else if (IsWpiStruct(value)) {
     ValidateNoExplicitTelemetryType(elementType, typeString);
     LogStruct(name, value);
+  } else if (auto serializer = GetProtobufSerializer(value)) {
+    ValidateNoExplicitTelemetryType(elementType, typeString);
+    LogProtobuf(name, value, *serializer);
   } else if (PySequence_Check(value.ptr())) {
     ValidateNoTypeString(typeString);
     if (elementType.is_none()) {
@@ -194,6 +219,48 @@ void PyTelemetryTable::AddStructSchemas(
       },
       info);
   entry.MarkSchemaPublished(typeString);
+}
+
+void PyTelemetryTable::AddProtobufSchemas(
+    const wpi::telemetry::TelemetryTable::EntryHandle& entry,
+    std::string_view typeString, py::handle messageType) {
+  if (entry.HasPublishedSchema(typeString)) {
+    return;
+  }
+  auto& backend = entry.GetBackend();
+  auto exists = py::cpp_function([&backend](std::string_view schemaName) {
+    return wpi::telemetry::TelemetryRegistry::HasSchema(backend, schemaName);
+  });
+  auto add = py::cpp_function(
+      [&backend](std::string_view schemaName, const py::bytes& schema) {
+        std::string_view data{schema};
+        wpi::telemetry::TelemetryRegistry::AddSchema(
+            backend, schemaName, "proto:FileDescriptorProto",
+            std::span<const uint8_t>{
+                reinterpret_cast<const uint8_t*>(data.data()), data.size()});
+      });
+  ProtobufModule().attr("for_each_descriptor")(messageType, exists, add);
+  entry.MarkSchemaPublished(typeString);
+}
+
+void PyTelemetryTable::LogProtobuf(std::string_view name, py::handle value,
+                                   py::handle serializer) const {
+  auto entry = GetEntry(name);
+  if (entry->IsDiscard()) {
+    return;
+  }
+
+  py::object messageType = serializer.attr("message_type");
+  auto typeString =
+      ProtobufModule().attr("get_type_string")(messageType).cast<std::string>();
+  py::bytes serialized = serializer.attr("serialize")(value);
+  AddProtobufSchemas(entry, typeString, messageType);
+
+  std::string_view data{serialized};
+  entry->LogRaw(
+      std::span<const uint8_t>{reinterpret_cast<const uint8_t*>(data.data()),
+                               data.size()},
+      typeString, 0);
 }
 
 wpi::telemetry::TelemetryTable::EntryHandle PyTelemetryTable::GetEntry(

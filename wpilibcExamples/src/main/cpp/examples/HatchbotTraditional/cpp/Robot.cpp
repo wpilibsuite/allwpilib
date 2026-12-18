@@ -4,17 +4,53 @@
 
 #include "Robot.hpp"
 
+#include "commands/DefaultDrive.hpp"
+#include "commands/GrabHatch.hpp"
+#include "commands/HalveDriveVelocity.hpp"
+#include "commands/ReleaseHatch.hpp"
 #include "wpi/commands2/CommandScheduler.hpp"
 #include "wpi/driverstation/DriverStation.hpp"
 #include "wpi/system/DataLogManager.hpp"
+#include "wpi/telemetry/Telemetry.hpp"
+#include "wpi/tunables/Tunables.hpp"
 
 Robot::Robot() {
+  // Initialize all of your commands and subsystems here
+
+  // Add commands to the autonomous command chooser
+  chooser.AddDefault("Simple Auto", &simpleAuto);
+  chooser.Add("Complex Auto", &complexAuto);
+
+  // Put the chooser on the dashboard
+  wpi::tunables::Publish("Autonomous", chooser);
+
+  // Configure the button bindings
+  ConfigureButtonBindings();
+
+  // Set up default drive command
+  drive.SetDefaultCommand(DefaultDrive(
+      &drive, [this] { return -driverController.GetLeftY(); },
+      [this] { return -driverController.GetRightX(); }));
   // Start recording to data log
   wpi::DataLogManager::Start();
 
   // Record DS control and joystick data.
   // Change to `false` to not record joystick data.
   wpi::DriverStation::StartDataLog(wpi::DataLogManager::GetLog(), true);
+}
+
+void Robot::ConfigureButtonBindings() {
+  // Configure your button bindings here
+
+  // NOTE: since we're binding a CommandPtr, command ownership here is moved to
+  // the scheduler thus, no memory leaks!
+
+  // Grab the hatch when the Cross button is pressed.
+  driverController.Cross().OnTrue(GrabHatch(&hatch).ToPtr());
+  // Release the hatch when the Circle button is pressed.
+  driverController.Circle().OnTrue(ReleaseHatch(&hatch).ToPtr());
+  // While holding R1, drive at half velocity
+  driverController.R1().WhileTrue(HalveDriveVelocity(&drive).ToPtr());
 }
 
 /**
@@ -27,7 +63,9 @@ Robot::Robot() {
  */
 void Robot::RobotPeriodic() {
   wpi::cmd::CommandScheduler::GetInstance().Run();
-  container.UpdateTelemetry();
+  // Update subsystem telemetry.
+  wpi::telemetry::Log("Drivetrain", drive);
+  wpi::telemetry::Log("HatchSubsystem", hatch);
 }
 
 /**
@@ -40,11 +78,11 @@ void Robot::DisabledStart() {}
 void Robot::DisabledPeriodic() {}
 
 /**
- * This autonomous runs the autonomous command selected by your {@link
- * RobotContainer} class.
+ * This autonomous runs the autonomous command selected by your chooser.
  */
 void Robot::AutonomousStart() {
-  autonomousCommand = container.GetAutonomousCommand();
+  // Runs the chosen command in autonomous
+  autonomousCommand = chooser.GetSelected();
 
   if (autonomousCommand != nullptr) {
     wpi::cmd::CommandScheduler::GetInstance().Schedule(autonomousCommand);

@@ -38,7 +38,7 @@ class Elevator:
             constants.ELEVATOR_KV,
             constants.ELEVATOR_KA,
         )
-        self.encoder = wpilib.Encoder(
+        self.encoder = wpilib.QuadratureEncoder(
             constants.ENCODER_A_CHANNEL, constants.ENCODER_B_CHANNEL
         )
         self.motor = wpilib_drivers.PWMSparkMax(constants.MOTOR_PORT)
@@ -55,7 +55,7 @@ class Elevator:
             0,
             [0.005, 0.0],
         )
-        self.encoder_sim = wpilib.simulation.EncoderSim(self.encoder)
+        self.encoder_sim = wpilib.simulation.QuadratureEncoderSim(self.encoder)
         self.motor_sim = wpilib.simulation.PWMMotorControllerSim(self.motor)
 
         # Create a Mechanism2d visualization of the elevator
@@ -89,7 +89,7 @@ class Elevator:
         # Finally, we set our simulated encoder's readings and simulated battery voltage
         self.encoder_sim.set_distance(self.elevator_sim.get_position())
         # SimBattery estimates loaded battery voltages
-        wpilib.simulation.RoboRioSim.set_vin_voltage(
+        wpilib.simulation.SystemcoreSim.set_vin_voltage(
             wpilib.simulation.BatterySim.calculate(
                 [self.elevator_sim.get_supply_current()]
             )
