@@ -8,6 +8,8 @@ concurrency:
 
 env:
   SCCACHE_IDLE_TIMEOUT: "0"
+  SCCACHE_LOG: debug
+  SCCACHE_ERROR_LOG: sccache.log
   SCCACHE_WEBDAV_ENDPOINT: "https://frcmaven.wpi.edu/artifactory/wpilib-generic-cache-cmake-local"
   SCCACHE_WEBDAV_KEY_PREFIX: "sccache"
 
@@ -68,3 +70,11 @@ jobs:
       - name: test
         working-directory: build-cmake
         run: ${{ matrix.ctest-env }} ctest --output-on-failure ${{ matrix.ctest-flags }}
+
+      - name: Upload sccache log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sccache-log-${{ matrix.name }}
+          path: sccache.log
+          retention-days: 3
