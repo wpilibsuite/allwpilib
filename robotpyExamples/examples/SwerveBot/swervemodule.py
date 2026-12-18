@@ -49,15 +49,16 @@ class SwerveModule:
         self.drive_pid_controller = wpimath.PIDController(1, 0, 0)
 
         # Gains are for example purposes only - must be determined for your own robot!
-        self.turning_pid_controller = wpimath.ProfiledPIDController(
-            1,
-            0,
-            0,
-            wpimath.TrapezoidProfile.Constraints(
-                MODULE_MAX_ANGULAR_VELOCITY,
-                MODULE_MAX_ANGULAR_ACCELERATION,
-            ),
+        self.turning_pid_controller = wpimath.PIDController(1, 0, 0)
+
+        # Limits on how fast the module turns. The turning setpoint follows a motion profile
+        # within these limits instead of jumping straight to the desired angle.
+        self.turning_constraints = wpimath.Rotation2dTrapezoidProfile.Constraints(
+            MODULE_MAX_ANGULAR_VELOCITY, MODULE_MAX_ANGULAR_ACCELERATION
         )
+
+        # The turning motion profile's current setpoint
+        self.turning_setpoint = wpimath.Rotation2dTrapezoidProfile.State()
 
         # Gains are for example purposes only - must be determined for your own robot!
         self.drive_feedforward = wpimath.SimpleMotorFeedforwardMeters(1, 3)
@@ -124,13 +125,25 @@ class SwerveModule:
 
         drive_feedforward = self.drive_feedforward.calculate(velocity.velocity)
 
+        # Advance the turning setpoint one step along a motion profile toward the desired angle.
+        # The profile turns whichever way around reaches the desired angle soonest.
+        turning_sample = wpimath.Rotation2dTrapezoidProfile.generate(
+            self.turning_constraints,
+            self.turning_setpoint,
+            wpimath.Rotation2dTrapezoidProfile.State(velocity.angle, 0.0),
+        ).sample_at(wpilib.TimedRobot.DEFAULT_PERIOD)
+        self.turning_setpoint = wpimath.Rotation2dTrapezoidProfile.State(
+            turning_sample.position, turning_sample.velocity
+        )
+
         # Calculate the turning motor output from the turning PID controller.
         turn_output = self.turning_pid_controller.calculate(
-            self.turning_encoder.get_distance(), velocity.angle.radians()
+            self.turning_encoder.get_distance(),
+            self.turning_setpoint.position.radians(),
         )
 
         turn_feedforward = self.turn_feedforward.calculate(
-            self.turning_pid_controller.get_setpoint().velocity
+            self.turning_setpoint.velocity
         )
 
         self.drive_motor.set_voltage(drive_output + drive_feedforward)

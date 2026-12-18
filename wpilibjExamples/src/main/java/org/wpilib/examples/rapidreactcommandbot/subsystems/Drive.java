@@ -12,10 +12,13 @@ import org.wpilib.drivers.motor.PWMSparkMax;
 import org.wpilib.epilogue.Logged;
 import org.wpilib.epilogue.NotLogged;
 import org.wpilib.examples.rapidreactcommandbot.Constants.DriveConstants;
+import org.wpilib.framework.TimedRobot;
 import org.wpilib.hardware.imu.OnboardIMU;
 import org.wpilib.hardware.rotation.QuadratureEncoder;
-import org.wpilib.math.controller.ProfiledPIDController;
+import org.wpilib.math.controller.PIDController;
 import org.wpilib.math.controller.SimpleMotorFeedforward;
+import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.trajectory.Rotation2dTrapezoidProfile;
 import org.wpilib.math.trajectory.TrapezoidProfile;
 import org.wpilib.system.RobotController;
 
@@ -49,14 +52,18 @@ public class Drive extends SubsystemBase {
           DriveConstants.RIGHT_ENCODER_REVERSED);
 
   private final OnboardIMU imu = new OnboardIMU(OnboardIMU.MountOrientation.FLAT);
-  private final ProfiledPIDController controller =
-      new ProfiledPIDController(
-          DriveConstants.TURN_P,
-          DriveConstants.TURN_I,
-          DriveConstants.TURN_D,
-          new TrapezoidProfile.Constraints(
-              DriveConstants.MAX_TURN_RATE_DEG_PER_S,
-              DriveConstants.MAX_TURN_ACCELERATION_DEG_PER_S_SQUARED));
+  private final PIDController controller =
+      new PIDController(DriveConstants.TURN_P, DriveConstants.TURN_I, DriveConstants.TURN_D);
+
+  // Limits on how fast the robot turns, converted to radians for the motion profile
+  private final TrapezoidProfile.Constraints turnConstraints =
+      new TrapezoidProfile.Constraints(
+          Math.toRadians(DriveConstants.MAX_TURN_RATE_DEG_PER_S),
+          Math.toRadians(DriveConstants.MAX_TURN_ACCELERATION_DEG_PER_S_SQUARED));
+
+  // The turning motion profile's current setpoint
+  private Rotation2dTrapezoidProfile.State turnSetpoint = new Rotation2dTrapezoidProfile.State();
+
   private final SimpleMotorFeedforward feedforward =
       new SimpleMotorFeedforward(DriveConstants.ks, DriveConstants.kv, DriveConstants.ka);
 
@@ -123,16 +130,32 @@ public class Drive extends SubsystemBase {
    * @param angleDeg The angle to turn to
    */
   public Command turnToAngleCommand(double angleDeg) {
+    var goal = new Rotation2dTrapezoidProfile.State(Rotation2d.fromDegrees(angleDeg), 0.0);
+
     return startRun(
-            () -> controller.reset(imu.getRotation2d().getDegrees()),
-            () ->
-                drive.arcadeDrive(
-                    0,
-                    controller.calculate(imu.getRotation2d().getDegrees(), angleDeg)
-                        // Divide feedforward voltage by battery voltage to normalize it to [-1, 1]
-                        + feedforward.calculate(controller.getSetpoint().velocity)
-                            / RobotController.getBatteryVoltage()))
-        .until(controller::atGoal)
+            () -> {
+              // Start the motion profile from the robot's current heading
+              controller.reset();
+              turnSetpoint = new Rotation2dTrapezoidProfile.State(imu.getRotation2d(), 0.0);
+            },
+            () -> {
+              // Advance the setpoint one step along a motion profile toward the goal. The profile
+              // turns whichever way around reaches the goal soonest.
+              var sample =
+                  Rotation2dTrapezoidProfile.generate(turnConstraints, turnSetpoint, goal)
+                      .sampleAt(TimedRobot.DEFAULT_PERIOD);
+              turnSetpoint = new Rotation2dTrapezoidProfile.State(sample.position, sample.velocity);
+
+              drive.arcadeDrive(
+                  0,
+                  controller.calculate(
+                          imu.getRotation2d().getDegrees(), turnSetpoint.position.getDegrees())
+                      // Divide feedforward voltage by battery voltage to normalize it to [-1, 1]
+                      + feedforward.calculate(Math.toDegrees(turnSetpoint.velocity))
+                          / RobotController.getBatteryVoltage());
+            })
+        // The turn is done once the profile has reached the goal and the robot has settled there
+        .until(() -> turnSetpoint.equals(goal) && controller.atSetpoint())
         .finallyDo(() -> drive.arcadeDrive(0, 0));
   }
 }

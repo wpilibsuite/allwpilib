@@ -3,6 +3,7 @@ extra_includes:
 - wpi/math/trajectory/DifferentialSample.hpp
 - wpi/math/trajectory/DrivetrainSplineSample.hpp
 - wpi/math/trajectory/ExponentialProfileSample.hpp
+- wpi/math/trajectory/Rotation2dTrapezoidProfileSample.hpp
 - wpi/math/trajectory/TrapezoidProfileSample.hpp
 
 classes:
@@ -51,3 +52,7 @@ templates:
     qualname: wpi::math::Trajectory
     params:
     - wpi::math::TrapezoidProfileSample<wpi::units::radian>
+  Rotation2dTrapezoidProfileTrajectoryBase:
+    qualname: wpi::math::Trajectory
+    params:
+    - wpi::math::Rotation2dTrapezoidProfileSample
