@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import org.wpilib.annotation.NoDiscard;
+import org.wpilib.command3.internal.Commandsv3UsageReporting;
 
 /**
  * A builder class for commands. Command configuration is done in stages, where later stages have
@@ -129,6 +130,8 @@ public final class StagedCommandBuilder {
         public NeedsNameBuilderStage whenCanceled(Runnable onCancel) {
           throwIfAlreadyBuilt();
 
+          Commandsv3UsageReporting.reportUsage("Command/OnCancel");
+
           m_onCancel = onCancel;
           return this;
         }
@@ -136,6 +139,8 @@ public final class StagedCommandBuilder {
         @Override
         public NeedsNameBuilderStage whenExited(Runnable onExit) {
           throwIfAlreadyBuilt();
+
+          Commandsv3UsageReporting.reportUsage("Command/OnExit");
 
           m_onExit = onExit;
           return this;
@@ -145,6 +150,8 @@ public final class StagedCommandBuilder {
         public NeedsNameBuilderStage withPriority(int priority) {
           throwIfAlreadyBuilt();
 
+          Commandsv3UsageReporting.reportUsage("Command/Priority");
+
           m_priority = priority;
           return this;
         }
@@ -152,6 +159,8 @@ public final class StagedCommandBuilder {
         @Override
         public NeedsNameBuilderStage until(BooleanSupplier endCondition) {
           throwIfAlreadyBuilt();
+
+          Commandsv3UsageReporting.reportUsage("Command/EndCondition");
 
           m_endCondition = endCondition; // allowed to be null
           return this;

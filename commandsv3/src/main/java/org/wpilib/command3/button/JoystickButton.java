@@ -7,6 +7,7 @@ package org.wpilib.command3.button;
 import static org.wpilib.util.ErrorMessages.requireNonNullParam;
 
 import org.wpilib.command3.Trigger;
+import org.wpilib.command3.internal.Commandsv3UsageReporting;
 import org.wpilib.driverstation.GenericHID;
 import org.wpilib.driverstation.HIDDevice;
 
@@ -25,6 +26,8 @@ public class JoystickButton extends Trigger {
   public JoystickButton(GenericHID joystick, int buttonNumber) {
     super(() -> joystick.getRawButton(buttonNumber));
     requireNonNullParam(joystick, "joystick", "JoystickButton");
+
+    Commandsv3UsageReporting.reportCountable("JoystickButton");
   }
 
   /**

@@ -12,6 +12,7 @@ import static org.wpilib.util.ErrorMessages.requireNonNullParam;
 import java.util.function.Consumer;
 import org.wpilib.command3.Command;
 import org.wpilib.command3.Mechanism;
+import org.wpilib.command3.internal.Commandsv3UsageReporting;
 import org.wpilib.sysid.SysIdRoutineLog;
 import org.wpilib.system.Timer;
 import org.wpilib.units.VoltageUnit;
@@ -55,6 +56,8 @@ public class SysIdRoutine extends SysIdRoutineLog {
     m_config = config;
     m_mechanism = mechanism;
     m_recordState = config.recordState != null ? config.recordState : this::recordState;
+
+    Commandsv3UsageReporting.reportUsage("SysId");
   }
 
   /** Hardware-independent configuration for a SysId test routine. */

@@ -96,7 +96,12 @@ public class SequentialGroupBuilder {
 
     var out =
         new ParallelGroupBuilder()
-            .optional(seq, Command.waitUntil(m_endCondition).named("Until Condition"));
+            .optional(
+                seq,
+                new StagedCommandBuilder()
+                    .noRequirements()
+                    .executing(coroutine -> coroutine.waitUntil(m_endCondition))
+                    .named("Until Condition"));
     // We have a custom end condition, so we need to wrap the group in a race
     return useAutomaticName ? out.withAutomaticName() : out.named(name);
   }

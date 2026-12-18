@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import org.wpilib.annotation.NoDiscard;
+import org.wpilib.command3.internal.Commandsv3UsageReporting;
 import org.wpilib.units.measure.Time;
 
 /**
@@ -89,6 +90,9 @@ public interface Mechanism {
    * @return The command builder, for further configuration.
    */
   default NeedsNameBuilderStage run(Consumer<Coroutine> commandBody) {
+    Commandsv3UsageReporting.reportUsage("Mechanism/Run");
+
+    // Bypasses `Command.requiring` so we don't incidentally report usage by an internal function
     return new StagedCommandBuilder().requiring(this).executing(commandBody);
   }
 
@@ -101,13 +105,18 @@ public interface Mechanism {
    * @return The command builder, for further configuration.
    */
   default NeedsNameBuilderStage runRepeatedly(Runnable loopBody) {
-    return run(
-        coroutine -> {
-          while (true) {
-            loopBody.run();
-            coroutine.yield();
-          }
-        });
+    Commandsv3UsageReporting.reportUsage("Mechanism/RunRepeatedly");
+
+    // Bypasses `Command.requiring` so we don't incidentally report usage by an internal function
+    return new StagedCommandBuilder()
+        .requiring(this)
+        .executing(
+            coroutine -> {
+              while (true) {
+                loopBody.run();
+                coroutine.yield();
+              }
+            });
   }
 
   /**
@@ -131,6 +140,8 @@ public interface Mechanism {
    * @return A new idle command.
    */
   default Command idleFor(Time duration) {
+    Commandsv3UsageReporting.reportUsage("Mechanism/IdleForDuration");
+
     return idle().withTimeout(duration);
   }
 
@@ -141,6 +152,8 @@ public interface Mechanism {
    * @return A new idle command.
    */
   default Command idleUntil(BooleanSupplier condition) {
+    Commandsv3UsageReporting.reportUsage("Mechanism/IdleUntil");
+
     return idle().until(condition).withAutomaticName();
   }
 

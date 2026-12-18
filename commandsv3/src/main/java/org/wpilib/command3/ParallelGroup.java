@@ -10,6 +10,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import org.wpilib.command3.internal.Commandsv3UsageReporting;
 
 /**
  * A type of command that runs multiple other commands in parallel. The group will end after all
@@ -69,6 +70,14 @@ public final class ParallelGroup implements Command {
 
     m_priority =
         allCommands.stream().mapToInt(Command::priority).max().orElse(Command.DEFAULT_PRIORITY);
+
+    if (optionalCommands.isEmpty()) {
+      Commandsv3UsageReporting.reportUsage("ParallelGroup/Traditional");
+    } else if (requiredCommands.isEmpty()) {
+      Commandsv3UsageReporting.reportUsage("ParallelGroup/Race");
+    } else {
+      Commandsv3UsageReporting.reportUsage("ParallelGroup/Deadline");
+    }
   }
 
   @Override

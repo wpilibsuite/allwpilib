@@ -6,6 +6,7 @@ package org.wpilib.command3.button;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.wpilib.command3.Trigger;
+import org.wpilib.command3.internal.Commandsv3UsageReporting;
 
 /**
  * This class is intended to be used within a program. The programmer can manually set its value.
@@ -41,6 +42,8 @@ public class InternalButton extends Trigger {
     super(() -> state.get() != inverted.get());
     m_pressed = state;
     m_inverted = inverted;
+
+    Commandsv3UsageReporting.reportCountable("InternalButton");
   }
 
   /**

@@ -7,6 +7,7 @@ package org.wpilib.command3.button;
 import static org.wpilib.util.ErrorMessages.requireNonNullParam;
 
 import org.wpilib.command3.Trigger;
+import org.wpilib.command3.internal.Commandsv3UsageReporting;
 import org.wpilib.driverstation.GenericHID;
 import org.wpilib.driverstation.HIDDevice;
 import org.wpilib.driverstation.POVDirection;
@@ -27,6 +28,8 @@ public class POVButton extends Trigger {
   public POVButton(GenericHID joystick, POVDirection angle, int povNumber) {
     super(() -> joystick.getPOV(povNumber) == angle);
     requireNonNullParam(joystick, "joystick", "POVButton");
+
+    Commandsv3UsageReporting.reportCountable("POVButton");
   }
 
   /**

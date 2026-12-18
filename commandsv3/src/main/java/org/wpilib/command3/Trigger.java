@@ -14,6 +14,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
+import org.wpilib.command3.internal.Commandsv3UsageReporting;
 import org.wpilib.event.EventLoop;
 import org.wpilib.math.filter.Debouncer;
 import org.wpilib.system.Timer;
@@ -155,6 +156,18 @@ public class Trigger implements BooleanSupplier {
 
     m_scheduler.addBoundTrigger(this);
     m_loop.bindWeak(m_eventLoopCallback);
+
+    switch (m_lifetimeScope) {
+      case BindingScope.ForCommand _ ->
+          Commandsv3UsageReporting.reportUsage("Trigger/Creation Scope/Command");
+      case BindingScope.ForOpmode _ ->
+          Commandsv3UsageReporting.reportUsage("Trigger/Creation Scope/Opmode");
+      case BindingScope.Global _ ->
+          Commandsv3UsageReporting.reportUsage("Trigger/Creation Scope/Global");
+      default -> {
+        // Ignore
+      }
+    }
   }
 
   /**
@@ -166,6 +179,8 @@ public class Trigger implements BooleanSupplier {
   public Trigger onTrue(Command command) {
     requireNonNullParam(command, "command", "onTrue");
     addBinding(BindingType.SCHEDULE_ON_RISING_EDGE, command);
+
+    Commandsv3UsageReporting.reportUsage("Trigger/OnTrue");
     return this;
   }
 
@@ -182,6 +197,8 @@ public class Trigger implements BooleanSupplier {
   public Trigger ifTrue(Command command) {
     requireNonNullParam(command, "command", "ifTrue");
     addBinding(BindingType.SCHEDULE_WHILE_HIGH, command);
+
+    Commandsv3UsageReporting.reportUsage("Trigger/IfTrue");
     return this;
   }
 
@@ -194,6 +211,8 @@ public class Trigger implements BooleanSupplier {
   public Trigger onFalse(Command command) {
     requireNonNullParam(command, "command", "onFalse");
     addBinding(BindingType.SCHEDULE_ON_FALLING_EDGE, command);
+
+    Commandsv3UsageReporting.reportUsage("Trigger/OnFalse");
     return this;
   }
 
@@ -210,6 +229,8 @@ public class Trigger implements BooleanSupplier {
   public Trigger whileTrue(Command command) {
     requireNonNullParam(command, "command", "whileTrue");
     addBinding(BindingType.RUN_WHILE_HIGH, command);
+
+    Commandsv3UsageReporting.reportUsage("Trigger/WhileTrue");
     return this;
   }
 
@@ -226,6 +247,8 @@ public class Trigger implements BooleanSupplier {
   public Trigger whileFalse(Command command) {
     requireNonNullParam(command, "command", "whileFalse");
     addBinding(BindingType.RUN_WHILE_LOW, command);
+
+    Commandsv3UsageReporting.reportUsage("Trigger/WhileFalse");
     return this;
   }
 
@@ -243,6 +266,8 @@ public class Trigger implements BooleanSupplier {
   public Trigger retryWhileTrue(Command command) {
     requireNonNullParam(command, "command", "retryWhileTrue");
     addBinding(BindingType.CONTINUOUSLY_SCHEDULE_WHILE_HIGH, command);
+
+    Commandsv3UsageReporting.reportUsage("Trigger/RetryWhileTrue");
     return this;
   }
 
@@ -260,6 +285,8 @@ public class Trigger implements BooleanSupplier {
   public Trigger retryWhileFalse(Command command) {
     requireNonNullParam(command, "command", "retryWhileFalse");
     addBinding(BindingType.CONTINUOUSLY_SCHEDULE_WHILE_LOW, command);
+
+    Commandsv3UsageReporting.reportUsage("Trigger/RetryWhileFalse");
     return this;
   }
 
@@ -272,6 +299,8 @@ public class Trigger implements BooleanSupplier {
   public Trigger toggleOnTrue(Command command) {
     requireNonNullParam(command, "command", "toggleOnTrue");
     addBinding(BindingType.TOGGLE_ON_RISING_EDGE, command);
+
+    Commandsv3UsageReporting.reportUsage("Trigger/ToggleOnTrue");
     return this;
   }
 
@@ -284,6 +313,8 @@ public class Trigger implements BooleanSupplier {
   public Trigger toggleOnFalse(Command command) {
     requireNonNullParam(command, "command", "toggleOnFalse");
     addBinding(BindingType.TOGGLE_ON_FALLING_EDGE, command);
+
+    Commandsv3UsageReporting.reportUsage("Trigger/ToggleOnFalse");
     return this;
   }
 
@@ -310,6 +341,7 @@ public class Trigger implements BooleanSupplier {
    * @return A trigger which is active when both component triggers are active.
    */
   public Trigger and(BooleanSupplier trigger) {
+    Commandsv3UsageReporting.reportUsage("Trigger/And");
     return new Trigger(m_scheduler, m_loop, () -> getAsBoolean() && trigger.getAsBoolean());
   }
 
@@ -320,6 +352,7 @@ public class Trigger implements BooleanSupplier {
    * @return A trigger which is active when either component trigger is active.
    */
   public Trigger or(BooleanSupplier trigger) {
+    Commandsv3UsageReporting.reportUsage("Trigger/Or");
     return new Trigger(m_scheduler, m_loop, () -> getAsBoolean() || trigger.getAsBoolean());
   }
 
@@ -330,6 +363,7 @@ public class Trigger implements BooleanSupplier {
    * @return the negated trigger
    */
   public Trigger negate() {
+    Commandsv3UsageReporting.reportUsage("Trigger/Negate");
     return new Trigger(m_scheduler, m_loop, () -> !getAsBoolean());
   }
 
@@ -353,6 +387,8 @@ public class Trigger implements BooleanSupplier {
    * @return The debounced trigger.
    */
   public Trigger debounce(Time duration, Debouncer.DebounceType type) {
+    Commandsv3UsageReporting.reportUsage("Trigger/Debounce");
+
     var debouncer = new Debouncer(duration.in(Seconds), type);
     return new Trigger(m_scheduler, m_loop, () -> debouncer.calculate(getAsBoolean()));
   }
@@ -368,6 +404,8 @@ public class Trigger implements BooleanSupplier {
    * @return A rising edge trigger.
    */
   public Trigger risingEdge() {
+    Commandsv3UsageReporting.reportUsage("Trigger/RisingEdge");
+
     return new Trigger(
         m_scheduler, m_loop, () -> m_cachedSignal == Signal.HIGH && m_previousSignal == Signal.LOW);
   }
@@ -383,6 +421,8 @@ public class Trigger implements BooleanSupplier {
    * @return A falling edge trigger.
    */
   public Trigger fallingEdge() {
+    Commandsv3UsageReporting.reportUsage("Trigger/FallingEdge");
+
     return new Trigger(
         m_scheduler, m_loop, () -> m_cachedSignal == Signal.LOW && m_previousSignal == Signal.HIGH);
   }
@@ -399,6 +439,8 @@ public class Trigger implements BooleanSupplier {
    */
   public Trigger multiPress(int pressCount, Time duration) {
     requireNonNullParam(duration, "duration", "multiTap");
+
+    Commandsv3UsageReporting.reportUsage("Trigger/MultiPress");
 
     // Short circuits to avoid unnecessary state tracking and object allocations
     if (duration.baseUnitMagnitude() <= 0) {

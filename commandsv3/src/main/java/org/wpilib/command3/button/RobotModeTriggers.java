@@ -5,6 +5,7 @@
 package org.wpilib.command3.button;
 
 import org.wpilib.command3.Trigger;
+import org.wpilib.command3.internal.Commandsv3UsageReporting;
 import org.wpilib.driverstation.RobotState;
 
 /**
@@ -21,6 +22,7 @@ public final class RobotModeTriggers {
    * @return A trigger that is true when the robot is enabled in autonomous mode.
    */
   public static Trigger autonomous() {
+    Commandsv3UsageReporting.reportUsage("RobotModeTriggers/Autonomous");
     return new Trigger(RobotState::isAutonomousEnabled);
   }
 
@@ -30,6 +32,7 @@ public final class RobotModeTriggers {
    * @return A trigger that is true when the robot is enabled in teleop mode.
    */
   public static Trigger teleop() {
+    Commandsv3UsageReporting.reportUsage("RobotModeTriggers/Teleop");
     return new Trigger(RobotState::isTeleopEnabled);
   }
 
@@ -39,6 +42,7 @@ public final class RobotModeTriggers {
    * @return A trigger that is true when the robot is disabled.
    */
   public static Trigger disabled() {
+    Commandsv3UsageReporting.reportUsage("RobotModeTriggers/Disabled");
     return new Trigger(RobotState::isDisabled);
   }
 
@@ -48,6 +52,7 @@ public final class RobotModeTriggers {
    * @return A trigger that is true when the robot is enabled in utility mode.
    */
   public static Trigger utility() {
+    Commandsv3UsageReporting.reportUsage("RobotModeTriggers/Utility");
     return new Trigger(RobotState::isUtilityEnabled);
   }
 }
