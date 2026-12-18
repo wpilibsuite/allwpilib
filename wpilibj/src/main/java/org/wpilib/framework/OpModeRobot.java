@@ -131,8 +131,11 @@ public abstract class OpModeRobot extends RobotBase {
    * Reflective hook to notify Commands v3's default {@code Scheduler} when an opmode closes without
    * introducing a compile-time dependency on the optional {@code commandsv3} vendor library.
    */
+  // package-private for testing
   @SuppressWarnings("PMD.AvoidCatchingGenericException")
-  private static final class CommandsV3SchedulerHook {
+  static final class CommandsV3SchedulerHook {
+    private CommandsV3SchedulerHook() {}
+
     private static final MethodHandle INCREMENT_OP_MODE_GENERATION = findHandle();
 
     private static MethodHandle findHandle() {
@@ -743,6 +746,11 @@ public abstract class OpModeRobot extends RobotBase {
     m_startListeners.remove(id);
     m_stopListeners.remove(id);
     m_closeListeners.remove(id);
+  }
+
+  // package-private for testing
+  boolean hasCloseListeners() {
+    return !m_closeListeners.isEmpty();
   }
 
   private int addListener(Map<Integer, OpModeEventHandler> listeners, OpModeEventHandler handler) {

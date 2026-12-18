@@ -5,6 +5,7 @@
 package org.wpilib.framework;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -693,5 +694,21 @@ class OpModeRobotTest {
     robot.endCompetition();
     robotThread.join();
     robot.close();
+  }
+
+  @Test
+  void commandsV3HookUnavailableWithoutCommandsV3() {
+    assertFalse(
+        OpModeRobot.CommandsV3SchedulerHook.isAvailable(),
+        "CommandsV3SchedulerHook should be unavailable when commandsv3 is not on the classpath");
+
+    // Verify invoking the hook is a safe no-op and OpModeRobot registered no close listener for it.
+    OpModeRobot.CommandsV3SchedulerHook.incrementOpModeGeneration();
+
+    try (MockRobot robot = new MockRobot()) {
+      assertFalse(
+          robot.hasCloseListeners(),
+          "OpModeRobot should not register a close listener when commandsv3 is absent");
+    }
   }
 }
