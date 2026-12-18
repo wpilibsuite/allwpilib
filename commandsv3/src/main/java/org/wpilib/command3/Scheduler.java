@@ -153,8 +153,9 @@ public final class Scheduler implements ProtobufSerializable {
   /**
    * Incremented every time an opmode is closed. Opmode-scoped bindings capture this value when they
    * are created and become inactive once it changes, so bindings made by one run of an opmode are
-   * cleaned up before the next run of the same opmode can create them again. Only incremented by
-   * {@link CommandOpModeRobot}; for all other robot programs this stays at zero.
+   * cleaned up before the next run of the same opmode can create them again. Incremented by {@link
+   * org.wpilib.framework.OpModeRobot} (for the default scheduler) and {@link CommandOpModeRobot}
+   * (for custom schedulers); for all other robot programs this stays at zero.
    */
   private long m_opModeGeneration = 0;
 
@@ -1554,13 +1555,13 @@ public final class Scheduler implements ProtobufSerializable {
    * that opmode become inactive and will be removed (and their commands canceled) the next time
    * they are checked, even if the same opmode is selected again.
    */
-  // package-private for CommandOpModeRobot
-  void onOpModeClosed() {
+  // Called by OpModeRobot (reflectively for the default scheduler) and CommandOpModeRobot
+  public void incrementOpModeGeneration() {
     m_opModeGeneration++;
   }
 
   /**
-   * Gets the current opmode generation. See {@link #onOpModeClosed()}.
+   * Gets the current opmode generation. See {@link #incrementOpModeGeneration()}.
    *
    * @return The current opmode generation.
    */

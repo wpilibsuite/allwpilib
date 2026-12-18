@@ -12,7 +12,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
-/** Tests for opmode-scoped bindings being invalidated by {@link Scheduler#onOpModeClosed()}. */
+/**
+ * Tests for opmode-scoped bindings being invalidated by {@link
+ * Scheduler#incrementOpModeGeneration()}.
+ */
 class OpModeGenerationTest extends CommandTestBase {
   @Test
   void rebindingAfterOpModeCloseDoesNotDuplicate() {
@@ -28,7 +31,7 @@ class OpModeGenerationTest extends CommandTestBase {
     trigger.onTrue(Command.noRequirements(_ -> firstRunCount.incrementAndGet()).named("First"));
 
     // Opmode instance closes, then the same opmode is recreated and binds again
-    m_scheduler.onOpModeClosed();
+    m_scheduler.incrementOpModeGeneration();
     var secondRunCount = new AtomicInteger();
     trigger.onTrue(Command.noRequirements(_ -> secondRunCount.incrementAndGet()).named("Second"));
 
@@ -75,7 +78,7 @@ class OpModeGenerationTest extends CommandTestBase {
     assertTrue(m_scheduler.isRunning(command), "Command should have started when triggered");
 
     // The same opmode stays selected, but the instance that created the binding was closed
-    m_scheduler.onOpModeClosed();
+    m_scheduler.incrementOpModeGeneration();
     m_scheduler.run();
     assertFalse(
         m_scheduler.isRunning(command), "Command should have been canceled when opmode closed");
@@ -90,7 +93,7 @@ class OpModeGenerationTest extends CommandTestBase {
     m_scheduler.run();
     assertTrue(m_scheduler.isRunning(command), "Command should be running");
 
-    m_scheduler.onOpModeClosed();
+    m_scheduler.incrementOpModeGeneration();
     m_scheduler.run();
     assertFalse(
         m_scheduler.isRunning(command), "Command should have been canceled when opmode closed");

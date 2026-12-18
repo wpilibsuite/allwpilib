@@ -49,7 +49,7 @@ class CommandOpModeRobotTest extends CommandTestBase {
 
     // The opmode closes (as CommandOpModeRobot reports), which cancels the command even though
     // it has no requirements and the same opmode is still selected
-    m_scheduler.onOpModeClosed();
+    m_scheduler.incrementOpModeGeneration();
     first.close();
     m_scheduler.run();
     assertFalse(m_scheduler.isRunning(command), "Command should be canceled when opmode closes");
@@ -60,5 +60,22 @@ class CommandOpModeRobotTest extends CommandTestBase {
     m_scheduler.run();
     assertTrue(m_scheduler.isRunning(command), "Command should run again on the second start");
     assertEquals(2, startCount.get());
+  }
+
+  @Test
+  @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+  void opModeRobotHookIncrementsDefaultSchedulerGeneration() throws Exception {
+    Class<?> hookClass = Class.forName("org.wpilib.framework.OpModeRobot$CommandV3SchedulerHook");
+    var isAvailable = hookClass.getDeclaredMethod("isAvailable");
+    isAvailable.setAccessible(true);
+    assertTrue(
+        (boolean) isAvailable.invoke(null),
+        "OpModeRobot should detect org.wpilib.command3.Scheduler on the classpath");
+
+    var increment = hookClass.getDeclaredMethod("incrementOpModeGeneration");
+    increment.setAccessible(true);
+    long before = Scheduler.getDefault().opModeGeneration();
+    increment.invoke(null);
+    assertEquals(before + 1, Scheduler.getDefault().opModeGeneration());
   }
 }

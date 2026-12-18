@@ -81,9 +81,10 @@ interface BindingScope {
 
   /**
    * A binding scoped to a running opmode. The scope is active while the opmode is selected and no
-   * opmode has been closed since the binding was created (see {@link Scheduler#onOpModeClosed()}).
-   * In robot programs that do not report opmode closes to the scheduler, the generation never
-   * changes and the scope is active for as long as the opmode is selected.
+   * opmode has been closed since the binding was created (see {@link
+   * Scheduler#incrementOpModeGeneration()}). In robot programs that do not report opmode closes to
+   * the scheduler, the generation never changes and the scope is active for as long as the opmode
+   * is selected.
    *
    * @param scheduler The scheduler that tracks opmode generations.
    * @param opmodeId The ID of the opmode that the binding is scoped to.

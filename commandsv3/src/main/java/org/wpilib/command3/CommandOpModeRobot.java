@@ -18,12 +18,13 @@ import org.wpilib.util.Color;
  * prevents bindings from being duplicated when the same opmode is run multiple times, such as
  * across repeated enable/disable cycles.
  *
- * <p>Only the scheduler passed to the constructor is notified of opmode closes. Bindings on any
- * other scheduler keep the default behavior of staying active for as long as the opmode is
- * selected.
+ * <p>The {@link Scheduler#getDefault() default scheduler} is notified automatically by {@link
+ * OpModeRobot}. If a different scheduler is passed to the constructor, that scheduler is also
+ * notified of opmode closes; bindings on any other independent scheduler keep the default behavior
+ * of staying active for as long as the opmode is selected.
  *
  * <p>Bindings created inside an opmode's {@link org.wpilib.opmode.OpMode#close()} method are not
- * cleaned up with that opmode, since the scheduler is notified before {@code close()} runs.
+ * cleaned up with that opmode, since listeners are notified before {@code close()} runs.
  *
  * <p>This class is provided by the Commands v3 VendorDep
  */
@@ -55,11 +56,14 @@ public abstract class CommandOpModeRobot extends OpModeRobot {
    *     are closed.
    * @param period The loop period in seconds.
    */
-  @SuppressWarnings("this-escape")
+  @SuppressWarnings({"this-escape", "PMD.CompareObjectsWithEquals"})
   public CommandOpModeRobot(Scheduler scheduler, double period) {
     super(period);
     m_scheduler = requireNonNullParam(scheduler, "scheduler", "CommandOpModeRobot");
-    addOpModeCloseListener((_, _) -> scheduler.onOpModeClosed());
+    // OpModeRobot already notifies Scheduler.getDefault() on opmode close.
+    if (scheduler != Scheduler.getDefault()) {
+      addOpModeCloseListener((_, _) -> scheduler.incrementOpModeGeneration());
+    }
   }
 
   /**
@@ -161,5 +165,19 @@ public abstract class CommandOpModeRobot extends OpModeRobot {
    */
   public void addOpMode(RobotMode mode, String name, Command command) {
     addOpMode(mode, name, "", command);
+  }
+
+  /**
+   * Adds an opmode that schedules a single command when it starts. It's necessary to call
+   * publishOpModes() to make the added mode visible to the driver station.
+   *
+   * <p>The command is scheduled on this robot's scheduler and is scoped to the opmode. If it is
+   * still running when the opmode is closed, it is canceled on the scheduler's next run.
+   *
+   * @param mode robot mode
+   * @param command the command to schedule when the opmode starts
+   */
+  public void addOpMode(RobotMode mode, Command command) {
+    addOpMode(mode, command.name(), command);
   }
 }

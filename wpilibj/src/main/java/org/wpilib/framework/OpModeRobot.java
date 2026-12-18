@@ -8,6 +8,9 @@ import static org.wpilib.units.Units.Seconds;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.lang.reflect.Modifier;
 import java.net.JarURLConnection;
 import java.net.URISyntaxException;
@@ -123,6 +126,49 @@ public abstract class OpModeRobot extends RobotBase {
   private final LinkedHashMap<Integer, OpModeEventHandler> m_startListeners = new LinkedHashMap<>();
   private final LinkedHashMap<Integer, OpModeEventHandler> m_stopListeners = new LinkedHashMap<>();
   private final LinkedHashMap<Integer, OpModeEventHandler> m_closeListeners = new LinkedHashMap<>();
+
+  /**
+   * Reflective hook to notify Commands v3's default {@code Scheduler} when an opmode closes without
+   * introducing a compile-time dependency on the optional {@code commandsv3} vendor library.
+   */
+  @SuppressWarnings("PMD.AvoidCatchingGenericException")
+  private static final class CommandsV3SchedulerHook {
+    private static final MethodHandle INCREMENT_OP_MODE_GENERATION = findHandle();
+
+    private static MethodHandle findHandle() {
+      try {
+        Class<?> schedulerClass =
+            Class.forName(
+                "org.wpilib.command3.Scheduler",
+                false,
+                Thread.currentThread().getContextClassLoader());
+        var lookup = MethodHandles.publicLookup();
+        MethodHandle getDefault =
+            lookup.findStatic(schedulerClass, "getDefault", MethodType.methodType(schedulerClass));
+        MethodHandle increment =
+            lookup.findVirtual(
+                schedulerClass, "incrementOpModeGeneration", MethodType.methodType(void.class));
+        // Bind getDefault() as the receiver so the resulting handle has signature () -> void.
+        return MethodHandles.foldArguments(increment, getDefault);
+      } catch (ClassNotFoundException | NoSuchMethodException | IllegalAccessException e) {
+        return null;
+      }
+    }
+
+    static boolean isAvailable() {
+      return INCREMENT_OP_MODE_GENERATION != null;
+    }
+
+    static void incrementOpModeGeneration() {
+      if (INCREMENT_OP_MODE_GENERATION != null) {
+        try {
+          INCREMENT_OP_MODE_GENERATION.invokeExact();
+        } catch (Throwable e) {
+          throw new RuntimeException(e);
+        }
+      }
+    }
+  }
 
   private static void reportAddOpModeError(Class<?> cls, String message) {
     DriverStationErrors.reportError(
@@ -575,6 +621,10 @@ public abstract class OpModeRobot extends RobotBase {
 
     // Add LoopFunc as periodic callback (match C++)
     addPeriodic(this::loopFunc, period);
+
+    if (CommandsV3SchedulerHook.isAvailable()) {
+      addOpModeCloseListener((_, _) -> CommandsV3SchedulerHook.incrementOpModeGeneration());
+    }
 
     // Scan for annotated opmode classes within the derived class's package and subpackages
     addAnnotatedOpModeClasses(getClass().getPackage());
