@@ -13,9 +13,11 @@
 
 #include "IListenerStorage.hpp"
 #include "Log.hpp"
+#include "net/ClockEstimator.hpp"
 #include "net/MessageHandler.hpp"
 #include "wpi/datalog/DataLog.hpp"
 #include "wpi/util/SmallString.hpp"
+#include "wpi/util/timestamp.hpp"
 
 using namespace wpi::nt;
 using namespace wpi::nt::local;
@@ -133,8 +135,11 @@ void StorageImpl::StartNetwork(net::ClientMessageHandler* network) {
       }
     }
     if (anyPublisher && topic->lastValue) {
-      network->ClientSetValue(Handle{anyPublisher->handle}.GetIndex(),
-                              topic->lastValue);
+      // A previous connection may have accepted a value that this
+      // connection cannot queue. In that case allow an identical retry.
+      bool queued = network->ClientSetValue(
+          Handle{anyPublisher->handle}.GetIndex(), topic->lastValue);
+      topic->lastValueNetwork = queued ? topic->lastValue : Value{};
     }
   }
   for (auto&& subscriber : m_subscribers) {
@@ -151,12 +156,35 @@ void StorageImpl::StartNetwork(net::ClientMessageHandler* network) {
   }
 }
 
+void StorageImpl::RebaseRemoteValues(const tsp::ClockModel& model) {
+  // Use the live clock even when the application caches its value timestamps.
+  auto now = wpi::util::Now();
+  for (auto&& topic : m_topics) {
+    if (topic->lastValueSource != ValueSource::REMOTE ||
+        topic->lastValue.server_time() == 0) {
+      continue;
+    }
+    auto time = model.ToLocal(topic->lastValue.server_time()).value_or(0);
+    // A future local time must not block local writes. Remote updates
+    // still compare against the original server timestamp.
+    if (time > now) {
+      time = 0;
+    }
+    topic->lastValue.SetTime(time);
+  }
+}
+
 void StorageImpl::ClearNetwork() {
   DEBUG4("ClearNetwork()");
   m_network = nullptr;
   // treat as an unannounce all from the network side
   for (auto&& topic : m_topics) {
     RemoveNetworkPublisher(topic.get());
+    // A local publisher can keep a remote value cached across connections.
+    // Its server timestamp belongs to the previous server's clock.
+    if (topic->lastValueSource == ValueSource::REMOTE) {
+      topic->lastValueSource = ValueSource::PREVIOUS_REMOTE;
+    }
   }
 }
 
@@ -817,6 +845,12 @@ void StorageImpl::NotifyTopic(LocalTopic* topic, unsigned int eventFlags) {
   }
 }
 
+// An explicit write must replace a weak default even if the payload matches.
+// Clock recovery can zero just the local timestamp of a remote value.
+static bool IsWeakDefault(const Value& value) {
+  return value.time() == 0 && value.server_time() == 0;
+}
+
 bool StorageImpl::SetValue(LocalTopic* topic, const Value& value,
                            unsigned int eventFlags, bool suppressIfDuplicate,
                            const LocalPublisher* publisher) {
@@ -826,15 +860,26 @@ bool StorageImpl::SetValue(LocalTopic* topic, const Value& value,
   if (topic->type != NT_UNASSIGNED && topic->type != value.type()) {
     return false;
   }
-  // Make sure value isn't older than last value
-  if (!topic->lastValue || topic->lastValue.time() == 0 ||
-      value.time() >= topic->lastValue.time()) {
+  // Local conversions can change order as the clock estimate changes.
+  // Two remote values from this connection share a stable server clock.
+  const bool remote = (eventFlags & NT_EVENT_VALUE_REMOTE) != 0;
+  const bool useServerTime =
+      remote && topic->lastValueSource == ValueSource::REMOTE;
+  auto lastTime =
+      useServerTime ? topic->lastValue.server_time() : topic->lastValue.time();
+  auto time = useServerTime ? value.server_time() : value.time();
+  if (!topic->lastValue || lastTime == 0 || time >= lastTime) {
     // TODO: notify option even if older value
-    if (!(suppressIfDuplicate && isDuplicate)) {
+    if (!suppressIfDuplicate || !isDuplicate ||
+        IsWeakDefault(topic->lastValue)) {
       topic->type = value.type();
       if (topic->IsCached()) {
         topic->lastValue = value;
-        topic->lastValueFromNetwork = false;
+        topic->lastValueSource =
+            remote ? ValueSource::REMOTE : ValueSource::LOCAL;
+        if (remote) {
+          topic->lastValueNetwork = value;
+        }
       }
       NotifyValue(topic, value, eventFlags, isDuplicate, publisher);
       if (topic->datalogType == value.type()) {
@@ -1025,18 +1070,14 @@ LocalSubscriber* StorageImpl::AddLocalSubscriber(LocalTopic* topic,
                                {{topic->name}}, config);
   }
 
-  // queue current value
-  if (subscriber->active) {
-    if (!topic->lastValueFromNetwork && !config.disableLocal) {
-      subscriber->pollStorage.emplace_back(topic->lastValue);
-      if (!subscriber->config.disableSignal) {
-        subscriber->handle.Set();
-      }
-    } else if (topic->lastValueFromNetwork && !config.disableRemote) {
-      subscriber->pollStorage.emplace_back(topic->lastValueNetwork);
-      if (!subscriber->config.disableSignal) {
-        subscriber->handle.Set();
-      }
+  // Seed new subscribers from the local cache. The network duplicate
+  // filter can differ if a publication was rejected by the queue.
+  if (subscriber->active &&
+      (topic->lastValueSource == ValueSource::LOCAL ? !config.disableLocal
+                                                    : !config.disableRemote)) {
+    subscriber->pollStorage.emplace_back(topic->lastValue);
+    if (!subscriber->config.disableSignal) {
+      subscriber->handle.Set();
     }
   }
   return subscriber;
@@ -1107,14 +1148,16 @@ bool StorageImpl::PublishLocalValue(LocalPublisher* publisher,
       isNetworkDuplicate = false;
     } else {
       suppressDuplicates = true;
+      const auto& previous = publisher->topic->lastValueNetwork;
       isNetworkDuplicate = publisher->topic->IsCached() &&
-                           (publisher->topic->lastValueNetwork == value);
+                           !IsWeakDefault(previous) && previous == value;
     }
     if (!isNetworkDuplicate && m_network) {
-      if (publisher->topic->IsCached()) {
+      bool queued = m_network->ClientSetValue(
+          Handle{publisher->handle}.GetIndex(), value);
+      if (queued && publisher->topic->IsCached()) {
         publisher->topic->lastValueNetwork = value;
       }
-      m_network->ClientSetValue(Handle{publisher->handle}.GetIndex(), value);
     }
     return SetValue(publisher->topic, value, NT_EVENT_VALUE_LOCAL,
                     suppressDuplicates, publisher);

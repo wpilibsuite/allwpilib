@@ -13,6 +13,7 @@
 
 #include "net/ClientMessageQueue.hpp"
 #include "net/Message.hpp"
+#include "net/TimeSyncServer.hpp"
 #include "server/ServerImpl.hpp"
 #include "wpi/net/EventLoopRunner.hpp"
 #include "wpi/net/MulticastServiceAnnouncer.hpp"
@@ -35,9 +36,7 @@ class IConnectionList;
 
 class NetworkServer {
  public:
-  NetworkServer(std::string_view persistentFilename,
-                std::string_view listenAddress, std::string_view mdnsService,
-                unsigned int port, net::ILocalStorage& localStorage,
+  NetworkServer(const ServerOptions& options, net::ILocalStorage& localStorage,
                 IConnectionList& connList, wpi::util::Logger& logger,
                 std::function<void(bool)> initDone);
   ~NetworkServer();
@@ -86,6 +85,8 @@ class NetworkServer {
 
   wpi::net::EventLoopRunner m_loopRunner;
   wpi::net::uv::Loop& m_loop;
+
+  std::optional<tsp::TimeSyncServer> m_tspServer;
 };
 
 }  // namespace wpi::nt

@@ -102,17 +102,14 @@ void InstanceImpl::StopLocal() {
   networkMode = NT_NET_MODE_NONE;
 }
 
-void InstanceImpl::StartServer(std::string_view persistFilename,
-                               std::string_view listenAddress,
-                               std::string_view mdnsService,
-                               unsigned int port) {
+void InstanceImpl::StartServer(const ServerOptions& options) {
   std::scoped_lock lock{m_mutex};
   if (networkMode != NT_NET_MODE_NONE) {
     return;
   }
   m_networkServer = std::make_shared<NetworkServer>(
-      persistFilename, listenAddress, mdnsService, port, localStorage,
-      connectionList, logger, [this](bool announcingmDNS) {
+      options, localStorage, connectionList, logger,
+      [this](bool announcingmDNS) {
         std::scoped_lock lock{m_mutex};
         networkMode &= ~NT_NET_MODE_STARTING;
         if (announcingmDNS) {
@@ -120,9 +117,9 @@ void InstanceImpl::StartServer(std::string_view persistFilename,
         }
       });
   networkMode = NT_NET_MODE_SERVER | NT_NET_MODE_STARTING;
-  listenerStorage.NotifyTimeSync({}, NT_EVENT_TIME_SYNC, 0, 0, true);
-  m_serverTimeOffset = 0;
-  m_rtt2 = 0;
+  m_clock = {tsp::ClockModel::State::SERVER};
+  listenerStorage.NotifyTimeSync({}, NT_EVENT_TIME_SYNC,
+                                 m_clock.StatusAt(tsp::ClockReading::Now()));
 }
 
 void InstanceImpl::StopServer() {
@@ -134,30 +131,24 @@ void InstanceImpl::StopServer() {
     }
     server = std::move(m_networkServer);
     networkMode = NT_NET_MODE_NONE;
-    listenerStorage.NotifyTimeSync({}, NT_EVENT_TIME_SYNC, 0, 0, false);
-    m_serverTimeOffset.reset();
-    m_rtt2 = 0;
+    listenerStorage.NotifyTimeSync({}, NT_EVENT_TIME_SYNC, {});
+    m_clock = {};
   }
 }
 
-void InstanceImpl::StartClient(std::string_view identity) {
+void InstanceImpl::StartClient(std::string_view identity,
+                               const ClientOptions& options) {
   std::scoped_lock lock{m_mutex};
   if (networkMode != NT_NET_MODE_NONE) {
     return;
   }
   m_networkClient = std::make_shared<NetworkClient>(
-      m_inst, identity, localStorage, connectionList, logger,
-      [this](int64_t serverTimeOffset, int64_t rtt2, bool valid) {
+      m_inst, identity, localStorage, connectionList, logger, options,
+      [this](const tsp::ClockModel& model) {
         std::scoped_lock lock{m_mutex};
-        listenerStorage.NotifyTimeSync({}, NT_EVENT_TIME_SYNC, serverTimeOffset,
-                                       rtt2, valid);
-        if (valid) {
-          m_serverTimeOffset = serverTimeOffset;
-          m_rtt2 = rtt2;
-        } else {
-          m_serverTimeOffset.reset();
-          m_rtt2 = 0;
-        }
+        m_clock = model;
+        listenerStorage.NotifyTimeSync(
+            {}, NT_EVENT_TIME_SYNC, model.StatusAt(tsp::ClockReading::Now()));
       });
   if (m_serverResolver) {
     m_networkClient->SetServers(m_servers, *m_serverResolver);
@@ -180,9 +171,8 @@ void InstanceImpl::StopClient() {
   client.reset();
   {
     std::scoped_lock lock{m_mutex};
-    listenerStorage.NotifyTimeSync({}, NT_EVENT_TIME_SYNC, 0, 0, false);
-    m_serverTimeOffset.reset();
-    m_rtt2 = 0;
+    listenerStorage.NotifyTimeSync({}, NT_EVENT_TIME_SYNC, {});
+    m_clock = {};
   }
 }
 
@@ -217,9 +207,9 @@ std::shared_ptr<INetworkClient> InstanceImpl::GetClient() {
   return m_networkClient;
 }
 
-std::optional<int64_t> InstanceImpl::GetServerTimeOffset() {
+TimeSyncEventData InstanceImpl::GetTimeSyncStatus() {
   std::scoped_lock lock{m_mutex};
-  return m_serverTimeOffset;
+  return m_clock.StatusAt(tsp::ClockReading::Now());
 }
 
 void InstanceImpl::AddTimeSyncListener(NT_Listener listener,
@@ -229,10 +219,10 @@ void InstanceImpl::AddTimeSyncListener(NT_Listener listener,
   listenerStorage.Activate(listener, eventMask);
   if ((eventMask & (NT_EVENT_TIME_SYNC | NT_EVENT_IMMEDIATE)) ==
           (NT_EVENT_TIME_SYNC | NT_EVENT_IMMEDIATE) &&
-      m_serverTimeOffset) {
+      m_clock.state != tsp::ClockModel::State::UNSYNCHRONIZED) {
     listenerStorage.NotifyTimeSync({&listener, 1},
                                    NT_EVENT_TIME_SYNC | NT_EVENT_IMMEDIATE,
-                                   *m_serverTimeOffset, m_rtt2, true);
+                                   m_clock.StatusAt(tsp::ClockReading::Now()));
   }
 }
 
@@ -241,15 +231,15 @@ void InstanceImpl::Reset() {
   // first. Note that if a listener callback is running, this will wait until
   // that callback completes.
   listenerStorage.Reset();
+  // Joining the NT loop may wait for a clock callback taking m_mutex.
+  StopClient();
+  StopServer();
 
   std::scoped_lock lock{m_mutex};
-  m_networkServer.reset();
-  m_networkClient.reset();
   m_servers.clear();
   m_serverResolver.reset();
   networkMode = NT_NET_MODE_NONE;
-  m_serverTimeOffset.reset();
-  m_rtt2 = 0;
+  m_clock = {};
 
   // connectionList should have been cleared by destroying networkClient/server
   localStorage.Reset();

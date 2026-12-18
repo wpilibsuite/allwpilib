@@ -477,13 +477,12 @@ class NetworkTableInstance final {
   }
 
   /**
-   * Add a time synchronization listener. The callback function is called
-   * asynchronously on a separate thread, so it's important to use
-   * synchronization or atomics when accessing any shared state from the
-   * callback function.
+   * Listen for clock updates and synchronization state changes. Compare
+   * TimeSyncEventData::state between events to detect transitions. The
+   * callback runs on a separate thread, so synchronize access to shared data.
    *
-   * @param immediate_notify  notify listener of current time synchronization
-   *                          value
+   * @param immediate_notify Also report the current estimate if available,
+   *                         including a stale estimate.
    * @param callback          listener to add
    * @return Listener handle
    */
@@ -604,24 +603,12 @@ class NetworkTableInstance final {
   void StopLocal() { ::wpi::nt::StopLocal(m_handle); }
 
   /**
-   * Starts a server using the specified filename, listening address, and port.
+   * Starts a NetworkTables server.
    *
-   * @param persist_filename  the name of the persist file to use (UTF-8 string,
-   *                          null terminated)
-   * @param listen_address    the address to listen on, or an empty string to
-   *                          listen on any address. (UTF-8 string, null
-   *                          terminated)
-   * @param mdns_service      the mDNS service name to announce, or an empty
-   *                          string to not announce via mDNS (UTF-8 string,
-   *                          null terminated)
-   * @param port              port to communicate over
+   * @param options Server startup options.
    */
-  void StartServer(std::string_view persist_filename = "networktables.json",
-                   std::string_view listen_address = "",
-                   std::string_view mdns_service = "",
-                   unsigned int port = DEFAULT_PORT) {
-    ::wpi::nt::StartServer(m_handle, persist_filename, listen_address,
-                           mdns_service, port);
+  void StartServer(const ServerOptions& options = {}) {
+    ::wpi::nt::StartServer(m_handle, options);
   }
 
   /**
@@ -634,9 +621,11 @@ class NetworkTableInstance final {
    * SetServerMdns to set the server name and port.
    *
    * @param identity  network identity to advertise (cannot be empty string)
+   * @param options Client startup options.
    */
-  void StartClient(std::string_view identity) {
-    ::wpi::nt::StartClient(m_handle, identity);
+  void StartClient(std::string_view identity,
+                   const ClientOptions& options = {}) {
+    ::wpi::nt::StartClient(m_handle, identity, options);
   }
 
   /**
@@ -851,6 +840,15 @@ class NetworkTableInstance final {
    */
   std::optional<int64_t> GetServerTimeOffset() const {
     return ::wpi::nt::GetServerTimeOffset(m_handle);
+  }
+
+  /**
+   * Gets a snapshot of the clock estimate and synchronization quality.
+   *
+   * @return Current synchronization status, including sample age.
+   */
+  TimeSyncEventData GetTimeSyncStatus() const {
+    return ::wpi::nt::GetTimeSyncStatus(m_handle);
   }
 
   /** @} */

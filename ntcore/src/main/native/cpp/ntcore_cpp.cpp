@@ -645,11 +645,9 @@ void StopLocal(NT_Inst inst) {
   }
 }
 
-void StartServer(NT_Inst inst, std::string_view persist_filename,
-                 std::string_view listen_address, std::string_view mdns_service,
-                 unsigned int port) {
+void StartServer(NT_Inst inst, const ServerOptions& options) {
   if (auto ii = InstanceImpl::GetTyped(inst, Handle::INSTANCE)) {
-    ii->StartServer(persist_filename, listen_address, mdns_service, port);
+    ii->StartServer(options);
   }
 }
 
@@ -659,9 +657,10 @@ void StopServer(NT_Inst inst) {
   }
 }
 
-void StartClient(NT_Inst inst, std::string_view identity) {
+void StartClient(NT_Inst inst, std::string_view identity,
+                 const ClientOptions& options) {
   if (auto ii = InstanceImpl::GetTyped(inst, Handle::INSTANCE)) {
-    ii->StartClient(identity);
+    ii->StartClient(identity, options);
   }
 }
 
@@ -879,8 +878,16 @@ bool IsConnected(NT_Inst inst) {
 }
 
 std::optional<int64_t> GetServerTimeOffset(NT_Inst inst) {
+  auto status = GetTimeSyncStatus(inst);
+  if (status.valid) {
+    return status.serverTimeOffset;
+  }
+  return std::nullopt;
+}
+
+TimeSyncEventData GetTimeSyncStatus(NT_Inst inst) {
   if (auto ii = InstanceImpl::GetTyped(inst, Handle::INSTANCE)) {
-    return ii->GetServerTimeOffset();
+    return ii->GetTimeSyncStatus();
   } else {
     return {};
   }

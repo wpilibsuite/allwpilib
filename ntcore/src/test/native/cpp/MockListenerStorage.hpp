@@ -54,9 +54,7 @@ class MockListenerStorage : public IListenerStorage {
   struct TimeSyncNotifyCall {
     std::vector<NT_Listener> handles;
     unsigned int flags;
-    int64_t serverTimeOffset;
-    int64_t rtt2;
-    bool valid;
+    TimeSyncEventData status;
   };
 
   void Activate(NT_Listener listenerHandle, unsigned int mask,
@@ -95,11 +93,10 @@ class MockListenerStorage : public IListenerStorage {
   }
 
   void NotifyTimeSync(std::span<const NT_Listener> handles, unsigned int flags,
-                      int64_t serverTimeOffset, int64_t rtt2,
-                      bool valid) override {
+                      const TimeSyncEventData& status) override {
     timeSyncNotifyCalls.emplace_back(
         std::vector<NT_Listener>{handles.begin(), handles.end()}, flags,
-        serverTimeOffset, rtt2, valid);
+        status);
   }
 
   std::vector<ActivateCall> activateCalls;

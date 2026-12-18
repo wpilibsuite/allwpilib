@@ -35,7 +35,7 @@ class ServerClient4Base : public ServerClient,
                        const PubSubOptionsImpl& options) final;
   void ClientUnsubscribe(int subuid) final;
 
-  void ClientSetValue(int pubuid, const Value& value) final;
+  bool ClientSetValue(int pubuid, const Value& value) final;
 
   bool DoProcessIncomingMessages(net::ClientMessageQueue& queue, size_t max);
 

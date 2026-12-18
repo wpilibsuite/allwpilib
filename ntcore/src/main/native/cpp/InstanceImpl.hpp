@@ -43,11 +43,9 @@ class InstanceImpl {
 
   void StartLocal();
   void StopLocal();
-  void StartServer(std::string_view persistFilename,
-                   std::string_view listenAddress, std::string_view mdnsService,
-                   unsigned int port);
+  void StartServer(const ServerOptions& options);
   void StopServer();
-  void StartClient(std::string_view identity);
+  void StartClient(std::string_view identity, const ClientOptions& options);
   void StopClient();
   void SetServers(
       std::span<const std::pair<std::string, unsigned int>> servers);
@@ -57,7 +55,7 @@ class InstanceImpl {
   std::shared_ptr<NetworkServer> GetServer();
   std::shared_ptr<INetworkClient> GetClient();
 
-  std::optional<int64_t> GetServerTimeOffset();
+  TimeSyncEventData GetTimeSyncStatus();
   void AddTimeSyncListener(NT_Listener listener, unsigned int eventMask);
 
   void Reset();
@@ -101,12 +99,11 @@ class InstanceImpl {
   static Cleanup s_cleanup;
 
   wpi::util::mutex m_mutex;
+  tsp::ClockModel m_clock;
   std::shared_ptr<NetworkServer> m_networkServer;
   std::shared_ptr<INetworkClient> m_networkClient;
   std::vector<std::pair<std::string, unsigned int>> m_servers;
   std::optional<INetworkClient::ServerResolver> m_serverResolver;
-  std::optional<int64_t> m_serverTimeOffset;
-  int64_t m_rtt2 = 0;
   int m_inst;
 };
 

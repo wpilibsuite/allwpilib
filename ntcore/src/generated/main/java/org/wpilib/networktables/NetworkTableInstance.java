@@ -999,11 +999,12 @@ public final class NetworkTableInstance implements AutoCloseable {
   }
 
   /**
-   * Add a time synchronization listener. The callback function is called asynchronously on a
-   * separate thread, so it's important to use synchronization or atomics when accessing any shared
-   * state from the callback function.
+   * Listen for clock updates and synchronization state changes. Compare {@link
+   * TimeSyncEventData#state} between events to detect transitions. The callback runs on a separate
+   * thread, so synchronize access to shared data.
    *
-   * @param immediateNotify Notify listener of current time synchronization value
+   * @param immediateNotify Also report the current estimate if available, including a stale
+   *     estimate.
    * @param listener Listener to add
    * @return Listener handle
    */
@@ -1158,57 +1159,18 @@ public final class NetworkTableInstance implements AutoCloseable {
     NetworkTablesJNI.stopLocal(m_handle);
   }
 
-  /**
-   * Starts a server using the networktables.json as the persistent file, using the default
-   * listening address and port.
-   */
+  /** Starts a NetworkTables server with the default settings. */
   public void startServer() {
-    startServer("networktables.json");
+    startServer(new ServerOptions());
   }
 
   /**
-   * Starts a server using the specified persistent filename, using the default listening address
-   * and port.
+   * Starts a NetworkTables server with the specified options.
    *
-   * @param persistFilename the name of the persist file to use
+   * @param options server startup options
    */
-  public void startServer(String persistFilename) {
-    startServer(persistFilename, "", "");
-  }
-
-  /**
-   * Starts a server using the specified filename and listening address, using the default port.
-   *
-   * @param persistFilename the name of the persist file to use
-   * @param listenAddress the address to listen on, or empty to listen on any address
-   */
-  public void startServer(String persistFilename, String listenAddress) {
-    startServer(persistFilename, listenAddress, "");
-  }
-
-  /**
-   * Starts a server using the specified filename, listening address, and mdns service,
-   * using the default port.
-   *
-   * @param persistFilename the name of the persist file to use
-   * @param listenAddress the address to listen on, or empty to listen on any address
-   * @param mdnsService the mDNS service name to advertise, or empty to not advertise
-   */
-  public void startServer(String persistFilename, String listenAddress, String mdnsService) {
-    startServer(persistFilename, listenAddress, mdnsService, DEFAULT_PORT);
-  }
-
-  /**
-   * Starts a server using the specified filename, listening address, mdns service and port.
-   *
-   * @param persistFilename the name of the persist file to use
-   * @param listenAddress the address to listen on, or empty to listen on any address
-   * @param mdnsService the mDNS service name to advertise, or empty to not advertise
-   * @param port port to communicate over
-   */
-  public void startServer(String persistFilename, String listenAddress, String mdnsService,
-      int port) {
-    NetworkTablesJNI.startServer(m_handle, persistFilename, listenAddress, mdnsService, port);
+  public void startServer(ServerOptions options) {
+    NetworkTablesJNI.startServer(m_handle, options);
   }
 
   /** Stops the server if it is running. */
@@ -1223,7 +1185,17 @@ public final class NetworkTableInstance implements AutoCloseable {
    * @param identity network identity to advertise (cannot be empty string)
    */
   public void startClient(String identity) {
-    NetworkTablesJNI.startClient(m_handle, identity);
+    startClient(identity, new ClientOptions());
+  }
+
+  /**
+   * Starts a client with the specified options.
+   *
+   * @param identity network identity to advertise (must not be empty)
+   * @param options client startup options
+   */
+  public void startClient(String identity, ClientOptions options) {
+    NetworkTablesJNI.startClient(m_handle, identity, options);
   }
 
   /** Stops the client if it is running. */
@@ -1535,6 +1507,15 @@ public final class NetworkTableInstance implements AutoCloseable {
    */
   public boolean isConnected() {
     return NetworkTablesJNI.isConnected(m_handle);
+  }
+
+  /**
+   * Gets a snapshot of the clock estimate and synchronization quality.
+   *
+   * @return Current synchronization status, including sample age.
+   */
+  public TimeSyncEventData getTimeSyncStatus() {
+    return NetworkTablesJNI.getTimeSyncStatus(m_handle);
   }
 
   /**

@@ -121,7 +121,7 @@ enum NT_EventFlags {
   NT_EVENT_VALUE_ALL = NT_EVENT_VALUE_REMOTE | NT_EVENT_VALUE_LOCAL,
   /** Log message. */
   NT_EVENT_LOG_MESSAGE = 0x100,
-  /** Time synchronized with server. */
+  /** Clock estimate updated or synchronization state changed. */
   NT_EVENT_TIME_SYNC = 0x200,
 };
 
@@ -246,22 +246,39 @@ struct NT_LogMessage {
   struct WPI_String message;
 };
 
+/** Source and freshness of a NetworkTables time estimate. */
+enum NT_TimeSyncState {
+  /** No estimate is available yet. */
+  NT_TIME_SYNC_UNSYNCHRONIZED = 0,
+  /** This instance provides the reference clock. */
+  NT_TIME_SYNC_SERVER = 1,
+  /** A WebSocket RTT exchange established the offset. */
+  NT_TIME_SYNC_COARSE = 2,
+  /** Recent UDP exchanges are tracking the server clock. */
+  NT_TIME_SYNC_TRACKING = 3,
+  /** The last model is being extrapolated after missed replies. */
+  NT_TIME_SYNC_HOLDOVER = 4,
+  /** The previous estimate is unusable pending reacquisition. */
+  NT_TIME_SYNC_STALE = 5,
+};
+
 /** NetworkTables time sync event data. */
 struct NT_TimeSyncEventData {
-  /**
-   * Offset between local time and server time, in nanoseconds. Add this value
-   * to local time to get the estimated equivalent server time.
+  /** Server time minus local time, in nanoseconds at the time of the snapshot.
    */
   int64_t serverTimeOffset;
-
-  /** Measured round trip time divided by 2, in nanoseconds. */
+  /** Half the measured network round trip, in nanoseconds. */
   int64_t rtt2;
-
-  /**
-   * If serverTimeOffset and RTT are valid. An event with this set to false is
-   * sent when the client disconnects.
-   */
+  /** Whether the offset is usable, including during brief holdover. */
   NT_Bool valid;
+  /** Source and freshness of the estimate. */
+  enum NT_TimeSyncState state;
+  /** Age of the last accepted measurement in nanoseconds, or zero if none. */
+  int64_t sampleAge;
+  /** Estimated change in server time relative to local time, in ppm. */
+  double driftPpm;
+  /** Estimated timing uncertainty in nanoseconds, not a guaranteed bound. */
+  int64_t uncertainty;
 };
 
 /** NetworkTables event */
@@ -289,6 +306,60 @@ struct NT_Event {
     struct NT_TimeSyncEventData timeSyncData;
   } data;
 };
+
+/** Client clock synchronization policy. */
+enum NT_TimeSyncMode {
+  /** Prefer UDP, with WebSocket fallback during initial synchronization. */
+  NT_TIME_SYNC_AUTO = 0,
+  /** Require UDP synchronization before sending values. */
+  NT_TIME_SYNC_REQUIRE_UDP = 1,
+  /** Use WebSocket RTT only, even if the server offers UDP. */
+  NT_TIME_SYNC_WEBSOCKET = 2,
+};
+
+/** Options for starting a NetworkTables client. */
+struct NT_ClientOptions {
+  /** Structure size. Set to sizeof(struct NT_ClientOptions). */
+  unsigned int structSize;
+
+  /** Clock synchronization policy. Defaults to NT_TIME_SYNC_AUTO. */
+  enum NT_TimeSyncMode timeSyncMode;
+
+  /**
+   * Synchronize clocks without exchanging topics or joining the server's
+   * client list. Defaults to false.
+   */
+  NT_Bool timeSyncOnly;
+};
+
+/** Default initializer for NT_ClientOptions. */
+#define NT_CLIENT_OPTIONS_INIT \
+  {sizeof(struct NT_ClientOptions), NT_TIME_SYNC_AUTO, 0}
+
+/** Options for starting a NetworkTables server. */
+struct NT_ServerOptions {
+  /** Structure size. Set to sizeof(struct NT_ServerOptions). */
+  unsigned int structSize;
+
+  /** File used to store persistent topics, or NULL for networktables.json. */
+  const struct WPI_String* persistFilename;
+
+  /** Address to listen on, or NULL or empty for all addresses. */
+  const struct WPI_String* listenAddress;
+
+  /** mDNS service name, or NULL or empty to disable advertising. */
+  const struct WPI_String* mdnsService;
+
+  /** Server port for TCP and UDP. Set to zero to disable both listeners. */
+  unsigned int port;
+
+  /** Disable the UDP time server while retaining NT 4.2 over WebSockets. */
+  NT_Bool disableUdpTimeSync;
+};
+
+/** Default initializer for NT_ServerOptions. */
+#define NT_SERVER_OPTIONS_INIT \
+  {sizeof(struct NT_ServerOptions), NULL, NULL, NULL, NT_DEFAULT_PORT, 0}
 
 /** NetworkTables publish/subscribe options. */
 struct NT_PubSubOptions {
@@ -1145,22 +1216,12 @@ void NT_StartLocal(NT_Inst inst);
 void NT_StopLocal(NT_Inst inst);
 
 /**
- * Starts a server using the specified filename, listening address, and port.
+ * Starts a NetworkTables server.
  *
- * @param inst              instance handle
- * @param persist_filename  the name of the persist file to use (UTF-8 string,
- *                          null terminated)
- * @param listen_address    the address to listen on, or an empty string to
- *                          listen on any address. (UTF-8 string, null
- *                          terminated)
- * @param mdns_service      the mDNS service name to advertise, or an empty
- *                          string to not advertise via mDNS. (UTF-8 string,
- *                          null terminated)
- * @param port              port to communicate over
+ * @param inst Instance handle.
+ * @param options Server startup options, or NULL for defaults.
  */
-void NT_StartServer(NT_Inst inst, const struct WPI_String* persist_filename,
-                    const struct WPI_String* listen_address,
-                    const struct WPI_String* mdns_service, unsigned int port);
+void NT_StartServer(NT_Inst inst, const struct NT_ServerOptions* options);
 
 /**
  * Stops the server if it is running.
@@ -1170,13 +1231,15 @@ void NT_StartServer(NT_Inst inst, const struct WPI_String* persist_filename,
 void NT_StopServer(NT_Inst inst);
 
 /**
- * Starts a client.  Use NT_SetServer, NT_SetServerTeam, NT_SetServerFixed, or
- * NT_SetServerMdns to set the server name and port.
+ * Starts a NetworkTables client. Use NT_SetServer, NT_SetServerTeam,
+ * NT_SetServerFixed, or NT_SetServerMdns to configure the server.
  *
- * @param inst      instance handle
- * @param identity  network identity to advertise (cannot be empty string)
+ * @param inst Instance handle.
+ * @param identity Network identity to advertise (must not be empty).
+ * @param options Client startup options, or NULL for defaults.
  */
-void NT_StartClient(NT_Inst inst, const struct WPI_String* identity);
+void NT_StartClient(NT_Inst inst, const struct WPI_String* identity,
+                    const struct NT_ClientOptions* options);
 
 /**
  * Stops the client if it is running.
@@ -1383,6 +1446,14 @@ NT_Bool NT_IsConnected(NT_Inst inst);
  * @return Time offset in nanoseconds (if valid is set to true)
  */
 int64_t NT_GetServerTimeOffset(NT_Inst inst, NT_Bool* valid);
+
+/**
+ * Gets a snapshot of the clock estimate and synchronization quality.
+ *
+ * @param inst Instance handle.
+ * @param status Destination for the snapshot.
+ */
+void NT_GetTimeSyncStatus(NT_Inst inst, struct NT_TimeSyncEventData* status);
 
 /** @} */
 

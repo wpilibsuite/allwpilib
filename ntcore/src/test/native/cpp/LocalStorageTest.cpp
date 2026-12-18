@@ -5,10 +5,13 @@
 #include "LocalStorage.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <variant>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -17,10 +20,13 @@
 #include "MockListenerStorage.hpp"
 #include "MockLogger.hpp"
 #include "TestPrinters.hpp"
+#include "net/ClientMessageQueue.hpp"
+#include "net/ClockEstimator.hpp"
 #include "net/MockMessageHandler.hpp"
 #include "net/MockNetworkInterface.hpp"
 #include "wpi/nt/ntcore_c.h"
 #include "wpi/nt/ntcore_cpp.hpp"
+#include "wpi/util/timestamp.hpp"
 
 namespace wpi::nt {
 
@@ -36,6 +42,136 @@ class LocalStorageTest {
   NT_Topic barTopic{storage.GetTopic("bar")};
   NT_Topic bazTopic{storage.GetTopic("baz")};
 };
+
+TEST_CASE_METHOD(LocalStorageTest,
+                 "Clock recovery rebases only cached remote values",
+                 "[ntcore][local-storage]") {
+  auto sub = storage.Subscribe(fooTopic, NT_INTEGER, "int", {});
+  auto id = storage.ServerAnnounce("foo", 0, "int", wpi::util::json::object(),
+                                   std::nullopt);
+  auto remote = Value::MakeInteger(82, 3100);
+  remote.SetServerTime(3200);
+  storage.ServerSetValue(id, remote);
+  REQUIRE(storage.GetEntryLastChange(sub) == 3100);
+  storage.ReadQueue<int64_t>(sub);
+
+  auto pub = storage.Publish(barTopic, NT_INTEGER, "int", {}, {});
+  auto local = storage.Subscribe(barTopic, NT_INTEGER, "int", {});
+  REQUIRE(storage.SetEntryValue(pub, Value::MakeInteger(7, 500)));
+  auto bar = storage.ServerAnnounce("bar", 0, "int", wpi::util::json::object(),
+                                    std::nullopt);
+  // A rejected, older remote update must not change the origin of the cache.
+  auto older = Value::MakeInteger(8, 400);
+  older.SetServerTime(500);
+  storage.ServerSetValue(bar, older);
+
+  tsp::ClockModel model;
+  model.state = tsp::ClockModel::State::TRACKING;
+  model.offset = std::chrono::nanoseconds{3100};
+  storage.RebaseRemoteValues(model);
+  CHECK(storage.GetEntryLastChange(sub) == 100);
+  CHECK(storage.GetEntryValue(sub).server_time() == 3200);
+  CHECK(storage.ReadQueue<int64_t>(sub).empty());
+  CHECK(storage.GetEntryLastChange(local) == 500);
+  auto late = storage.Subscribe(fooTopic, NT_INTEGER, "int", {});
+  auto initial = storage.ReadQueue<int64_t>(late);
+  REQUIRE(initial.size() == 1u);
+  CHECK(initial[0].time == 100);
+
+  remote = Value::MakeInteger(83, 101);
+  remote.SetServerTime(3201);
+  storage.ServerSetValue(id, remote);
+  CHECK(storage.GetEntryValue(sub).GetInteger() == 83);
+}
+
+TEST_CASE_METHOD(LocalStorageTest,
+                 "Clock recovery corrects timestamps without resubscribing",
+                 "[ntcore][local-storage]") {
+  auto sub = storage.Subscribe(fooTopic, NT_DOUBLE, "double",
+                               {.keepDuplicates = true});
+  auto id = storage.ServerAnnounce("foo", 0, "double",
+                                   wpi::util::json::object(), std::nullopt);
+  auto sample =
+      Value::MakeDouble(std::numeric_limits<double>::quiet_NaN(), 100);
+  sample.SetServerTime(200);
+  storage.ServerSetValue(id, sample);
+  storage.ReadQueue<double>(sub);
+
+  // A delayed measurement may arrive out of order on a monotonic clock.
+  auto older = Value::MakeDouble(49, 90);
+  older.SetServerTime(190);
+  storage.ServerSetValue(id, older);
+
+  tsp::ClockModel model;
+  model.state = tsp::ClockModel::State::TRACKING;
+  model.offset = std::chrono::nanoseconds{50};
+  storage.RebaseRemoteValues(model);
+  CHECK(storage.GetEntryLastChange(sub) == 150);
+  CHECK(storage.GetEntryValue(sub).server_time() == 200);
+  CHECK(storage.ReadQueue<double>(sub).empty());
+  CheckClientMessageCounts(network, {.subscribe = 1});
+
+  auto next = Value::MakeDouble(52, 151);
+  next.SetServerTime(201);
+  storage.ServerSetValue(id, next);
+  CHECK(storage.GetEntryValue(sub).GetDouble() == 52);
+}
+
+TEST_CASE_METHOD(LocalStorageTest,
+                 "Clock recovery preserves remote measurement order",
+                 "[ntcore][local-storage]") {
+  using namespace std::chrono_literals;
+  auto sub = storage.Subscribe(fooTopic, NT_INTEGER, "int", {});
+  auto id = storage.ServerAnnounce("foo", 0, "int", wpi::util::json::object(),
+                                   std::nullopt);
+  auto receive = [&](int64_t payload, std::chrono::nanoseconds local,
+                     std::chrono::nanoseconds server) {
+    auto value = Value::MakeInteger(payload, local.count());
+    value.SetServerTime(server.count());
+    storage.ServerSetValue(id, value);
+  };
+
+  // A 40 ms return-path delay biases the offset by -20 ms. A recent
+  // measurement can then map into the future even on monotonic clocks.
+  std::chrono::nanoseconds now{wpi::util::Now()};
+  receive(51, now, now);
+  storage.ReadQueue<int64_t>(sub);
+  storage.RebaseRemoteValues({tsp::ClockModel::State::TRACKING, now, -20ms});
+  receive(49, now + 10ms, now - 10ms);
+  CHECK(storage.GetEntryValue(sub).GetInteger() == 51);
+  CHECK(storage.GetEntryValue(sub).server_time() == now.count());
+  CHECK(storage.ReadQueue<int64_t>(sub).empty());
+
+  // A changing estimate can also reverse the local order of two captures.
+  receive(52, now + 21ms, now + 1ms);
+  receive(53, now + 20ms, now + 2ms);
+  CHECK(storage.GetEntryValue(sub).GetInteger() == 53);
+  receive(54, now + 19ms, now + 2ms);
+  CHECK(storage.GetEntryValue(sub).GetInteger() == 54);
+}
+
+TEST_CASE_METHOD(LocalStorageTest,
+                 "Server timestamps are scoped to a connection",
+                 "[ntcore][local-storage]") {
+  // A local publisher keeps the remote cache alive across a reconnect.
+  storage.Publish(fooTopic, NT_INTEGER, "int", {}, {});
+  auto sub = storage.Subscribe(fooTopic, NT_INTEGER, "int", {});
+  auto id = storage.ServerAnnounce("foo", 0, "int", wpi::util::json::object(),
+                                   std::nullopt);
+  auto first = Value::MakeInteger(51, 100);
+  first.SetServerTime(9000);
+  storage.ServerSetValue(id, first);
+  storage.ClearNetwork();
+  storage.StartNetwork(&network);
+  id = storage.ServerAnnounce("foo", 0, "int", wpi::util::json::object(),
+                              std::nullopt);
+  storage.RebaseRemoteValues({tsp::ClockModel::State::TRACKING});
+  CHECK(storage.GetEntryLastChange(sub) == 100);
+  auto second = Value::MakeInteger(52, 101);
+  second.SetServerTime(200);
+  storage.ServerSetValue(id, second);
+  CHECK(storage.GetEntryValue(sub).GetInteger() == 52);
+}
 
 TEST_CASE_METHOD(LocalStorageTest, "LocalStorageTest GetTopicsUnpublished",
                  "[ntcore][local-storage]") {
@@ -434,6 +570,29 @@ TEST_CASE_METHOD(LocalStorageTest, "LocalStorageTest SetDefaultPublish",
                wpi::util::json::object());
   CheckSetValue(network.setValueCalls[0], Handle{pub}.GetIndex(), expectVal);
   CheckSubscribe(network.subscribeCalls[0], {"foo"});
+}
+
+TEST_CASE_METHOD(LocalStorageTest,
+                 "An explicit write supersedes an identical weak default",
+                 "[ntcore][local-storage]") {
+  auto pub = storage.Publish(fooTopic, NT_INTEGER, "int", {}, {});
+  SECTION("Default replayed on startup") {
+    storage.ClearNetwork();
+    REQUIRE(storage.SetDefaultEntryValue(pub, Value::MakeInteger(7)));
+    storage.StartNetwork(&network);
+  }
+  SECTION("Default published while connected") {
+    REQUIRE(storage.SetDefaultEntryValue(pub, Value::MakeInteger(7)));
+  }
+  auto sub = storage.Subscribe(fooTopic, NT_INTEGER, "int", {});
+  REQUIRE(network.setValueCalls.size() == 1u);
+  CHECK(network.setValueCalls[0].value.time() == 0);
+
+  REQUIRE(storage.SetEntryValue(pub, Value::MakeInteger(7, 123)));
+  REQUIRE(storage.SetEntryValue(pub, Value::MakeInteger(7, 456)));
+  REQUIRE(network.setValueCalls.size() == 2u);
+  CHECK(network.setValueCalls[1].value.time() == 123);
+  CHECK(storage.GetEntryLastChange(sub) == 123);
 }
 
 TEST_CASE_METHOD(LocalStorageTest, "LocalStorageTest SetDefaultEntry",
@@ -1075,6 +1234,54 @@ TEST_CASE_METHOD(LocalStorageTest, "LocalStorageTest MultiSubSpecial",
   CheckValueNotifyHandles(listenerStorage.valueNotifyCalls[0], {2});
   CheckValueNotifyHandles(listenerStorage.valueNotifyCalls[1], {1});
   CheckValueNotifyHandles(listenerStorage.valueNotifyCalls[2], {2});
+}
+
+TEST_CASE_METHOD(LocalStorageTest,
+                 "A dropped value can be retried after the queue drains",
+                 "[ntcore][local-storage]") {
+  net::LocalClientMessageQueue queue{logger};
+  auto first = storage.Publish(fooTopic, NT_RAW, "raw", {}, {});
+  auto second = storage.Publish(barTopic, NT_RAW, "raw", {}, {});
+  auto sub = storage.Subscribe(barTopic, NT_RAW, "raw", {});
+  auto a = Value::MakeRaw(std::vector<uint8_t>(1100 * 1024, 1), 10);
+  auto b = Value::MakeRaw(std::vector<uint8_t>(1100 * 1024, 2), 20);
+  SECTION("Live publications") {
+    storage.ClearNetwork();
+    storage.StartNetwork(&queue);
+    REQUIRE(storage.SetEntryValue(first, a));
+    REQUIRE(storage.SetEntryValue(second, b));
+  }
+  SECTION("Replaying cached values on reconnect") {
+    REQUIRE(storage.SetEntryValue(first, a));
+    REQUIRE(storage.SetEntryValue(second, b));
+    storage.ClearNetwork();
+    storage.StartNetwork(&queue);
+  }
+  // Both fit individually, but only one fits in the 2 MiB queue.
+  net::ClientMessage buffer[8];
+  auto batch = queue.ReadQueue(buffer);
+  REQUIRE(batch.size() == 4u);  // two publishes, one value and one subscribe
+  REQUIRE(queue.empty());
+  CHECK(storage.GetEntryValue(sub) == b);
+  REQUIRE(logger.messages.size() == 1u);
+  CHECK(logger.messages.front().msg.find("dropping value") !=
+        std::string::npos);
+
+  // The accepted publisher still suppresses an identical value.
+  REQUIRE(storage.SetEntryValue(first, a));
+  CHECK(queue.empty());
+
+  b.SetTime(30);
+  REQUIRE(storage.SetEntryValue(second, b));
+  auto retry = queue.ReadQueue(buffer);
+  REQUIRE(retry.size() == 1u);
+  auto& sent = std::get<net::ClientValueMsg>(retry.front().contents);
+  CHECK(sent.pubuid == static_cast<int>(Handle{second}.GetIndex()));
+  CHECK(sent.value == b);
+  CHECK(sent.value.time() == 30);
+  REQUIRE(storage.SetEntryValue(second, b));
+  CHECK(queue.empty());
+  storage.ClearNetwork();
 }
 
 TEST_CASE_METHOD(LocalStorageTest, "LocalStorageTest NetworkDuplicateDetect",

@@ -30,6 +30,8 @@ constexpr bool IsSpecial(std::string_view name) {
   return name.empty() ? false : name.front() == '$';
 }
 
+enum class ValueSource : uint8_t { LOCAL, REMOTE, PREVIOUS_REMOTE };
+
 struct LocalTopic {
   static constexpr auto TYPE = Handle::TOPIC;
 
@@ -81,15 +83,15 @@ struct LocalTopic {
   std::string name;
   bool special;
 
-  Value lastValue;  // also stores timestamp
-  Value lastValueNetwork;
+  Value lastValue;         // also stores timestamp
+  Value lastValueNetwork;  // duplicate filter for accepted network values
   NT_Type type{NT_UNASSIGNED};
   std::string typeStr;
   wpi::util::json properties = wpi::util::json::object();
   LocalEntry* entry{nullptr};  // cached entry for GetEntry()
 
   bool onNetwork{false};  // true if there are any remote publishers
-  bool lastValueFromNetwork{false};
+  ValueSource lastValueSource{ValueSource::LOCAL};
 
   wpi::util::SmallVector<LocalDataLoggerEntry, 1> datalogs;
   NT_Type datalogType{NT_UNASSIGNED};

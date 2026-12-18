@@ -1353,7 +1353,10 @@ void NetworkTablesModel::Update() {
     } else if (auto timeSyncData = event.GetTimeSyncEventData()) {
       if (timeSyncData->valid) {
         m_serverTimeOffset = timeSyncData->serverTimeOffset;
-      } else {
+      } else if (timeSyncData->state ==
+                 wpi::nt::TimeSyncEventData::State::UNSYNCHRONIZED) {
+        // Clear both only when the session ends. During STALE, ntcore
+        // still translates values using the previous clock model.
         m_serverTimeOffset.reset();
         m_serverProgramStartTime.reset();
       }
