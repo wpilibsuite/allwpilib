@@ -225,9 +225,14 @@ class OpModeRobotBase : public RobotBase {
    * Handlers run in registration order.
    *
    * @param handler The handler to register.
+   * @param notifyImmediately If true and an opmode is already selected, the
+   *     handler is also called synchronously during registration for that
+   *     opmode. This lets a handler registered after selection (for example,
+   *     from a periodic method) still observe the current opmode.
    * @return An ID that can be passed to RemoveListener().
    */
-  int AddOpModeSelectListener(OpModeEventHandler handler);
+  int AddOpModeSelectListener(OpModeEventHandler handler,
+                              bool notifyImmediately = false);
 
   /**
    * Registers a handler that runs after the opmode's Start() has run, when the
@@ -236,9 +241,13 @@ class OpModeRobotBase : public RobotBase {
    * Handlers run in registration order.
    *
    * @param handler The handler to register.
+   * @param notifyImmediately If true and the current opmode has already been
+   *     started, the handler is also called synchronously during registration
+   *     for that opmode.
    * @return An ID that can be passed to RemoveListener().
    */
-  int AddOpModeStartListener(OpModeEventHandler handler);
+  int AddOpModeStartListener(OpModeEventHandler handler,
+                             bool notifyImmediately = false);
 
   /**
    * Registers a handler that runs before the opmode's End() runs. This is only

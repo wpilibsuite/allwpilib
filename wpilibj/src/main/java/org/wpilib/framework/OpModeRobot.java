@@ -640,7 +640,28 @@ public abstract class OpModeRobot extends RobotBase {
    * @return An ID that can be passed to {@link #removeListener(int)}.
    */
   public int addOpModeSelectListener(OpModeEventHandler handler) {
-    return addListener(m_selectListeners, handler);
+    return addOpModeSelectListener(handler, false);
+  }
+
+  /**
+   * Registers a handler that runs after an opmode has been selected on the Driver Station and
+   * constructed, before it is started. This runs once per selection, whether or not the robot is
+   * enabled.
+   *
+   * <p>Handlers run in registration order.
+   *
+   * @param handler The handler to register.
+   * @param notifyImmediately If true and an opmode is already selected, the handler is also called
+   *     synchronously during registration for that opmode. This lets a handler registered after
+   *     selection (for example, from a periodic method) still observe the current opmode.
+   * @return An ID that can be passed to {@link #removeListener(int)}.
+   */
+  public int addOpModeSelectListener(OpModeEventHandler handler, boolean notifyImmediately) {
+    int id = addListener(m_selectListeners, handler);
+    if (notifyImmediately && m_currentOpMode != null) {
+      handler.accept(m_currentOpModeName, m_currentOpMode);
+    }
+    return id;
   }
 
   /**
@@ -653,7 +674,26 @@ public abstract class OpModeRobot extends RobotBase {
    * @return An ID that can be passed to {@link #removeListener(int)}.
    */
   public int addOpModeStartListener(OpModeEventHandler handler) {
-    return addListener(m_startListeners, handler);
+    return addOpModeStartListener(handler, false);
+  }
+
+  /**
+   * Registers a handler that runs after the opmode's {@link OpMode#start()} has run, when the robot
+   * is enabled with the opmode selected.
+   *
+   * <p>Handlers run in registration order.
+   *
+   * @param handler The handler to register.
+   * @param notifyImmediately If true and the current opmode has already been started, the handler
+   *     is also called synchronously during registration for that opmode.
+   * @return An ID that can be passed to {@link #removeListener(int)}.
+   */
+  public int addOpModeStartListener(OpModeEventHandler handler, boolean notifyImmediately) {
+    int id = addListener(m_startListeners, handler);
+    if (notifyImmediately && m_currentOpMode != null && m_currentOpModeStarted) {
+      handler.accept(m_currentOpModeName, m_currentOpMode);
+    }
+    return id;
   }
 
   /**
