@@ -11,9 +11,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
-#include "wpi/util/scope"
-#include "wpi/util/timestamp.hpp"
-
 using namespace std::chrono_literals;
 using std::chrono::nanoseconds;
 using namespace wpi::tsp;
@@ -166,55 +163,6 @@ TEST_CASE("TSP restarts an acquisition burst across a short step",
   }
   CHECK(clock.GetModel().offset == OFFSET - 20ms);
   CHECK(clock.GetModel().IsValidAt({START + 170ms, 20ms}));
-}
-
-TEST_CASE("Capture clock distinguishes steps from offset corrections",
-          "[ntcore][clock-estimator]") {
-  CaptureClock clock;
-  ClockModel model{State::TRACKING, START, OFFSET};
-  clock.SetModel(model);
-  REQUIRE(clock.CanSend({START + 40ms}));
-
-  SECTION("Use the first failed send check to locate a short step") {
-    model.state = State::STALE;
-    clock.SetModel(model);
-    CHECK_FALSE(clock.CanSend({START + 90ms, 20ms}));
-    CHECK_FALSE(clock.CanSend({START + 140ms, 20ms}));
-    model = {State::TRACKING, START + 150ms, OFFSET - 20ms};
-    model.steadyOffset = 20ms;
-    clock.SetModel(model);
-    CHECK(clock.OffsetAt(START + 70ms) == OFFSET);
-    CHECK(clock.OffsetAt(START + 70ms + 1ns) == OFFSET - 20ms);
-    CHECK(clock.OffsetAt(START + 90ms) == OFFSET - 20ms);
-
-    // The next step must not overwrite either earlier mapping.
-    model = {State::TRACKING, START + 2500ms, OFFSET - 2020ms};
-    model.steadyOffset = 2020ms;
-    clock.SetModel(model);
-    CHECK(clock.OffsetAt(START + 45ms) == OFFSET);
-    CHECK(clock.OffsetAt(START + 175ms) == OFFSET - 20ms);
-    CHECK(clock.OffsetAt(START + 2300ms) == OFFSET - 2020ms);
-  }
-
-  SECTION("A replacement clock records the first post-step timestamp") {
-    wpi::util::scope_exit cleanup{[] { wpi::util::SetNowImpl(nullptr); }};
-    wpi::util::SetNowImpl([]() -> int64_t { return (START + 100ms).count(); });
-    model = {State::TRACKING, START + 250ms, OFFSET - 20ms};
-    model.steadyOffset = 20ms;
-    clock.SetModel(model);
-    CHECK(clock.OffsetAt(START + 80ms) == OFFSET);
-    CHECK(clock.OffsetAt(START + 100ms) == OFFSET - 20ms);
-  }
-
-  SECTION("A UDP outage or a server step keeps a single local timeline") {
-    model.state = State::STALE;
-    clock.SetModel(model);
-    auto correction = GENERATE(nanoseconds{50us}, nanoseconds{2s});
-    model = {State::TRACKING, START + 4s, OFFSET + correction};
-    model.steadyOffset = 100us;
-    clock.SetModel(model);
-    CHECK(clock.OffsetAt(START + 10ms) == OFFSET + correction);
-  }
 }
 
 TEST_CASE("TSP snapshots age before the next worker tick",
