@@ -4,7 +4,6 @@
 
 /**
  * Interfaces and implementations for reading acceleration from robot sensors. {@link
- * org.wpilib.hardware.accelerometer.ADXL345_I2C} and {@link
- * org.wpilib.hardware.accelerometer.AnalogAccelerometer} are the supported sensor entrypoints.
+ * org.wpilib.hardware.accelerometer.AnalogAccelerometer} is the supported sensor entrypoint.
  */
 package org.wpilib.hardware.accelerometer;
