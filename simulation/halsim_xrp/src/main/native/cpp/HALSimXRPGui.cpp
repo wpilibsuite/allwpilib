@@ -343,12 +343,18 @@ static void StartScan() {
 
 static void UpdateScan(HALSimXRP& simXRP) {
   auto& status = gGui.connectionStatus;
-  if (!status.startupBusyData.empty()) {
+  if (status.connecting || status.connected ||
+      !status.startupBusyData.empty()) {
     int index =
         FindXRPDevice(gGui.devices, status.targetAddress, status.addressType);
     if (index >= 0) {
-      gGui.devices[index].serviceData.try_emplace(XRP_GATT_SERVICE_UUID,
-                                                  status.startupBusyData);
+      auto& services = gGui.devices[index].serviceData;
+      if (status.startupBusyData.empty()) {
+        services.erase(XRP_GATT_SERVICE_UUID);
+      } else {
+        services.insert_or_assign(XRP_GATT_SERVICE_UUID,
+                                  status.startupBusyData);
+      }
     }
   }
   if (!gGui.pendingScan.valid() ||
@@ -1205,10 +1211,9 @@ static bool IsConnectionActive(const XRPConnectionStatus& status) {
 
 static bool CanConnectXRP(const XRPConnectionStatus& status,
                           bool commandRunning) {
-  int index = FindXRPDevice(gGui.devices, gGui.address, GetGuiAddressType());
+  // Connect checks the selected device again, even after a busy report.
   return status.supported && !commandRunning && HasBluetoothTarget() &&
-         !IsConnectionActive(status) &&
-         (index < 0 || !GetXRPBusyLabel(gGui.devices[index]));
+         !IsConnectionActive(status);
 }
 
 static bool CanDisconnectXRP(const XRPConnectionStatus& status,

@@ -48,14 +48,22 @@ class HALSimXRP : public std::enable_shared_from_this<HALSimXRP> {
   /**
    * Starts sending HAL outputs after each simulation periodic cycle and
    * connects to the configured Bluetooth target. A saved target is first
-   * checked for an advertisement indicating it is already in use.
+   * checked for availability. If busy, wait briefly for a live idle report.
    */
   void Start();
+  /**
+   * Saves the selected device and checks for a live in-use advertisement
+   * before attempting the connection.
+   *
+   * @param address platform-specific Bluetooth target address.
+   * @param type Bluetooth address type.
+   * @param name Bluetooth device display name.
+   */
   void ConnectBluetooth(std::string address, XRPBluetoothAddressType type,
                         std::string name = {});
   void DisconnectBluetooth();
 
-  /** Clears a startup availability warning after a new device scan. */
+  /** Clears an availability warning after a new device scan. */
   void ClearStartupBusyWarning();
 
   /**
@@ -126,7 +134,10 @@ class HALSimXRP : public std::enable_shared_from_this<HALSimXRP> {
 
   mutable std::mutex m_statusMutex;
   XRPConnectionStatus m_status;
+  uint64_t m_availabilityId = 0;
+  std::chrono::steady_clock::time_point m_handoffDeadline{};
 
+  std::string m_settingsPath;
   std::string m_targetAddress;
   std::string m_targetName;
   XRPBluetoothAddressType m_targetAddressType = XRPBluetoothAddressType::RANDOM;
@@ -135,8 +146,14 @@ class HALSimXRP : public std::enable_shared_from_this<HALSimXRP> {
 
   static wpi::net::BluetoothLEPacketClientConfig MakeBluetoothConfig(
       std::string address, XRPBluetoothAddressType type);
-  void CheckSavedTarget(std::string address, XRPBluetoothAddressType type);
-  void FinishStartupCheck(const wpi::net::BluetoothLEDeviceScanResult& scan);
+  void QueueAvailabilityCheck();
+  // Called with m_statusMutex held.
+  std::chrono::milliseconds GetAvailabilityScanTimeout() const;
+  void CheckAvailabilityOnLoop(uint64_t id);
+  void FinishAvailabilityCheck(
+      uint64_t id, const wpi::net::BluetoothLEDeviceScanResult& scan);
+  void ConnectDirect(std::string address, XRPBluetoothAddressType type,
+                     std::string name);
   void ConnectOnLoop(std::string address, XRPBluetoothAddressType type);
   void RecordControlPacketSent(std::span<const uint8_t> packet);
   void UpdateLatencyFromXRP(std::span<const uint8_t> packet);
