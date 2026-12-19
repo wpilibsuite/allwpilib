@@ -77,6 +77,7 @@ scan_headers_ignore = [
 
     # Internals
     "rpy/ControlWord.h",
+    "rpy/PWMMotorControllerFollow.h",
 ]
 
 [tool.semiwrap.name_transform]
