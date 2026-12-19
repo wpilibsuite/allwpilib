@@ -611,7 +611,13 @@ class BlueZClient {
     if (!Lookup(&props, "ServiceData", &data) ||
         dbus_message_iter_get_arg_type(&data) != DBUS_TYPE_ARRAY) {
       // An idle device can advertise without any service data.
-      return match && Lookup(&props, "RSSI", &data);
+      if (!Lookup(&props, "RSSI", &data)) {
+        return false;
+      }
+      // Distinguish a live report without service data from a cached Device1.
+      // An RSSI-only update must not erase service data from this scan.
+      m_scanData.try_emplace(path);
+      return match;
     }
     auto& services = m_scanData[path];
     services.clear();
@@ -650,6 +656,7 @@ class BlueZClient {
     BlueZDeviceInfo deviceInfo;
     deviceInfo.path = path;
     if (auto it = m_scanData.find(path); it != m_scanData.end()) {
+      deviceInfo.device.advertisementReceived = true;
       deviceInfo.device.serviceData = std::move(it->second);
     }
     bool typed = false;
