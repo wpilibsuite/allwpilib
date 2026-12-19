@@ -306,6 +306,40 @@ struct AdvertisementScan {
   }
 };
 
+dev::DeviceWatcher CreateBluetoothDeviceWatcher() {
+  return dev::DeviceInformation::CreateWatcher(
+      bt::BluetoothLEDevice::GetDeviceSelectorFromPairingState(false),
+      GetBluetoothDeviceProperties(),
+      dev::DeviceInformationKind::AssociationEndpoint);
+}
+
+void WaitForTarget(AdvertisementScan& reports,
+                   std::chrono::milliseconds timeout) {
+  auto deadline = std::chrono::steady_clock::now() + timeout;
+  auto wait = [&] {
+    std::unique_lock lock{reports.mutex};
+    reports.cv.wait_until(lock, deadline,
+                          [&] { return reports.stopOnTarget.empty(); });
+  };
+
+  // The advertisement watcher alone scans at a low duty cycle on Windows
+  // and can miss every broadcast from a slow advertiser. Request the same
+  // LE discovery as a full scan, but only a live primary advertisement
+  // can satisfy the target check. Ignore cached device events.
+  try {
+    auto discovery = CreateBluetoothDeviceWatcher();
+    discovery.Added([](auto const&, auto const&) {});
+    discovery.Updated([](auto const&, auto const&) {});
+    discovery.Removed([](auto const&, auto const&) {});
+    discovery.Start();
+    wait();
+    discovery.Stop();
+  } catch (const winrt::hresult_error&) {
+    // Raw advertisements can still arrive without device enumeration.
+    wait();
+  }
+}
+
 struct BluetoothDeviceScanState {
   std::vector<dev::DeviceInformation> devices;
   std::vector<std::string> deviceIds;
@@ -318,10 +352,7 @@ std::vector<dev::DeviceInformation> ScanBluetoothDevices(
     std::chrono::milliseconds timeout) {
   auto state = std::make_shared<BluetoothDeviceScanState>();
 
-  auto watcher = dev::DeviceInformation::CreateWatcher(
-      bt::BluetoothLEDevice::GetDeviceSelectorFromPairingState(false),
-      GetBluetoothDeviceProperties(),
-      dev::DeviceInformationKind::AssociationEndpoint);
+  auto watcher = CreateBluetoothDeviceWatcher();
   auto addedToken = watcher.Added(
       [state](dev::DeviceWatcher const&, dev::DeviceInformation const& info) {
         std::scoped_lock lock{state->mutex};
@@ -1210,9 +1241,7 @@ static BluetoothLEDeviceScanResult ScanWindowsDevices(
       }
       if (targeted) {
         if (watcher) {
-          std::unique_lock lock{reports->mutex};
-          reports->cv.wait_for(lock, timeout,
-                               [&] { return reports->stopOnTarget.empty(); });
+          WaitForTarget(*reports, timeout);
         }
       } else {
         for (auto const& info : ScanBluetoothDevices(timeout)) {

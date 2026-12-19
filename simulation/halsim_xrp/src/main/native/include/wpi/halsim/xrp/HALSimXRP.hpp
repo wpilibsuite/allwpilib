@@ -147,7 +147,9 @@ class HALSimXRP : public std::enable_shared_from_this<HALSimXRP> {
   static wpi::net::BluetoothLEPacketClientConfig MakeBluetoothConfig(
       std::string address, XRPBluetoothAddressType type);
   void QueueAvailabilityCheck();
-  void CheckAvailabilityOnLoop(uint64_t id, bool retry = false);
+  // Called with m_statusMutex held.
+  std::chrono::milliseconds GetAvailabilityScanTimeout() const;
+  void CheckAvailabilityOnLoop(uint64_t id);
   void FinishAvailabilityCheck(
       uint64_t id, const wpi::net::BluetoothLEDeviceScanResult& scan);
   void ConnectDirect(std::string address, XRPBluetoothAddressType type,

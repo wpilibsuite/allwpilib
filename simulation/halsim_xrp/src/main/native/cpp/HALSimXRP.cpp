@@ -44,8 +44,14 @@ constexpr size_t MAX_BLUETOOTH_PACKET_SIZE = 512;
 constexpr size_t MAX_XRP_STATUS_PACKET_SIZE = 92;
 constexpr size_t MAX_LATENCY_SEND_TIMES = 512;
 constexpr auto COMMAND_ACK_TIMEOUT = std::chrono::seconds{5};
-// Busy XRPs advertise about once per second. Rechecks share one deadline.
-constexpr auto AVAILABILITY_SCAN_TIMEOUT = std::chrono::seconds{4};
+constexpr auto HANDOFF_TIMEOUT = std::chrono::seconds{4};
+#ifdef _WIN32
+// Windows can miss several consecutive one-second busy advertisements.
+// Allow more time for the first report without extending a known handoff.
+constexpr auto FIRST_ADVERTISEMENT_TIMEOUT = std::chrono::seconds{12};
+#else
+constexpr auto FIRST_ADVERTISEMENT_TIMEOUT = HANDOFF_TIMEOUT;
+#endif
 constexpr uint32_t INVALID_CONTROL_RX_AGE_US = UINT32_MAX;
 constexpr const char* XRP_GATT_CONTROL_CHARACTERISTIC_UUID =
     "7d2ea28b-f7bd-485d-9d6a-2c3f0b214a3f";
@@ -418,8 +424,7 @@ void HALSimXRP::QueueAvailabilityCheck() {
   {
     std::scoped_lock lock(m_statusMutex);
     id = ++m_availabilityId;
-    m_handoffDeadline =
-        std::chrono::steady_clock::now() + AVAILABILITY_SCAN_TIMEOUT;
+    m_handoffDeadline = std::chrono::steady_clock::now() + HANDOFF_TIMEOUT;
     m_status.checkingAvailability = true;
     m_status.connecting = true;
     if (m_status.startupBusyData.empty()) {
@@ -432,9 +437,16 @@ void HALSimXRP::QueueAvailabilityCheck() {
       [self = shared_from_this(), id] { self->CheckAvailabilityOnLoop(id); });
 }
 
-void HALSimXRP::CheckAvailabilityOnLoop(uint64_t id, bool retry) {
-  auto timeout = std::chrono::duration_cast<std::chrono::milliseconds>(
-      AVAILABILITY_SCAN_TIMEOUT);
+std::chrono::milliseconds HALSimXRP::GetAvailabilityScanTimeout() const {
+  if (m_status.startupBusyData.empty()) {
+    return FIRST_ADVERTISEMENT_TIMEOUT;
+  }
+  return std::chrono::ceil<std::chrono::milliseconds>(
+      m_handoffDeadline - std::chrono::steady_clock::now());
+}
+
+void HALSimXRP::CheckAvailabilityOnLoop(uint64_t id) {
+  std::chrono::milliseconds timeout;
   std::string address;
   XRPBluetoothAddressType type;
   {
@@ -444,10 +456,7 @@ void HALSimXRP::CheckAvailabilityOnLoop(uint64_t id, bool retry) {
     }
     address = m_targetAddress;
     type = m_targetAddressType;
-    if (retry) {
-      timeout = std::chrono::ceil<std::chrono::milliseconds>(
-          m_handoffDeadline - std::chrono::steady_clock::now());
-    }
+    timeout = GetAvailabilityScanTimeout();
   }
   if (timeout.count() <= 0) {
     FinishAvailabilityCheck(id, {});
@@ -468,17 +477,15 @@ void HALSimXRP::CheckAvailabilityOnLoop(uint64_t id, bool retry) {
     }
   }}.detach();
 
-  if (retry) {
-    return;  // The original deadline still applies.
-  }
   // Platform setup and teardown can outlast the requested radio scan.
-  uv::Timer::SingleShot(
-      m_loop, AVAILABILITY_SCAN_TIMEOUT + std::chrono::milliseconds{250},
-      [weak, id] {
-        if (auto self = weak.lock()) {
-          self->FinishAvailabilityCheck(id, {});
-        }
-      });
+  // Rechecks share the handoff deadline, which may be earlier than the
+  // first scan's deadline.
+  uv::Timer::SingleShot(m_loop, timeout + std::chrono::milliseconds{250},
+                        [weak, id] {
+                          if (auto self = weak.lock()) {
+                            self->FinishAvailabilityCheck(id, {});
+                          }
+                        });
 }
 
 void HALSimXRP::FinishAvailabilityCheck(
@@ -510,7 +517,7 @@ void HALSimXRP::FinishAvailabilityCheck(
         uv::Timer::SingleShot(m_loop, std::chrono::milliseconds{100},
                               [weak = weak_from_this(), id] {
                                 if (auto self = weak.lock()) {
-                                  self->CheckAvailabilityOnLoop(id, true);
+                                  self->CheckAvailabilityOnLoop(id);
                                 }
                               });
         return;

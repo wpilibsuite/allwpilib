@@ -26,16 +26,18 @@ busy XRP shows **In use by Table 07** or **In use** and cannot be selected.
 Your own connection shows **Connected here**. Older firmware or a missed
 advertisement can leave the list without usage information.
 
-On Linux, Windows and macOS, startup checks the saved XRP for up to four
-seconds. **Connect** in the window or toolbar runs the same check on the
-selected XRP. Setting `HALSIMXRP_BT_ADDRESS` or
+Startup checks the saved XRP for a live advertisement. **Connect** in the
+window or toolbar runs the same check on the selected XRP. Windows can miss
+several broadcasts from a busy XRP, so it waits up to 12 seconds for the
+first report. Linux and macOS wait up to four seconds. An idle report lets
+the connection proceed immediately. Setting `HALSIMXRP_BT_ADDRESS` or
 `HALSIMXRP_BLUETOOTH_ADDRESS` bypasses the startup check.
 
 Windows can keep the radio link open briefly after **Disconnect**.
 If the XRP reports that it is in use, the simulator shows the owner label
-when available and keeps checking for the rest of the four-second window.
-A fresh idle report from the same XRP lets the connection proceed
-automatically. A cached entry or timeout cannot clear a confirmed busy
+when available. During the first four seconds of the check, the simulator
+automatically connects if the same XRP starts advertising as idle.
+A cached entry or timeout cannot clear a confirmed busy
 report. If the XRP stays busy, click **Connect** after release without
 running a full **Scan**. **Disconnect** cancels the check.
 

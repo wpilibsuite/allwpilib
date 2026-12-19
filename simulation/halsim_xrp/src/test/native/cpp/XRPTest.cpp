@@ -12,6 +12,7 @@
 #include <future>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -61,6 +62,11 @@ struct HALSimXRPTest {
 
   static auto AvailabilityId(HALSimXRP& client) {
     return client.m_availabilityId;
+  }
+
+  static auto ScanTimeout(HALSimXRP& client) {
+    std::scoped_lock lock(client.m_statusMutex);
+    return client.GetAvailabilityScanTimeout();
   }
 
   static void ExpireCheck(HALSimXRP& client, uint64_t id) {
@@ -813,6 +819,7 @@ TEST_CASE_METHOD(HALSimulationTest,
 
 TEST_CASE_METHOD(HALSimulationTest, "XRP handoff needs a live idle report",
                  "[xrp][scan]") {
+  using namespace std::chrono_literals;
   const bool startup = GENERATE(false, true);
   CAPTURE(startup);
   constexpr auto ADDRESS = "11:22:33:44:55:AB";
@@ -860,6 +867,7 @@ TEST_CASE_METHOD(HALSimulationTest, "XRP handoff needs a live idle report",
 
   wpi::net::EventLoopRunner runner;
   XRPConnectionStatus waiting, result;
+  std::chrono::milliseconds firstTimeout, handoffTimeout;
   runner.ExecSync([&](auto& loop) {
     auto client = std::make_shared<HALSimXRP>(loop);
     if (startup) {
@@ -868,6 +876,7 @@ TEST_CASE_METHOD(HALSimulationTest, "XRP handoff needs a live idle report",
     } else {
       client->ConnectBluetooth(ADDRESS, TYPE, "Blue");
     }
+    firstTimeout = HALSimXRPTest::ScanTimeout(*client);
     wpi::net::BluetoothLEDeviceScanResult busy;
     auto& owner = busy.devices.emplace_back(ADDRESS, "Blue", TYPE);
     owner.serviceData[XRP_GATT_SERVICE_UUID] = {1, 1, 2, 3, 4};
@@ -878,6 +887,7 @@ TEST_CASE_METHOD(HALSimulationTest, "XRP handoff needs a live idle report",
                                  HALSimXRPTest::AvailabilityId(*client));
       client->ConnectBluetooth(ADDRESS, TYPE, "Blue");
     }
+    handoffTimeout = HALSimXRPTest::ScanTimeout(*client);
     if (cancelled) {
       client->DisconnectBluetooth();
     }
@@ -885,6 +895,13 @@ TEST_CASE_METHOD(HALSimulationTest, "XRP handoff needs a live idle report",
     HALSimXRPTest::ExpireCheck(*client, HALSimXRPTest::AvailabilityId(*client));
     result = client->GetConnectionStatus();
   });
+#ifdef _WIN32
+  CHECK(firstTimeout == 12s);
+#else
+  CHECK(firstTimeout == 4s);
+#endif
+  CHECK(handoffTimeout > 0ms);
+  CHECK(handoffTimeout <= 4s);
   CHECK(waiting.checkingAvailability);
   CHECK(waiting.status == "In use");
   CHECK_FALSE(result.checkingAvailability);
