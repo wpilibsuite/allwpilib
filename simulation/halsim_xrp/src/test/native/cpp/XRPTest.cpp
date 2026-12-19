@@ -18,6 +18,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "wpi/hal/HAL.h"
 #include "wpi/hal/Ports.h"
@@ -58,9 +59,17 @@ struct HALSimXRPTest {
     status.checkingAvailability = true;
   }
 
+  static auto AvailabilityId(HALSimXRP& client) {
+    return client.m_availabilityId;
+  }
+
+  static void ExpireCheck(HALSimXRP& client, uint64_t id) {
+    client.FinishAvailabilityCheck(id, {});
+  }
+
   static void FinishStartupCheck(
       HALSimXRP& client, const wpi::net::BluetoothLEDeviceScanResult& scan) {
-    client.FinishStartupCheck(scan);
+    client.FinishAvailabilityCheck(client.m_availabilityId, scan);
   }
 
   // Exercise the real timer and packet parser without a Bluetooth adapter.
@@ -756,6 +765,142 @@ TEST_CASE("XRP resolves a dynamic SPSM for each typed connection",
 }
 
 TEST_CASE_METHOD(HALSimulationTest,
+                 "Connect checks a previously selected XRP again",
+                 "[xrp][scan]") {
+  std::string target;
+  auto type = XRPBluetoothAddressType::RANDOM;
+  SECTION("Public Bluetooth address") {
+    target = "11:22:33:44:55:AB";
+    type = XRPBluetoothAddressType::PUBLIC;
+  }
+  SECTION("Random Bluetooth address") {
+    target = "C1:22:33:44:55:AB";
+  }
+  SECTION("CoreBluetooth peripheral identifier") {
+    target = "B2551E25-AD75-48AC-9730-C84D398E2061";
+  }
+
+  wpi::net::EventLoopRunner runner;
+  XRPConnectionStatus pending, waiting, result;
+  runner.ExecSync([&](auto& loop) {
+    auto client = std::make_shared<HALSimXRP>(loop);
+    // Skip Initialize to avoid opening the user's settings or a radio client.
+    client->RememberBluetoothTarget(target, type, "Blue");
+    client->ConnectBluetooth(target, type, "Blue");
+    auto cancelled = HALSimXRPTest::AvailabilityId(*client);
+    client->DisconnectBluetooth();
+    client->ConnectBluetooth(target, type, "Blue");
+    HALSimXRPTest::ExpireCheck(*client, cancelled);
+    pending = client->GetConnectionStatus();
+    // Complete on the loop before the queued radio scan can start.
+    wpi::net::BluetoothLEDeviceScanResult scan;
+    scan.supported = true;
+    auto& device = scan.devices.emplace_back(target, "Blue", type);
+    device.serviceData[XRP_GATT_SERVICE_UUID] = {1, 1, 2, 3, 4, 'L', 'a', 'b'};
+    HALSimXRPTest::FinishStartupCheck(*client, scan);
+    waiting = client->GetConnectionStatus();
+    HALSimXRPTest::ExpireCheck(*client, HALSimXRPTest::AvailabilityId(*client));
+    result = client->GetConnectionStatus();
+  });
+  CHECK(pending.checkingAvailability);
+  CHECK(pending.connecting);
+  CHECK(waiting.checkingAvailability);
+  CHECK(waiting.status == "In use by Lab");
+  CHECK_FALSE(result.connecting);
+  CHECK(result.status == "In use by Lab");
+  CHECK_FALSE(result.startupBusyData.empty());
+}
+
+TEST_CASE_METHOD(HALSimulationTest, "XRP handoff needs a live idle report",
+                 "[xrp][scan]") {
+  const bool startup = GENERATE(false, true);
+  CAPTURE(startup);
+  constexpr auto ADDRESS = "11:22:33:44:55:AB";
+  constexpr auto TYPE = XRPBluetoothAddressType::PUBLIC;
+  wpi::net::BluetoothLEDeviceScanResult next;
+  next.supported = true;
+  auto& device = next.devices.emplace_back(ADDRESS, "Blue", TYPE);
+  device.advertisementReceived = true;
+  bool released = false;
+  bool cancelled = false;
+  bool retry = false;
+  SECTION("Live idle target") {
+    released = true;
+  }
+  SECTION("Retry after the owner left") {
+    retry = true;
+    released = true;
+  }
+  SECTION("Retry with only cached data") {
+    retry = true;
+    device.advertisementReceived = false;
+  }
+  SECTION("Cached target") {
+    device.advertisementReceived = false;
+  }
+  SECTION("Different address type") {
+    device.addressType = XRPBluetoothAddressType::RANDOM;
+  }
+  SECTION("A different XRP with the same name") {
+    device.target = "11:22:33:44:55:AC";
+  }
+  SECTION("Invalid service data") {
+    device.serviceData[XRP_GATT_SERVICE_UUID] = {2, 1, 2, 3, 4};
+  }
+  SECTION("Scan failed") {
+    next.error = "Discovery failed";
+  }
+  SECTION("Disconnect while waiting") {
+    cancelled = true;
+  }
+  SECTION("Another adapter still sees the owner") {
+    auto& owner = next.devices.emplace_back(ADDRESS, "Blue", TYPE);
+    owner.serviceData[XRP_GATT_SERVICE_UUID] = {1, 1, 2, 3, 4};
+  }
+
+  wpi::net::EventLoopRunner runner;
+  XRPConnectionStatus waiting, result;
+  runner.ExecSync([&](auto& loop) {
+    auto client = std::make_shared<HALSimXRP>(loop);
+    if (startup) {
+      HALSimXRPTest::BeginStartupCheck(*client);
+      client->Start();
+    } else {
+      client->ConnectBluetooth(ADDRESS, TYPE, "Blue");
+    }
+    wpi::net::BluetoothLEDeviceScanResult busy;
+    auto& owner = busy.devices.emplace_back(ADDRESS, "Blue", TYPE);
+    owner.serviceData[XRP_GATT_SERVICE_UUID] = {1, 1, 2, 3, 4};
+    HALSimXRPTest::FinishStartupCheck(*client, busy);
+    waiting = client->GetConnectionStatus();
+    if (retry) {
+      HALSimXRPTest::ExpireCheck(*client,
+                                 HALSimXRPTest::AvailabilityId(*client));
+      client->ConnectBluetooth(ADDRESS, TYPE, "Blue");
+    }
+    if (cancelled) {
+      client->DisconnectBluetooth();
+    }
+    HALSimXRPTest::FinishStartupCheck(*client, next);
+    HALSimXRPTest::ExpireCheck(*client, HALSimXRPTest::AvailabilityId(*client));
+    result = client->GetConnectionStatus();
+  });
+  CHECK(waiting.checkingAvailability);
+  CHECK(waiting.status == "In use");
+  CHECK_FALSE(result.checkingAvailability);
+  CHECK(result.connecting == released);
+  CHECK(result.startupBusyData.empty() == (released || cancelled));
+  if (released) {
+    CHECK(result.status == "Connecting");
+    CHECK(result.error.empty());
+  } else if (cancelled) {
+    CHECK(result.status == "Disconnected by user");
+  } else {
+    CHECK(result.status == "In use");
+  }
+}
+
+TEST_CASE_METHOD(HALSimulationTest,
                  "XRP checks the saved target before connecting",
                  "[xrp][scan]") {
   wpi::net::EventLoopRunner runner;
@@ -777,14 +922,15 @@ TEST_CASE_METHOD(HALSimulationTest,
     return client->GetConnectionStatus();
   };
 
-  SECTION("A live report stops auto-connect, even without a name") {
+  SECTION(
+      "A busy report at the deadline stops auto-connect, even without a name") {
     device.name.clear();
     data.insert(data.end(), {'T', 'a', 'b', 'l', 'e', ' ', '0', '7'});
     auto status = finish();
     CHECK_FALSE(status.checkingAvailability);
     CHECK_FALSE(status.connecting);
     CHECK(status.status == "In use by Table 07");
-    CHECK(status.error.find("Scan") != std::string::npos);
+    CHECK(status.error.find("Connect") != std::string::npos);
     CHECK(status.startupBusyData == data);
     CHECK(status.targetName == saved.targetName);
     scan.devices.clear();

@@ -23,16 +23,21 @@ share no label. The simulator never fills in your computer name automatically.
 
 Click **Scan** to refresh the **Device** list. With compatible firmware, a
 busy XRP shows **In use by Table 07** or **In use** and cannot be selected.
-Your own connection shows **Connected here**. Scan again after the other
-computer disconnects. Older firmware or a missed advertisement can leave the
-list without usage information.
+Your own connection shows **Connected here**. Older firmware or a missed
+advertisement can leave the list without usage information.
 
-At startup the simulator listens for the saved XRP for up to four seconds.
-If the XRP advertises that it is in use, the simulator shows the label when
-available and skips the connection. Otherwise it tries to connect as soon as
-the XRP advertises or the check ends. Click **Disconnect** to cancel the
-check. Either `HALSIMXRP_BT_ADDRESS` or `HALSIMXRP_BLUETOOTH_ADDRESS`
-bypasses this check.
+On Linux, Windows and macOS, startup checks the saved XRP for up to four
+seconds. **Connect** in the window or toolbar runs the same check on the
+selected XRP. Setting `HALSIMXRP_BT_ADDRESS` or
+`HALSIMXRP_BLUETOOTH_ADDRESS` bypasses the startup check.
+
+Windows can keep the radio link open briefly after **Disconnect**.
+If the XRP reports that it is in use, the simulator shows the owner label
+when available and keeps checking for the rest of the four-second window.
+A fresh idle report from the same XRP lets the connection proceed
+automatically. A cached entry or timeout cannot clear a confirmed busy
+report. If the XRP stays busy, click **Connect** after release without
+running a full **Scan**. **Disconnect** cancels the check.
 
 After an L2CAP session ends, current firmware can briefly retain the radio
 link for a direct reconnect. With no remaining owner or packet subscription
