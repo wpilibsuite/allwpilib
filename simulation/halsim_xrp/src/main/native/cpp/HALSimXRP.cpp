@@ -44,8 +44,14 @@ constexpr size_t MAX_BLUETOOTH_PACKET_SIZE = 512;
 constexpr size_t MAX_XRP_STATUS_PACKET_SIZE = 92;
 constexpr size_t MAX_LATENCY_SEND_TIMES = 512;
 constexpr auto COMMAND_ACK_TIMEOUT = std::chrono::seconds{5};
-// Busy XRPs advertise about once per second. Stop on the first live report.
-constexpr auto STARTUP_SCAN_TIMEOUT = std::chrono::seconds{4};
+constexpr auto HANDOFF_TIMEOUT = std::chrono::seconds{4};
+#ifdef _WIN32
+// Windows can miss several consecutive one-second busy advertisements.
+// Allow more time for the first report without extending a known handoff.
+constexpr auto FIRST_ADVERTISEMENT_TIMEOUT = std::chrono::seconds{12};
+#else
+constexpr auto FIRST_ADVERTISEMENT_TIMEOUT = HANDOFF_TIMEOUT;
+#endif
 constexpr uint32_t INVALID_CONTROL_RX_AGE_US = UINT32_MAX;
 constexpr const char* XRP_GATT_CONTROL_CHARACTERISTIC_UUID =
     "7d2ea28b-f7bd-485d-9d6a-2c3f0b214a3f";
@@ -94,8 +100,8 @@ std::string GetBluetoothSettingsPath() {
   return dir + XRP_BLUETOOTH_SETTINGS_FILE;
 }
 
-std::optional<SavedBluetoothTarget> LoadBluetoothTarget() {
-  std::string path = GetBluetoothSettingsPath();
+std::optional<SavedBluetoothTarget> LoadBluetoothTarget(
+    const std::string& path) {
   if (path.empty()) {
     return std::nullopt;
   }
@@ -137,10 +143,9 @@ std::optional<SavedBluetoothTarget> LoadBluetoothTarget() {
   return target;
 }
 
-void SaveBluetoothTarget(std::string_view address,
+void SaveBluetoothTarget(const std::string& path, std::string_view address,
                          XRPBluetoothAddressType addressType,
                          std::string_view name, std::string_view clientLabel) {
-  std::string path = GetBluetoothSettingsPath();
   if (path.empty()) {
     return;
   }
@@ -326,7 +331,8 @@ bool HALSimXRP::Initialize() {
     m_targetAddressType = ParseAddressType(addressType);
   }
 
-  if (auto savedTarget = LoadBluetoothTarget()) {
+  m_settingsPath = GetBluetoothSettingsPath();
+  if (auto savedTarget = LoadBluetoothTarget(m_settingsPath)) {
     m_status.clientLabel = std::move(savedTarget->clientLabel);
     if (!addressFromEnv && !savedTarget->address.empty()) {
       m_targetAddress = std::move(savedTarget->address);
@@ -403,68 +409,139 @@ void HALSimXRP::Start() {
 
   auto status = GetConnectionStatus();
   if (status.checkingAvailability) {
-    CheckSavedTarget(std::move(status.targetAddress), status.addressType);
+    QueueAvailabilityCheck();
   } else if (status.targetConfigured && status.supported) {
-    ConnectBluetooth(status.targetAddress, status.addressType,
-                     status.targetName);
+    // An explicit environment target bypasses availability discovery.
+    ConnectDirect(std::move(status.targetAddress), status.addressType,
+                  std::move(status.targetName));
   }
 
   std::puts("HALSimXRP Initialized");
 }
 
-void HALSimXRP::CheckSavedTarget(std::string address,
-                                 XRPBluetoothAddressType type) {
+void HALSimXRP::QueueAvailabilityCheck() {
+  uint64_t id;
+  {
+    std::scoped_lock lock(m_statusMutex);
+    id = ++m_availabilityId;
+    m_handoffDeadline = std::chrono::steady_clock::now() + HANDOFF_TIMEOUT;
+    m_status.checkingAvailability = true;
+    m_status.connecting = true;
+    if (m_status.startupBusyData.empty()) {
+      m_status.status = "Checking XRP availability";
+    } else {
+      m_status.error = "Checking whether the other computer disconnected.";
+    }
+  }
+  m_exec->Send(
+      [self = shared_from_this(), id] { self->CheckAvailabilityOnLoop(id); });
+}
+
+std::chrono::milliseconds HALSimXRP::GetAvailabilityScanTimeout() const {
+  if (m_status.startupBusyData.empty()) {
+    return FIRST_ADVERTISEMENT_TIMEOUT;
+  }
+  return std::chrono::ceil<std::chrono::milliseconds>(
+      m_handoffDeadline - std::chrono::steady_clock::now());
+}
+
+void HALSimXRP::CheckAvailabilityOnLoop(uint64_t id) {
+  std::chrono::milliseconds timeout;
+  std::string address;
+  XRPBluetoothAddressType type;
+  {
+    std::scoped_lock lock(m_statusMutex);
+    if (!m_status.checkingAvailability || id != m_availabilityId) {
+      return;
+    }
+    address = m_targetAddress;
+    type = m_targetAddressType;
+    timeout = GetAvailabilityScanTimeout();
+  }
+  if (timeout.count() <= 0) {
+    FinishAvailabilityCheck(id, {});
+    return;
+  }
   // Like a manual scan, discovery must not block simulation or shutdown.
   auto weak = weak_from_this();
-  std::thread{[weak, exec = std::weak_ptr{m_exec}, address = std::move(address),
-               type] {
-    auto scan = wpi::net::BluetoothLEPacketClient::ScanDevices(
-        STARTUP_SCAN_TIMEOUT, address, type);
+  std::thread{[weak, id, exec = std::weak_ptr{m_exec},
+               address = std::move(address), type, timeout] {
+    auto scan =
+        wpi::net::BluetoothLEPacketClient::ScanDevices(timeout, address, type);
     if (auto handle = exec.lock()) {
-      handle->Send([weak, scan = std::move(scan)] {
+      handle->Send([weak, id, scan = std::move(scan)] {
         if (auto self = weak.lock()) {
-          self->FinishStartupCheck(scan);
+          self->FinishAvailabilityCheck(id, scan);
         }
       });
     }
   }}.detach();
 
   // Platform setup and teardown can outlast the requested radio scan.
-  uv::Timer::SingleShot(
-      m_loop, STARTUP_SCAN_TIMEOUT + std::chrono::milliseconds{250}, [weak] {
-        if (auto self = weak.lock()) {
-          self->FinishStartupCheck({});
-        }
-      });
+  // Rechecks share the handoff deadline, which may be earlier than the
+  // first scan's deadline.
+  uv::Timer::SingleShot(m_loop, timeout + std::chrono::milliseconds{250},
+                        [weak, id] {
+                          if (auto self = weak.lock()) {
+                            self->FinishAvailabilityCheck(id, {});
+                          }
+                        });
 }
 
-void HALSimXRP::FinishStartupCheck(
-    const wpi::net::BluetoothLEDeviceScanResult& scan) {
+void HALSimXRP::FinishAvailabilityCheck(
+    uint64_t id, const wpi::net::BluetoothLEDeviceScanResult& scan) {
   std::string address;
   XRPBluetoothAddressType type;
   {
     std::scoped_lock lock(m_statusMutex);
-    // A manual connection, cancellation or the deadline may have won.
-    if (!m_status.checkingAvailability) {
+    // A cancelled scan or its timer may outlive a subsequent Connect.
+    if (!m_status.checkingAvailability || id != m_availabilityId) {
       return;
     }
     m_status.checkingAvailability = false;
-    // Another adapter may also have a cached entry for this address.
-    auto busy = std::ranges::find_if(scan.devices, [&](const auto& device) {
+    // A cached entry on another adapter cannot establish availability.
+    auto matches = [&](const auto& device) {
       return device.addressType == m_targetAddressType &&
-             wpi::util::equals_lower(device.target, m_targetAddress) &&
-             GetXRPBusyLabel(device);
+             wpi::util::equals_lower(device.target, m_targetAddress);
+    };
+    auto busy = std::ranges::find_if(scan.devices, [&](const auto& device) {
+      return matches(device) && GetXRPBusyLabel(device);
     });
     if (scan.error.empty() && busy != scan.devices.end()) {
       m_status.startupBusyData = busy->serviceData.at(XRP_GATT_SERVICE_UUID);
-      m_status.connecting = false;
       m_status.status = XRPUsageText(*busy, m_status);
-      m_status.error =
-          "Disconnect the XRP from the other computer, then click Scan and "
-          "Connect.";
-      wpi::util::println("HALSimXRP {}: {}. {}", m_targetAddress,
-                         m_status.status, m_status.error);
-      return;
+      if (std::chrono::steady_clock::now() < m_handoffDeadline) {
+        m_status.checkingAvailability = true;
+        m_status.error = "Waiting for the other computer to disconnect.";
+        // Keep the label visible while waiting for a fresh idle report.
+        uv::Timer::SingleShot(m_loop, std::chrono::milliseconds{100},
+                              [weak = weak_from_this(), id] {
+                                if (auto self = weak.lock()) {
+                                  self->CheckAvailabilityOnLoop(id);
+                                }
+                              });
+        return;
+      }
+    }
+    if (!m_status.startupBusyData.empty()) {
+      // After a positive busy report, a timeout, scan error or cached
+      // Device1 entry cannot authorize a connection.
+      bool liveIdle =
+          std::ranges::any_of(scan.devices, [&](const auto& device) {
+            return matches(device) && device.advertisementReceived &&
+                   !device.serviceData.contains(XRP_GATT_SERVICE_UUID);
+          });
+      if (!scan.error.empty() || busy != scan.devices.end() || !liveIdle) {
+        m_status.connecting = false;
+        m_status.error =
+            "Disconnect the XRP from the other computer, then click Connect "
+            "again.";
+        wpi::util::println("HALSimXRP {}: {}. {}", m_targetAddress,
+                           m_status.status, m_status.error);
+        return;
+      }
+      m_status.startupBusyData.clear();
+      m_status.error.clear();
     }
     // A missing report or a discovery error doesn't rule out a connection.
     address = m_targetAddress;
@@ -486,6 +563,13 @@ void HALSimXRP::ClearStartupBusyWarning() {
 void HALSimXRP::ConnectBluetooth(std::string address,
                                  XRPBluetoothAddressType type,
                                  std::string name) {
+  RememberBluetoothTarget(std::move(address), type, std::move(name));
+  // A device selected earlier may have acquired an owner since the scan.
+  QueueAvailabilityCheck();
+}
+
+void HALSimXRP::ConnectDirect(std::string address, XRPBluetoothAddressType type,
+                              std::string name) {
   RememberBluetoothTarget(address, type, std::move(name));
   m_exec->Send(
       [self = shared_from_this(), address = std::move(address),
@@ -524,7 +608,11 @@ void HALSimXRP::RememberBluetoothTarget(std::string address,
   std::string clientLabel;
   {
     std::scoped_lock lock(m_statusMutex);
-    if (m_status.checkingAvailability || !m_status.startupBusyData.empty()) {
+    // Keep a confirmed busy report across a retry of the same selection.
+    // Losing sight of that device does not establish that it was released.
+    bool changed = type != m_targetAddressType || address != m_targetAddress;
+    if (m_status.checkingAvailability ||
+        (changed && !m_status.startupBusyData.empty())) {
       m_status.checkingAvailability = false;
       m_status.startupBusyData.clear();
       m_status.connecting = false;
@@ -543,7 +631,8 @@ void HALSimXRP::RememberBluetoothTarget(std::string address,
     clientLabel = m_status.clientLabel;
   }
 
-  SaveBluetoothTarget(targetAddress, type, targetName, clientLabel);
+  SaveBluetoothTarget(m_settingsPath, targetAddress, type, targetName,
+                      clientLabel);
 }
 
 bool HALSimXRP::SetClientLabel(std::string_view label) {
@@ -560,8 +649,8 @@ bool HALSimXRP::SetClientLabel(std::string_view label) {
     target = {m_targetAddress, m_targetName, m_status.clientLabel,
               m_targetAddressType};
   }
-  SaveBluetoothTarget(target.address, target.addressType, target.name,
-                      target.clientLabel);
+  SaveBluetoothTarget(m_settingsPath, target.address, target.addressType,
+                      target.name, target.clientLabel);
   if (m_exec && !m_loop.IsClosing()) {
     m_exec->Send([self = shared_from_this()] {
       self->m_labelPending = true;
@@ -596,6 +685,8 @@ void HALSimXRP::DisconnectBluetooth() {
       m_status.checkingAvailability = false;
       m_status.connecting = false;
       m_status.status = "Disconnected by user";
+      m_status.error.clear();
+      m_status.startupBusyData.clear();
       return;
     }
   }
