@@ -344,6 +344,10 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
     }
   }
 
+  // A name-only scan response cannot confirm that a busy owner has left.
+  bool primary = !device.serviceData.empty() ||
+                 [advertisementData[CBAdvertisementDataIsConnectable] boolValue];
+  device.advertisementReceived = primary;
   auto it = std::find_if(_devices.begin(), _devices.end(), [&](const auto& d) {
     return d.target == device.target;
   });
@@ -354,8 +358,8 @@ void SortBluetoothDevices(std::vector<BluetoothLEDeviceInfo>* devices) {
       it->name = std::move(device.name);
     }
     // A separate scan response may only contain the device name.
-    if (!device.serviceData.empty() ||
-        [advertisementData[CBAdvertisementDataIsConnectable] boolValue]) {
+    if (primary) {
+      it->advertisementReceived = true;
       it->serviceData = std::move(device.serviceData);
     }
   }

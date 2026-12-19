@@ -58,6 +58,8 @@ struct BluetoothLEDeviceInfo {
    * report.
    */
   std::map<std::string, std::vector<uint8_t>, std::less<>> serviceData{};
+  /** A live advertising report was received during this scan. */
+  bool advertisementReceived = false;
 };
 
 /**
