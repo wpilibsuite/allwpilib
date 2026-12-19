@@ -141,6 +141,84 @@ TEST_CASE("AprilTagClusterPoseEstimatorTest SingleTagFarFromOrigin",
   CHECK(estimate.error1 < 1e-3);
 }
 
+namespace {
+
+// Returns the transform from a camera at cameraPose (field coordinates, X
+// forward, Y left, Z up) to the field, with the camera in OpenCV axes.
+wpi::math::Transform3d CameraToField(const wpi::math::Pose3d& cameraPose) {
+  // OpenCV's X, Y and Z axes are the camera's -Y, -Z and X
+  Eigen::Matrix3d cameraFromOpenCV;
+  cameraFromOpenCV << 0, 0, 1,  //
+      -1, 0, 0,                 //
+      0, -1, 0;
+  const wpi::math::Transform3d cameraToOpenCV{
+      wpi::math::Translation3d{}, wpi::math::Rotation3d{cameraFromOpenCV}};
+  const wpi::math::Transform3d fieldToCamera{cameraPose.Translation(),
+                                             cameraPose.Rotation()};
+  return cameraToOpenCV.Inverse() + fieldToCamera.Inverse();
+}
+
+// A 16.51 cm tag at the origin facing +X, seen from 5 m away at 20° off its
+// normal.
+const wpi::math::Pose3d kObliqueTagPose{};
+const wpi::math::Transform3d kObliqueCameraToField = CameraToField(
+    wpi::math::Pose3d{5_m * std::cos(20 * std::numbers::pi / 180),
+                      5_m * std::sin(20 * std::numbers::pi / 180), 0_m,
+                      wpi::math::Rotation3d{0_deg, 0_deg, 200_deg}});
+
+}  // namespace
+
+TEST_CASE("AprilTagClusterPoseEstimatorTest SingleTagReturnsBothPoses",
+          "[apriltag][cluster]") {
+  std::map<int, wpi::math::Pose3d> tagPoses{{3, kObliqueTagPose}};
+  std::vector<int> ids{3};
+  std::vector<std::array<double, 8>> corners{
+      ProjectCorners(kObliqueTagPose, kConfig, kObliqueCameraToField)};
+
+  AprilTagClusterPoseEstimator estimator{kConfig};
+  auto estimate = estimator.Estimate(ids, corners, tagPoses);
+
+  CheckNear(kObliqueCameraToField, estimate.pose1, 1e-4, 1e-4);
+  CHECK(estimate.error1 < 1e-3);
+  // A single tag has a second, reflected pose; it must be reported rather
+  // than dropped so the ambiguity reflects it.
+  CHECK(std::isfinite(estimate.error2));
+  CHECK(estimate.error1 <= estimate.error2);
+  // The two candidates place the camera in different positions
+  CHECK(estimate.pose1.Inverse()
+            .Translation()
+            .Distance(estimate.pose2.Inverse().Translation())
+            .value() > 0.1);
+}
+
+TEST_CASE("AprilTagClusterPoseEstimatorTest SingleTagNoisyCornersAmbiguous",
+          "[apriltag][cluster]") {
+  // With subpixel corner noise on a small, distant tag, the true and
+  // reflected poses fit the corners about equally well, so the estimate must
+  // report a high ambiguity and keep the true pose as one of its candidates.
+  std::map<int, wpi::math::Pose3d> tagPoses{{3, kObliqueTagPose}};
+  auto noisy = ProjectCorners(kObliqueTagPose, kConfig, kObliqueCameraToField);
+  const std::array<double, 8> noise{0.3, -0.2, -0.25, 0.15,
+                                    0.2, 0.3,  -0.3,  -0.1};
+  for (size_t i = 0; i < noisy.size(); ++i) {
+    noisy[i] += noise[i];
+  }
+  std::vector<int> ids{3};
+  std::vector<std::array<double, 8>> corners{noisy};
+
+  AprilTagClusterPoseEstimator estimator{kConfig};
+  auto estimate = estimator.Estimate(ids, corners, tagPoses);
+
+  CHECK(std::isfinite(estimate.error2));
+  CHECK(estimate.GetAmbiguity() > 0.2);
+  // Compare camera positions in field coordinates
+  auto expected = kObliqueCameraToField.Inverse().Translation();
+  double nearest = std::min(
+      expected.Distance(estimate.pose1.Inverse().Translation()).value(),
+      expected.Distance(estimate.pose2.Inverse().Translation()).value());
+  CHECK(nearest < 0.25);
+}
+
 TEST_CASE("AprilTagClusterPoseEstimatorTest NonFiniteSolveReturnsFailed",
           "[apriltag][cluster]") {
   // NaN image corners can't be solved, which must be reported as a failed
