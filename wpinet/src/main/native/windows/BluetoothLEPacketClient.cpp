@@ -288,6 +288,7 @@ struct AdvertisementScan {
     bool primary = args.AdvertisementType() !=
                    adv::BluetoothLEAdvertisementType::ScanResponse;
     if (primary) {
+      device.advertisementReceived = true;
       device.serviceData.clear();
     }
     for (auto const& section : advertisement.DataSections()) {
@@ -1243,6 +1244,7 @@ static BluetoothLEDeviceScanResult ScanWindowsDevices(
           device.name = std::move(it->second.name);
         }
         device.addressType = it->second.addressType;
+        device.advertisementReceived = it->second.advertisementReceived;
         device.serviceData = std::move(it->second.serviceData);
         reports->devices.erase(it);
       }
