@@ -62,6 +62,7 @@ public final class RobotModeTriggers {
    * @return A trigger that is true when the robot is enabled.
    */
   public static Trigger enabled() {
+    Commandsv3UsageReporting.reportUsage("RobotModeTriggers/Enabled");
     return new Trigger(RobotState::isEnabled);
   }
 }
