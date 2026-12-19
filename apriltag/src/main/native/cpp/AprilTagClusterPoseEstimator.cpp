@@ -4,6 +4,7 @@
 
 #include "wpi/apriltag/AprilTagClusterPoseEstimator.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -87,12 +88,14 @@ AprilTagPoseEstimate AprilTagClusterPoseEstimator::Estimate(
 
   std::vector<cv::Point3d> objectPoints;
   std::vector<cv::Point2d> imagePoints;
+  const wpi::math::Pose3d* singleTagPose = nullptr;
   for (size_t k = 0; k < ids.size(); ++k) {
     auto it = tagPoses.find(ids[k]);
     if (it == tagPoses.end()) {
       continue;
     }
     const wpi::math::Pose3d& tagPose = it->second;
+    singleTagPose = &tagPose;
     const auto& c = corners[k];
     for (int i = 0; i < 4; ++i) {
       wpi::math::Translation3d p =
@@ -104,6 +107,18 @@ AprilTagPoseEstimate AprilTagClusterPoseEstimator::Estimate(
   if (objectPoints.empty()) {
     return FailedEstimate();
   }
+  if (objectPoints.size() != 4) {
+    singleTagPose = nullptr;
+  }
+
+  // With one tag, solve for the tag's own square frame and map the result
+  // into the tag poses' frame afterwards. IPPE_SQUARE needs the corners in
+  // that canonical layout, and unlike SQPnP it returns both poses a single
+  // planar square can be seen from, which the ambiguity depends on.
+  if (singleTagPose) {
+    double hm = h.value();
+    objectPoints = {{-hm, hm, 0}, {hm, hm, 0}, {hm, -hm, 0}, {-hm, -hm, 0}};
+  }
 
   cv::Matx33d cameraMatrix{config.fx, 0,         config.cx,  //
                            0,         config.fy, config.cy,  //
@@ -112,15 +127,12 @@ AprilTagPoseEstimate AprilTagClusterPoseEstimator::Estimate(
   std::vector<cv::Mat> tvecs;
   cv::Mat reprojectionError;
 
-  // SQPnP is used even when only one tag is visible: IPPE can return a wrong
-  // pose when the camera looks exactly straight at a tag, and which wrong pose
-  // depends on the platform.
   int solutions;
   try {
-    solutions = cv::solvePnPGeneric(objectPoints, imagePoints, cameraMatrix,
-                                    cv::noArray(), rvecs, tvecs, false,
-                                    cv::SOLVEPNP_SQPNP, cv::noArray(),
-                                    cv::noArray(), reprojectionError);
+    solutions = cv::solvePnPGeneric(
+        objectPoints, imagePoints, cameraMatrix, cv::noArray(), rvecs, tvecs,
+        false, singleTagPose ? cv::SOLVEPNP_IPPE_SQUARE : cv::SOLVEPNP_SQPNP,
+        cv::noArray(), cv::noArray(), reprojectionError);
   } catch (const cv::Exception&) {
     // OpenCV rejects degenerate inputs (e.g., coincident image points) by
     // throwing; report those like any other failed solve.
@@ -143,15 +155,36 @@ AprilTagPoseEstimate AprilTagClusterPoseEstimator::Estimate(
     wpi::math::Transform3d pose;
     double error;
   };
+  // For a single tag, the solve gives the camera-to-square transform. Compose
+  // it with square-to-tag and tag-to-origin to get camera-to-origin.
+  wpi::math::Transform3d squareToOrigin;
+  if (singleTagPose) {
+    // The square frame's X, Y and Z axes are the tag frame's Y, -Z and -X:
+    // see cornerOffsets above and the square corners passed to the solve.
+    Eigen::Matrix3d tagFromSquare;
+    tagFromSquare << 0, 0, -1,  //
+        1, 0, 0,                //
+        0, -1, 0;
+    const wpi::math::Transform3d tagToSquare{wpi::math::Translation3d{},
+                                             wpi::math::Rotation3d{tagFromSquare}};
+    const wpi::math::Transform3d originToTag{singleTagPose->Translation(),
+                                             singleTagPose->Rotation()};
+    squareToOrigin = tagToSquare.Inverse() + originToTag.Inverse();
+  }
+
   std::vector<Candidate> candidates;
-  for (int i = 0; i < solutions && candidates.size() < 2; ++i) {
+  for (int i = 0; i < solutions; ++i) {
     double error = static_cast<size_t>(i) < errors.size() ? errors[i] : 0;
     if (!std::isfinite(error) || !cv::checkRange(rvecs[i]) ||
         !cv::checkRange(tvecs[i])) {
       continue;
     }
-    candidates.push_back({TransformFromPnP(rvecs[i], tvecs[i]), error});
+    candidates.push_back(
+        {TransformFromPnP(rvecs[i], tvecs[i]) + squareToOrigin, error});
   }
+  std::stable_sort(
+      candidates.begin(), candidates.end(),
+      [](const Candidate& a, const Candidate& b) { return a.error < b.error; });
 
   if (candidates.empty()) {
     return FailedEstimate();
