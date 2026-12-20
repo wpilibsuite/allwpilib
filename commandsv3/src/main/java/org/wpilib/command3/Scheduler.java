@@ -4,6 +4,14 @@
 
 package org.wpilib.command3;
 
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_AUTONOMOUS_MODE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_FOR_COMMAND;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_FOR_OPMODE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_GLOBAL;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_TELEOP_MODE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_UTILITY_MODE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.reportCountable;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.reportUsage;
 import static org.wpilib.units.Units.Milliseconds;
 import static org.wpilib.units.Units.Nanoseconds;
 
@@ -189,7 +197,7 @@ public final class Scheduler implements ProtobufSerializable {
    */
   @NoDiscard
   public static Scheduler createIndependentScheduler() {
-    Commandsv3UsageReporting.reportCountable("createIndependentScheduler");
+    reportCountable(Commandsv3UsageReporting.CREATE_INDEPENDENT_SCHEDULER);
     return new Scheduler();
   }
 
@@ -232,8 +240,15 @@ public final class Scheduler implements ProtobufSerializable {
     var currentCommand = currentCommand();
     BindingScope scope = BindingScope.createNarrowestScope(this);
 
-    Commandsv3UsageReporting.reportCountable(
-        "Default Command Scope/" + scope.getClass().getSimpleName());
+    // usage reporting
+    switch (scope) {
+      case BindingScope.ForCommand _ -> reportCountable(DEFAULT_COMMAND_SCOPE_FOR_COMMAND);
+      case BindingScope.ForOpmode _ -> reportCountable(DEFAULT_COMMAND_SCOPE_FOR_OPMODE);
+      case BindingScope.Global _ -> reportCountable(DEFAULT_COMMAND_SCOPE_GLOBAL);
+      case BindingScope.AutonomousMode _ -> reportCountable(DEFAULT_COMMAND_SCOPE_AUTONOMOUS_MODE);
+      case BindingScope.TeleopMode _ -> reportCountable(DEFAULT_COMMAND_SCOPE_TELEOP_MODE);
+      case BindingScope.UtilityMode _ -> reportCountable(DEFAULT_COMMAND_SCOPE_UTILITY_MODE);
+    };
 
     var binding =
         new Binding(
@@ -305,7 +320,7 @@ public final class Scheduler implements ProtobufSerializable {
     var scope = BindingScope.createNarrowestScope(this);
     m_periodicCallbacks.add(new PeriodicCallback(scope, coroutine));
 
-    Commandsv3UsageReporting.reportUsage("Scheduler/Sideload");
+    reportUsage(Commandsv3UsageReporting.SCHEDULER_SIDELOAD);
   }
 
   /**
@@ -352,7 +367,7 @@ public final class Scheduler implements ProtobufSerializable {
         });
 
     // note: Scheduler/Sideload will also be reported
-    Commandsv3UsageReporting.reportUsage("Scheduler/AddPeriodic");
+    reportUsage(Commandsv3UsageReporting.SCHEDULER_ADD_PERIODIC);
   }
 
   /**
@@ -585,10 +600,11 @@ public final class Scheduler implements ProtobufSerializable {
 
     switch (scope) {
       case BindingScope.ForCommand _ ->
-          Commandsv3UsageReporting.reportUsage("Schedule Scope/Command");
+          reportUsage(Commandsv3UsageReporting.SCHEDULE_SCOPE_COMMAND);
       case BindingScope.ForOpmode _ ->
-          Commandsv3UsageReporting.reportUsage("Schedule Scope/Opmode");
-      case BindingScope.Global _ -> Commandsv3UsageReporting.reportUsage("Schedule Scope/Global");
+          reportUsage(Commandsv3UsageReporting.SCHEDULE_SCOPE_OPMODE);
+      case BindingScope.Global _ ->
+          reportUsage(Commandsv3UsageReporting.SCHEDULE_SCOPE_GLOBAL);
       default -> {
         // Ignore
       }
@@ -1567,7 +1583,7 @@ public final class Scheduler implements ProtobufSerializable {
   public void addEventListener(Consumer<? super SchedulerEvent> listener) {
     ErrorMessages.requireNonNullParam(listener, "listener", "addEventListener");
 
-    Commandsv3UsageReporting.reportUsage("Scheduler/EventListener");
+    reportUsage(Commandsv3UsageReporting.SCHEDULER_EVENT_LISTENER);
 
     m_eventListeners.add(listener);
   }

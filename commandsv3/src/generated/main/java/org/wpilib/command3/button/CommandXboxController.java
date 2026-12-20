@@ -54,7 +54,7 @@ public class CommandXboxController {
     m_hid = CommandGenericHID.getCommandGenericHID(scheduler, port);
     m_controller = new XboxController(m_hid.getHID());
 
-    Commandsv3UsageReporting.reportCountable("CommandXboxController");
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_XBOX_CONTROLLER);
   }
 
   /**
@@ -69,7 +69,7 @@ public class CommandXboxController {
         Objects.requireNonNull(controller, "Provided XboxController cannot be null");
     m_hid = new CommandGenericHID(scheduler, m_controller.getHID());
 
-    Commandsv3UsageReporting.reportCountable("CommandXboxController");
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_XBOX_CONTROLLER);
   }
 
   /**

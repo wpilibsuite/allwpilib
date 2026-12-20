@@ -41,7 +41,7 @@ public class CommandJoystick {
     m_hid = CommandGenericHID.getCommandGenericHID(scheduler, port);
     m_joystick = new Joystick(DriverStation.getGenericHID(port));
 
-    Commandsv3UsageReporting.reportCountable("CommandJoystick");
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_JOYSTICK);
   }
 
   /**

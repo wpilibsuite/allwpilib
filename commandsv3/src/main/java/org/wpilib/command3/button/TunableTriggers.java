@@ -102,7 +102,7 @@ public final class TunableTriggers {
    */
   public static Trigger tuned(Scheduler scheduler, EventLoop loop, TunableBase tunable) {
     requireNonNullParam(tunable, "tunable", "tuned");
-    Commandsv3UsageReporting.reportUsage("TunableTriggers/Tuned");
+    Commandsv3UsageReporting.reportUsage(Commandsv3UsageReporting.TUNABLE_TRIGGERS_TUNED);
     return observe(scheduler, loop, () -> TunableRegistry.getTuneRevision(tunable));
   }
 
@@ -149,7 +149,7 @@ public final class TunableTriggers {
    */
   public static Trigger tuned(Scheduler scheduler, EventLoop loop, ComplexTunable tunable) {
     requireNonNullParam(tunable, "tunable", "tuned");
-    Commandsv3UsageReporting.reportUsage("TunableTriggers/Tuned");
+    Commandsv3UsageReporting.reportUsage(Commandsv3UsageReporting.TUNABLE_TRIGGERS_TUNED);
     return observe(scheduler, loop, () -> TunableRegistry.getTuneRevision(tunable));
   }
 

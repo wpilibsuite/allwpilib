@@ -27,7 +27,7 @@ public class JoystickButton extends Trigger {
     super(() -> joystick.getRawButton(buttonNumber));
     requireNonNullParam(joystick, "joystick", "JoystickButton");
 
-    Commandsv3UsageReporting.reportCountable("JoystickButton");
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.JOYSTICK_BUTTON);
   }
 
   /**

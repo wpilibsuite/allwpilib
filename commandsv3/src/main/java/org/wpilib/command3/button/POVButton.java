@@ -29,7 +29,7 @@ public class POVButton extends Trigger {
     super(() -> joystick.getPOV(povNumber) == angle);
     requireNonNullParam(joystick, "joystick", "POVButton");
 
-    Commandsv3UsageReporting.reportCountable("POVButton");
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.POV_BUTTON);
   }
 
   /**

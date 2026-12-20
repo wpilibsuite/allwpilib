@@ -43,7 +43,7 @@ public class InternalButton extends Trigger {
     m_pressed = state;
     m_inverted = inverted;
 
-    Commandsv3UsageReporting.reportCountable("InternalButton");
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.INTERNAL_BUTTON);
   }
 
   /**

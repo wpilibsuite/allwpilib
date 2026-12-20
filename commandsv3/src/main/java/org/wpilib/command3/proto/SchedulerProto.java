@@ -42,7 +42,7 @@ public class SchedulerProto implements Protobuf<Scheduler, ProtobufScheduler> {
 
   @Override
   public void pack(ProtobufScheduler msg, Scheduler scheduler) {
-    Commandsv3UsageReporting.reportUsage("Scheduler/Protobuf");
+    Commandsv3UsageReporting.reportUsage(Commandsv3UsageReporting.SCHEDULER_PROTOBUF);
 
     msg.clear();
 

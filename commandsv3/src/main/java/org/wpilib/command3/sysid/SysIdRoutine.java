@@ -57,7 +57,7 @@ public class SysIdRoutine extends SysIdRoutineLog {
     m_mechanism = mechanism;
     m_recordState = config.recordState != null ? config.recordState : this::recordState;
 
-    Commandsv3UsageReporting.reportUsage("SysId");
+    Commandsv3UsageReporting.reportUsage(Commandsv3UsageReporting.SYS_ID);
   }
 
   /** Hardware-independent configuration for a SysId test routine. */

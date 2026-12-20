@@ -54,7 +54,7 @@ public class CommandSwitch2GCController {
     m_hid = CommandGenericHID.getCommandGenericHID(scheduler, port);
     m_controller = new Switch2GCController(m_hid.getHID());
 
-    Commandsv3UsageReporting.reportCountable("CommandSwitch2GCController");
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_SWITCH2GC_CONTROLLER);
   }
 
   /**
@@ -69,7 +69,7 @@ public class CommandSwitch2GCController {
         Objects.requireNonNull(controller, "Provided Switch2GCController cannot be null");
     m_hid = new CommandGenericHID(scheduler, m_controller.getHID());
 
-    Commandsv3UsageReporting.reportCountable("CommandSwitch2GCController");
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_SWITCH2GC_CONTROLLER);
   }
 
   /**

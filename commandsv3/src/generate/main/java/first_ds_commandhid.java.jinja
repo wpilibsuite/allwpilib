@@ -54,7 +54,8 @@ public class Command{{ ClassName }}Controller {
     m_hid = CommandGenericHID.getCommandGenericHID(scheduler, port);
     m_controller = new {{ ClassName }}Controller(m_hid.getHID());
 
-    Commandsv3UsageReporting.reportCountable("Command{{ ClassName }}Controller");
+    Commandsv3UsageReporting.reportCountable(
+        Commandsv3UsageReporting.COMMAND_{{ ClassName.upper() }}_CONTROLLER);
   }
 
   /**
@@ -69,7 +70,8 @@ public class Command{{ ClassName }}Controller {
         Objects.requireNonNull(controller, "Provided {{ ClassName }}Controller cannot be null");
     m_hid = new CommandGenericHID(scheduler, m_controller.getHID());
 
-    Commandsv3UsageReporting.reportCountable("Command{{ ClassName }}Controller");
+    Commandsv3UsageReporting.reportCountable(
+        Commandsv3UsageReporting.COMMAND_{{ ClassName.upper() }}_CONTROLLER);
   }
 
   /**

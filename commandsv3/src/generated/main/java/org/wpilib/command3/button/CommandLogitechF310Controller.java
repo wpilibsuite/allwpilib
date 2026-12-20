@@ -54,7 +54,8 @@ public class CommandLogitechF310Controller {
     m_hid = CommandGenericHID.getCommandGenericHID(scheduler, port);
     m_controller = new LogitechF310Controller(m_hid.getHID());
 
-    Commandsv3UsageReporting.reportCountable("CommandLogitechF310Controller");
+    Commandsv3UsageReporting.reportCountable(
+        Commandsv3UsageReporting.COMMAND_LOGITECHF310_CONTROLLER);
   }
 
   /**
@@ -69,7 +70,8 @@ public class CommandLogitechF310Controller {
         Objects.requireNonNull(controller, "Provided LogitechF310Controller cannot be null");
     m_hid = new CommandGenericHID(scheduler, m_controller.getHID());
 
-    Commandsv3UsageReporting.reportCountable("CommandLogitechF310Controller");
+    Commandsv3UsageReporting.reportCountable(
+        Commandsv3UsageReporting.COMMAND_LOGITECHF310_CONTROLLER);
   }
 
   /**

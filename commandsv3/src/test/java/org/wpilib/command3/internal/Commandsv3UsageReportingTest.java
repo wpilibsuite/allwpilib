@@ -5,6 +5,7 @@
 package org.wpilib.command3.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.PREFIX;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -38,9 +39,9 @@ class Commandsv3UsageReportingTest {
 
     assertEquals(
         List.of(
-            new UsageReport("Commands v3/TestCountable", "1"),
-            new UsageReport("Commands v3/TestCountable", "2"),
-            new UsageReport("Commands v3/TestCountable", "3")),
+            new UsageReport(PREFIX + "/TestCountable", "1"),
+            new UsageReport(PREFIX + "/TestCountable", "2"),
+            new UsageReport(PREFIX + "/TestCountable", "3")),
         m_reports);
   }
 
@@ -50,6 +51,6 @@ class Commandsv3UsageReportingTest {
     Commandsv3UsageReporting.reportUsage("TestUsage");
     Commandsv3UsageReporting.reportUsage("TestUsage");
 
-    assertEquals(List.of(new UsageReport("Commands v3/TestUsage", "")), m_reports);
+    assertEquals(List.of(new UsageReport(PREFIX + "/TestUsage", "")), m_reports);
   }
 }

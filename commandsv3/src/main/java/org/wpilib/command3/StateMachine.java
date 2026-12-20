@@ -78,7 +78,7 @@ public final class StateMachine implements Command {
     requireNonNullParam(name, "name", "StateMachine");
     m_name = name;
 
-    Commandsv3UsageReporting.reportUsage("StateMachine");
+    Commandsv3UsageReporting.reportUsage(Commandsv3UsageReporting.STATE_MACHINE);
   }
 
   /**

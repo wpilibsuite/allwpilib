@@ -72,11 +72,11 @@ public final class ParallelGroup implements Command {
         allCommands.stream().mapToInt(Command::priority).max().orElse(Command.DEFAULT_PRIORITY);
 
     if (optionalCommands.isEmpty()) {
-      Commandsv3UsageReporting.reportUsage("ParallelGroup/Traditional");
+      Commandsv3UsageReporting.reportUsage(Commandsv3UsageReporting.PARALLEL_GROUP_TRADITIONAL);
     } else if (requiredCommands.isEmpty()) {
-      Commandsv3UsageReporting.reportUsage("ParallelGroup/Race");
+      Commandsv3UsageReporting.reportUsage(Commandsv3UsageReporting.PARALLEL_GROUP_RACE);
     } else {
-      Commandsv3UsageReporting.reportUsage("ParallelGroup/Deadline");
+      Commandsv3UsageReporting.reportUsage(Commandsv3UsageReporting.PARALLEL_GROUP_DEADLINE);
     }
   }
 

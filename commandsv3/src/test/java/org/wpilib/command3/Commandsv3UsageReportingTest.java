@@ -59,21 +59,33 @@ class Commandsv3UsageReportingTest extends CommandTestBase {
 
   @Test
   void reportsSlashDelimitedFeatureOnce() {
-    Commandsv3UsageReporting.reportUsage("UsageReportingTest/SlashDelimited");
-    Commandsv3UsageReporting.reportUsage("UsageReportingTest/SlashDelimited");
+    Commandsv3UsageReporting.reportUsage(Commandsv3UsageReporting.COMMAND_WITH_TIMEOUT);
+    Commandsv3UsageReporting.reportUsage(Commandsv3UsageReporting.COMMAND_WITH_TIMEOUT);
 
-    assertEquals(List.of("Commands v3/UsageReportingTest/SlashDelimited="), m_usageReports);
+    assertEquals(
+        List.of(
+            Commandsv3UsageReporting.PREFIX
+                + "/"
+                + Commandsv3UsageReporting.COMMAND_WITH_TIMEOUT
+                + "="),
+        m_usageReports);
   }
 
   @Test
   void reportsCountableUsageWithIncreasingCounts() {
-    Commandsv3UsageReporting.reportCountable("UsageReportingTest/Countable");
-    Commandsv3UsageReporting.reportCountable("UsageReportingTest/Countable");
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_WITH_TIMEOUT);
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_WITH_TIMEOUT);
 
     assertEquals(
         List.of(
-            "Commands v3/UsageReportingTest/Countable=1",
-            "Commands v3/UsageReportingTest/Countable=2"),
+            Commandsv3UsageReporting.PREFIX
+                + "/"
+                + Commandsv3UsageReporting.COMMAND_WITH_TIMEOUT
+                + "=1",
+            Commandsv3UsageReporting.PREFIX
+                + "/"
+                + Commandsv3UsageReporting.COMMAND_WITH_TIMEOUT
+                + "=2"),
         m_usageReports);
   }
 
@@ -82,7 +94,7 @@ class Commandsv3UsageReportingTest extends CommandTestBase {
     Command command = command();
 
     assertUsage("Command/WithTimeout", () -> command.withTimeout(Seconds.of(1)));
-    assertFalse(m_usageReports.contains("Commands v3/Command/WaitFor="));
+    assertFalse(m_usageReports.contains(Commandsv3UsageReporting.PREFIX + "/Command/WaitFor="));
     assertUsage("Command/Tunable", () -> command.tunableUsing(m_scheduler));
     assertNoUsage(() -> Command.noRequirements(_ -> {}));
     DummyMechanism mechanism = new DummyMechanism("UsageTest", m_scheduler);
@@ -94,7 +106,7 @@ class Commandsv3UsageReportingTest extends CommandTestBase {
     assertNoUsage(() -> Command.waitUntil(() -> true));
     assertNoUsage(() -> Command.waitFor(Seconds.of(1)));
     assertUsage("Command/Until", () -> command.until(() -> true));
-    assertFalse(m_usageReports.contains("Commands v3/Command/WaitUntil="));
+    assertFalse(m_usageReports.contains(Commandsv3UsageReporting.PREFIX + "/Command/WaitUntil="));
     assertUsage("Command/AndThen", () -> command.andThen(command));
     assertUsage("Command/AlongWith", () -> command.alongWith(command));
     assertUsage("Command/RaceWith", () -> command.raceWith(command));
@@ -107,9 +119,9 @@ class Commandsv3UsageReportingTest extends CommandTestBase {
     assertUsage("Mechanism/Run", () -> mechanism.run(_ -> {}));
     assertUsage("Mechanism/RunRepeatedly", () -> mechanism.runRepeatedly(() -> {}));
     assertUsage("Mechanism/IdleForDuration", () -> mechanism.idleFor(Seconds.of(1)));
-    assertFalse(m_usageReports.contains("Commands v3/Mechanism/Idle="));
+    assertFalse(m_usageReports.contains(Commandsv3UsageReporting.PREFIX + "/Mechanism/Idle="));
     assertUsage("Mechanism/IdleUntil", () -> mechanism.idleUntil(() -> true));
-    assertFalse(m_usageReports.contains("Commands v3/Mechanism/Idle="));
+    assertFalse(m_usageReports.contains(Commandsv3UsageReporting.PREFIX + "/Mechanism/Idle="));
   }
 
   @Test
@@ -164,60 +176,66 @@ class Commandsv3UsageReportingTest extends CommandTestBase {
   void triggerCreationReportsGlobalScope() {
     m_opModeId = 0;
     m_robotMode = RobotMode.UNKNOWN;
-    assertUsage("Trigger/Creation Scope/Global", this::trigger);
+    assertUsage(Commandsv3UsageReporting.TRIGGER_SCOPE_GLOBAL, this::trigger);
   }
 
   @Test
   void triggerCreationReportsOpmodeScope() {
     m_opModeId = 1;
-    assertUsage("Trigger/Creation Scope/Opmode", this::trigger);
+    assertUsage(Commandsv3UsageReporting.TRIGGER_SCOPE_OPMODE, this::trigger);
   }
 
   @Test
   void triggerCreationReportsCommandScope() {
     m_opModeId = 0;
-    assertUsage("Trigger/Creation Scope/Command", () -> runInCommand(this::trigger));
+    assertUsage(Commandsv3UsageReporting.TRIGGER_SCOPE_COMMAND, () -> runInCommand(this::trigger));
   }
 
   @Test
   void defaultCommandReportsGlobalScope() {
     m_opModeId = 0;
     m_robotMode = RobotMode.UNKNOWN;
-    assertCountableUsage("Default Command Scope/Global", this::setDefaultCommand);
+    assertCountableUsage(
+        Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_GLOBAL, this::setDefaultCommand);
   }
 
   @Test
   void defaultCommandReportsOpmodeScope() {
     m_opModeId = 1;
-    assertCountableUsage("Default Command Scope/ForOpmode", this::setDefaultCommand);
+    assertCountableUsage(
+        Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_FOR_OPMODE, this::setDefaultCommand);
   }
 
   @Test
   void defaultCommandReportsCommandScope() {
     m_opModeId = 0;
     assertCountableUsage(
-        "Default Command Scope/ForCommand", () -> runInCommand(this::setDefaultCommand));
+        Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_FOR_COMMAND,
+        () -> runInCommand(this::setDefaultCommand));
   }
 
   @Test
   void defaultCommandReportsAutonomousModeScope() {
     m_opModeId = 0;
     m_robotMode = RobotMode.AUTONOMOUS;
-    assertCountableUsage("Default Command Scope/AutonomousMode", this::setDefaultCommand);
+    assertCountableUsage(
+        Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_AUTONOMOUS_MODE, this::setDefaultCommand);
   }
 
   @Test
   void defaultCommandReportsTeleopModeScope() {
     m_opModeId = 0;
     m_robotMode = RobotMode.TELEOPERATED;
-    assertCountableUsage("Default Command Scope/TeleopMode", this::setDefaultCommand);
+    assertCountableUsage(
+        Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_TELEOP_MODE, this::setDefaultCommand);
   }
 
   @Test
   void defaultCommandReportsUtilityModeScope() {
     m_opModeId = 0;
     m_robotMode = RobotMode.UTILITY;
-    assertCountableUsage("Default Command Scope/UtilityMode", this::setDefaultCommand);
+    assertCountableUsage(
+        Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_UTILITY_MODE, this::setDefaultCommand);
   }
 
   @Test
@@ -244,7 +262,12 @@ class Commandsv3UsageReportingTest extends CommandTestBase {
   void schedulerCallbacksAndListenersReportUsage() {
     assertUsage("Scheduler/Sideload", () -> m_scheduler.sideload(_ -> {}));
     assertUsage("Scheduler/AddPeriodic", () -> m_scheduler.addPeriodic(() -> {}));
-    assertTrue(m_usageReports.contains("Commands v3/Scheduler/Sideload="));
+    assertTrue(
+        m_usageReports.contains(
+            Commandsv3UsageReporting.PREFIX
+                + "/"
+                + Commandsv3UsageReporting.SCHEDULER_SIDELOAD
+                + "="));
     assertUsage("Scheduler/EventListener", () -> m_scheduler.addEventListener(_ -> {}));
   }
 
@@ -252,7 +275,7 @@ class Commandsv3UsageReportingTest extends CommandTestBase {
   void schedulerRunReportsFrameworkUsage() {
     resetCapturedUsage();
     m_scheduler.run();
-    assertEquals(List.of("Commands v3="), m_usageReports);
+    assertEquals(List.of(Commandsv3UsageReporting.PREFIX + "="), m_usageReports);
   }
 
   @Test
@@ -302,7 +325,7 @@ class Commandsv3UsageReportingTest extends CommandTestBase {
     resetCapturedUsage();
     callsite.run();
     assertTrue(
-        m_usageReports.contains("Commands v3/" + key + "="),
+        m_usageReports.contains(Commandsv3UsageReporting.PREFIX + "/" + key + "="),
         key + " was not reported. Actual reports: " + m_usageReports);
   }
 
@@ -318,10 +341,13 @@ class Commandsv3UsageReportingTest extends CommandTestBase {
     callsite.run();
     List<String> countableReports =
         m_usageReports.stream()
-            .filter(report -> report.startsWith("Commands v3/" + key + "="))
+            .filter(report -> report.startsWith(Commandsv3UsageReporting.PREFIX + "/" + key + "="))
             .toList();
     assertEquals(
-        List.of("Commands v3/" + key + "=1", "Commands v3/" + key + "=2"), countableReports);
+        List.of(
+            Commandsv3UsageReporting.PREFIX + "/" + key + "=1",
+            Commandsv3UsageReporting.PREFIX + "/" + key + "=2"),
+        countableReports);
   }
 
   private void resetCapturedUsage() {

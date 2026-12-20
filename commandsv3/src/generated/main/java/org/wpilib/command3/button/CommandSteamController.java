@@ -54,7 +54,7 @@ public class CommandSteamController {
     m_hid = CommandGenericHID.getCommandGenericHID(scheduler, port);
     m_controller = new SteamController(m_hid.getHID());
 
-    Commandsv3UsageReporting.reportCountable("CommandSteamController");
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_STEAM_CONTROLLER);
   }
 
   /**
@@ -69,7 +69,7 @@ public class CommandSteamController {
         Objects.requireNonNull(controller, "Provided SteamController cannot be null");
     m_hid = new CommandGenericHID(scheduler, m_controller.getHID());
 
-    Commandsv3UsageReporting.reportCountable("CommandSteamController");
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_STEAM_CONTROLLER);
   }
 
   /**

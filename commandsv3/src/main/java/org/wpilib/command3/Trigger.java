@@ -4,6 +4,29 @@
 
 package org.wpilib.command3;
 
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_AND;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_DEBOUNCE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_FALLING_EDGE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_IF_TRUE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_MULTI_PRESS;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_NEGATE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_ON_FALSE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_ON_TRUE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_OR;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_RETRY_WHILE_FALSE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_RETRY_WHILE_TRUE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_RISING_EDGE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_SCOPE_AUTONOMOUS;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_SCOPE_COMMAND;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_SCOPE_GLOBAL;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_SCOPE_OPMODE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_SCOPE_TELEOP;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_SCOPE_UTILITY;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_TOGGLE_ON_FALSE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_TOGGLE_ON_TRUE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_WHILE_FALSE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_WHILE_TRUE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.reportUsage;
 import static org.wpilib.units.Units.Seconds;
 import static org.wpilib.util.ErrorMessages.requireNonNullParam;
 
@@ -14,7 +37,6 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
-import org.wpilib.command3.internal.Commandsv3UsageReporting;
 import org.wpilib.event.EventLoop;
 import org.wpilib.math.filter.Debouncer;
 import org.wpilib.system.Timer;
@@ -158,15 +180,12 @@ public class Trigger implements BooleanSupplier {
     m_loop.bindWeak(m_eventLoopCallback);
 
     switch (m_lifetimeScope) {
-      case BindingScope.ForCommand _ ->
-          Commandsv3UsageReporting.reportUsage("Trigger/Creation Scope/Command");
-      case BindingScope.ForOpmode _ ->
-          Commandsv3UsageReporting.reportUsage("Trigger/Creation Scope/Opmode");
-      case BindingScope.Global _ ->
-          Commandsv3UsageReporting.reportUsage("Trigger/Creation Scope/Global");
-      default -> {
-        // Ignore
-      }
+      case BindingScope.ForCommand _ -> reportUsage(TRIGGER_SCOPE_COMMAND);
+      case BindingScope.ForOpmode _ -> reportUsage(TRIGGER_SCOPE_OPMODE);
+      case BindingScope.AutonomousMode _ -> reportUsage(TRIGGER_SCOPE_AUTONOMOUS);
+      case BindingScope.TeleopMode _ -> reportUsage(TRIGGER_SCOPE_TELEOP);
+      case BindingScope.UtilityMode _ -> reportUsage(TRIGGER_SCOPE_UTILITY);
+      case BindingScope.Global _ -> reportUsage(TRIGGER_SCOPE_GLOBAL);
     }
   }
 
@@ -180,7 +199,7 @@ public class Trigger implements BooleanSupplier {
     requireNonNullParam(command, "command", "onTrue");
     addBinding(BindingType.SCHEDULE_ON_RISING_EDGE, command);
 
-    Commandsv3UsageReporting.reportUsage("Trigger/OnTrue");
+    reportUsage(TRIGGER_ON_TRUE);
     return this;
   }
 
@@ -198,7 +217,7 @@ public class Trigger implements BooleanSupplier {
     requireNonNullParam(command, "command", "ifTrue");
     addBinding(BindingType.SCHEDULE_WHILE_HIGH, command);
 
-    Commandsv3UsageReporting.reportUsage("Trigger/IfTrue");
+    reportUsage(TRIGGER_IF_TRUE);
     return this;
   }
 
@@ -212,7 +231,7 @@ public class Trigger implements BooleanSupplier {
     requireNonNullParam(command, "command", "onFalse");
     addBinding(BindingType.SCHEDULE_ON_FALLING_EDGE, command);
 
-    Commandsv3UsageReporting.reportUsage("Trigger/OnFalse");
+    reportUsage(TRIGGER_ON_FALSE);
     return this;
   }
 
@@ -230,7 +249,7 @@ public class Trigger implements BooleanSupplier {
     requireNonNullParam(command, "command", "whileTrue");
     addBinding(BindingType.RUN_WHILE_HIGH, command);
 
-    Commandsv3UsageReporting.reportUsage("Trigger/WhileTrue");
+    reportUsage(TRIGGER_WHILE_TRUE);
     return this;
   }
 
@@ -248,7 +267,7 @@ public class Trigger implements BooleanSupplier {
     requireNonNullParam(command, "command", "whileFalse");
     addBinding(BindingType.RUN_WHILE_LOW, command);
 
-    Commandsv3UsageReporting.reportUsage("Trigger/WhileFalse");
+    reportUsage(TRIGGER_WHILE_FALSE);
     return this;
   }
 
@@ -267,7 +286,7 @@ public class Trigger implements BooleanSupplier {
     requireNonNullParam(command, "command", "retryWhileTrue");
     addBinding(BindingType.CONTINUOUSLY_SCHEDULE_WHILE_HIGH, command);
 
-    Commandsv3UsageReporting.reportUsage("Trigger/RetryWhileTrue");
+    reportUsage(TRIGGER_RETRY_WHILE_TRUE);
     return this;
   }
 
@@ -286,7 +305,7 @@ public class Trigger implements BooleanSupplier {
     requireNonNullParam(command, "command", "retryWhileFalse");
     addBinding(BindingType.CONTINUOUSLY_SCHEDULE_WHILE_LOW, command);
 
-    Commandsv3UsageReporting.reportUsage("Trigger/RetryWhileFalse");
+    reportUsage(TRIGGER_RETRY_WHILE_FALSE);
     return this;
   }
 
@@ -300,7 +319,7 @@ public class Trigger implements BooleanSupplier {
     requireNonNullParam(command, "command", "toggleOnTrue");
     addBinding(BindingType.TOGGLE_ON_RISING_EDGE, command);
 
-    Commandsv3UsageReporting.reportUsage("Trigger/ToggleOnTrue");
+    reportUsage(TRIGGER_TOGGLE_ON_TRUE);
     return this;
   }
 
@@ -314,7 +333,7 @@ public class Trigger implements BooleanSupplier {
     requireNonNullParam(command, "command", "toggleOnFalse");
     addBinding(BindingType.TOGGLE_ON_FALLING_EDGE, command);
 
-    Commandsv3UsageReporting.reportUsage("Trigger/ToggleOnFalse");
+    reportUsage(TRIGGER_TOGGLE_ON_FALSE);
     return this;
   }
 
@@ -341,7 +360,7 @@ public class Trigger implements BooleanSupplier {
    * @return A trigger which is active when both component triggers are active.
    */
   public Trigger and(BooleanSupplier trigger) {
-    Commandsv3UsageReporting.reportUsage("Trigger/And");
+    reportUsage(TRIGGER_AND);
     return new Trigger(m_scheduler, m_loop, () -> getAsBoolean() && trigger.getAsBoolean());
   }
 
@@ -352,7 +371,7 @@ public class Trigger implements BooleanSupplier {
    * @return A trigger which is active when either component trigger is active.
    */
   public Trigger or(BooleanSupplier trigger) {
-    Commandsv3UsageReporting.reportUsage("Trigger/Or");
+    reportUsage(TRIGGER_OR);
     return new Trigger(m_scheduler, m_loop, () -> getAsBoolean() || trigger.getAsBoolean());
   }
 
@@ -363,7 +382,7 @@ public class Trigger implements BooleanSupplier {
    * @return the negated trigger
    */
   public Trigger negate() {
-    Commandsv3UsageReporting.reportUsage("Trigger/Negate");
+    reportUsage(TRIGGER_NEGATE);
     return new Trigger(m_scheduler, m_loop, () -> !getAsBoolean());
   }
 
@@ -387,7 +406,7 @@ public class Trigger implements BooleanSupplier {
    * @return The debounced trigger.
    */
   public Trigger debounce(Time duration, Debouncer.DebounceType type) {
-    Commandsv3UsageReporting.reportUsage("Trigger/Debounce");
+    reportUsage(TRIGGER_DEBOUNCE);
 
     var debouncer = new Debouncer(duration.in(Seconds), type);
     return new Trigger(m_scheduler, m_loop, () -> debouncer.calculate(getAsBoolean()));
@@ -404,7 +423,7 @@ public class Trigger implements BooleanSupplier {
    * @return A rising edge trigger.
    */
   public Trigger risingEdge() {
-    Commandsv3UsageReporting.reportUsage("Trigger/RisingEdge");
+    reportUsage(TRIGGER_RISING_EDGE);
 
     return new Trigger(
         m_scheduler, m_loop, () -> m_cachedSignal == Signal.HIGH && m_previousSignal == Signal.LOW);
@@ -421,7 +440,7 @@ public class Trigger implements BooleanSupplier {
    * @return A falling edge trigger.
    */
   public Trigger fallingEdge() {
-    Commandsv3UsageReporting.reportUsage("Trigger/FallingEdge");
+    reportUsage(TRIGGER_FALLING_EDGE);
 
     return new Trigger(
         m_scheduler, m_loop, () -> m_cachedSignal == Signal.LOW && m_previousSignal == Signal.HIGH);
@@ -440,7 +459,7 @@ public class Trigger implements BooleanSupplier {
   public Trigger multiPress(int pressCount, Time duration) {
     requireNonNullParam(duration, "duration", "multiTap");
 
-    Commandsv3UsageReporting.reportUsage("Trigger/MultiPress");
+    reportUsage(TRIGGER_MULTI_PRESS);
 
     // Short circuits to avoid unnecessary state tracking and object allocations
     if (duration.baseUnitMagnitude() <= 0) {

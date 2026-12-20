@@ -54,7 +54,7 @@ public class CommandSwitchProController {
     m_hid = CommandGenericHID.getCommandGenericHID(scheduler, port);
     m_controller = new SwitchProController(m_hid.getHID());
 
-    Commandsv3UsageReporting.reportCountable("CommandSwitchProController");
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_SWITCHPRO_CONTROLLER);
   }
 
   /**
@@ -69,7 +69,7 @@ public class CommandSwitchProController {
         Objects.requireNonNull(controller, "Provided SwitchProController cannot be null");
     m_hid = new CommandGenericHID(scheduler, m_controller.getHID());
 
-    Commandsv3UsageReporting.reportCountable("CommandSwitchProController");
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_SWITCHPRO_CONTROLLER);
   }
 
   /**

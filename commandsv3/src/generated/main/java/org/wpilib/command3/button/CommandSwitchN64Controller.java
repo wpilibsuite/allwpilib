@@ -54,7 +54,7 @@ public class CommandSwitchN64Controller {
     m_hid = CommandGenericHID.getCommandGenericHID(scheduler, port);
     m_controller = new SwitchN64Controller(m_hid.getHID());
 
-    Commandsv3UsageReporting.reportCountable("CommandSwitchN64Controller");
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_SWITCHN64_CONTROLLER);
   }
 
   /**
@@ -69,7 +69,7 @@ public class CommandSwitchN64Controller {
         Objects.requireNonNull(controller, "Provided SwitchN64Controller cannot be null");
     m_hid = new CommandGenericHID(scheduler, m_controller.getHID());
 
-    Commandsv3UsageReporting.reportCountable("CommandSwitchN64Controller");
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_SWITCHN64_CONTROLLER);
   }
 
   /**

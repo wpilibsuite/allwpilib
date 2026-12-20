@@ -53,7 +53,7 @@ public class CommandGamepad {
     m_hid = CommandGenericHID.getCommandGenericHID(scheduler, port);
     m_gamepad = DriverStation.getGamepad(port);
 
-    Commandsv3UsageReporting.reportCountable("CommandGamepad");
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_GAMEPAD);
   }
 
   /**

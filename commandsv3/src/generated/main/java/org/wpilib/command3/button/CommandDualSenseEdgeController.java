@@ -54,7 +54,8 @@ public class CommandDualSenseEdgeController {
     m_hid = CommandGenericHID.getCommandGenericHID(scheduler, port);
     m_controller = new DualSenseEdgeController(m_hid.getHID());
 
-    Commandsv3UsageReporting.reportCountable("CommandDualSenseEdgeController");
+    Commandsv3UsageReporting.reportCountable(
+        Commandsv3UsageReporting.COMMAND_DUALSENSEEDGE_CONTROLLER);
   }
 
   /**
@@ -69,7 +70,8 @@ public class CommandDualSenseEdgeController {
         Objects.requireNonNull(controller, "Provided DualSenseEdgeController cannot be null");
     m_hid = new CommandGenericHID(scheduler, m_controller.getHID());
 
-    Commandsv3UsageReporting.reportCountable("CommandDualSenseEdgeController");
+    Commandsv3UsageReporting.reportCountable(
+        Commandsv3UsageReporting.COMMAND_DUALSENSEEDGE_CONTROLLER);
   }
 
   /**

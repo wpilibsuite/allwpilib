@@ -54,7 +54,7 @@ public class CommandGameCubeController {
     m_hid = CommandGenericHID.getCommandGenericHID(scheduler, port);
     m_controller = new GameCubeController(m_hid.getHID());
 
-    Commandsv3UsageReporting.reportCountable("CommandGameCubeController");
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_GAMECUBE_CONTROLLER);
   }
 
   /**
@@ -69,7 +69,7 @@ public class CommandGameCubeController {
         Objects.requireNonNull(controller, "Provided GameCubeController cannot be null");
     m_hid = new CommandGenericHID(scheduler, m_controller.getHID());
 
-    Commandsv3UsageReporting.reportCountable("CommandGameCubeController");
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_GAMECUBE_CONTROLLER);
   }
 
   /**

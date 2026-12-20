@@ -37,7 +37,7 @@ public class NetworkButton extends Trigger {
     super(() -> sub.getTopic().getInstance().isConnected() && sub.get());
     requireNonNullParam(sub, "sub", "NetworkButton");
 
-    Commandsv3UsageReporting.reportCountable("NetworkButton");
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.NETWORK_BUTTON);
   }
 
   /**

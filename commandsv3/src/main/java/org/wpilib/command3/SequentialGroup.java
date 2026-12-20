@@ -53,7 +53,7 @@ public final class SequentialGroup implements Command {
     m_priority =
         commands.stream().mapToInt(Command::priority).max().orElse(Command.DEFAULT_PRIORITY);
 
-    Commandsv3UsageReporting.reportUsage("SequentialGroup");
+    Commandsv3UsageReporting.reportUsage(Commandsv3UsageReporting.SEQUENTIAL_GROUP);
   }
 
   @Override
