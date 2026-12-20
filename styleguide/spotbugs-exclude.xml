@@ -184,6 +184,15 @@
     <Class name="org.wpilib.command3.StagedCommandBuilderTest" />
   </Match>
   <Match>
+    <!--
+    The switch boxes each arm's result back to Object. The unboxing is needed for the numeric sign, and
+    the reboxing is required because the method returns Object. The cost is negligible for compile-time constants.
+    -->
+    <Bug pattern="BX_UNBOXING_IMMEDIATELY_REBOXED" />
+    <Class name="org.wpilib.javacplugin.MaxLengthDetector$Scanner" />
+    <Method name="applyNumericSign" />
+  </Match>
+  <Match>
     <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE" />
     <Or>
       <Class name="org.wpilib.epilogue.processor.LoggableHandler" />
