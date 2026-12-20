@@ -323,7 +323,11 @@ public final class ExponentialProfile extends Trajectory<ExponentialProfileSampl
         t_to_solvable_v = 0;
         x_at_solvable_v = current.position;
       } else {
-        if (Math.abs(current.velocity) > constraints.maxVelocity()) {
+        // The current velocity approaches the inflection velocity from above
+        // only if it's past the max velocity in the direction of the input.
+        // Past the max velocity in the other direction, the input first slows
+        // it, then it approaches from below like any other current velocity.
+        if (Math.signum(u) * current.velocity > constraints.maxVelocity()) {
           solvableV += Math.signum(u) * epsilon;
         } else {
           solvableV -= Math.signum(u) * epsilon;
