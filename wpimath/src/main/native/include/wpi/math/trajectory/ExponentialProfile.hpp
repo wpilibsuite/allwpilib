@@ -17,6 +17,9 @@
 #include "wpi/util/UsageReporting.hpp"
 
 namespace wpi::math {
+
+class Rotation2dExponentialProfile;
+
 namespace detail {
 WPILIB_DLLEXPORT
 int IncrementAndGetExponentialProfileInstances();
@@ -222,6 +225,10 @@ class ExponentialProfile
   }
 
  private:
+  // Rotation2dExponentialProfile follows this profile along the circle, so it
+  // uses the same closed-form solution
+  friend class Rotation2dExponentialProfile;
+
   /**
    * ExponentialProfile timings.
    */

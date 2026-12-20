@@ -1202,6 +1202,7 @@ def wpimath_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
             header_file = "$(execpath //wpimath:robotpy-native-wpimath.copy_headers)/wpi/math/trajectory/ExponentialProfile.hpp",
             tmpl_class_names = [
                 ("ExponentialProfile_tmpl1", "ExponentialProfile"),
+                ("ExponentialProfile_tmpl2", "ExponentialProfileRadians"),
             ],
             trampolines = [
                 ("wpi::math::ExponentialProfile", "wpi__math__ExponentialProfile.hpp"),
@@ -1216,6 +1217,7 @@ def wpimath_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
             header_file = "$(execpath //wpimath:robotpy-native-wpimath.copy_headers)/wpi/math/trajectory/ExponentialProfileSample.hpp",
             tmpl_class_names = [
                 ("ExponentialProfileSample_tmpl1", "ExponentialProfileSample"),
+                ("ExponentialProfileSample_tmpl2", "ExponentialProfileRadiansSample"),
             ],
             trampolines = [
                 ("wpi::math::ExponentialProfileSample", "wpi__math__ExponentialProfileSample.hpp"),
@@ -1239,6 +1241,27 @@ def wpimath_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
             tmpl_class_names = [],
             trampolines = [
                 ("wpi::math::HolonomicTrajectory", "wpi__math__HolonomicTrajectory.hpp"),
+            ],
+        ),
+        struct(
+            class_name = "Rotation2dExponentialProfile",
+            yml_file = "semiwrap/Rotation2dExponentialProfile.yml",
+            header_root = "$(execpath //wpimath:robotpy-native-wpimath.copy_headers)",
+            header_file = "$(execpath //wpimath:robotpy-native-wpimath.copy_headers)/wpi/math/trajectory/Rotation2dExponentialProfile.hpp",
+            tmpl_class_names = [],
+            trampolines = [
+                ("wpi::math::Rotation2dExponentialProfile", "wpi__math__Rotation2dExponentialProfile.hpp"),
+                ("wpi::math::Rotation2dExponentialProfile::State", "wpi__math__Rotation2dExponentialProfile__State.hpp"),
+            ],
+        ),
+        struct(
+            class_name = "Rotation2dExponentialProfileSample",
+            yml_file = "semiwrap/Rotation2dExponentialProfileSample.yml",
+            header_root = "$(execpath //wpimath:robotpy-native-wpimath.copy_headers)",
+            header_file = "$(execpath //wpimath:robotpy-native-wpimath.copy_headers)/wpi/math/trajectory/Rotation2dExponentialProfileSample.hpp",
+            tmpl_class_names = [],
+            trampolines = [
+                ("wpi::math::Rotation2dExponentialProfileSample", "wpi__math__Rotation2dExponentialProfileSample.hpp"),
             ],
         ),
         struct(
@@ -1272,9 +1295,11 @@ def wpimath_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
                 ("Trajectory_tmpl2", "DrivetrainSplineTrajectoryBase"),
                 ("Trajectory_tmpl3", "HolonomicTrajectoryBase"),
                 ("Trajectory_tmpl4", "ExponentialProfileTrajectoryBase"),
-                ("Trajectory_tmpl5", "TrapezoidProfileTrajectoryBase"),
-                ("Trajectory_tmpl6", "TrapezoidProfileRadiansTrajectoryBase"),
-                ("Trajectory_tmpl7", "Rotation2dTrapezoidProfileTrajectoryBase"),
+                ("Trajectory_tmpl5", "ExponentialProfileRadiansTrajectoryBase"),
+                ("Trajectory_tmpl6", "TrapezoidProfileTrajectoryBase"),
+                ("Trajectory_tmpl7", "TrapezoidProfileRadiansTrajectoryBase"),
+                ("Trajectory_tmpl8", "Rotation2dTrapezoidProfileTrajectoryBase"),
+                ("Trajectory_tmpl9", "Rotation2dExponentialProfileTrajectoryBase"),
             ],
             trampolines = [
                 ("wpi::math::Trajectory", "wpi__math__Trajectory.hpp"),

@@ -58,6 +58,7 @@
       <Class name="org.wpilib.math.kinematics.SwerveDriveOdometryTest" />
       <Class name="org.wpilib.math.filter.LinearFilterTest" />
       <Class name="org.wpilib.math.filter.BiquadFilterTest" />
+      <Class name="org.wpilib.math.trajectory.Rotation2dExponentialProfileTest" />
       <Class name="org.wpilib.math.trajectory.Rotation2dTrapezoidProfileTest" />
     </Or>
   </Match>

@@ -259,7 +259,7 @@ public final class ExponentialProfile extends Trajectory<ExponentialProfileSampl
    * @param input The input.
    * @return The acceleration.
    */
-  private static double accelerationAt(Constraints constraints, double velocity, double input) {
+  static double accelerationAt(Constraints constraints, double velocity, double input) {
     // dv/dt = Av + Bu
     return constraints.A * velocity + constraints.B * input;
   }
@@ -365,7 +365,7 @@ public final class ExponentialProfile extends Trajectory<ExponentialProfileSampl
    * @param initial The initial state.
    * @return The distance travelled by this profile.
    */
-  private static double computeDistanceFromTime(
+  static double computeDistanceFromTime(
       Constraints constraints, double t, double input, State initial) {
     var A = constraints.A;
     var B = constraints.B;
@@ -384,7 +384,7 @@ public final class ExponentialProfile extends Trajectory<ExponentialProfileSampl
    * @param initial The initial state.
    * @return The distance travelled by this profile.
    */
-  private static double computeVelocityFromTime(
+  static double computeVelocityFromTime(
       Constraints constraints, double t, double input, State initial) {
     var A = constraints.A;
     var B = constraints.B;
@@ -421,7 +421,7 @@ public final class ExponentialProfile extends Trajectory<ExponentialProfileSampl
    * @param initial The initial state.
    * @return The distance reached when the given velocity is reached.
    */
-  private static double computeDistanceFromVelocity(
+  static double computeDistanceFromVelocity(
       Constraints constraints, double velocity, double input, State initial) {
     var A = constraints.A;
     var B = constraints.B;
