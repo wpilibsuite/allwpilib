@@ -224,8 +224,8 @@ class TriggerTest extends CommandTestBase {
 
   @Test
   void scopeGoingInactiveCancelsBoundCommand() {
-    var activeScope = new AtomicBoolean(true);
-    BindingScope scope = activeScope::get;
+    m_opModeId = 12345;
+    BindingScope scope = new BindingScope.ForOpmode(m_opModeId);
 
     var triggerSignal = new AtomicBoolean(false);
     var trigger = new Trigger(m_scheduler, triggerSignal::get);
@@ -237,7 +237,7 @@ class TriggerTest extends CommandTestBase {
     m_scheduler.run();
     assertTrue(m_scheduler.isRunning(command), "Command should have started when triggered");
 
-    activeScope.set(false);
+    m_opModeId = 0;
     m_scheduler.run();
     assertFalse(
         m_scheduler.isRunning(command),
