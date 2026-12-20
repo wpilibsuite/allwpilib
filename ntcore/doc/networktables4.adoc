@@ -102,7 +102,7 @@ The client shall compute the round trip time (RTT) by subtracting the echoed sen
 
 Clients and servers that <<websockets-config,negotiate>> +v4.2.tsp2.networktables.first.wpi.edu+ or the <<tsp-only-subprotocol,time-sync-only TSP subprotocol>> can synchronize over UDP using link:time-sync-protocol.adoc[Time Synchronization Protocol (TSP) version 2]. The link:time-sync-protocol.adoc#tsp-transport[UDP port] matches the WebSocket port.
 
-For ntcore's startup options, fallback policy, clock estimator and synchronization quality events, see the link:time-sync-protocol.adoc#ntcore-design[ntcore clock synchronization design].
+See the link:time-sync-protocol.adoc#ntcore-api[ntcore application interface] for startup options, fallback and synchronization quality events. The link:time-sync-implementation.adoc[ntcore implementation] describes the clock estimator.
 
 [[aliveness]]
 === Connection Aliveness Checking
