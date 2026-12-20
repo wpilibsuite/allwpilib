@@ -23,15 +23,28 @@ share no label. The simulator never fills in your computer name automatically.
 
 Click **Scan** to refresh the **Device** list. With compatible firmware, a
 busy XRP shows **In use by Table 07** or **In use** and cannot be selected.
-Your own connection shows **Connected here**. Scan again after the other
-computer disconnects. Older firmware or a missed advertisement can leave the
-list without usage information.
+Your own connection shows **Connected here**. Older firmware or a missed
+advertisement can leave the list without usage information.
 
-At startup the simulator listens for the saved XRP for up to four seconds.
-If the XRP advertises that it is in use, the simulator shows the label when
-available and skips the connection. Otherwise it tries to connect as soon as
-the XRP advertises or the check ends. Click **Disconnect** to cancel the
-check. An address set through `HALSIMXRP_BT_ADDRESS` bypasses this check.
+Startup checks the saved XRP for a live advertisement. **Connect** in the
+window or toolbar runs the same check on the selected XRP. Windows can miss
+several broadcasts from a busy XRP, so it waits up to 12 seconds for the
+first report. Linux and macOS wait up to four seconds. An idle report lets
+the connection proceed immediately. Setting `HALSIMXRP_BT_ADDRESS` or
+`HALSIMXRP_BLUETOOTH_ADDRESS` bypasses the startup check.
+
+Windows can keep the radio link open briefly after **Disconnect**.
+If the XRP reports that it is in use, the simulator shows the owner label
+when available. During the first four seconds of the check, the simulator
+automatically connects if the same XRP starts advertising as idle.
+A cached entry or timeout cannot clear a confirmed busy
+report. If the XRP stays busy, click **Connect** after release without
+running a full **Scan**. **Disconnect** cancels the check.
+
+After an L2CAP session ends, current firmware can briefly retain the radio
+link for a direct reconnect. With no remaining owner or packet subscription
+it stays silent until another session starts or the link closes. A saved
+target scan can therefore wait for normal advertising to resume.
 
 Selecting a different XRP in the **Device** dropdown disconnects the current
 XRP or cancels a connection attempt. Click **Connect** to connect to the
@@ -41,9 +54,12 @@ newly selected XRP.
 it.** No Bluetooth pairing or encryption is required. To switch computers,
 click **Disconnect** on the first computer, then connect from the second.
 
-After each connection, the simulator sends disabled controls until it observes
-a disabled Driver Station cycle. Disable and re-enable the robot if it was
-already enabled when the connection opened.
+After each connection, leave the Driver Station disabled for at least one
+cycle. The simulator holds controls disabled until it observes that cycle
+and submits a disabled update through the ordered command slot. If the slot
+is busy, it remembers the cycle and retries with disabled controls. Enabled
+updates cannot pass that write. Subsequent periodic updates are best effort.
+Reconnecting over the same radio link starts this check again.
 
 The client also has environment variable configuration for headless use.
 
@@ -51,7 +67,7 @@ The client also has environment variable configuration for headless use.
 
 ``HALSIMXRP_BT_ADDRESS_TYPE``: The Bluetooth LE address type. Supported values are `public` and `random`. Defaults to `random`.
 
-The firmware advertises a device name of the form `WPIXRP-AAAA-BBBB`, exposes a custom GATT packet service, and accepts LE L2CAP Credit-Based Mode connections on PSM `0x0081`. Each GATT write value, GATT notification value, or L2CAP SDU contains one XRP protocol packet.
+The firmware advertises a device name of the form `WPIXRP-AAAA-BBBB`, exposes a custom GATT packet service, and can accept LE L2CAP Credit-Based Mode connections. Each GATT write value, GATT notification value, or L2CAP SDU contains one XRP protocol packet.
 
 GATT service UUID: `7d2ea28a-f7bd-485d-9d6a-2c3f0b214a3f`
 
@@ -59,11 +75,15 @@ GATT control characteristic UUID: `7d2ea28b-f7bd-485d-9d6a-2c3f0b214a3f`
 
 GATT status characteristic UUID: `7d2ea28c-f7bd-485d-9d6a-2c3f0b214a3f`
 
-The native Bluetooth packet transport prefers LE L2CAP Credit-Based Mode on Linux, with GATT fallback. Windows and macOS use GATT Write Without Response and notifications. CoreBluetooth exposes L2CAP as a stream, which does not preserve the packet boundaries required by this protocol.
+The read-only SPSM characteristic has UUID `7d2ea28d-f7bd-485d-9d6a-2c3f0b214a3f`.
 
-GATT connections must support at least 92 bytes per notification (ATT MTU 95). The client checks this before reporting a connection. Windows and macOS manage MTU negotiation; Linux requests an MTU large enough for the configured packet capacity.
+On Linux the simulator reads two little-endian bytes from this characteristic before each channel open. The default firmware still registers `0x0081` for existing clients. The simulator accepts any dynamic SPSM from `0x0080` through `0x00ff`, including even numbers. A missing characteristic on older firmware, an unusable value or a channel refusal on a live link selects packet GATT. The simulator never guesses a number. An ownership conflict, unresolved security error or invalidated service requires a fresh connection. See [wpinet's transport notes](../../wpinet/doc/bluetooth-le.adoc).
 
-Periodic control packets are best effort and are not retried when the transport is busy. macOS submits these writes without waiting for CoreBluetooth write readiness; Windows submits them without waiting for earlier WinRT writes to complete. A one-shot rename or identify request is retained until the transport is ready (after outstanding writes complete on Windows); newer control packets are dropped while it is pending so they cannot make the command's sequence stale. The firmware replies to a rename with an ACK-only status packet that reports whether the name was saved. Identify acknowledgements accompany normal sensor status packets.
+Windows and macOS use GATT Write Without Response and notifications. CoreBluetooth exposes L2CAP as a stream, which does not preserve the packet boundaries required by this protocol.
+
+GATT connections must support at least 92 bytes per notification (ATT MTU 95). The client checks this before reporting a connection. Windows and macOS manage MTU negotiation. CoreBluetooth exposes the write limit as a proxy for notification capacity. Linux can discover and open the packet channel at the default ATT MTU and requests a larger MTU for GATT fallback.
+
+Periodic control packets are best effort and are not retried when the transport is busy. macOS drops periodic updates when CoreBluetooth cannot accept a write. Windows permits one GATT write in flight. A one-shot rename or identify request is retained until the transport is ready (after outstanding writes complete on Windows); newer control packets are dropped while it is pending so they cannot make the command's sequence stale. The firmware replies to a rename with an ACK-only status packet that reports whether the name was saved. Identify acknowledgements accompany normal sensor status packets.
 
 ### Linux connection diagnostics
 
@@ -76,9 +96,9 @@ WPI_BLUETOOTH_DEBUG=1 ./your-simulator-command 2>&1 | tee /tmp/xrp-client.log
 
 The Linux transport logs UTC timestamps, a client identifier, connection
 generations, socket descriptors and CIDs, `connect()`/`SO_ERROR` results,
-L2CAP-to-GATT fallback, BlueZ disconnect retry results, and GATT discovery stages.
-A GATT timeout includes the stage still awaiting a response. Successful discovery
-reports the negotiated MTU and characteristic/notification descriptor handles.
+SPSM reads, fallback reasons and GATT discovery stages. A successful L2CAP
+session retains the ATT socket for indications. Packet GATT logs the MTU
+and the selected characteristic and notification descriptor handles.
 
 Traffic diagnostics log the first transmit and receive packet on each socket,
 then summarize counts at most once every five seconds while packets are flowing.
@@ -108,11 +128,11 @@ identifiers and reconnects can time out despite replies from the device. These
 are kernel signaling identifiers, separate from XRP packet sequence numbers.
 Use a kernel containing the fix when evaluating L2CAP reconnect reliability.
 
-If Linux reports `ENOSYS` (38, "Function not implemented") while opening both
-the L2CAP and GATT sockets, the simulator shows **Retrying Bluetooth connection**.
-It waits 500 ms and tries L2CAP with GATT fallback once more. This happens
-before GATT discovery or XRP packet exchange. Disconnecting or choosing another
-XRP cancels the retry.
+A rapid reconnect can encounter the previous link during teardown. For
+transient resets, aborted connections or `ENOSYS`, the discovery path backs
+off for 100 ms and then 500 ms within the overall setup deadline. It restarts
+discovery each time. Disconnecting or selecting another target cancels the
+retry. If ATT is busy, release the other client before trying again.
 
 An immediate Linux GATT `connect()` failure with `ENOMEM` can also occur when
 Linux refuses a channel on an underlying connection marked for teardown. The

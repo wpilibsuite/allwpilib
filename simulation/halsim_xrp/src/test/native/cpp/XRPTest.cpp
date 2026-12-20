@@ -12,12 +12,14 @@
 #include <future>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "wpi/hal/HAL.h"
 #include "wpi/hal/Ports.h"
@@ -39,6 +41,14 @@ using namespace wpilibxrp;
 namespace wpilibxrp {
 
 struct HALSimXRPTest {
+  using StartupGate = HALSimXRP::StartupGate;
+  static void SimulateDisabledSubmission(HALSimXRP& client) {
+    REQUIRE(client.m_startupGate.sawDisabled);
+    client.m_startupGate.submitted = true;
+  }
+  static auto Config(XRPBluetoothAddressType type) {
+    return HALSimXRP::MakeBluetoothConfig("11:22:33:44:55:66", type);
+  }
   static void BeginStartupCheck(HALSimXRP& client) {
     auto& status = client.m_status;
     status.targetAddress = client.m_targetAddress = "11:22:33:44:55:AB";
@@ -50,9 +60,22 @@ struct HALSimXRPTest {
     status.checkingAvailability = true;
   }
 
+  static auto AvailabilityId(HALSimXRP& client) {
+    return client.m_availabilityId;
+  }
+
+  static auto ScanTimeout(HALSimXRP& client) {
+    std::scoped_lock lock(client.m_statusMutex);
+    return client.GetAvailabilityScanTimeout();
+  }
+
+  static void ExpireCheck(HALSimXRP& client, uint64_t id) {
+    client.FinishAvailabilityCheck(id, {});
+  }
+
   static void FinishStartupCheck(
       HALSimXRP& client, const wpi::net::BluetoothLEDeviceScanResult& scan) {
-    client.FinishStartupCheck(scan);
+    client.FinishAvailabilityCheck(client.m_availabilityId, scan);
   }
 
   // Exercise the real timer and packet parser without a Bluetooth adapter.
@@ -72,6 +95,31 @@ struct HALSimXRPTest {
 }  // namespace wpilibxrp
 
 namespace {
+
+TEST_CASE("XRP startup waits for an ordered disabled control", "[xrp]") {
+  using Mode = wpi::net::BluetoothPacketSendMode;
+  HALSimXRPTest::StartupGate gate;
+  bool enabled = true;
+  CHECK(gate.Prepare(enabled) == Mode::BEST_EFFORT);
+  CHECK_FALSE(enabled);
+  enabled = true;  // A forced disabled packet was not a disabled DS cycle.
+  CHECK(gate.Prepare(enabled) == Mode::BEST_EFFORT);
+  CHECK_FALSE(enabled);
+
+  enabled = false;
+  CHECK(gate.Prepare(enabled) == Mode::QUEUED);
+  // The slot is occupied by a label. Only one disabled cycle occurs.
+  enabled = true;
+  CHECK(gate.Prepare(enabled) == Mode::QUEUED);
+  CHECK_FALSE(enabled);
+  gate.submitted = true;
+  enabled = true;
+  CHECK(gate.Prepare(enabled) == Mode::BEST_EFFORT);
+  CHECK(enabled);
+  gate = {};  // Reconnect must require another disabled cycle.
+  CHECK(gate.Prepare(enabled) == Mode::BEST_EFFORT);
+  CHECK_FALSE(enabled);
+}
 
 struct HALSimulationTest {
   HALSimulationTest() {
@@ -704,6 +752,171 @@ TEST_CASE_METHOD(HALSimulationTest,
   CHECK(HALSIM_GetQuadratureEncoderCount(encoder3.index) == 40);
 }
 
+TEST_CASE("XRP resolves a dynamic SPSM for each typed connection",
+          "[xrp][bluetooth]") {
+  for (auto type :
+       {XRPBluetoothAddressType::PUBLIC, XRPBluetoothAddressType::RANDOM}) {
+    auto config = HALSimXRPTest::Config(type);
+    CHECK(config.address == "11:22:33:44:55:66");
+    CHECK(config.addressType == type);
+    CHECK(config.psm == 0);
+    CHECK(config.preferL2CAP);
+    CHECK(config.gattPsmCharacteristicUuid ==
+          "7d2ea28d-f7bd-485d-9d6a-2c3f0b214a3f");
+    CHECK(config.gattServiceUuid == XRP_GATT_SERVICE_UUID);
+    CHECK(config.maxPacketSize == 512);
+    CHECK(config.minReceivePacketSize == 92);
+    CHECK_FALSE(config.pairOnConnect);
+  }
+}
+
+TEST_CASE_METHOD(HALSimulationTest,
+                 "Connect checks a previously selected XRP again",
+                 "[xrp][scan]") {
+  std::string target;
+  auto type = XRPBluetoothAddressType::RANDOM;
+  SECTION("Public Bluetooth address") {
+    target = "11:22:33:44:55:AB";
+    type = XRPBluetoothAddressType::PUBLIC;
+  }
+  SECTION("Random Bluetooth address") {
+    target = "C1:22:33:44:55:AB";
+  }
+  SECTION("CoreBluetooth peripheral identifier") {
+    target = "B2551E25-AD75-48AC-9730-C84D398E2061";
+  }
+
+  wpi::net::EventLoopRunner runner;
+  XRPConnectionStatus pending, waiting, result;
+  runner.ExecSync([&](auto& loop) {
+    auto client = std::make_shared<HALSimXRP>(loop);
+    // Skip Initialize to avoid opening the user's settings or a radio client.
+    client->RememberBluetoothTarget(target, type, "Blue");
+    client->ConnectBluetooth(target, type, "Blue");
+    auto cancelled = HALSimXRPTest::AvailabilityId(*client);
+    client->DisconnectBluetooth();
+    client->ConnectBluetooth(target, type, "Blue");
+    HALSimXRPTest::ExpireCheck(*client, cancelled);
+    pending = client->GetConnectionStatus();
+    // Complete on the loop before the queued radio scan can start.
+    wpi::net::BluetoothLEDeviceScanResult scan;
+    scan.supported = true;
+    auto& device = scan.devices.emplace_back(target, "Blue", type);
+    device.serviceData[XRP_GATT_SERVICE_UUID] = {1, 1, 2, 3, 4, 'L', 'a', 'b'};
+    HALSimXRPTest::FinishStartupCheck(*client, scan);
+    waiting = client->GetConnectionStatus();
+    HALSimXRPTest::ExpireCheck(*client, HALSimXRPTest::AvailabilityId(*client));
+    result = client->GetConnectionStatus();
+  });
+  CHECK(pending.checkingAvailability);
+  CHECK(pending.connecting);
+  CHECK(waiting.checkingAvailability);
+  CHECK(waiting.status == "In use by Lab");
+  CHECK_FALSE(result.connecting);
+  CHECK(result.status == "In use by Lab");
+  CHECK_FALSE(result.startupBusyData.empty());
+}
+
+TEST_CASE_METHOD(HALSimulationTest, "XRP handoff needs a live idle report",
+                 "[xrp][scan]") {
+  using namespace std::chrono_literals;
+  const bool startup = GENERATE(false, true);
+  CAPTURE(startup);
+  constexpr auto ADDRESS = "11:22:33:44:55:AB";
+  constexpr auto TYPE = XRPBluetoothAddressType::PUBLIC;
+  wpi::net::BluetoothLEDeviceScanResult next;
+  next.supported = true;
+  auto& device = next.devices.emplace_back(ADDRESS, "Blue", TYPE);
+  device.advertisementReceived = true;
+  bool released = false;
+  bool cancelled = false;
+  bool retry = false;
+  SECTION("Live idle target") {
+    released = true;
+  }
+  SECTION("Retry after the owner left") {
+    retry = true;
+    released = true;
+  }
+  SECTION("Retry with only cached data") {
+    retry = true;
+    device.advertisementReceived = false;
+  }
+  SECTION("Cached target") {
+    device.advertisementReceived = false;
+  }
+  SECTION("Different address type") {
+    device.addressType = XRPBluetoothAddressType::RANDOM;
+  }
+  SECTION("A different XRP with the same name") {
+    device.target = "11:22:33:44:55:AC";
+  }
+  SECTION("Invalid service data") {
+    device.serviceData[XRP_GATT_SERVICE_UUID] = {2, 1, 2, 3, 4};
+  }
+  SECTION("Scan failed") {
+    next.error = "Discovery failed";
+  }
+  SECTION("Disconnect while waiting") {
+    cancelled = true;
+  }
+  SECTION("Another adapter still sees the owner") {
+    auto& owner = next.devices.emplace_back(ADDRESS, "Blue", TYPE);
+    owner.serviceData[XRP_GATT_SERVICE_UUID] = {1, 1, 2, 3, 4};
+  }
+
+  wpi::net::EventLoopRunner runner;
+  XRPConnectionStatus waiting, result;
+  std::chrono::milliseconds firstTimeout, handoffTimeout;
+  runner.ExecSync([&](auto& loop) {
+    auto client = std::make_shared<HALSimXRP>(loop);
+    if (startup) {
+      HALSimXRPTest::BeginStartupCheck(*client);
+      client->Start();
+    } else {
+      client->ConnectBluetooth(ADDRESS, TYPE, "Blue");
+    }
+    firstTimeout = HALSimXRPTest::ScanTimeout(*client);
+    wpi::net::BluetoothLEDeviceScanResult busy;
+    auto& owner = busy.devices.emplace_back(ADDRESS, "Blue", TYPE);
+    owner.serviceData[XRP_GATT_SERVICE_UUID] = {1, 1, 2, 3, 4};
+    HALSimXRPTest::FinishStartupCheck(*client, busy);
+    waiting = client->GetConnectionStatus();
+    if (retry) {
+      HALSimXRPTest::ExpireCheck(*client,
+                                 HALSimXRPTest::AvailabilityId(*client));
+      client->ConnectBluetooth(ADDRESS, TYPE, "Blue");
+    }
+    handoffTimeout = HALSimXRPTest::ScanTimeout(*client);
+    if (cancelled) {
+      client->DisconnectBluetooth();
+    }
+    HALSimXRPTest::FinishStartupCheck(*client, next);
+    HALSimXRPTest::ExpireCheck(*client, HALSimXRPTest::AvailabilityId(*client));
+    result = client->GetConnectionStatus();
+  });
+#ifdef _WIN32
+  CHECK(firstTimeout == 12s);
+#else
+  CHECK(firstTimeout == 4s);
+#endif
+  CHECK(handoffTimeout > 0ms);
+  CHECK(handoffTimeout <= 4s);
+  CHECK(waiting.checkingAvailability);
+  CHECK(waiting.status == "In use");
+  CHECK_FALSE(result.checkingAvailability);
+  CHECK(result.connecting == released);
+  CHECK(result.startupBusyData.empty() == (released || cancelled));
+  if (released) {
+    CHECK(result.status == "Connecting");
+    CHECK(result.error.empty());
+  } else if (cancelled) {
+    CHECK(result.status == "Disconnected by user");
+  } else {
+    CHECK(result.status == "In use");
+  }
+}
+
 TEST_CASE_METHOD(HALSimulationTest,
                  "XRP checks the saved target before connecting",
                  "[xrp][scan]") {
@@ -726,14 +939,15 @@ TEST_CASE_METHOD(HALSimulationTest,
     return client->GetConnectionStatus();
   };
 
-  SECTION("A live report stops auto-connect, even without a name") {
+  SECTION(
+      "A busy report at the deadline stops auto-connect, even without a name") {
     device.name.clear();
     data.insert(data.end(), {'T', 'a', 'b', 'l', 'e', ' ', '0', '7'});
     auto status = finish();
     CHECK_FALSE(status.checkingAvailability);
     CHECK_FALSE(status.connecting);
     CHECK(status.status == "In use by Table 07");
-    CHECK(status.error.find("Scan") != std::string::npos);
+    CHECK(status.error.find("Connect") != std::string::npos);
     CHECK(status.startupBusyData == data);
     CHECK(status.targetName == saved.targetName);
     scan.devices.clear();
@@ -877,6 +1091,16 @@ TEST_CASE_METHOD(HALSimulationTest,
   runner.ExecSync([&](auto&) { HAL_SimPeriodicAfter(); });
   snapshot = xrp->GetDataSnapshot();
   CHECK(snapshot.control.packet.sequence == 1);
+  // Without a transport the disabled write could not be submitted.
+  CHECK_FALSE(snapshot.control.enabled);
+  CHECK(snapshot.control.motors[0].value == 1.0f);
+
+  runner.ExecSync([&](auto&) {
+    HALSimXRPTest::SimulateDisabledSubmission(*xrp);
+    HAL_SimPeriodicAfter();
+  });
+  snapshot = xrp->GetDataSnapshot();
+  CHECK(snapshot.control.packet.sequence == 2);
   CHECK(snapshot.control.enabled);
   CHECK(snapshot.control.motors[0].value == 1.0f);
 
