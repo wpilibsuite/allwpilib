@@ -16,6 +16,7 @@ import org.wpilib.util.UsageReporting;
  * Utility class for reporting usage statistics of the Command v3 framework. Functions in this class
  * are intended for internal use by the framework and should not be called directly by user code.
  */
+@SuppressWarnings("doclint")
 public final class Commandsv3UsageReporting {
   public static final String PREFIX = "Commands v3";
 
