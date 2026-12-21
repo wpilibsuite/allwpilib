@@ -12,19 +12,16 @@ import org.wpilib.opmode.OpMode;
 import org.wpilib.util.Color;
 
 /**
- * An {@link OpModeRobot} that ties opmode-scoped command bindings to the lifetime of each opmode
- * instance. Trigger bindings created while an opmode is selected (for example, in the opmode's
- * constructor) are removed, and their commands canceled, when that opmode instance is closed. This
- * prevents bindings from being duplicated when the same opmode is run multiple times, such as
- * across repeated enable/disable cycles.
+ * An {@link OpModeRobot} that adds convenience overloads for scheduling {@link Command commands} as
+ * opmodes.
  *
- * <p>The {@link Scheduler#getDefault() default scheduler} is notified automatically by {@link
- * OpModeRobot}. If a different scheduler is passed to the constructor, that scheduler is also
- * notified of opmode closes; bindings on any other independent scheduler keep the default behavior
- * of staying active for as long as the opmode is selected.
+ * <p>Opmode-scoped trigger bindings and commands are tied to the lifetime of each opmode instance
+ * automatically by {@link OpModeRobot}, which increments {@link OpModeRobot#getOpModeGeneration()}
+ * before calling {@link org.wpilib.opmode.OpMode#close()}. This applies to the {@link
+ * Scheduler#getDefault() default scheduler} as well as any independent scheduler.
  *
  * <p>Bindings created inside an opmode's {@link org.wpilib.opmode.OpMode#close()} method are not
- * cleaned up with that opmode, since listeners are notified before {@code close()} runs.
+ * cleaned up with that opmode, since the generation is incremented before {@code close()} runs.
  *
  * <p>This class is provided by the Commands v3 VendorDep
  */
@@ -56,14 +53,9 @@ public abstract class CommandOpModeRobot extends OpModeRobot {
    *     are closed.
    * @param period The loop period in seconds.
    */
-  @SuppressWarnings({"this-escape", "PMD.CompareObjectsWithEquals"})
   public CommandOpModeRobot(Scheduler scheduler, double period) {
     super(period);
     m_scheduler = requireNonNullParam(scheduler, "scheduler", "CommandOpModeRobot");
-    // OpModeRobot already notifies Scheduler.getDefault() on opmode close.
-    if (scheduler != Scheduler.getDefault()) {
-      addOpModeCloseListener((_, _) -> scheduler.incrementOpModeGeneration());
-    }
   }
 
   /**

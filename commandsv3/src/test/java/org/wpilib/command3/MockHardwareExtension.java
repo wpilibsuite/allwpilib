@@ -26,6 +26,11 @@ public class MockHardwareExtension implements BeforeEachCallback {
     }
 
     @Override
+    long getOpModeGeneration() {
+      return 0;
+    }
+
+    @Override
     RobotMode getRobotMode() {
       return RobotMode.UNKNOWN;
     }

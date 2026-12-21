@@ -47,9 +47,9 @@ class CommandOpModeRobotTest extends CommandTestBase {
     m_scheduler.run();
     assertTrue(m_scheduler.isRunning(command));
 
-    // The opmode closes (as CommandOpModeRobot reports), which cancels the command even though
+    // The opmode closes (as OpModeRobot reports), which cancels the command even though
     // it has no requirements and the same opmode is still selected
-    m_scheduler.incrementOpModeGeneration();
+    m_opModeGeneration++;
     first.close();
     m_scheduler.run();
     assertFalse(m_scheduler.isRunning(command), "Command should be canceled when opmode closes");

@@ -16,6 +16,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -697,18 +698,54 @@ class OpModeRobotTest {
   }
 
   @Test
-  void commandsV3HookUnavailableWithoutCommandsV3() {
-    assertFalse(
-        OpModeRobot.CommandsV3SchedulerHook.isAvailable(),
-        "CommandsV3SchedulerHook should be unavailable when commandsv3 is not on the classpath");
-
-    // Verify invoking the hook is a safe no-op and OpModeRobot registered no close listener for it.
-    OpModeRobot.CommandsV3SchedulerHook.incrementOpModeGeneration();
+  void closeIncrementsOpModeGenerationWithoutCloseListener() throws InterruptedException {
+    long initialGeneration = OpModeRobot.getOpModeGeneration();
+    var generationInListener = new AtomicLong(-1);
+    var generationInClose = new AtomicLong(-1);
 
     try (MockRobot robot = new MockRobot()) {
-      assertFalse(
-          robot.hasCloseListeners(),
-          "OpModeRobot should not register a close listener when commandsv3 is absent");
+      assertFalse(robot.hasCloseListeners(), "OpModeRobot should not register any close listener");
+
+      robot.addOpMode(
+          RobotMode.TELEOPERATED,
+          "TestOpMode",
+          () ->
+              new OpMode() {
+                @Override
+                public void close() {
+                  generationInClose.set(OpModeRobot.getOpModeGeneration());
+                }
+              });
+      robot.publishOpModes();
+      robot.addOpModeCloseListener(
+          (name, opMode) -> generationInListener.set(OpModeRobot.getOpModeGeneration()));
+
+      DriverStationSim.setDsAttached(true);
+      Thread robotThread = new Thread(robot::startCompetition);
+      robotThread.start();
+      SimHooks.waitForProgramStart();
+
+      try {
+        selectTeleop("TestOpMode", true);
+        SimHooks.stepTiming(PERIOD);
+        assertEquals(initialGeneration, OpModeRobot.getOpModeGeneration());
+
+        selectTeleop("TestOpMode", false);
+        SimHooks.stepTiming(PERIOD);
+
+        assertEquals(
+            initialGeneration,
+            generationInListener.get(),
+            "Close listeners should see the closing opmode's generation");
+        assertEquals(
+            initialGeneration + 1,
+            generationInClose.get(),
+            "Generation should be incremented before OpMode.close() runs");
+        assertEquals(initialGeneration + 1, OpModeRobot.getOpModeGeneration());
+      } finally {
+        robot.endCompetition();
+        robotThread.join();
+      }
     }
   }
 }

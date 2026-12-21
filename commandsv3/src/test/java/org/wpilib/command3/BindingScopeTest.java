@@ -22,7 +22,7 @@ class BindingScopeTest extends SchedulerTest {
     var scope = BindingScope.createNarrowestScope(m_scheduler);
     assertInstanceOf(BindingScope.ForOpmode.class, scope);
     assertEquals(m_opModeId, ((BindingScope.ForOpmode) scope).opmodeId());
-    assertEquals(m_scheduler.opModeGeneration(), ((BindingScope.ForOpmode) scope).generation());
+    assertEquals(m_opModeGeneration, ((BindingScope.ForOpmode) scope).generation());
   }
 
   @Test
@@ -34,7 +34,7 @@ class BindingScopeTest extends SchedulerTest {
     assertTrue(scope.active());
 
     // Same opmode remains selected, but the instance was closed
-    m_scheduler.incrementOpModeGeneration();
+    m_opModeGeneration++;
     assertFalse(scope.active(), "Scope should be inactive after its opmode instance closed");
     assertTrue(
         BindingScope.createNarrowestScope(m_scheduler).active(),

@@ -7,6 +7,7 @@ package org.wpilib.command3;
 import static org.wpilib.util.ErrorMessages.requireNonNullParam;
 
 import org.wpilib.driverstation.RobotState;
+import org.wpilib.framework.OpModeRobot;
 import org.wpilib.hardware.hal.RobotMode;
 
 /**
@@ -21,6 +22,8 @@ abstract class RobotStateFetcher {
   abstract long getOpModeId();
 
   abstract String getOpModeName();
+
+  abstract long getOpModeGeneration();
 
   abstract RobotMode getRobotMode();
 
@@ -65,6 +68,11 @@ abstract class RobotStateFetcher {
     @Override
     public String getOpModeName() {
       return RobotState.getOpMode();
+    }
+
+    @Override
+    long getOpModeGeneration() {
+      return OpModeRobot.getOpModeGeneration();
     }
 
     @Override

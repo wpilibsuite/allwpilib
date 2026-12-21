@@ -5,10 +5,12 @@
 package org.wpilib.command3;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,21 +71,22 @@ class OpModeRobotHookTest {
   }
 
   @Test
-  @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
-  void commandsV3HookIsAvailable() throws Exception {
-    Class<?> hookClass = Class.forName("org.wpilib.framework.OpModeRobot$CommandsV3SchedulerHook");
-    var isAvailable = hookClass.getDeclaredMethod("isAvailable");
-    isAvailable.setAccessible(true);
-    assertTrue(
-        (boolean) isAvailable.invoke(null),
-        "CommandsV3SchedulerHook should be available when commandsv3 is on the classpath");
-  }
+  void plainOpModeRobotIncrementsOpModeGenerationOnClose() throws Exception {
+    long initialGeneration = OpModeRobot.getOpModeGeneration();
+    var closeCalled = new AtomicBoolean(false);
+    var generationInClose = new AtomicLong(-1);
 
-  @Test
-  void plainOpModeRobotIncrementsDefaultSchedulerGenerationOnClose() throws Exception {
-    long initialGeneration = Scheduler.getDefault().opModeGeneration();
+    Supplier<OpMode> opModeFactory =
+        () ->
+            new OpMode() {
+              @Override
+              public void close() {
+                closeCalled.set(true);
+                generationInClose.set(OpModeRobot.getOpModeGeneration());
+              }
+            };
 
-    try (var robot = new MockPlainRobot(() -> new OpMode() {}, () -> {})) {
+    try (var robot = new MockPlainRobot(opModeFactory, () -> {})) {
       DriverStationSim.setDsAttached(true);
       Thread robotThread = new Thread(robot::startCompetition);
       robotThread.start();
@@ -97,14 +100,19 @@ class OpModeRobotHookTest {
         DriverStationSim.notifyNewData();
         SimHooks.stepTiming(OpModeRobot.DEFAULT_PERIOD);
 
-        assertEquals(initialGeneration, Scheduler.getDefault().opModeGeneration());
+        assertEquals(initialGeneration, OpModeRobot.getOpModeGeneration());
 
         // Disable while keeping the same opmode selected, which closes the opmode instance.
         DriverStationSim.setEnabled(false);
         DriverStationSim.notifyNewData();
         SimHooks.stepTiming(OpModeRobot.DEFAULT_PERIOD);
 
-        assertEquals(initialGeneration + 1, Scheduler.getDefault().opModeGeneration());
+        assertEquals(initialGeneration + 1, OpModeRobot.getOpModeGeneration());
+        assertTrue(closeCalled.get(), "OpMode.close() should have run");
+        assertEquals(
+            initialGeneration + 1,
+            generationInClose.get(),
+            "Generation should be incremented before OpMode.close() runs");
       } finally {
         robot.endCompetition();
         robotThread.join();
@@ -174,11 +182,11 @@ class OpModeRobotHookTest {
   }
 
   @Test
-  void commandOpModeRobotNotifiesCustomSchedulerWithoutDoubleIncrementingDefault()
-      throws Exception {
+  void commandOpModeRobotCleansUpCustomSchedulerBindingsWithoutDoubleIncrement() throws Exception {
     Scheduler customScheduler = Scheduler.createIndependentScheduler();
-    long initialDefaultGen = Scheduler.getDefault().opModeGeneration();
-    long initialCustomGen = customScheduler.opModeGeneration();
+    long initialGeneration = OpModeRobot.getOpModeGeneration();
+    var command = Command.noRequirements(Coroutine::park).named("Park");
+    var trigger = new Trigger(customScheduler, () -> true);
 
     try (var robot = new MockCommandRobot(customScheduler)) {
       DriverStationSim.setDsAttached(true);
@@ -194,12 +202,20 @@ class OpModeRobotHookTest {
         DriverStationSim.notifyNewData();
         SimHooks.stepTiming(OpModeRobot.DEFAULT_PERIOD);
 
+        // Bind a command while the opmode is selected.
+        trigger.whileTrue(command);
+        customScheduler.run();
+        assertTrue(customScheduler.isRunning(command));
+
         DriverStationSim.setEnabled(false);
         DriverStationSim.notifyNewData();
         SimHooks.stepTiming(OpModeRobot.DEFAULT_PERIOD);
 
-        assertEquals(initialCustomGen + 1, customScheduler.opModeGeneration());
-        assertEquals(initialDefaultGen + 1, Scheduler.getDefault().opModeGeneration());
+        assertEquals(initialGeneration + 1, OpModeRobot.getOpModeGeneration());
+        customScheduler.run();
+        assertFalse(
+            customScheduler.isRunning(command),
+            "Custom scheduler command should be canceled when opmode closes");
       } finally {
         robot.endCompetition();
         robotThread.join();
