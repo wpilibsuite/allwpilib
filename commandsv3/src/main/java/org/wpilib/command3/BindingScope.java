@@ -12,7 +12,6 @@ import org.wpilib.hardware.hal.RobotMode;
  *
  * <p>This class is provided by the Commands v3 VendorDep
  */
-@SuppressWarnings("PMD.ImplicitFunctionalInterface")
 sealed interface BindingScope {
   /**
    * Checks if the scope is active. Bindings for inactive scopes are removed from the scheduler.
