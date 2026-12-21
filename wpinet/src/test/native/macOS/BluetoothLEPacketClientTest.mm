@@ -2,15 +2,17 @@
 // Open Source Software; you can modify and/or share it under the terms of
 // the WPILib BSD license file in the root directory of this project.
 
+#include "wpi/net/BluetoothLEPacketClient.hpp"
+
+#include <chrono>
+#include <memory>
+#include <thread>
+
 #import <CoreBluetooth/CoreBluetooth.h>
 #import <Foundation/Foundation.h>
+#include <catch2/catch_test_macros.hpp>
 #import <objc/runtime.h>
 
-#include <memory>
-
-#include <catch2/catch_test_macros.hpp>
-
-#include "wpi/net/BluetoothLEPacketClient.hpp"
 #include "wpi/net/uv/Loop.hpp"
 #include "wpi/net/uv/Timer.hpp"
 #include "wpi/util/scope"
@@ -19,9 +21,19 @@ using namespace wpi::net;
 
 @interface WPINetTestPeripheral : NSObject
 @property(nonatomic, strong) NSUUID* identifier;
+@property(nonatomic) BOOL writable;
+@property(nonatomic, strong) NSMutableArray<NSData*>* writes;
 @end
 
 @implementation WPINetTestPeripheral
+- (BOOL)canSendWriteWithoutResponse {
+  return _writable;
+}
+- (void)writeValue:(NSData*)value
+    forCharacteristic:(CBCharacteristic*)characteristic
+                 type:(CBCharacteristicWriteType)type {
+  [_writes addObject:value];
+}
 - (NSUInteger)maximumWriteValueLengthForType:(CBCharacteristicWriteType)type {
   return 20;
 }
@@ -68,6 +80,7 @@ using namespace wpi::net;
 - (void)finishSubscription {
   WPINetTestNotification* notification = [[WPINetTestNotification alloc] init];
   notification.UUID = [CBUUID UUIDWithString:@"00000000-0000-0000-0000-000000000003"];
+  [(id)_delegate setValue:notification forKey:@"statusCharacteristic"];
   [(id<CBPeripheralDelegate>)_delegate peripheral:(id)_peripheral
       didUpdateNotificationStateForCharacteristic:(id)notification
                                             error:nil];
@@ -118,6 +131,117 @@ TEST_CASE("CoreBluetooth replacement and inline error teardown", "[bluetooth]") 
   REQUIRE(client->Connect(config));
   [central drain];
   REQUIRE(central.connects == 1);
+
+  SECTION("A blocked ordered control cannot be overtaken") {
+    central.peripheral.writes = [[NSMutableArray alloc] init];
+    auto subscribe = [&] {
+      dispatch_sync(central.queue, ^{
+        [central finishSubscription];
+        [(id)central.delegate setValue:[[NSObject alloc] init]
+                                forKey:@"controlCharacteristic"];
+      });
+    };
+    auto resume = [&] {
+      dispatch_sync(central.queue, ^{
+        central.peripheral.writable = YES;
+        [(id<CBPeripheralDelegate>)central.delegate
+            peripheralIsReadyToSendWriteWithoutResponse:(id)central.peripheral];
+      });
+      [central drain];
+    };
+    subscribe();
+    const uint8_t disabled[] = {0};
+    const uint8_t enabled[] = {1};
+    SECTION("Only one disabled cycle is needed") {
+      REQUIRE(client->Send(disabled, BluetoothPacketSendMode::QUEUED));
+      [central drain];
+      CHECK_FALSE(client->Send(enabled));
+      CHECK_FALSE(client->Send(enabled, BluetoothPacketSendMode::QUEUED));
+      CHECK(central.peripheral.writes.count == 0);
+      resume();
+      REQUIRE(client->Send(enabled));
+      [central drain];
+      REQUIRE(central.peripheral.writes.count == 2);
+      CHECK([central.peripheral.writes[0]
+          isEqualToData:[NSData dataWithBytes:disabled length:1]]);
+      CHECK([central.peripheral.writes[1]
+          isEqualToData:[NSData dataWithBytes:enabled length:1]]);
+    }
+    SECTION("Expired command releases the slot without writing") {
+      auto deadline =
+          std::chrono::steady_clock::now() + std::chrono::milliseconds{50};
+      REQUIRE(client->SendQueuedUntil(disabled, deadline));
+      [central drain];
+      std::this_thread::sleep_until(deadline);
+      resume();
+      CHECK(central.peripheral.writes.count == 0);
+      CHECK(client->Send(disabled));
+      [central drain];
+    }
+    SECTION("A pending write cannot cross a reconnect") {
+      REQUIRE(client->Send(disabled, BluetoothPacketSendMode::QUEUED));
+      [central drain];
+      client->Disconnect();
+      [central drain];
+      REQUIRE(client->Connect(config));
+      [central drain];
+      dispatch_sync(central.queue, ^{
+        [central.delegate centralManager:(id)central
+                 didDisconnectPeripheral:(id)central.peripheral
+                                   error:nil];
+      });
+      subscribe();
+      resume();
+      REQUIRE(client->GetStatus().connected);
+      CHECK(central.peripheral.writes.count == 0);
+    }
+  }
+
+  SECTION("Bound best-effort sends on the delegate queue") {
+    __block bool first = false;
+    __block bool second = false;
+    dispatch_sync(central.queue, ^{
+      [central finishSubscription];
+      [(id)central.delegate setValue:[[NSObject alloc] init]
+                              forKey:@"controlCharacteristic"];
+      const uint8_t packet[] = {1};
+      first = client->Send(packet);
+      second = client->Send(packet);
+    });
+    [central drain];
+    CHECK(first);
+    CHECK_FALSE(second);
+    CHECK(client->GetStatus().packetsSent == 0);
+    const uint8_t packet[] = {1};
+    CHECK(client->Send(packet));
+    [central drain];
+  }
+
+  SECTION("Reject an old notification object with the same UUID") {
+    dispatch_sync(central.queue, ^{
+      WPINetTestNotification* stale = [[WPINetTestNotification alloc] init];
+      stale.UUID =
+          [CBUUID UUIDWithString:@"00000000-0000-0000-0000-000000000003"];
+      [(id<CBPeripheralDelegate>)central.delegate
+                                           peripheral:(id)central.peripheral
+          didUpdateNotificationStateForCharacteristic:(id)stale
+                                                error:nil];
+    });
+    CHECK_FALSE(client->GetStatus().connected);
+  }
+
+  SECTION("Invalidate only the selected service") {
+    dispatch_sync(central.queue, ^{
+      [central finishSubscription];
+      id selected = [[NSObject alloc] init];
+      [(id)central.delegate setValue:selected forKey:@"service"];
+      [(id<CBPeripheralDelegate>)central.delegate
+                 peripheral:(id)central.peripheral
+          didModifyServices:@[ selected ]];
+    });
+    CHECK_FALSE(client->GetStatus().connected);
+    CHECK_FALSE(client->GetStatus().error.empty());
+  }
 
   SECTION("Destroy the client in the inline send error callback") {
     dispatch_sync(central.queue, ^{
