@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <limits>
 #include <memory>
-#include <numbers>
 #include <variant>
 
 #include <catch2/catch_test_macros.hpp>
@@ -106,7 +105,7 @@ TEST_CASE("OnboardIMUTest Telemetry", "[wpilibc]") {
   sim::OnboardIMUSim sim{};
   sim.SetYaw(wpi::units::radian_t{0.5});
   imu.ResetYaw();
-  sim.SetYaw(wpi::units::radian_t{0.5 + std::numbers::pi / 2});
+  sim.SetYaw(wpi::units::radian_t{0.5} + wpi::units::degree_t{90});
 
   wpi::telemetry::Log("imu", imu);
 

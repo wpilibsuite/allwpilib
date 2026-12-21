@@ -92,29 +92,29 @@ class OnboardIMUTest {
   @Test
   void testTelemetry() {
     TelemetryRegistry.reset();
-    MockTelemetryBackend mock = new MockTelemetryBackend();
-    TelemetryRegistry.registerBackend("", mock);
+    try (MockTelemetryBackend mock = new MockTelemetryBackend()) {
+      TelemetryRegistry.registerBackend("", mock);
 
-    try {
-      OnboardIMU imu = new OnboardIMU(OnboardIMU.MountOrientation.FLAT);
-      OnboardIMUSim.setYaw(0.5);
-      imu.resetYaw();
-      OnboardIMUSim.setYaw(0.5 + Math.PI / 2);
+      try {
+        OnboardIMU imu = new OnboardIMU(OnboardIMU.MountOrientation.FLAT);
+        OnboardIMUSim.setYaw(0.5);
+        imu.resetYaw();
+        OnboardIMUSim.setYaw(0.5 + Math.PI / 2);
 
-      Telemetry.log("imu", imu);
+        Telemetry.log("imu", imu);
 
-      assertEquals("Gyro", mock.getLastValue("/imu/.type", LogStringValue.class).value());
-      assertEquals(90.0, mock.getLastValue("/imu/Value", Double.class), 1e-9);
-      assertTrue(
-          mock.getActions().stream()
-              .anyMatch(
-                  action ->
-                      "/imu/Value".equals(action.path())
-                          && new SetPropertyValue("unit", "\"deg\"").equals(action.value())));
-    } finally {
-      OnboardIMUSim.setYaw(0.0);
-      TelemetryRegistry.reset();
-      mock.close();
+        assertEquals("Gyro", mock.getLastValue("/imu/.type", LogStringValue.class).value());
+        assertEquals(90.0, mock.getLastValue("/imu/Value", Double.class), 1e-9);
+        assertTrue(
+            mock.getActions().stream()
+                .anyMatch(
+                    action ->
+                        "/imu/Value".equals(action.path())
+                            && new SetPropertyValue("unit", "\"deg\"").equals(action.value())));
+      } finally {
+        OnboardIMUSim.setYaw(0.0);
+        TelemetryRegistry.reset();
+      }
     }
   }
 }
