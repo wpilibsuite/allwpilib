@@ -222,4 +222,113 @@ class OpModeRobotHookTest {
       }
     }
   }
+
+  @Test
+  void enabledTransitionReplacesHigherPriorityCommandAndReusedCommand() throws Exception {
+    Scheduler scheduler = Scheduler.createIndependentScheduler();
+    var drive = new DummyMechanism("Drive", scheduler);
+    var autoCommand =
+        Command.requiring(drive).executing(Coroutine::park).withPriority(10).named("Auto");
+    var teleopCommand =
+        Command.requiring(drive).executing(Coroutine::park).withPriority(0).named("Teleop");
+    var reusedCommand = Command.noRequirements(Coroutine::park).named("Reused");
+
+    class TransitionRobot extends CommandOpModeRobot {
+      TransitionRobot(Command first, Command second) {
+        super(scheduler);
+        addOpMode(RobotMode.AUTONOMOUS, "AutoOpMode", first);
+        addOpMode(RobotMode.TELEOPERATED, "TeleopOpMode", second);
+        publishOpModes();
+      }
+
+      @Override
+      public void robotPeriodic() {
+        scheduler.run();
+      }
+    }
+
+    // Case 1: lower-priority teleop command replaces higher-priority auto command without a
+    // disabled loop in between.
+    try (var robot = new TransitionRobot(autoCommand, teleopCommand)) {
+      DriverStationSim.setDsAttached(true);
+      Thread robotThread = new Thread(robot::startCompetition);
+      robotThread.start();
+      SimHooks.waitForProgramStart();
+
+      try {
+        long autoId = findOpModeId("AutoOpMode");
+
+        DriverStationSim.setRobotMode(RobotMode.AUTONOMOUS);
+        DriverStationSim.setOpMode(autoId);
+        DriverStationSim.setEnabled(true);
+        DriverStationSim.notifyNewData();
+        SimHooks.stepTiming(OpModeRobot.DEFAULT_PERIOD);
+
+        assertTrue(scheduler.isRunning(autoCommand));
+
+        // Transition directly from enabled auto to enabled teleop.
+        long teleopId = findOpModeId("TeleopOpMode");
+        DriverStationSim.setRobotMode(RobotMode.TELEOPERATED);
+        DriverStationSim.setOpMode(teleopId);
+        DriverStationSim.setEnabled(true);
+        DriverStationSim.notifyNewData();
+        SimHooks.stepTiming(OpModeRobot.DEFAULT_PERIOD);
+
+        assertFalse(scheduler.isRunning(autoCommand), "Auto command should have been canceled");
+        assertTrue(
+            scheduler.isRunning(teleopCommand),
+            "Teleop command should start despite auto having higher priority");
+      } finally {
+        robot.endCompetition();
+        robotThread.join();
+      }
+    }
+
+    RobotState.clearOpModes();
+    RobotState.clearUserProgramStarted();
+    SimHooks.setProgramStarted(false);
+    DriverStationSim.resetData();
+
+    // Case 2: same Command instance reused across an enabled transition.
+    try (var robot = new TransitionRobot(reusedCommand, reusedCommand)) {
+      DriverStationSim.setDsAttached(true);
+      Thread robotThread = new Thread(robot::startCompetition);
+      robotThread.start();
+      SimHooks.waitForProgramStart();
+
+      try {
+        long autoId = findOpModeId("AutoOpMode");
+
+        DriverStationSim.setRobotMode(RobotMode.AUTONOMOUS);
+        DriverStationSim.setOpMode(autoId);
+        DriverStationSim.setEnabled(true);
+        DriverStationSim.notifyNewData();
+        SimHooks.stepTiming(OpModeRobot.DEFAULT_PERIOD);
+
+        assertTrue(scheduler.isRunning(reusedCommand));
+
+        long teleopId = findOpModeId("TeleopOpMode");
+        DriverStationSim.setRobotMode(RobotMode.TELEOPERATED);
+        DriverStationSim.setOpMode(teleopId);
+        DriverStationSim.setEnabled(true);
+        DriverStationSim.notifyNewData();
+        SimHooks.stepTiming(OpModeRobot.DEFAULT_PERIOD);
+
+        assertTrue(
+            scheduler.isRunning(reusedCommand), "Reused command should restart for the new opmode");
+      } finally {
+        robot.endCompetition();
+        robotThread.join();
+      }
+    }
+  }
+
+  private static long findOpModeId(String name) {
+    for (var option : DriverStationSim.getOpModeOptions()) {
+      if (option.name.equals(name)) {
+        return option.id;
+      }
+    }
+    throw new AssertionError("OpMode not found: " + name);
+  }
 }

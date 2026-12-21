@@ -98,4 +98,31 @@ class OpModeGenerationTest extends CommandTestBase {
     assertFalse(
         m_scheduler.isRunning(command), "Command should have been canceled when opmode closed");
   }
+
+  @Test
+  void schedulingFromCancellationCallbackDuringOpModeCloseDoesNotThrow() {
+    m_opModeId = 1;
+    m_opModeName = "OpMode";
+    var feedback = Command.noRequirements(Coroutine::park).named("Feedback");
+    var drive =
+        Command.noRequirements(Coroutine::park)
+            .whenCanceled(() -> m_scheduler.schedule(feedback))
+            .named("Drive");
+    var other = Command.noRequirements(Coroutine::park).named("Other");
+
+    m_scheduler.schedule(drive);
+    m_scheduler.schedule(other);
+    m_scheduler.run();
+    assertTrue(m_scheduler.isRunning(drive));
+    assertTrue(m_scheduler.isRunning(other));
+
+    // Close the opmode while keeping the same opmode selected. Canceling drive schedules feedback
+    // into m_activeBindings; this must not trigger ConcurrentModificationException.
+    m_opModeGeneration++;
+    m_scheduler.run();
+
+    assertFalse(m_scheduler.isRunning(drive));
+    assertFalse(m_scheduler.isRunning(other));
+    assertTrue(m_scheduler.isRunning(feedback));
+  }
 }
