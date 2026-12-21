@@ -6,10 +6,12 @@
 
 package org.wpilib.command3.button;
 
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.COMMAND_LOGITECHF310_CONTROLLER;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.reportCountable;
+
 import java.util.Objects;
 import org.wpilib.command3.Scheduler;
 import org.wpilib.command3.Trigger;
-import org.wpilib.command3.internal.Commandsv3UsageReporting;
 import org.wpilib.driverstation.LogitechF310Controller;
 import org.wpilib.event.EventLoop;
 
@@ -54,8 +56,7 @@ public class CommandLogitechF310Controller {
     m_hid = CommandGenericHID.getCommandGenericHID(scheduler, port);
     m_controller = new LogitechF310Controller(m_hid.getHID());
 
-    Commandsv3UsageReporting.reportCountable(
-        Commandsv3UsageReporting.COMMAND_LOGITECHF310_CONTROLLER);
+    reportCountable(COMMAND_LOGITECHF310_CONTROLLER);
   }
 
   /**
@@ -70,8 +71,7 @@ public class CommandLogitechF310Controller {
         Objects.requireNonNull(controller, "Provided LogitechF310Controller cannot be null");
     m_hid = new CommandGenericHID(scheduler, m_controller.getHID());
 
-    Commandsv3UsageReporting.reportCountable(
-        Commandsv3UsageReporting.COMMAND_LOGITECHF310_CONTROLLER);
+    reportCountable(COMMAND_LOGITECHF310_CONTROLLER);
   }
 
   /**

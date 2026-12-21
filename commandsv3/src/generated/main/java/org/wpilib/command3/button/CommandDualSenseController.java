@@ -6,10 +6,12 @@
 
 package org.wpilib.command3.button;
 
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.COMMAND_DUALSENSE_CONTROLLER;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.reportCountable;
+
 import java.util.Objects;
 import org.wpilib.command3.Scheduler;
 import org.wpilib.command3.Trigger;
-import org.wpilib.command3.internal.Commandsv3UsageReporting;
 import org.wpilib.driverstation.DualSenseController;
 import org.wpilib.event.EventLoop;
 
@@ -54,7 +56,7 @@ public class CommandDualSenseController {
     m_hid = CommandGenericHID.getCommandGenericHID(scheduler, port);
     m_controller = new DualSenseController(m_hid.getHID());
 
-    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_DUALSENSE_CONTROLLER);
+    reportCountable(COMMAND_DUALSENSE_CONTROLLER);
   }
 
   /**
@@ -69,7 +71,7 @@ public class CommandDualSenseController {
         Objects.requireNonNull(controller, "Provided DualSenseController cannot be null");
     m_hid = new CommandGenericHID(scheduler, m_controller.getHID());
 
-    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_DUALSENSE_CONTROLLER);
+    reportCountable(COMMAND_DUALSENSE_CONTROLLER);
   }
 
   /**

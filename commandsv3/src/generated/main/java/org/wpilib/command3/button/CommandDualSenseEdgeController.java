@@ -6,10 +6,12 @@
 
 package org.wpilib.command3.button;
 
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.COMMAND_DUALSENSEEDGE_CONTROLLER;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.reportCountable;
+
 import java.util.Objects;
 import org.wpilib.command3.Scheduler;
 import org.wpilib.command3.Trigger;
-import org.wpilib.command3.internal.Commandsv3UsageReporting;
 import org.wpilib.driverstation.DualSenseEdgeController;
 import org.wpilib.event.EventLoop;
 
@@ -54,8 +56,7 @@ public class CommandDualSenseEdgeController {
     m_hid = CommandGenericHID.getCommandGenericHID(scheduler, port);
     m_controller = new DualSenseEdgeController(m_hid.getHID());
 
-    Commandsv3UsageReporting.reportCountable(
-        Commandsv3UsageReporting.COMMAND_DUALSENSEEDGE_CONTROLLER);
+    reportCountable(COMMAND_DUALSENSEEDGE_CONTROLLER);
   }
 
   /**
@@ -70,8 +71,7 @@ public class CommandDualSenseEdgeController {
         Objects.requireNonNull(controller, "Provided DualSenseEdgeController cannot be null");
     m_hid = new CommandGenericHID(scheduler, m_controller.getHID());
 
-    Commandsv3UsageReporting.reportCountable(
-        Commandsv3UsageReporting.COMMAND_DUALSENSEEDGE_CONTROLLER);
+    reportCountable(COMMAND_DUALSENSEEDGE_CONTROLLER);
   }
 
   /**

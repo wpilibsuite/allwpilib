@@ -6,10 +6,12 @@
 
 package org.wpilib.command3.button;
 
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.COMMAND_GAMECUBE_CONTROLLER;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.reportCountable;
+
 import java.util.Objects;
 import org.wpilib.command3.Scheduler;
 import org.wpilib.command3.Trigger;
-import org.wpilib.command3.internal.Commandsv3UsageReporting;
 import org.wpilib.driverstation.GameCubeController;
 import org.wpilib.event.EventLoop;
 
@@ -54,7 +56,7 @@ public class CommandGameCubeController {
     m_hid = CommandGenericHID.getCommandGenericHID(scheduler, port);
     m_controller = new GameCubeController(m_hid.getHID());
 
-    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_GAMECUBE_CONTROLLER);
+    reportCountable(COMMAND_GAMECUBE_CONTROLLER);
   }
 
   /**
@@ -69,7 +71,7 @@ public class CommandGameCubeController {
         Objects.requireNonNull(controller, "Provided GameCubeController cannot be null");
     m_hid = new CommandGenericHID(scheduler, m_controller.getHID());
 
-    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_GAMECUBE_CONTROLLER);
+    reportCountable(COMMAND_GAMECUBE_CONTROLLER);
   }
 
   /**
