@@ -19,7 +19,7 @@
 namespace wpilibxrp {
 
 constexpr int PACKET_HEADER_SIZE = 5;
-constexpr uint32_t ENCODER_PERIOD_DENOMINATOR = 1000000;
+constexpr uint32_t QUADRATURE_ENCODER_PERIOD_DENOMINATOR = 1000000;
 constexpr uint32_t CONTROL_RX_AGE_UNIT_US = 10;
 constexpr uint16_t INVALID_CONTROL_RX_AGE_10_US = UINT16_MAX;
 constexpr int16_t MOTOR_MAX_PWM = 255;
@@ -65,10 +65,10 @@ constexpr bool IsValidClientLabel(std::string_view label) {
   return true;
 }
 
-constexpr uint16_t STATUS_ENCODER_0 = 1u << 0;
-constexpr uint16_t STATUS_ENCODER_1 = 1u << 1;
-constexpr uint16_t STATUS_ENCODER_2 = 1u << 2;
-constexpr uint16_t STATUS_ENCODER_3 = 1u << 3;
+constexpr uint16_t STATUS_QUADRATURE_ENCODER_0 = 1u << 0;
+constexpr uint16_t STATUS_QUADRATURE_ENCODER_1 = 1u << 1;
+constexpr uint16_t STATUS_QUADRATURE_ENCODER_2 = 1u << 2;
+constexpr uint16_t STATUS_QUADRATURE_ENCODER_3 = 1u << 3;
 constexpr uint16_t STATUS_DIO = 1u << 4;
 constexpr uint16_t STATUS_GYRO = 1u << 5;
 constexpr uint16_t STATUS_ACCEL = 1u << 6;
@@ -79,10 +79,10 @@ constexpr uint16_t STATUS_INPUT_VOLTAGE = 1u << 10;
 constexpr uint16_t STATUS_TIMING = 1u << 11;
 constexpr uint16_t STATUS_COMMAND_ACK = 1u << 12;
 constexpr uint16_t STATUS_ALL_FIELDS =
-    STATUS_ENCODER_0 | STATUS_ENCODER_1 | STATUS_ENCODER_2 | STATUS_ENCODER_3 |
-    STATUS_DIO | STATUS_GYRO | STATUS_ACCEL | STATUS_ANALOG_0 |
-    STATUS_ANALOG_1 | STATUS_ANALOG_2 | STATUS_INPUT_VOLTAGE | STATUS_TIMING |
-    STATUS_COMMAND_ACK;
+    STATUS_QUADRATURE_ENCODER_0 | STATUS_QUADRATURE_ENCODER_1 |
+    STATUS_QUADRATURE_ENCODER_2 | STATUS_QUADRATURE_ENCODER_3 | STATUS_DIO |
+    STATUS_GYRO | STATUS_ACCEL | STATUS_ANALOG_0 | STATUS_ANALOG_1 |
+    STATUS_ANALOG_2 | STATUS_INPUT_VOLTAGE | STATUS_TIMING | STATUS_COMMAND_ACK;
 constexpr uint8_t COMMAND_ACK_SUCCESS = 0;
 constexpr uint8_t COMMAND_ACK_REJECTED = 1;
 
@@ -111,7 +111,7 @@ struct XRPGyroData {
   XRPAxisData angle;
 };
 
-struct XRPEncoderData {
+struct XRPQuadratureEncoderData {
   int32_t count = 0;
   double period = 0.0;
   bool periodValid = false;
@@ -133,7 +133,7 @@ struct XRPControlData {
 
 struct XRPStatusData {
   XRPPacketInfo packet;
-  std::array<XRPDataField<XRPEncoderData>, 4> encoders;
+  std::array<XRPDataField<XRPQuadratureEncoderData>, 4> encoders;
   std::array<XRPDataField<bool>, 8> digitalInputs;
   XRPDataField<XRPGyroData> gyro;
   XRPDataField<XRPAxisData> accel;
@@ -225,18 +225,19 @@ class XRP {
   void ReadGyroData(std::span<const uint8_t> packet);
   void ReadAccelData(std::span<const uint8_t> packet);
   void ReadDIOData(uint8_t presentMask, uint8_t valueMask);
-  void ReadEncoderData(uint8_t encoderId, std::span<const uint8_t> packet);
+  void ReadQuadratureEncoderData(uint8_t encoderId,
+                                 std::span<const uint8_t> packet);
   void ReadAnalogData(uint8_t analogId, std::span<const uint8_t> packet);
   void ReadInputVoltageData(std::span<const uint8_t> packet);
   void ReadCommandAckData(std::span<const uint8_t> packet);
 
-  struct EncoderSimData {
+  struct QuadratureEncoderSimData {
     int32_t index = 0;
     int32_t initializedCallback = 0;
     int32_t resetCallback = 0;
     std::atomic<int32_t> countOffset{0};
   };
-  std::unique_ptr<EncoderSimData[]> m_encoders;
+  std::unique_ptr<QuadratureEncoderSimData[]> m_encoders;
 
   uint16_t m_wpilib_bound_seq = 0;
   bool m_have_wpilib_bound_seq = false;

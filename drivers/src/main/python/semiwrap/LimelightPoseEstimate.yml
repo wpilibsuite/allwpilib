@@ -1,0 +1,25 @@
+defaults:
+  subpackage: limelight
+
+classes:
+  wpi::limelight::PoseEstimate:
+    attributes:
+      pose:
+      timestamp:
+      latency:
+      reportedTagCount:
+      fieldedTagCount:
+      tagSpan:
+      avgTagDistance:
+      avgTagAreaPercent:
+      stdDevs:
+      reportedStdDevs:
+      rawFiducials:
+      type:
+      frameIndex:
+      rejectionFlags:
+    methods:
+      GetFieldedFiducials:
+      IsMT2:
+      IsValid:
+      ToString:

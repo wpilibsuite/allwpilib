@@ -92,13 +92,9 @@ constexpr std::chrono::milliseconds BLUEZ_DISCONNECT_TIMEOUT{5000};
 
 struct BlueZAdapterInfo {
   std::string path;
+  std::string address;
   bool hasPowered = false;
   bool powered = false;
-};
-
-struct BlueZDeviceInfo {
-  std::string path;
-  BluetoothLEDeviceInfo device;
 };
 
 struct BlueZObjects {
@@ -205,8 +201,8 @@ class BlueZClient {
   }
 
   void CollectServiceData(std::chrono::milliseconds timeout,
-                          std::string_view stopOnTarget,
-                          std::string targetPath) {
+                          std::string_view stopOnTarget, std::string targetPath,
+                          std::optional<BluetoothAddressType> type) {
     auto end = std::chrono::steady_clock::now() + timeout;
     while (true) {
       auto wait = std::chrono::ceil<std::chrono::milliseconds>(
@@ -216,7 +212,7 @@ class BlueZClient {
       }
       DBusMessagePtr message{DBus().dbus_connection_pop_message(m_connection)};
       if (message) {
-        if (ReadAdvertisement(message.Get(), stopOnTarget, &targetPath)) {
+        if (ReadAdvertisement(message.Get(), stopOnTarget, &targetPath, type)) {
           // BlueZ can send RSSI and ServiceData in separate signals.
           end = std::min(end, std::chrono::steady_clock::now() +
                                   std::chrono::milliseconds{50});
@@ -530,7 +526,9 @@ class BlueZClient {
         continue;
       }
 
-      if (property == "Powered") {
+      if (property == "Address") {
+        GetVariantString(&entry, &adapter.address);
+      } else if (property == "Powered") {
         bool powered = false;
         if (GetVariantBool(&entry, &powered)) {
           adapter.hasPowered = true;
@@ -570,7 +568,8 @@ class BlueZClient {
   }
 
   bool ReadAdvertisement(DBusMessage* message, std::string_view stopOnTarget,
-                         std::string* targetPath) {
+                         std::string* targetPath,
+                         std::optional<BluetoothAddressType> type) {
     DBusMessageIter iter, props, data;
     auto member = dbus_message_get_member(message);
     if (!member || !dbus_message_iter_init(message, &iter)) {
@@ -596,18 +595,29 @@ class BlueZClient {
     }
     // New devices include their address in InterfacesAdded. For known
     // devices, PropertiesChanged only identifies the device by object path.
-    DBusMessageIter address;
+    DBusMessageIter address, addressType;
     if (!stopOnTarget.empty() && path != *targetPath &&
         Lookup(&props, "Address", &address) &&
         dbus_message_iter_get_arg_type(&address) == DBUS_TYPE_STRING &&
-        wpi::util::equals_lower(GetString(&address), stopOnTarget)) {
+        wpi::util::equals_lower(GetString(&address), stopOnTarget) &&
+        (!type ||
+         (Lookup(&props, "AddressType", &addressType) &&
+          dbus_message_iter_get_arg_type(&addressType) == DBUS_TYPE_STRING &&
+          GetString(&addressType) ==
+              (*type == BluetoothAddressType::PUBLIC ? "public" : "random")))) {
       *targetPath = path;
     }
     bool match = !targetPath->empty() && path == *targetPath;
     if (!Lookup(&props, "ServiceData", &data) ||
         dbus_message_iter_get_arg_type(&data) != DBUS_TYPE_ARRAY) {
       // An idle device can advertise without any service data.
-      return match && Lookup(&props, "RSSI", &data);
+      if (!Lookup(&props, "RSSI", &data)) {
+        return false;
+      }
+      // Distinguish a live report without service data from a cached Device1.
+      // An RSSI-only update must not erase service data from this scan.
+      m_scanData.try_emplace(path);
+      return match;
     }
     auto& services = m_scanData[path];
     services.clear();
@@ -646,9 +656,10 @@ class BlueZClient {
     BlueZDeviceInfo deviceInfo;
     deviceInfo.path = path;
     if (auto it = m_scanData.find(path); it != m_scanData.end()) {
+      deviceInfo.device.advertisementReceived = true;
       deviceInfo.device.serviceData = std::move(it->second);
     }
-    deviceInfo.device.addressType = BluetoothAddressType::RANDOM;
+    bool typed = false;
 
     std::string alias;
     while (dbus_message_iter_get_arg_type(props) == DBUS_TYPE_DICT_ENTRY) {
@@ -673,9 +684,17 @@ class BlueZClient {
         GetVariantString(&entry, &alias);
       } else if (property == "AddressType") {
         std::string addressType;
-        if (GetVariantString(&entry, &addressType) && addressType == "public") {
+        typed = GetVariantString(&entry, &addressType) &&
+                (addressType == "public" || addressType == "random");
+        if (addressType == "public") {
           deviceInfo.device.addressType = BluetoothAddressType::PUBLIC;
         }
+      } else if (property == "Adapter") {
+        GetVariantString(&entry, &deviceInfo.adapter);
+      } else if (property == "Bonded") {
+        GetVariantBool(&entry, &deviceInfo.bonded);
+      } else if (property == "Connected") {
+        GetVariantBool(&entry, &deviceInfo.connected);
       } else if (property == "Paired") {
         GetVariantBool(&entry, &deviceInfo.device.paired);
       }
@@ -687,7 +706,7 @@ class BlueZClient {
       deviceInfo.device.name = std::move(alias);
     }
     deviceInfo.device.pairable = !deviceInfo.device.paired;
-    if (detail::ParseBluetoothAddress(deviceInfo.device.target)) {
+    if (typed && detail::ParseBluetoothAddress(deviceInfo.device.target)) {
       objects->devices.emplace_back(std::move(deviceInfo));
     }
   }
@@ -696,7 +715,7 @@ class BlueZClient {
                            std::string* error) {
     // GetManagedObjects returns three nested dictionaries (a{oa{sa{sv}}}).
     // Each object path maps to interfaces, and each interface maps property
-    // names to variant values. We only collect Adapter1 and Device1 entries.
+    // names to variant values.
     objects->adapters.clear();
     objects->devices.clear();
 
@@ -802,17 +821,24 @@ const BlueZAdapterInfo* SelectBluetoothAdapter(
   return adapters.empty() ? nullptr : &adapters.front();
 }
 
-const BlueZDeviceInfo* FindBluetoothDevice(
-    const std::vector<BlueZDeviceInfo>& devices, std::string_view target) {
-  auto device =
-      std::find_if(devices.begin(), devices.end(), [&](const auto& info) {
-        return wpi::util::equals_lower(info.device.target, target) ||
-               info.path == target;
-      });
-  return device != devices.end() ? &*device : nullptr;
-}
-
 }  // namespace
+
+const BlueZDeviceInfo* FindBluetoothDevice(
+    const std::vector<BlueZDeviceInfo>& devices, std::string_view target,
+    std::optional<BluetoothAddressType> type) {
+  const BlueZDeviceInfo* found = nullptr;
+  for (auto& info : devices) {
+    if ((!type || info.device.addressType == *type) &&
+        (wpi::util::equals_lower(info.device.target, target) ||
+         info.path == target)) {
+      if (found) {
+        return nullptr;
+      }
+      found = &info;
+    }
+  }
+  return found;
+}
 
 DBusHandlerResult CreateBlueZPairingReply(DBusMessage* message,
                                           std::string_view devicePath,
@@ -881,8 +907,9 @@ DBusHandlerResult CreateBlueZPairingReply(DBusMessage* message,
   return DBUS_HANDLER_RESULT_HANDLED;
 }
 
-BluetoothLEDeviceScanResult ScanBlueZDevices(std::chrono::milliseconds timeout,
-                                             std::string_view stopOnTarget) {
+BluetoothLEDeviceScanResult ScanBlueZDevices(
+    std::chrono::milliseconds timeout, std::string_view stopOnTarget,
+    std::optional<BluetoothAddressType> type) {
   BluetoothLEDeviceScanResult result;
   result.supported = true;
 
@@ -929,10 +956,12 @@ BluetoothLEDeviceScanResult ScanBlueZDevices(std::chrono::milliseconds timeout,
     // stops. Snapshot them first. GetManagedObjects replaces the adapters.
     wpi::util::scope_exit stopDiscovery{
         [&bluez, path = adapter->path] { bluez.StopDiscovery(path); }};
-    auto* known = stopOnTarget.empty()
-                      ? nullptr
-                      : FindBluetoothDevice(objects.devices, stopOnTarget);
-    bluez.CollectServiceData(timeout, stopOnTarget, known ? known->path : "");
+    auto* known =
+        stopOnTarget.empty()
+            ? nullptr
+            : FindBluetoothDevice(objects.devices, stopOnTarget, type);
+    bluez.CollectServiceData(timeout, stopOnTarget, known ? known->path : "",
+                             type);
     if (!bluez.GetManagedObjects(&objects, &result.error)) {
       return result;
     }
@@ -951,7 +980,9 @@ BluetoothLEDeviceScanResult ScanBlueZDevices(std::chrono::milliseconds timeout,
 BluetoothLEPairingResult PairBlueZDevice(
     std::string_view target, bool markTrusted,
     const std::function<bool()>& canceled,
-    const std::function<void()>& pairingStarted) {
+    const std::function<void()>& pairingStarted,
+    std::optional<BluetoothAddressType> type, BluetoothLEDeviceInfo* identity,
+    std::string* adapterAddress) {
   BluetoothLEPairingResult result;
   result.supported = true;
 
@@ -970,7 +1001,8 @@ BluetoothLEPairingResult PairBlueZDevice(
     return result;
   }
 
-  const BlueZDeviceInfo* device = FindBluetoothDevice(objects.devices, target);
+  const BlueZDeviceInfo* device =
+      FindBluetoothDevice(objects.devices, target, type);
   if (!device && !(canceled && canceled())) {
     // A headless caller can supply an address before BlueZ has discovered it.
     auto scan = ScanBlueZDevices(std::chrono::seconds{2});
@@ -981,7 +1013,7 @@ BluetoothLEPairingResult PairBlueZDevice(
     if (!bluez.GetManagedObjects(&objects, &result.error)) {
       return result;
     }
-    device = FindBluetoothDevice(objects.devices, target);
+    device = FindBluetoothDevice(objects.devices, target, type);
   }
   if (canceled && canceled()) {
     result.error = "Bluetooth pairing canceled";
@@ -992,7 +1024,10 @@ BluetoothLEPairingResult PairBlueZDevice(
     return result;
   }
 
-  if (!device->device.paired) {
+  bool alreadyPaired = device->device.paired;
+  auto path = device->path;
+  auto adapter = device->adapter;
+  if (!alreadyPaired) {
     if (pairingStarted) {
       pairingStarted();
     }
@@ -1005,14 +1040,63 @@ BluetoothLEPairingResult PairBlueZDevice(
     }
   }
 
+  if (!bluez.GetManagedObjects(&objects, &result.error)) {
+    return result;
+  }
+  // BlueZ may replace a private address with the identity address on
+  // the same device object after pairing. Never switch object or adapter.
+  auto refreshed =
+      std::ranges::find(objects.devices, path, &BlueZDeviceInfo::path);
+  if (refreshed == objects.devices.end() || refreshed->adapter != adapter ||
+      !refreshed->device.paired || !refreshed->bonded) {
+    result.error =
+        "Bluetooth bond or identity could not be verified after pairing";
+    return result;
+  }
+  device = &*refreshed;
+  if (identity) {
+    *identity = device->device;
+  }
+  if (adapterAddress) {
+    auto local =
+        std::ranges::find(objects.adapters, adapter, &BlueZAdapterInfo::path);
+    if (local == objects.adapters.end() ||
+        !detail::ParseBluetoothAddress(local->address)) {
+      result.error = "Cannot verify paired Bluetooth adapter";
+      return result;
+    }
+    *adapterAddress = local->address;
+  }
+  if (canceled && canceled()) {
+    result.error = "Bluetooth pairing canceled";
+    return result;
+  }
   if (markTrusted && !bluez.SetTrusted(device->path, true, &result.error)) {
     return result;
   }
 
   result.paired = true;
-  result.status = device->device.paired ? "Bluetooth device is already paired"
-                                        : "Bluetooth device paired";
+  result.status = alreadyPaired ? "Bluetooth device is already paired"
+                                : "Bluetooth device paired";
   return result;
+}
+
+bool HasBlueZBond(std::string_view target, BluetoothAddressType type,
+                  std::string_view adapterAddress) {
+  BlueZClient bluez;
+  BlueZObjects objects;
+  std::string error;
+  if (!bluez.Connect(&error) || !bluez.GetManagedObjects(&objects, &error)) {
+    return false;
+  }
+  auto peer = FindBluetoothDevice(objects.devices, target, type);
+  if (!peer || !peer->connected || !peer->bonded || !peer->device.paired) {
+    return false;
+  }
+  auto adapter = std::ranges::find(objects.adapters, peer->adapter,
+                                   &BlueZAdapterInfo::path);
+  return adapter != objects.adapters.end() &&
+         wpi::util::equals_lower(adapter->address, adapterAddress);
 }
 
 std::string UnpairBlueZDevice(std::string_view target,
@@ -1043,7 +1127,8 @@ std::string UnpairBlueZDevice(std::string_view target,
   return error;
 }
 
-bool DisconnectBlueZDevice(std::string_view target, std::string* error) {
+bool DisconnectBlueZDevice(std::string_view target, BluetoothAddressType type,
+                           std::string* error) {
   error->clear();
   if (!detail::ParseBluetoothAddress(target)) {
     return true;
@@ -1059,7 +1144,8 @@ bool DisconnectBlueZDevice(std::string_view target, std::string* error) {
     return false;
   }
 
-  const BlueZDeviceInfo* device = FindBluetoothDevice(objects.devices, target);
+  const BlueZDeviceInfo* device =
+      FindBluetoothDevice(objects.devices, target, type);
   if (device == nullptr) {
     return true;
   }

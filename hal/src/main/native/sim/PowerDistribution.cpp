@@ -4,13 +4,18 @@
 
 #include "wpi/hal/PowerDistribution.h"
 
-#include "CANAPIInternal.hpp"
 #include "HALInitializer.hpp"
 #include "PortsInternal.hpp"
 #include "mockdata/PowerDistributionDataInternal.hpp"
 #include "wpi/hal/CANAPI.h"
 #include "wpi/hal/ErrorHandling.hpp"
 #include "wpi/hal/Errors.h"
+
+#if __has_include("../CANAPIInternal.hpp")
+#include "../CANAPIInternal.hpp"
+#else
+#include "../cpp/CANAPIInternal.hpp"
+#endif
 
 using namespace wpi::hal;
 

@@ -11,13 +11,17 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.function.Supplier;
+import org.wpilib.fields.proto.FieldIdProto;
+import org.wpilib.fields.struct.FieldIdStruct;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Quaternion;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Translation3d;
+import org.wpilib.util.protobuf.ProtobufSerializable;
+import org.wpilib.util.struct.StructSerializable;
 
 /** Built-in FIRST field descriptions. */
-public enum Fields {
+public enum Fields implements StructSerializable, ProtobufSerializable {
   /** 2018 FRC Power Up field description. */
   FRC_2018_POWER_UP(
       "2018 FRC Power Up",
@@ -2443,5 +2447,11 @@ public enum Fields {
                             1.0))))
         );
   }
+
+  /** FieldId protobuf for serialization. */
+  public static final FieldIdProto proto = new FieldIdProto();
+
+  /** FieldId struct for serialization. */
+  public static final FieldIdStruct struct = new FieldIdStruct();
 
 }

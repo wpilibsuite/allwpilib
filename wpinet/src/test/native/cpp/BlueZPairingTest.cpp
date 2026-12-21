@@ -5,12 +5,34 @@
 #ifdef __linux__
 
 #include <string>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "../../../main/native/linux/BlueZInternal.hpp"
 
 using namespace wpi::net::linuxbluetooth;
+
+TEST_CASE("BlueZ identity includes type and rejects adapter ambiguity",
+          "[bluetooth]") {
+  using wpi::net::BluetoothAddressType;
+  constexpr auto PUBLIC = BluetoothAddressType::PUBLIC;
+  constexpr auto RANDOM = BluetoothAddressType::RANDOM;
+  constexpr auto ADDRESS = "AA:BB:CC:DD:EE:01";
+  std::vector<BlueZDeviceInfo> peers(2);
+  peers[0].device.target = peers[1].device.target = ADDRESS;
+  peers[0].device.addressType = PUBLIC;
+  peers[1].device.addressType = RANDOM;
+  peers[0].path = "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01";
+  CHECK(FindBluetoothDevice(peers, ADDRESS, {}) == nullptr);
+  CHECK(FindBluetoothDevice(peers, ADDRESS, PUBLIC) == &peers[0]);
+  CHECK(FindBluetoothDevice(peers, "aa:bb:cc:dd:ee:01", RANDOM) == &peers[1]);
+  CHECK(FindBluetoothDevice(peers, peers[0].path, RANDOM) == nullptr);
+  peers[1].device.addressType = PUBLIC;
+  peers[1].path = "/org/bluez/hci1/dev_AA_BB_CC_DD_EE_01";
+  CHECK(FindBluetoothDevice(peers, ADDRESS, PUBLIC) == nullptr);
+  CHECK(FindBluetoothDevice(peers, peers[0].path, PUBLIC) == &peers[0]);
+}
 
 TEST_CASE("Bluetooth pairing agent only authorizes its requested device",
           "[bluetooth]") {

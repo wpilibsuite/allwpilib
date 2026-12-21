@@ -4,7 +4,7 @@
 
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
 #include "wpi/framework/TimedRobot.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/math/controller/ProfiledPIDController.hpp"
 #include "wpi/math/controller/SimpleMotorFeedforward.hpp"
 #include "wpi/units/acceleration.hpp"
@@ -41,7 +41,7 @@ class Robot : public wpi::TimedRobot {
       1.0, 0.0, 0.0, {5_mps, 10_mps_sq}};
   wpi::math::SimpleMotorFeedforward<wpi::units::meters> feedforward{
       0.5_V, 1.5_V / 1_mps, 0.3_V / 1_mps_sq};
-  wpi::Encoder encoder{0, 1};
+  wpi::QuadratureEncoder encoder{0, 1};
   wpi::PWMSparkMax motor{0};
 
   wpi::units::meters_per_second_t lastVelocity = 0_mps;

@@ -343,12 +343,18 @@ static void StartScan() {
 
 static void UpdateScan(HALSimXRP& simXRP) {
   auto& status = gGui.connectionStatus;
-  if (!status.startupBusyData.empty()) {
+  if (status.connecting || status.connected ||
+      !status.startupBusyData.empty()) {
     int index =
         FindXRPDevice(gGui.devices, status.targetAddress, status.addressType);
     if (index >= 0) {
-      gGui.devices[index].serviceData.try_emplace(XRP_GATT_SERVICE_UUID,
-                                                  status.startupBusyData);
+      auto& services = gGui.devices[index].serviceData;
+      if (status.startupBusyData.empty()) {
+        services.erase(XRP_GATT_SERVICE_UUID);
+      } else {
+        services.insert_or_assign(XRP_GATT_SERVICE_UUID,
+                                  status.startupBusyData);
+      }
     }
   }
   if (!gGui.pendingScan.valid() ||
@@ -611,11 +617,11 @@ static void InitializeDataSources() {
 
   for (size_t i = 0; i < sources.encoderCounts.size(); ++i) {
     InitializeSource(sources.encoderCounts[i],
-                     std::format("XRP/Status/Encoder/{}/Count", i),
-                     std::format("XRP Encoder {} Count", i));
+                     std::format("XRP/Status/QuadratureEncoder/{}/Count", i),
+                     std::format("XRP Quadrature Encoder {} Count", i));
     InitializeSource(sources.encoderPeriods[i],
-                     std::format("XRP/Status/Encoder/{}/Period", i),
-                     std::format("XRP Encoder {} Period", i));
+                     std::format("XRP/Status/QuadratureEncoder/{}/Period", i),
+                     std::format("XRP Quadrature Encoder {} Period", i));
   }
 
   for (size_t i = 0; i < sources.digitalInputs.size(); ++i) {
@@ -972,11 +978,11 @@ static void DrawStatusDataTable(const XRPStatusData& status) {
 
   for (size_t i = 0; i < status.encoders.size(); ++i) {
     const auto& encoder = status.encoders[i];
-    std::string countLabel = std::format("Encoder {} count", i);
+    std::string countLabel = std::format("Quadrature Encoder {} count", i);
     DrawDataRow(countLabel, encoder.present, encoder.lastUpdate,
                 sources.encoderCounts[i].source.get(),
                 [&] { return std::format("{}", encoder.value.count); });
-    std::string periodLabel = std::format("Encoder {} period", i);
+    std::string periodLabel = std::format("Quadrature Encoder {} period", i);
     DrawDataRow(
         periodLabel, encoder.present && encoder.value.periodValid,
         encoder.lastUpdate, sources.encoderPeriods[i].source.get(), [&] {
@@ -1205,10 +1211,9 @@ static bool IsConnectionActive(const XRPConnectionStatus& status) {
 
 static bool CanConnectXRP(const XRPConnectionStatus& status,
                           bool commandRunning) {
-  int index = FindXRPDevice(gGui.devices, gGui.address, GetGuiAddressType());
+  // Connect checks the selected device again, even after a busy report.
   return status.supported && !commandRunning && HasBluetoothTarget() &&
-         !IsConnectionActive(status) &&
-         (index < 0 || !GetXRPBusyLabel(gGui.devices[index]));
+         !IsConnectionActive(status);
 }
 
 static bool CanDisconnectXRP(const XRPConnectionStatus& status,

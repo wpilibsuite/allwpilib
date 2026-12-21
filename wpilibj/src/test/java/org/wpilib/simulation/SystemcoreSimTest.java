@@ -17,6 +17,7 @@ import org.wpilib.simulation.testutils.BooleanCallback;
 import org.wpilib.simulation.testutils.DoubleCallback;
 import org.wpilib.simulation.testutils.EnumCallback;
 import org.wpilib.simulation.testutils.IntCallback;
+import org.wpilib.simulation.testutils.LongCallback;
 import org.wpilib.system.RobotController;
 
 class SystemcoreSimTest {
@@ -134,27 +135,17 @@ class SystemcoreSimTest {
   void test3V3() {
     SystemcoreSim.resetData();
 
-    DoubleCallback voltageCallback = new DoubleCallback();
     DoubleCallback currentCallback = new DoubleCallback();
     BooleanCallback activeCallback = new BooleanCallback();
     IntCallback faultCallback = new IntCallback();
-    try (CallbackStore voltageCb =
-            SystemcoreSim.registerUserVoltage3V3Callback(voltageCallback, false);
-        CallbackStore currentCb =
+    try (CallbackStore currentCb =
             SystemcoreSim.registerUserCurrent3V3Callback(currentCallback, false);
         CallbackStore activeCb =
             SystemcoreSim.registerUserActive3V3Callback(activeCallback, false);
         CallbackStore faultsCb =
             SystemcoreSim.registerUserFaults3V3Callback(faultCallback, false)) {
-      final double TEST_VOLTAGE = 22.9;
       final double TEST_CURRENT = 174;
       final int TEST_FAULTS = 229;
-
-      SystemcoreSim.setUserVoltage3V3(TEST_VOLTAGE);
-      assertTrue(voltageCallback.wasTriggered());
-      assertEquals(TEST_VOLTAGE, voltageCallback.getSetValue());
-      assertEquals(TEST_VOLTAGE, SystemcoreSim.getUserVoltage3V3());
-      assertEquals(TEST_VOLTAGE, RobotController.getVoltage3V3());
 
       SystemcoreSim.setUserCurrent3V3(TEST_CURRENT);
       assertTrue(currentCallback.wasTriggered());
@@ -190,6 +181,75 @@ class SystemcoreSimTest {
       assertEquals(CPU_TEMP, callback.getSetValue());
       assertEquals(CPU_TEMP, SystemcoreSim.getCPUTemp());
       assertEquals(CPU_TEMP, RobotController.getCPUTemp());
+    }
+  }
+
+  @Test
+  void testCPUUtilization() {
+    SystemcoreSim.resetData();
+
+    DoubleCallback callback = new DoubleCallback();
+
+    try (CallbackStore cb = SystemcoreSim.registerCPUUtilizationCallback(callback, false)) {
+      final double CPU_UTILIZATION = 42.5;
+
+      SystemcoreSim.setCPUUtilization(CPU_UTILIZATION);
+      assertTrue(callback.wasTriggered());
+      assertEquals(CPU_UTILIZATION, callback.getSetValue());
+      assertEquals(CPU_UTILIZATION, SystemcoreSim.getCPUUtilization());
+      assertEquals(CPU_UTILIZATION, RobotController.getCPUUtilization());
+    }
+  }
+
+  @Test
+  void testRAMAvailable() {
+    SystemcoreSim.resetData();
+
+    LongCallback callback = new LongCallback();
+
+    try (CallbackStore cb = SystemcoreSim.registerRAMAvailableCallback(callback, false)) {
+      // Larger than 32 bits, like the free RAM on a real Systemcore.
+      final long RAM_AVAILABLE = 3692871680L;
+
+      SystemcoreSim.setRAMAvailable(RAM_AVAILABLE);
+      assertTrue(callback.wasTriggered());
+      assertEquals(RAM_AVAILABLE, callback.getSetValue());
+      assertEquals(RAM_AVAILABLE, SystemcoreSim.getRAMAvailable());
+      assertEquals(RAM_AVAILABLE, RobotController.getRAMAvailable());
+    }
+  }
+
+  @Test
+  void testStorageAvailable() {
+    SystemcoreSim.resetData();
+
+    LongCallback callback = new LongCallback();
+
+    try (CallbackStore cb = SystemcoreSim.registerStorageAvailableCallback(callback, false)) {
+      final long STORAGE_AVAILABLE = 4975919104L;
+
+      SystemcoreSim.setStorageAvailable(STORAGE_AVAILABLE);
+      assertTrue(callback.wasTriggered());
+      assertEquals(STORAGE_AVAILABLE, callback.getSetValue());
+      assertEquals(STORAGE_AVAILABLE, SystemcoreSim.getStorageAvailable());
+      assertEquals(STORAGE_AVAILABLE, RobotController.getStorageAvailable());
+    }
+  }
+
+  @Test
+  void testBrownoutCount() {
+    SystemcoreSim.resetData();
+
+    IntCallback callback = new IntCallback();
+
+    try (CallbackStore cb = SystemcoreSim.registerBrownoutCountCallback(callback, false)) {
+      final int BROWNOUT_COUNT = 3;
+
+      SystemcoreSim.setBrownoutCount(BROWNOUT_COUNT);
+      assertTrue(callback.wasTriggered());
+      assertEquals(BROWNOUT_COUNT, callback.getSetValue());
+      assertEquals(BROWNOUT_COUNT, SystemcoreSim.getBrownoutCount());
+      assertEquals(BROWNOUT_COUNT, RobotController.getBrownoutCount());
     }
   }
 

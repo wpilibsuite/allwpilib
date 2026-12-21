@@ -29,7 +29,6 @@ HALSimWSProviderSystemcore::~HALSimWSProviderSystemcore() {
 void HALSimWSProviderSystemcore::RegisterCallbacks() {
   m_vinVoltageCbKey = REGISTER(VInVoltage, ">vin_voltage", double, double);
 
-  m_3v3VoltageCbKey = REGISTER(UserVoltage3V3, ">3v3_voltage", double, double);
   m_3v3CurrentCbKey = REGISTER(UserCurrent3V3, ">3v3_current", double, double);
   m_3v3ActiveCbKey = REGISTER(UserActive3V3, ">3v3_active", bool, boolean);
   m_3v3FaultsCbKey = REGISTER(UserFaults3V3, ">3v3_faults", int32_t, int);
@@ -42,7 +41,6 @@ void HALSimWSProviderSystemcore::CancelCallbacks() {
 void HALSimWSProviderSystemcore::DoCancelCallbacks() {
   HALSIM_CancelSystemcoreVInVoltageCallback(m_vinVoltageCbKey);
 
-  HALSIM_CancelSystemcoreUserVoltage3V3Callback(m_3v3VoltageCbKey);
   HALSIM_CancelSystemcoreUserCurrent3V3Callback(m_3v3CurrentCbKey);
   HALSIM_CancelSystemcoreUserActive3V3Callback(m_3v3ActiveCbKey);
   HALSIM_CancelSystemcoreUserFaults3V3Callback(m_3v3FaultsCbKey);
@@ -51,16 +49,12 @@ void HALSimWSProviderSystemcore::DoCancelCallbacks() {
   m_3v3ActiveCbKey = 0;
   m_3v3CurrentCbKey = 0;
   m_3v3FaultsCbKey = 0;
-  m_3v3VoltageCbKey = 0;
 }
 
 void HALSimWSProviderSystemcore::OnNetValueChanged(
     const wpi::util::json& json) {
   if (auto val = json.lookup(">vin_voltage"); val && val->is_number()) {
     HALSIM_SetSystemcoreVInVoltage(val->get_number());
-  }
-  if (auto val = json.lookup(">3v3_voltage"); val && val->is_number()) {
-    HALSIM_SetSystemcoreUserVoltage3V3(val->get_number());
   }
   if (auto val = json.lookup(">3v3_current"); val && val->is_number()) {
     HALSIM_SetSystemcoreUserCurrent3V3(val->get_number());

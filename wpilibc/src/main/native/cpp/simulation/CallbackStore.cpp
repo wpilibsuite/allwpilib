@@ -4,6 +4,7 @@
 
 #include "wpi/simulation/CallbackStore.hpp"
 
+#include <memory>
 #include <utility>
 
 using namespace wpi;
@@ -11,32 +12,40 @@ using namespace wpi::sim;
 
 void wpi::sim::CallbackStoreThunk(const char* name, void* param,
                                   const HAL_Value* value) {
-  reinterpret_cast<CallbackStore*>(param)->callback(name, value);
+  // The listener may destroy its own store. Keep its captures alive until
+  // it returns, including across nested notifications.
+  auto callback = static_cast<CallbackStore*>(param)->callback;
+  (*callback)(name, value);
 }
 
 void wpi::sim::ConstBufferCallbackStoreThunk(const char* name, void* param,
                                              const unsigned char* buffer,
                                              unsigned int count) {
-  reinterpret_cast<CallbackStore*>(param)->constBufferCallback(name, buffer,
-                                                               count);
+  auto callback = static_cast<CallbackStore*>(param)->constBufferCallback;
+  (*callback)(name, buffer, count);
 }
 
 void wpi::sim::OpModeOptionsCallbackStoreThunk(const char* name, void* param,
                                                const HAL_OpModeOption* opmodes,
                                                int32_t count) {
-  reinterpret_cast<CallbackStore*>(param)->opModeOptionsCallback(
-      name, {opmodes, opmodes + count});
+  auto callback = static_cast<CallbackStore*>(param)->opModeOptionsCallback;
+  (*callback)(name, {opmodes, opmodes + count});
 }
 
 CallbackStore::CallbackStore(int32_t i, NotifyCallback cb,
                              CancelCallbackNoIndexFunc ccf)
-    : index(i), callback(std::move(cb)), cancelType(NoIndex) {
+    : index(i),
+      callback(std::make_shared<NotifyCallback>(std::move(cb))),
+      cancelType(NoIndex) {
   this->ccnif = ccf;
 }
 
 CallbackStore::CallbackStore(int32_t i, int32_t u, NotifyCallback cb,
                              CancelCallbackFunc ccf)
-    : index(i), uid(u), callback(std::move(cb)), cancelType(Normal) {
+    : index(i),
+      uid(u),
+      callback(std::make_shared<NotifyCallback>(std::move(cb))),
+      cancelType(Normal) {
   this->ccf = ccf;
 }
 
@@ -45,20 +54,25 @@ CallbackStore::CallbackStore(int32_t i, int32_t c, int32_t u, NotifyCallback cb,
     : index(i),
       channel(c),
       uid(u),
-      callback(std::move(cb)),
+      callback(std::make_shared<NotifyCallback>(std::move(cb))),
       cancelType(Channel) {
   this->cccf = ccf;
 }
 
 CallbackStore::CallbackStore(int32_t i, ConstBufferCallback cb,
                              CancelCallbackNoIndexFunc ccf)
-    : index(i), constBufferCallback(std::move(cb)), cancelType(NoIndex) {
+    : index(i),
+      constBufferCallback(std::make_shared<ConstBufferCallback>(std::move(cb))),
+      cancelType(NoIndex) {
   this->ccnif = ccf;
 }
 
 CallbackStore::CallbackStore(int32_t i, int32_t u, ConstBufferCallback cb,
                              CancelCallbackFunc ccf)
-    : index(i), uid(u), constBufferCallback(std::move(cb)), cancelType(Normal) {
+    : index(i),
+      uid(u),
+      constBufferCallback(std::make_shared<ConstBufferCallback>(std::move(cb))),
+      cancelType(Normal) {
   this->ccf = ccf;
 }
 
@@ -68,14 +82,17 @@ CallbackStore::CallbackStore(int32_t i, int32_t c, int32_t u,
     : index(i),
       channel(c),
       uid(u),
-      constBufferCallback(std::move(cb)),
+      constBufferCallback(std::make_shared<ConstBufferCallback>(std::move(cb))),
       cancelType(Channel) {
   this->cccf = ccf;
 }
 
 CallbackStore::CallbackStore(int32_t u, OpModeOptionsCallback cb,
                              CancelCallbackNoIndexFunc ccf)
-    : uid{u}, opModeOptionsCallback{std::move(cb)}, cancelType{NoIndex} {
+    : uid{u},
+      opModeOptionsCallback{
+          std::make_shared<OpModeOptionsCallback>(std::move(cb))},
+      cancelType{NoIndex} {
   this->ccnif = ccf;
 }
 

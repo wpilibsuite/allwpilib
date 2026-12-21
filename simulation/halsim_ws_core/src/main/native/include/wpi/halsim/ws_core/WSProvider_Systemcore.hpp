@@ -24,7 +24,6 @@ class HALSimWSProviderSystemcore : public HALSimWSHalProvider {
 
  private:
   int32_t m_vinVoltageCbKey = 0;
-  int32_t m_3v3VoltageCbKey = 0;
   int32_t m_3v3CurrentCbKey = 0;
   int32_t m_3v3ActiveCbKey = 0;
   int32_t m_3v3FaultsCbKey = 0;

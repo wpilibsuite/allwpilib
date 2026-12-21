@@ -7,7 +7,7 @@
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
 #include "wpi/driverstation/Joystick.hpp"
 #include "wpi/framework/TimedRobot.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/telemetry/Telemetry.hpp"
 
 /**
@@ -34,7 +34,7 @@ class Robot : public wpi::TimedRobot {
    * robot mode.
    */
   void RobotPeriodic() override {
-    wpi::telemetry::Log("Encoder", encoder.GetDistance());
+    wpi::telemetry::Log("QuadratureEncoder", encoder.GetDistance());
   }
 
   Robot() {
@@ -55,7 +55,7 @@ class Robot : public wpi::TimedRobot {
  private:
   wpi::Joystick stick{0};
   wpi::PWMSparkMax motor{0};
-  wpi::Encoder encoder{0, 1};
+  wpi::QuadratureEncoder encoder{0, 1};
 };
 
 #ifndef RUNNING_WPILIB_TESTS

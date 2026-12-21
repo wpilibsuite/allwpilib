@@ -1,12 +1,12 @@
 [
   {
-    "name": "Encoder",
-    "description": "Snippets of Encoder class usage for wpilib-docs.",
+    "name": "QuadratureEncoder",
+    "description": "Snippets of QuadratureEncoder class usage for wpilib-docs.",
     "tags": [
       "Hardware",
       "Encoder"
     ],
-    "foldername": "Encoder",
+    "foldername": "QuadratureEncoder",
     "gradlebase": "cpp"
   },
   {

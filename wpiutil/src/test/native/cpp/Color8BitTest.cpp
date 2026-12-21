@@ -72,3 +72,15 @@ TEST_CASE("Color8BitTest ToHexString", "[wpiutil]") {
   wpi::util::Color8Bit color2{255, 128, 64};
   CHECK("#FF8040" == color2.HexString());
 }
+
+TEST_CASE("Color8BitTest Struct", "[wpiutil]") {
+  constexpr wpi::util::Color8Bit color{0, 128, 255};
+  using StructType = wpi::util::Struct<wpi::util::Color8Bit>;
+  uint8_t buffer[StructType::GetSize()];
+  StructType::Pack(buffer, color);
+
+  CHECK(buffer[0] == color.red);
+  CHECK(buffer[1] == color.green);
+  CHECK(buffer[2] == color.blue);
+  CHECK(StructType::Unpack(buffer) == color);
+}

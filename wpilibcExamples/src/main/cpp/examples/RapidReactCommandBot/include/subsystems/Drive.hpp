@@ -12,7 +12,7 @@
 #include "wpi/drive/DifferentialDrive.hpp"
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
 #include "wpi/hardware/imu/OnboardIMU.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/math/controller/ProfiledPIDController.hpp"
 #include "wpi/math/controller/SimpleMotorFeedforward.hpp"
 #include "wpi/units/angle.hpp"
@@ -58,12 +58,12 @@ class Drive : public wpi::cmd::SubsystemBase {
       [&](double output) { leftLeader.SetThrottle(output); },
       [&](double output) { rightLeader.SetThrottle(output); }};
 
-  wpi::Encoder leftEncoder{DriveConstants::LEFT_ENCODER_PORTS[0],
-                           DriveConstants::LEFT_ENCODER_PORTS[1],
-                           DriveConstants::LEFT_ENCODER_REVERSED};
-  wpi::Encoder rightEncoder{DriveConstants::RIGHT_ENCODER_PORTS[0],
-                            DriveConstants::RIGHT_ENCODER_PORTS[1],
-                            DriveConstants::RIGHT_ENCODER_REVERSED};
+  wpi::QuadratureEncoder leftEncoder{DriveConstants::LEFT_ENCODER_PORTS[0],
+                                     DriveConstants::LEFT_ENCODER_PORTS[1],
+                                     DriveConstants::LEFT_ENCODER_REVERSED};
+  wpi::QuadratureEncoder rightEncoder{DriveConstants::RIGHT_ENCODER_PORTS[0],
+                                      DriveConstants::RIGHT_ENCODER_PORTS[1],
+                                      DriveConstants::RIGHT_ENCODER_REVERSED};
 
   wpi::OnboardIMU imu{wpi::OnboardIMU::FLAT};
 

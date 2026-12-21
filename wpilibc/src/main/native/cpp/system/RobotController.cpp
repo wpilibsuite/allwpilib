@@ -64,17 +64,17 @@ bool RobotController::IsBrownedOut() {
   return retVal;
 }
 
+int RobotController::GetBrownoutCount() {
+  int32_t status = 0;
+  int retVal = HAL_GetBrownoutCount(&status);
+  WPILIB_CheckErrorStatus(status, "GetBrownoutCount");
+  return retVal;
+}
+
 int RobotController::GetCommsDisableCount() {
   int32_t status = 0;
   int retVal = HAL_GetCommsDisableCount(&status);
   WPILIB_CheckErrorStatus(status, "GetCommsDisableCount");
-  return retVal;
-}
-
-bool RobotController::GetRSLState() {
-  int32_t status = 0;
-  bool retVal = HAL_GetRSLState(&status);
-  WPILIB_CheckErrorStatus(status, "GetRSLState");
   return retVal;
 }
 
@@ -85,24 +85,11 @@ bool RobotController::IsSystemTimeValid() {
   return retVal;
 }
 
-double RobotController::GetVoltage3V3() {
-  int32_t status = 0;
-  double retVal = HAL_GetUserVoltage3V3(&status);
-  WPILIB_CheckErrorStatus(status, "GetVoltage3V3");
-  return retVal;
-}
-
 double RobotController::GetCurrent3V3() {
   int32_t status = 0;
   double retVal = HAL_GetUserCurrent3V3(&status);
   WPILIB_CheckErrorStatus(status, "GetCurrent3V3");
   return retVal;
-}
-
-void RobotController::SetEnabled3V3(bool enabled) {
-  int32_t status = 0;
-  HAL_SetUserRailEnabled3V3(enabled, &status);
-  WPILIB_CheckErrorStatus(status, "SetEnabled3V3");
 }
 
 bool RobotController::GetEnabled3V3() {
@@ -119,12 +106,6 @@ int RobotController::GetFaultCount3V3() {
   return retVal;
 }
 
-void RobotController::ResetRailFaultCounts() {
-  int32_t status = 0;
-  HAL_ResetUserCurrentFaults(&status);
-  WPILIB_CheckErrorStatus(status, "ResetRailFaultCounts");
-}
-
 void RobotController::SetBrownoutVoltages(wpi::units::volt_t brownoutVoltage,
                                           wpi::units::volt_t recoveryVoltage) {
   int32_t status = 0;
@@ -138,6 +119,27 @@ wpi::units::celsius_t RobotController::GetCPUTemp() {
   double retVal = HAL_GetCPUTemp(&status);
   WPILIB_CheckErrorStatus(status, "GetCPUTemp");
   return wpi::units::celsius_t{retVal};
+}
+
+double RobotController::GetCPUUtilization() {
+  int32_t status = 0;
+  double retVal = HAL_GetCPUUtilization(&status);
+  WPILIB_CheckErrorStatus(status, "GetCPUUtilization");
+  return retVal;
+}
+
+int64_t RobotController::GetRAMAvailable() {
+  int32_t status = 0;
+  int64_t retVal = HAL_GetRAMAvailable(&status);
+  WPILIB_CheckErrorStatus(status, "GetRAMAvailable");
+  return retVal;
+}
+
+int64_t RobotController::GetStorageAvailable() {
+  int32_t status = 0;
+  int64_t retVal = HAL_GetStorageAvailable(&status);
+  WPILIB_CheckErrorStatus(status, "GetStorageAvailable");
+  return retVal;
 }
 
 CANStatus RobotController::GetCANStatus(CANPort busId) {

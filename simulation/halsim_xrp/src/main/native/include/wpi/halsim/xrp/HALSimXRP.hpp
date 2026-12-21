@@ -48,14 +48,22 @@ class HALSimXRP : public std::enable_shared_from_this<HALSimXRP> {
   /**
    * Starts sending HAL outputs after each simulation periodic cycle and
    * connects to the configured Bluetooth target. A saved target is first
-   * checked for an advertisement indicating it is already in use.
+   * checked for availability. If busy, wait briefly for a live idle report.
    */
   void Start();
+  /**
+   * Saves the selected device and checks for a live in-use advertisement
+   * before attempting the connection.
+   *
+   * @param address platform-specific Bluetooth target address.
+   * @param type Bluetooth address type.
+   * @param name Bluetooth device display name.
+   */
   void ConnectBluetooth(std::string address, XRPBluetoothAddressType type,
                         std::string name = {});
   void DisconnectBluetooth();
 
-  /** Clears a startup availability warning after a new device scan. */
+  /** Clears an availability warning after a new device scan. */
   void ClearStartupBusyWarning();
 
   /**
@@ -126,15 +134,26 @@ class HALSimXRP : public std::enable_shared_from_this<HALSimXRP> {
 
   mutable std::mutex m_statusMutex;
   XRPConnectionStatus m_status;
+  uint64_t m_availabilityId = 0;
+  std::chrono::steady_clock::time_point m_handoffDeadline{};
 
+  std::string m_settingsPath;
   std::string m_targetAddress;
   std::string m_targetName;
   XRPBluetoothAddressType m_targetAddressType = XRPBluetoothAddressType::RANDOM;
 
   int32_t m_simPeriodicAfterCallback = 0;
 
-  void CheckSavedTarget(std::string address);
-  void FinishStartupCheck(const wpi::net::BluetoothLEDeviceScanResult& scan);
+  static wpi::net::BluetoothLEPacketClientConfig MakeBluetoothConfig(
+      std::string address, XRPBluetoothAddressType type);
+  void QueueAvailabilityCheck();
+  // Called with m_statusMutex held.
+  std::chrono::milliseconds GetAvailabilityScanTimeout() const;
+  void CheckAvailabilityOnLoop(uint64_t id);
+  void FinishAvailabilityCheck(
+      uint64_t id, const wpi::net::BluetoothLEDeviceScanResult& scan);
+  void ConnectDirect(std::string address, XRPBluetoothAddressType type,
+                     std::string name);
   void ConnectOnLoop(std::string address, XRPBluetoothAddressType type);
   void RecordControlPacketSent(std::span<const uint8_t> packet);
   void UpdateLatencyFromXRP(std::span<const uint8_t> packet);
@@ -149,7 +168,8 @@ class HALSimXRP : public std::enable_shared_from_this<HALSimXRP> {
   void ArmCommandTimeout();
   void CheckPendingCommandTimeout();
   void CompletePendingCommand(bool success);
-  bool SendPacketToXRP(std::span<wpi::net::uv::Buffer> sendBufs);
+  bool SendPacketToXRP(std::span<wpi::net::uv::Buffer> sendBufs,
+                       wpi::net::BluetoothPacketSendMode mode);
   void SetError(std::string_view error);
   wpi::net::uv::SimpleBufferPool<4>& GetBufferPool();
   std::mutex m_buffer_mutex;
@@ -158,7 +178,23 @@ class HALSimXRP : public std::enable_shared_from_this<HALSimXRP> {
   std::deque<uint16_t> m_controlPacketSendOrder;
   std::optional<std::chrono::steady_clock::time_point> m_connectedAt;
   bool m_labelPending = false;
-  bool m_needDisabledControl = false;
+  // A disabled DS sample and acceptance of an ordered disabled write may
+  // happen on different cycles when the command slot is occupied.
+  struct StartupGate {
+    bool sawDisabled = false;
+    bool submitted = false;
+
+    wpi::net::BluetoothPacketSendMode Prepare(bool& enabled) {
+      using Mode = wpi::net::BluetoothPacketSendMode;
+      if (submitted) {
+        return Mode::BEST_EFFORT;
+      }
+      sawDisabled |= !enabled;
+      enabled = false;
+      return sawDisabled ? Mode::QUEUED : Mode::BEST_EFFORT;
+    }
+  };
+  StartupGate m_startupGate;
   std::shared_ptr<std::promise<bool>> m_pendingCommandResult;
   std::chrono::steady_clock::time_point m_pendingCommandDeadline;
   uint16_t m_pendingCommandSeq = 0;

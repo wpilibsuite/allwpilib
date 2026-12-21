@@ -176,20 +176,44 @@ public final class HAL extends JNIWrapper {
   public static native boolean getSystemActive();
 
   /**
-   * Gets the current state of the Robot Signal Light (RSL).
-   *
-   * @return The current state of the RSL- true if on, false if off
-   * @see "HAL_GetRSLState"
-   */
-  public static native boolean getRSLState();
-
-  /**
    * Gets the number of times the system has been disabled due to communication errors with the
    * Driver Station.
    *
    * @return number of disables due to communication errors.
    */
   public static native int getCommsDisableCount();
+
+  /**
+   * Gets the number of times the system has entered a brownout.
+   *
+   * @return the number of brownouts
+   * @see "HAL_GetBrownoutCount"
+   */
+  public static native int getBrownoutCount();
+
+  /**
+   * Gets the current CPU utilization.
+   *
+   * @return the CPU utilization as a percentage (0-100)
+   * @see "HAL_GetCPUUtilization"
+   */
+  public static native double getCPUUtilization();
+
+  /**
+   * Gets the amount of RAM currently available.
+   *
+   * @return the available RAM in bytes
+   * @see "HAL_GetRAMAvailable"
+   */
+  public static native long getRAMAvailable();
+
+  /**
+   * Gets the amount of storage currently available.
+   *
+   * @return the available storage in bytes
+   * @see "HAL_GetStorageAvailable"
+   */
+  public static native long getStorageAvailable();
 
   /**
    * Gets if the system time is valid.

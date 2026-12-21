@@ -25,8 +25,9 @@ wpi::math::MecanumDriveWheelVelocities Drivetrain::GetCurrentWheelVelocities()
 
 void Drivetrain::SetVelocities(
     const wpi::math::MecanumDriveWheelVelocities& wheelVelocities) {
-  std::function<void(wpi::units::meters_per_second_t, const wpi::Encoder&,
-                     wpi::math::PIDController&, wpi::PWMSparkMax&)>
+  std::function<void(wpi::units::meters_per_second_t,
+                     const wpi::QuadratureEncoder&, wpi::math::PIDController&,
+                     wpi::PWMSparkMax&)>
       calcAndSetVelocities =
           [&feedforward = feedforward](wpi::units::meters_per_second_t velocity,
                                        const auto& encoder, auto& controller,

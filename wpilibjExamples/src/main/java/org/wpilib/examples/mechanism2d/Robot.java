@@ -8,7 +8,7 @@ import org.wpilib.drivers.motor.PWMSparkMax;
 import org.wpilib.driverstation.Joystick;
 import org.wpilib.framework.TimedRobot;
 import org.wpilib.hardware.rotation.AnalogPotentiometer;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 import org.wpilib.smartdashboard.Mechanism2d;
 import org.wpilib.smartdashboard.MechanismLigament2d;
 import org.wpilib.smartdashboard.MechanismRoot2d;
@@ -30,7 +30,7 @@ public class Robot extends TimedRobot {
   private final PWMSparkMax elevatorMotor = new PWMSparkMax(0);
   private final PWMSparkMax wristMotor = new PWMSparkMax(1);
   private final AnalogPotentiometer wristPot = new AnalogPotentiometer(1, 90);
-  private final Encoder elevatorEncoder = new Encoder(0, 1);
+  private final QuadratureEncoder elevatorEncoder = new QuadratureEncoder(0, 1);
   private final Joystick joystick = new Joystick(0);
 
   // the main mechanism object

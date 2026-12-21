@@ -12,7 +12,7 @@ import org.wpilib.command2.SubsystemBase;
 import org.wpilib.drivers.motor.PWMSparkMax;
 import org.wpilib.epilogue.Logged;
 import org.wpilib.examples.rapidreactcommandbot.Constants.ShooterConstants;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 import org.wpilib.math.controller.PIDController;
 import org.wpilib.math.controller.SimpleMotorFeedforward;
 
@@ -20,8 +20,8 @@ import org.wpilib.math.controller.SimpleMotorFeedforward;
 public class Shooter extends SubsystemBase {
   private final PWMSparkMax shooterMotor = new PWMSparkMax(ShooterConstants.SHOOTER_MOTOR_PORT);
   private final PWMSparkMax feederMotor = new PWMSparkMax(ShooterConstants.FEEDER_MOTOR_PORT);
-  private final Encoder shooterEncoder =
-      new Encoder(
+  private final QuadratureEncoder shooterEncoder =
+      new QuadratureEncoder(
           ShooterConstants.ENCODER_PORTS[0],
           ShooterConstants.ENCODER_PORTS[1],
           ShooterConstants.ENCODER_REVERSED);

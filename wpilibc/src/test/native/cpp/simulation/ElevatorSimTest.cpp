@@ -8,11 +8,11 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include "motorcontrol/TestPWMMotorController.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/math/controller/PIDController.hpp"
 #include "wpi/math/system/DCMotor.hpp"
 #include "wpi/math/system/Models.hpp"
-#include "wpi/simulation/EncoderSim.hpp"
+#include "wpi/simulation/QuadratureEncoderSim.hpp"
 #include "wpi/simulation/SystemcoreSim.hpp"
 #include "wpi/system/RobotController.hpp"
 #include "wpi/units/time.hpp"
@@ -26,8 +26,8 @@ TEST_CASE("ElevatorSimTest StateSpaceSim", "[wpilibc][simulation]") {
   wpi::math::PIDController controller(10, 0.0, 0.0);
 
   wpi::TestPWMMotorController motor(0);
-  wpi::Encoder encoder(0, 1);
-  wpi::sim::EncoderSim encoderSim(encoder);
+  wpi::QuadratureEncoder encoder(0, 1);
+  wpi::sim::QuadratureEncoderSim encoderSim(encoder);
 
   wpi::sim::SystemcoreSim::ResetData();
   encoderSim.ResetData();

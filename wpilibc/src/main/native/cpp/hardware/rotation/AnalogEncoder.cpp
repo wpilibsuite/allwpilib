@@ -8,7 +8,6 @@
 
 #include "wpi/hardware/discrete/AnalogInput.hpp"
 #include "wpi/math/util/MathUtil.hpp"
-#include "wpi/system/RobotController.hpp"
 #include "wpi/telemetry/TelemetryTable.hpp"
 #include "wpi/util/NullDeleter.hpp"
 #include "wpi/util/UsageReporting.hpp"
@@ -72,13 +71,18 @@ void AnalogEncoder::Init(double fullRange, double expectedZero) {
   wpi::util::ReportUsage("IO", m_analogInput->GetChannel(), "AnalogEncoder");
 }
 
+namespace {
+// Full-scale voltage of a Systemcore analog input.
+constexpr double FULL_SCALE_VOLTAGE = 3.3;
+}  // namespace
+
 double AnalogEncoder::Get() const {
   if (m_simPosition) {
     return m_simPosition.Get();
   }
 
   double analog = m_analogInput->GetVoltage();
-  double pos = analog / RobotController::GetVoltage3V3();
+  double pos = analog / FULL_SCALE_VOLTAGE;
 
   // Map sensor range if range isn't full
   pos = MapSensorRange(pos);

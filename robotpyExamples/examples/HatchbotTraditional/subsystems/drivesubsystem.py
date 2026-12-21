@@ -27,13 +27,13 @@ class DriveSubsystem(commands2.Subsystem):
         self.drive = wpilib.DifferentialDrive(self.left1, self.right1)
 
         # The left-side drive encoder
-        self.left_encoder = wpilib.Encoder(
+        self.left_encoder = wpilib.QuadratureEncoder(
             *constants.LEFT_ENCODER_PORTS,
             reverse_direction=constants.LEFT_ENCODER_REVERSED,
         )
 
         # The right-side drive encoder
-        self.right_encoder = wpilib.Encoder(
+        self.right_encoder = wpilib.QuadratureEncoder(
             *constants.RIGHT_ENCODER_PORTS,
             reverse_direction=constants.RIGHT_ENCODER_REVERSED,
         )

@@ -7,7 +7,7 @@
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
 #include "wpi/driverstation/Joystick.hpp"
 #include "wpi/framework/TimedRobot.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/math/controller/LinearQuadraticRegulator.hpp"
 #include "wpi/math/estimator/KalmanFilter.hpp"
 #include "wpi/math/system/DCMotor.hpp"
@@ -82,7 +82,7 @@ class Robot : public wpi::TimedRobot {
                                             12_V, 20_ms};
 
   // An encoder set up to measure arm position in radians per second.
-  wpi::Encoder encoder{ENCODER_A_CHANNEL, ENCODER_B_CHANNEL};
+  wpi::QuadratureEncoder encoder{ENCODER_A_CHANNEL, ENCODER_B_CHANNEL};
 
   wpi::PWMSparkMax motor{MOTOR_PORT};
   wpi::Joystick joystick{JOYSTICK_PORT};

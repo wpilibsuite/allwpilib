@@ -333,7 +333,6 @@ The Systemcore.
 | Data Key           | Type    | Description                                 |
 | ------------------ | ------- | ------------------------------------------- |
 | ``">vin_voltage"`` | Float   | Vin rail voltage                            |
-| ``">3v3_voltage"`` | Float   | 3.3V rail voltage                           |
 | ``">3v3_current"`` | Float   | 3.3V rail current                           |
 | ``">3v3_active"``  | Boolean | True if 3.3V rail active, false if inactive |
 | ``">3v3_faults"``  | Integer | Number of faults on 3.3V rail               |

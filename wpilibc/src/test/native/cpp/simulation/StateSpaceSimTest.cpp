@@ -6,13 +6,13 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include "motorcontrol/TestPWMMotorController.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/math/controller/PIDController.hpp"
 #include "wpi/math/controller/SimpleMotorFeedforward.hpp"
 #include "wpi/math/system/Models.hpp"
 #include "wpi/simulation/BatterySim.hpp"
-#include "wpi/simulation/EncoderSim.hpp"
 #include "wpi/simulation/FlywheelSim.hpp"
+#include "wpi/simulation/QuadratureEncoderSim.hpp"
 #include "wpi/simulation/SystemcoreSim.hpp"
 #include "wpi/system/RobotController.hpp"
 #include "wpi/units/angular_acceleration.hpp"
@@ -26,8 +26,8 @@ TEST_CASE("StateSpaceSimTest FlywheelSim", "[wpilibc][simulation]") {
   wpi::math::PIDController controller{0.2, 0.0, 0.0};
   wpi::math::SimpleMotorFeedforward<wpi::units::radian> feedforward{
       0_V, 0.02_V / 1_rad_per_s, 0.01_V / 1_rad_per_s_sq};
-  wpi::Encoder encoder{0, 1};
-  wpi::sim::EncoderSim encoderSim{encoder};
+  wpi::QuadratureEncoder encoder{0, 1};
+  wpi::sim::QuadratureEncoderSim encoderSim{encoder};
   wpi::TestPWMMotorController motor{0};
 
   wpi::sim::SystemcoreSim::ResetData();

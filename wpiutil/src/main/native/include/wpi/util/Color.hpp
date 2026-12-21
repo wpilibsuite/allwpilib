@@ -1101,3 +1101,5 @@ inline constexpr Color Color::YELLOW{1.0f, 1.0f, 0.0f};
 inline constexpr Color Color::YELLOW_GREEN{0.6039216f, 0.8039216f, 0.19607843f};
 
 }  // namespace wpi::util
+
+#include "wpi/util/struct/ColorStruct.hpp"

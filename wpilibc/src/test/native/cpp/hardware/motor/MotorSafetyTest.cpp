@@ -165,6 +165,22 @@ class RecordingDs : public wpi::hal::MrcLibDs {
   int32_t writeDisplayAnsi(const struct WPI_String* line) override {
     return m_ds->writeDisplayAnsi(line);
   }
+  void reportUsage(const struct WPI_String* resource,
+                   const struct WPI_String* data) override {
+    m_ds->reportUsage(resource, data);
+  }
+  int32_t publishCanVersion(uint8_t busId, uint32_t deviceId,
+                            const struct WPI_String* name,
+                            const struct WPI_String* version) override {
+    return m_ds->publishCanVersion(busId, deviceId, name, version);
+  }
+  int32_t publishVersion(const struct WPI_String* name,
+                         const struct WPI_String* version) override {
+    return m_ds->publishVersion(name, version);
+  }
+  int32_t publishWpilibVersion(const struct WPI_String* version) override {
+    return m_ds->publishWpilibVersion(version);
+  }
 
  private:
   wpi::hal::MrcLibDs* m_ds;

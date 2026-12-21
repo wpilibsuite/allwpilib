@@ -10,7 +10,7 @@
 #include "wpi/commands2/CommandPtr.hpp"
 #include "wpi/commands2/SubsystemBase.hpp"
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/math/controller/PIDController.hpp"
 #include "wpi/math/controller/SimpleMotorFeedforward.hpp"
 #include "wpi/units/angle.hpp"
@@ -33,9 +33,9 @@ class Shooter : public wpi::cmd::SubsystemBase {
   wpi::PWMSparkMax shooterMotor{ShooterConstants::SHOOTER_MOTOR_PORT};
   wpi::PWMSparkMax feederMotor{ShooterConstants::FEEDER_MOTOR_PORT};
 
-  wpi::Encoder shooterEncoder{ShooterConstants::ENCODER_PORTS[0],
-                              ShooterConstants::ENCODER_PORTS[1],
-                              ShooterConstants::ENCODER_REVERSED};
+  wpi::QuadratureEncoder shooterEncoder{ShooterConstants::ENCODER_PORTS[0],
+                                        ShooterConstants::ENCODER_PORTS[1],
+                                        ShooterConstants::ENCODER_REVERSED};
   wpi::math::SimpleMotorFeedforward<wpi::units::radians> shooterFeedforward{
       ShooterConstants::kS, ShooterConstants::kV};
   wpi::math::PIDController shooterFeedback{ShooterConstants::kP, 0.0, 0.0};

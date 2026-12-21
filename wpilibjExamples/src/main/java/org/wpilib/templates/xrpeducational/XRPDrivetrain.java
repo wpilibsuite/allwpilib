@@ -5,7 +5,7 @@
 package org.wpilib.templates.xrpeducational;
 
 import org.wpilib.drive.DifferentialDrive;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 import org.wpilib.xrp.XRPMotor;
 
 public class XRPDrivetrain {
@@ -23,8 +23,8 @@ public class XRPDrivetrain {
 
   // The XRP has onboard encoders that are hardcoded
   // to use DIO pins 4/5 and 6/7 for the left and right
-  private final Encoder leftEncoder = new Encoder(4, 5);
-  private final Encoder rightEncoder = new Encoder(6, 7);
+  private final QuadratureEncoder leftEncoder = new QuadratureEncoder(4, 5);
+  private final QuadratureEncoder rightEncoder = new QuadratureEncoder(6, 7);
 
   // Set up the differential drive controller
   private final DifferentialDrive diffDrive =

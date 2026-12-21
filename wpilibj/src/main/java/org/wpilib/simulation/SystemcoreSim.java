@@ -47,37 +47,6 @@ public final class SystemcoreSim {
   }
 
   /**
-   * Register a callback to be run whenever the 3.3V rail voltage changes.
-   *
-   * @param callback the callback
-   * @param initialNotify whether the callback should be called with the initial value
-   * @return the {@link CallbackStore} object associated with this callback.
-   */
-  public static CallbackStore registerUserVoltage3V3Callback(
-      NotifyCallback callback, boolean initialNotify) {
-    int uid = SystemcoreDataJNI.registerUserVoltage3V3Callback(callback, initialNotify);
-    return new CallbackStore(uid, SystemcoreDataJNI::cancelUserVoltage3V3Callback);
-  }
-
-  /**
-   * Measure the 3.3V rail voltage.
-   *
-   * @return the 3.3V rail voltage
-   */
-  public static double getUserVoltage3V3() {
-    return SystemcoreDataJNI.getUserVoltage3V3();
-  }
-
-  /**
-   * Define the 3.3V rail voltage.
-   *
-   * @param userVoltage3V3 the new voltage
-   */
-  public static void setUserVoltage3V3(double userVoltage3V3) {
-    SystemcoreDataJNI.setUserVoltage3V3(userVoltage3V3);
-  }
-
-  /**
    * Register a callback to be run whenever the 3.3V rail current changes.
    *
    * @param callback the callback
@@ -295,6 +264,130 @@ public final class SystemcoreSim {
    */
   public static void setCPUTemp(double cpuTemp) {
     SystemcoreDataJNI.setCPUTemp(cpuTemp);
+  }
+
+  /**
+   * Register a callback to be run whenever the CPU utilization changes.
+   *
+   * @param callback the callback
+   * @param initialNotify whether to call the callback with the initial state
+   * @return the {@link CallbackStore} object associated with this callback.
+   */
+  public static CallbackStore registerCPUUtilizationCallback(
+      NotifyCallback callback, boolean initialNotify) {
+    int uid = SystemcoreDataJNI.registerCPUUtilizationCallback(callback, initialNotify);
+    return new CallbackStore(uid, SystemcoreDataJNI::cancelCPUUtilizationCallback);
+  }
+
+  /**
+   * Get the CPU utilization.
+   *
+   * @return the CPU utilization as a percentage (0-100)
+   */
+  public static double getCPUUtilization() {
+    return SystemcoreDataJNI.getCPUUtilization();
+  }
+
+  /**
+   * Set the CPU utilization.
+   *
+   * @param cpuUtilization the new value
+   */
+  public static void setCPUUtilization(double cpuUtilization) {
+    SystemcoreDataJNI.setCPUUtilization(cpuUtilization);
+  }
+
+  /**
+   * Register a callback to be run whenever the available RAM changes.
+   *
+   * @param callback the callback
+   * @param initialNotify whether to call the callback with the initial state
+   * @return the {@link CallbackStore} object associated with this callback.
+   */
+  public static CallbackStore registerRAMAvailableCallback(
+      NotifyCallback callback, boolean initialNotify) {
+    int uid = SystemcoreDataJNI.registerRAMAvailableCallback(callback, initialNotify);
+    return new CallbackStore(uid, SystemcoreDataJNI::cancelRAMAvailableCallback);
+  }
+
+  /**
+   * Get the available RAM.
+   *
+   * @return the available RAM in bytes
+   */
+  public static long getRAMAvailable() {
+    return SystemcoreDataJNI.getRAMAvailable();
+  }
+
+  /**
+   * Set the available RAM.
+   *
+   * @param ramAvailable the new value
+   */
+  public static void setRAMAvailable(long ramAvailable) {
+    SystemcoreDataJNI.setRAMAvailable(ramAvailable);
+  }
+
+  /**
+   * Register a callback to be run whenever the available storage changes.
+   *
+   * @param callback the callback
+   * @param initialNotify whether to call the callback with the initial state
+   * @return the {@link CallbackStore} object associated with this callback.
+   */
+  public static CallbackStore registerStorageAvailableCallback(
+      NotifyCallback callback, boolean initialNotify) {
+    int uid = SystemcoreDataJNI.registerStorageAvailableCallback(callback, initialNotify);
+    return new CallbackStore(uid, SystemcoreDataJNI::cancelStorageAvailableCallback);
+  }
+
+  /**
+   * Get the available storage.
+   *
+   * @return the available storage in bytes
+   */
+  public static long getStorageAvailable() {
+    return SystemcoreDataJNI.getStorageAvailable();
+  }
+
+  /**
+   * Set the available storage.
+   *
+   * @param storageAvailable the new value
+   */
+  public static void setStorageAvailable(long storageAvailable) {
+    SystemcoreDataJNI.setStorageAvailable(storageAvailable);
+  }
+
+  /**
+   * Register a callback to be run whenever the brownout count changes.
+   *
+   * @param callback the callback
+   * @param initialNotify whether to call the callback with the initial state
+   * @return the {@link CallbackStore} object associated with this callback.
+   */
+  public static CallbackStore registerBrownoutCountCallback(
+      NotifyCallback callback, boolean initialNotify) {
+    int uid = SystemcoreDataJNI.registerBrownoutCountCallback(callback, initialNotify);
+    return new CallbackStore(uid, SystemcoreDataJNI::cancelBrownoutCountCallback);
+  }
+
+  /**
+   * Get the brownout count.
+   *
+   * @return the number of brownouts
+   */
+  public static int getBrownoutCount() {
+    return SystemcoreDataJNI.getBrownoutCount();
+  }
+
+  /**
+   * Set the brownout count.
+   *
+   * @param brownoutCount the new value
+   */
+  public static void setBrownoutCount(int brownoutCount) {
+    SystemcoreDataJNI.setBrownoutCount(brownoutCount);
   }
 
   /**

@@ -6,9 +6,6 @@ classes:
       RegisterVInVoltageCallback:
       GetVInVoltage:
       SetVInVoltage:
-      RegisterUserVoltage3V3Callback:
-      GetUserVoltage3V3:
-      SetUserVoltage3V3:
       RegisterUserCurrent3V3Callback:
       GetUserCurrent3V3:
       SetUserCurrent3V3:
@@ -30,6 +27,18 @@ classes:
       RegisterCPUTempCallback:
       GetCPUTemp:
       SetCPUTemp:
+      RegisterCPUUtilizationCallback:
+      GetCPUUtilization:
+      SetCPUUtilization:
+      RegisterRAMAvailableCallback:
+      GetRAMAvailable:
+      SetRAMAvailable:
+      RegisterStorageAvailableCallback:
+      GetStorageAvailable:
+      SetStorageAvailable:
+      RegisterBrownoutCountCallback:
+      GetBrownoutCount:
+      SetBrownoutCount:
       RegisterTeamNumberCallback:
       GetTeamNumber:
       SetTeamNumber:

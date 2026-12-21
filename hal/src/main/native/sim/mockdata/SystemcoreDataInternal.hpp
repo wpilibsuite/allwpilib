@@ -16,7 +16,6 @@
 namespace wpi::hal {
 class SystemcoreData {
   HAL_SIMDATAVALUE_DEFINE_NAME(VInVoltage)
-  HAL_SIMDATAVALUE_DEFINE_NAME(UserVoltage3V3)
   HAL_SIMDATAVALUE_DEFINE_NAME(UserCurrent3V3)
   HAL_SIMDATAVALUE_DEFINE_NAME(UserActive3V3)
   HAL_SIMDATAVALUE_DEFINE_NAME(UserFaults3V3)
@@ -33,12 +32,20 @@ class SystemcoreData {
     return HAL_CAN_BUS_MODE_CLASSIC;
   }
 
+  HAL_SIMDATAVALUE_DEFINE_NAME(CPUUtilization)
+  HAL_SIMDATAVALUE_DEFINE_NAME(RAMAvailable)
+  HAL_SIMDATAVALUE_DEFINE_NAME(StorageAvailable)
+  HAL_SIMDATAVALUE_DEFINE_NAME(BrownoutCount)
+
   HAL_SIMCALLBACKREGISTRY_DEFINE_NAME(SerialNumber)
 
  public:
+  // 3 GiB and 4 GiB: plausible free space on a Systemcore, and large enough to
+  // need 64 bits.
+  static constexpr int64_t kDefaultRAMAvailable = 3LL * 1024 * 1024 * 1024;
+  static constexpr int64_t kDefaultStorageAvailable = 4LL * 1024 * 1024 * 1024;
+
   SimDataValue<double, HAL_MakeDouble, GetVInVoltageName> vInVoltage{12.0};
-  SimDataValue<double, HAL_MakeDouble, GetUserVoltage3V3Name> userVoltage3V3{
-      3.3};
   SimDataValue<double, HAL_MakeDouble, GetUserCurrent3V3Name> userCurrent3V3{
       0.0};
   SimDataValue<HAL_Bool, HAL_MakeBoolean, GetUserActive3V3Name> userActive3V3{
@@ -53,6 +60,13 @@ class SystemcoreData {
   SimDataValue<HAL_CANBusMode, MakeCANBusModeValue, GetCANBusModeName,
                GetCANBusModeDefault>
       canBusMode[NUM_SYSTEMCORE_CAN_BUSES];
+  SimDataValue<double, HAL_MakeDouble, GetCPUUtilizationName> cpuUtilization{
+      0.0};
+  SimDataValue<int64_t, HAL_MakeLong, GetRAMAvailableName> ramAvailable{
+      kDefaultRAMAvailable};
+  SimDataValue<int64_t, HAL_MakeLong, GetStorageAvailableName> storageAvailable{
+      kDefaultStorageAvailable};
+  SimDataValue<int32_t, HAL_MakeInt, GetBrownoutCountName> brownoutCount{0};
 
   int32_t RegisterSerialNumberCallback(HAL_SystemcoreStringCallback callback,
                                        void* param, HAL_Bool initialNotify);

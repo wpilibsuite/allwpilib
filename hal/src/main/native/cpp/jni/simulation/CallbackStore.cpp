@@ -128,11 +128,22 @@ SIM_JniHandle sim::AllocateCallback(JNIEnv* env, jint index, jobject callback,
   return handle;
 }
 
+template <typename F, typename... Args>
+static void CancelCallback(JNIEnv* env, SIM_JniHandle handle, F freeCallback,
+                           Args... args) {
+  // Keep the handle reserved until HAL drains calls that may still look it up.
+  auto callback = callbackHandles->Get(handle);
+  if (!callback || !callback->beginCancel()) {
+    return;
+  }
+  freeCallback(args..., callback->getCallbackId());
+  callbackHandles->Free(handle);
+  callback->free(env);
+}
+
 void sim::FreeCallback(JNIEnv* env, SIM_JniHandle handle, jint index,
                        FreeCallbackFunc freeCallback) {
-  auto callback = callbackHandles->Free(handle);
-  freeCallback(index, callback->getCallbackId());
-  callback->free(env);
+  CancelCallback(env, handle, freeCallback, index);
 }
 
 SIM_JniHandle sim::AllocateChannelCallback(
@@ -174,9 +185,7 @@ SIM_JniHandle sim::AllocateChannelCallback(
 void sim::FreeChannelCallback(JNIEnv* env, SIM_JniHandle handle, jint index,
                               jint channel,
                               FreeChannelCallbackFunc freeCallback) {
-  auto callback = callbackHandles->Free(handle);
-  freeCallback(index, channel, callback->getCallbackId());
-  callback->free(env);
+  CancelCallback(env, handle, freeCallback, index, channel);
 }
 
 SIM_JniHandle sim::AllocateCallbackNoIndex(
@@ -216,7 +225,5 @@ SIM_JniHandle sim::AllocateCallbackNoIndex(
 
 void sim::FreeCallbackNoIndex(JNIEnv* env, SIM_JniHandle handle,
                               FreeCallbackNoIndexFunc freeCallback) {
-  auto callback = callbackHandles->Free(handle);
-  freeCallback(callback->getCallbackId());
-  callback->free(env);
+  CancelCallback(env, handle, freeCallback);
 }

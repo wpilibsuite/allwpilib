@@ -9,7 +9,7 @@ import org.wpilib.driverstation.Joystick;
 import org.wpilib.event.BooleanEvent;
 import org.wpilib.event.EventLoop;
 import org.wpilib.framework.TimedRobot;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 import org.wpilib.math.controller.PIDController;
 import org.wpilib.math.controller.SimpleMotorFeedforward;
 
@@ -18,7 +18,7 @@ public class Robot extends TimedRobot {
   public static final double TOLERANCE = 8; // rpm
 
   private final PWMSparkMax shooter = new PWMSparkMax(0);
-  private final Encoder shooterEncoder = new Encoder(0, 1);
+  private final QuadratureEncoder shooterEncoder = new QuadratureEncoder(0, 1);
   private final PIDController controller = new PIDController(0.3, 0, 0);
   private final SimpleMotorFeedforward ff = new SimpleMotorFeedforward(0.1, 0.065);
 

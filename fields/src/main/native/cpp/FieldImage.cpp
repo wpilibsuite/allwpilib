@@ -37,15 +37,13 @@ int FieldImage::GetRight() const {
 }
 
 void wpi::fields::to_json(wpi::util::json& json, const FieldImage& image) {
-  json = wpi::util::json::object("path", image.m_path, "top", image.m_top,
-                                 "left", image.m_left, "bottom", image.m_bottom,
-                                 "right", image.m_right);
+  json = wpi::util::json::object("path", image.GetPath(), "top", image.GetTop(),
+                                 "left", image.GetLeft(), "bottom",
+                                 image.GetBottom(), "right", image.GetRight());
 }
 
 void wpi::fields::from_json(const wpi::util::json& json, FieldImage& image) {
-  image.m_path = json.at("path").get_string();
-  image.m_top = json.at("top").get_int();
-  image.m_left = json.at("left").get_int();
-  image.m_bottom = json.at("bottom").get_int();
-  image.m_right = json.at("right").get_int();
+  image = FieldImage(json.at("path").get_string(), json.at("top").get_int(),
+                     json.at("left").get_int(), json.at("bottom").get_int(),
+                     json.at("right").get_int());
 }

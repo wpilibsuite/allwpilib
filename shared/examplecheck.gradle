@@ -86,7 +86,7 @@ def tagList = [
         /* --- Hardware --- */
         "Analog", "Gyro", "Pneumatics", "I2C", "Duty Cycle", "PDP",
         "AddressableLEDs", "HAL", "Encoder", "Smart Motor Controller", "Digital Input",
-        "Digital Output", "Accelerometer", "IMU",
+        "Digital Output", "Accelerometer", "IMU", "USB", "Serial",
 
         /* --- HID --- */
         "Gamepad", "Joystick", "XboxController", "DualSenseController",

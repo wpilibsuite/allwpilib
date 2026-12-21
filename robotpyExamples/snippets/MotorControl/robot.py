@@ -41,7 +41,9 @@ class MyRobot(wpilib.TimedRobot):
 
         self.motor = wpilib_drivers.PWMSparkMax(self.MOTOR_PORT)
         self.joystick = wpilib.Joystick(self.JOYSTICK_PORT)
-        self.encoder = wpilib.Encoder(self.ENCODER_PORT_A, self.ENCODER_PORT_B)
+        self.encoder = wpilib.QuadratureEncoder(
+            self.ENCODER_PORT_A, self.ENCODER_PORT_B
+        )
         # Use set_distance_per_pulse to set the multiplier for get_distance
         # This is set up assuming a 6 inch wheel with a 360 CPR encoder.
         self.encoder.set_distance_per_pulse((math.pi * 6) / 360.0)
@@ -58,7 +60,7 @@ class MyRobot(wpilib.TimedRobot):
     @override
     def robot_periodic(self):
         """The robot_periodic function is called every control packet no matter the robot mode."""
-        telemetry.log("Encoder", self.encoder.get_distance())
+        telemetry.log("QuadratureEncoder", self.encoder.get_distance())
 
     @override
     def teleop_periodic(self):

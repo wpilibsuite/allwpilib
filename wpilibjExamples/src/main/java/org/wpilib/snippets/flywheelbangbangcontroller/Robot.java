@@ -11,15 +11,15 @@ import static org.wpilib.math.util.UnitConversions.rotationsPerMinuteToRadiansPe
 import org.wpilib.drivers.motor.PWMSparkMax;
 import org.wpilib.driverstation.Joystick;
 import org.wpilib.framework.TimedRobot;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 import org.wpilib.math.controller.BangBangController;
 import org.wpilib.math.controller.SimpleMotorFeedforward;
 import org.wpilib.math.numbers.N1;
 import org.wpilib.math.system.DCMotor;
 import org.wpilib.math.system.LinearSystem;
 import org.wpilib.math.system.Models;
-import org.wpilib.simulation.EncoderSim;
 import org.wpilib.simulation.FlywheelSim;
+import org.wpilib.simulation.QuadratureEncoderSim;
 import org.wpilib.system.RobotController;
 import org.wpilib.telemetry.Telemetry;
 import org.wpilib.tunable.Tunables;
@@ -40,7 +40,8 @@ public class Robot extends TimedRobot {
   private final Joystick joystick = new Joystick(0);
 
   private final PWMSparkMax flywheelMotor = new PWMSparkMax(MOTOR_PORT);
-  private final Encoder encoder = new Encoder(ENCODER_A_CHANNEL, ENCODER_B_CHANNEL);
+  private final QuadratureEncoder encoder =
+      new QuadratureEncoder(ENCODER_A_CHANNEL, ENCODER_B_CHANNEL);
 
   private final BangBangController bangBangController = new BangBangController();
 
@@ -68,7 +69,7 @@ public class Robot extends TimedRobot {
           gearbox, FLYWHEEL_GEARING, FLYWHEEL_MOMENT_OF_INERTIA);
 
   private final FlywheelSim flywheelSim = new FlywheelSim(plant, gearbox);
-  private final EncoderSim encoderSim = new EncoderSim(encoder);
+  private final QuadratureEncoderSim encoderSim = new QuadratureEncoderSim(encoder);
 
   public Robot() {
     // Add bang-bang controller to tunables.

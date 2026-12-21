@@ -5,7 +5,7 @@
 #include "wpi/drive/DifferentialDrive.hpp"
 #include "wpi/drivers/motor/Spark.hpp"
 #include "wpi/framework/TimedRobot.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 
 /**
  * Encoder drive to distance snippets for wpilib-docs.
@@ -37,7 +37,7 @@ class Robot : public wpi::TimedRobot {
 
  private:
   // Creates an encoder on DIO ports 0 and 1.
-  wpi::Encoder encoder{0, 1};
+  wpi::QuadratureEncoder encoder{0, 1};
   // Initialize motor controllers and drive
   wpi::Spark leftLeader{0};
   wpi::Spark leftFollower{1};

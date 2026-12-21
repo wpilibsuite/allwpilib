@@ -43,12 +43,12 @@ class SimPeriodicCallbackRegistry : public impl::SimCallbackRegistryBase {
   }
 
   void operator()() const {
-    std::scoped_lock lock(m_mutex);
-    if (m_callbacks) {
-      for (auto&& cb : *m_callbacks) {
-        reinterpret_cast<HALSIM_SimPeriodicCallback>(cb.callback)(cb.param);
-      }
-    }
+    std::unique_lock lock(m_mutex);
+    auto callbacks = DoSnapshot();
+    lock.unlock();
+    DoInvoke(callbacks, [](RawFunctor callback, void* param) {
+      reinterpret_cast<HALSIM_SimPeriodicCallback>(callback)(param);
+    });
   }
 };
 }  // namespace
@@ -72,7 +72,7 @@ void InitializeHAL() {
   InitializeDutyCycleData();
   InitializeDIOData();
   InitializeDriverStationData();
-  InitializeEncoderData();
+  InitializeQuadratureEncoderData();
   InitializeIMUData();
   InitializeI2CData();
   InitializeCTREPCMData();
@@ -90,7 +90,7 @@ void InitializeHAL() {
   InitializeDIO();
   InitializeDutyCycle();
   InitializeDriverStation();
-  InitializeEncoder();
+  InitializeQuadratureEncoder();
   InitializeExtensions();
   InitializeI2C();
   InitializeMain();
@@ -176,19 +176,38 @@ int64_t HAL_GetMonotonicTime(void) {
 }
 
 HAL_Bool HAL_GetSystemActive(int32_t* status) {
+  *status = HAL_SUCCESS;
   return HALSIM_GetDriverStationEnabled();
 }
 
 HAL_Bool HAL_GetBrownedOut(int32_t* status) {
+  *status = HAL_SUCCESS;
   return false;  // Figure out if we need to detect a brownout condition
 }
 
 int32_t HAL_GetCommsDisableCount(int32_t* status) {
+  *status = HAL_SUCCESS;
   return 0;
 }
 
-HAL_Bool HAL_GetRSLState(int32_t* status) {
-  return false;
+int32_t HAL_GetBrownoutCount(int32_t* status) {
+  *status = HAL_SUCCESS;
+  return SimSystemcoreData->brownoutCount;
+}
+
+double HAL_GetCPUUtilization(int32_t* status) {
+  *status = HAL_SUCCESS;
+  return SimSystemcoreData->cpuUtilization;
+}
+
+int64_t HAL_GetRAMAvailable(int32_t* status) {
+  *status = HAL_SUCCESS;
+  return SimSystemcoreData->ramAvailable;
+}
+
+int64_t HAL_GetStorageAvailable(int32_t* status) {
+  *status = HAL_SUCCESS;
+  return SimSystemcoreData->storageAvailable;
 }
 
 HAL_Bool HAL_Initialize(void) {
@@ -333,29 +352,6 @@ void HALSIM_CancelSimPeriodicAfterCallback(int32_t uid) {
 void HALSIM_CancelAllSimPeriodicCallbacks(void) {
   gSimPeriodicBefore.Reset();
   gSimPeriodicAfter.Reset();
-}
-
-void HAL_ReportUsage(const struct WPI_String* resource,
-                     const struct WPI_String* data) {
-  // Do nothing for now
-}
-
-int32_t HAL_PublishCanVersion(uint8_t busId, uint32_t deviceId,
-                              const struct WPI_String* name,
-                              const struct WPI_String* version) {
-  // Do nothing for now
-  return 0;
-}
-
-int32_t HAL_PublishVersion(const struct WPI_String* name,
-                           const struct WPI_String* version) {
-  // Do nothing for now
-  return 0;
-}
-
-int32_t HAL_PublishWpilibVersion(const struct WPI_String* version) {
-  // Do nothing for now
-  return 0;
 }
 
 }  // extern "C"

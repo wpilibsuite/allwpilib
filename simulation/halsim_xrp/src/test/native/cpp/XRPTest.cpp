@@ -12,22 +12,24 @@
 #include <future>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
-#include "wpi/hal/Encoder.h"
 #include "wpi/hal/HAL.h"
 #include "wpi/hal/Ports.h"
 #include "wpi/hal/Power.h"
+#include "wpi/hal/QuadratureEncoder.h"
 #include "wpi/hal/SimDevice.h"
 #include "wpi/hal/simulation/AnalogInData.h"
 #include "wpi/hal/simulation/DIOData.h"
 #include "wpi/hal/simulation/DriverStationData.h"
-#include "wpi/hal/simulation/EncoderData.h"
+#include "wpi/hal/simulation/QuadratureEncoderData.h"
 #include "wpi/hal/simulation/SimDeviceData.h"
 #include "wpi/hal/simulation/SystemcoreData.h"
 #include "wpi/halsim/xrp/HALSimXRP.hpp"
@@ -39,6 +41,14 @@ using namespace wpilibxrp;
 namespace wpilibxrp {
 
 struct HALSimXRPTest {
+  using StartupGate = HALSimXRP::StartupGate;
+  static void SimulateDisabledSubmission(HALSimXRP& client) {
+    REQUIRE(client.m_startupGate.sawDisabled);
+    client.m_startupGate.submitted = true;
+  }
+  static auto Config(XRPBluetoothAddressType type) {
+    return HALSimXRP::MakeBluetoothConfig("11:22:33:44:55:66", type);
+  }
   static void BeginStartupCheck(HALSimXRP& client) {
     auto& status = client.m_status;
     status.targetAddress = client.m_targetAddress = "11:22:33:44:55:AB";
@@ -50,9 +60,22 @@ struct HALSimXRPTest {
     status.checkingAvailability = true;
   }
 
+  static auto AvailabilityId(HALSimXRP& client) {
+    return client.m_availabilityId;
+  }
+
+  static auto ScanTimeout(HALSimXRP& client) {
+    std::scoped_lock lock(client.m_statusMutex);
+    return client.GetAvailabilityScanTimeout();
+  }
+
+  static void ExpireCheck(HALSimXRP& client, uint64_t id) {
+    client.FinishAvailabilityCheck(id, {});
+  }
+
   static void FinishStartupCheck(
       HALSimXRP& client, const wpi::net::BluetoothLEDeviceScanResult& scan) {
-    client.FinishStartupCheck(scan);
+    client.FinishAvailabilityCheck(client.m_availabilityId, scan);
   }
 
   // Exercise the real timer and packet parser without a Bluetooth adapter.
@@ -73,6 +96,31 @@ struct HALSimXRPTest {
 
 namespace {
 
+TEST_CASE("XRP startup waits for an ordered disabled control", "[xrp]") {
+  using Mode = wpi::net::BluetoothPacketSendMode;
+  HALSimXRPTest::StartupGate gate;
+  bool enabled = true;
+  CHECK(gate.Prepare(enabled) == Mode::BEST_EFFORT);
+  CHECK_FALSE(enabled);
+  enabled = true;  // A forced disabled packet was not a disabled DS cycle.
+  CHECK(gate.Prepare(enabled) == Mode::BEST_EFFORT);
+  CHECK_FALSE(enabled);
+
+  enabled = false;
+  CHECK(gate.Prepare(enabled) == Mode::QUEUED);
+  // The slot is occupied by a label. Only one disabled cycle occurs.
+  enabled = true;
+  CHECK(gate.Prepare(enabled) == Mode::QUEUED);
+  CHECK_FALSE(enabled);
+  gate.submitted = true;
+  enabled = true;
+  CHECK(gate.Prepare(enabled) == Mode::BEST_EFFORT);
+  CHECK(enabled);
+  gate = {};  // Reconnect must require another disabled cycle.
+  CHECK(gate.Prepare(enabled) == Mode::BEST_EFFORT);
+  CHECK_FALSE(enabled);
+}
+
 struct HALSimulationTest {
   HALSimulationTest() {
     HALSIM_ResetSimDeviceData();
@@ -84,8 +132,8 @@ struct HALSimulationTest {
     for (int i = 0; i < HAL_GetNumAnalogInputs(); ++i) {
       HALSIM_ResetAnalogInData(i);
     }
-    for (int i = 0; i < HAL_GetNumEncoders(); ++i) {
-      HALSIM_ResetEncoderData(i);
+    for (int i = 0; i < HAL_GetNumQuadratureEncoders(); ++i) {
+      HALSIM_ResetQuadratureEncoderData(i);
     }
   }
 
@@ -95,19 +143,19 @@ struct HALSimulationTest {
   }
 };
 
-struct TestEncoder {
-  TestEncoder(int channelA, int channelB) {
+struct TestQuadratureEncoder {
+  TestQuadratureEncoder(int channelA, int channelB) {
     int32_t status = 0;
-    handle = HAL_InitializeEncoder(channelA, channelB, false,
-                                   HAL_ENCODER_4X_ENCODING, &status);
+    handle = HAL_InitializeQuadratureEncoder(
+        channelA, channelB, false, HAL_QUADRATURE_ENCODER_4X_ENCODING, &status);
     REQUIRE(status == 0);
-    index = HALSIM_FindEncoderForChannel(channelA);
+    index = HALSIM_FindQuadratureEncoderForChannel(channelA);
     REQUIRE(index >= 0);
   }
 
-  ~TestEncoder() { HAL_FreeEncoder(handle); }
+  ~TestQuadratureEncoder() { HAL_FreeQuadratureEncoder(handle); }
 
-  HAL_EncoderHandle handle;
+  HAL_QuadratureEncoderHandle handle;
   int index;
 };
 
@@ -245,32 +293,33 @@ TEST_CASE_METHOD(HALSimulationTest,
                  "XRP encoder update preserves count and signed period",
                  "[xrp]") {
   XRP xrp;
-  TestEncoder other{0, 1};
-  TestEncoder encoder{4, 5};
-  HALSIM_SetEncoderDistancePerPulse(encoder.index, 0.25);
+  TestQuadratureEncoder other{0, 1};
+  TestQuadratureEncoder encoder{4, 5};
+  HALSIM_SetQuadratureEncoderDistancePerPulse(encoder.index, 0.25);
   // Firmware encoding: count -42, period 500 us, reverse direction.
   std::array<uint8_t, 13> packet{0,    1,    0, 0, 1, 0xff, 0xff,
                                  0xff, 0xd6, 0, 0, 3, 0xe8};
   xrp.HandleXRPUpdate(packet);
-  CHECK(HALSIM_GetEncoderCount(encoder.index) == -42);
-  CHECK(HALSIM_GetEncoderRate(encoder.index) == Catch::Approx(-500.0));
-  CHECK_FALSE(HALSIM_GetEncoderDirection(encoder.index));
+  CHECK(HALSIM_GetQuadratureEncoderCount(encoder.index) == -42);
+  CHECK(HALSIM_GetQuadratureEncoderRate(encoder.index) ==
+        Catch::Approx(-500.0));
+  CHECK_FALSE(HALSIM_GetQuadratureEncoderDirection(encoder.index));
 
   packet[1] = 2;
   packet[12] = 0xe9;
   xrp.HandleXRPUpdate(packet);
-  CHECK(HALSIM_GetEncoderRate(encoder.index) == Catch::Approx(500.0));
-  CHECK(HALSIM_GetEncoderDirection(encoder.index));
+  CHECK(HALSIM_GetQuadratureEncoderRate(encoder.index) == Catch::Approx(500.0));
+  CHECK(HALSIM_GetQuadratureEncoderDirection(encoder.index));
 
   packet[1] = 3;
   for (int i = 9; i < 13; ++i) {
     packet[i] = 0xff;
   }
   xrp.HandleXRPUpdate(packet);
-  CHECK(HALSIM_GetEncoderCount(encoder.index) == -42);
-  CHECK(HALSIM_GetEncoderRate(encoder.index) == 0.0);
+  CHECK(HALSIM_GetQuadratureEncoderCount(encoder.index) == -42);
+  CHECK(HALSIM_GetQuadratureEncoderRate(encoder.index) == 0.0);
   int32_t status = 0;
-  CHECK(HAL_GetEncoderStopped(encoder.handle, &status));
+  CHECK(HAL_GetQuadratureEncoderStopped(encoder.handle, &status));
   CHECK(status == 0);
   for (uint8_t bit : {0, 1}) {
     ++packet[1];
@@ -278,7 +327,7 @@ TEST_CASE_METHOD(HALSimulationTest,
     packet[12] = bit;
     REQUIRE(xrp.HandleXRPUpdate(packet));
     CHECK_FALSE(xrp.GetDataSnapshot().status.encoders[0].value.periodValid);
-    CHECK(HALSIM_GetEncoderRate(encoder.index) == 0.0);
+    CHECK(HALSIM_GetQuadratureEncoderRate(encoder.index) == 0.0);
   }
 }
 
@@ -644,61 +693,228 @@ TEST_CASE_METHOD(HALSimulationTest,
                  "XRP encoder resets and reallocations preserve HAL counts",
                  "[xrp]") {
   XRP xrp;
-  auto packet = MakeStatus(1, STATUS_ENCODER_0, {0, 0, 0, 42, 0, 0, 3, 0xe9});
+  auto packet =
+      MakeStatus(1, STATUS_QUADRATURE_ENCODER_0, {0, 0, 0, 42, 0, 0, 3, 0xe9});
   {
     // Channel order can be reversed; HAL allocation index is independent of
     // the XRP encoder ID.
-    TestEncoder other{0, 1};
-    TestEncoder encoder{5, 4};
+    TestQuadratureEncoder other{0, 1};
+    TestQuadratureEncoder encoder{5, 4};
     REQUIRE(xrp.HandleXRPUpdate(packet));
-    CHECK(HALSIM_GetEncoderCount(encoder.index) == 42);
-    CHECK(HALSIM_GetEncoderCount(other.index) == 0);
+    CHECK(HALSIM_GetQuadratureEncoderCount(encoder.index) == 42);
+    CHECK(HALSIM_GetQuadratureEncoderCount(other.index) == 0);
     int32_t status = 0;
-    HAL_ResetEncoder(encoder.handle, &status);
+    HAL_ResetQuadratureEncoder(encoder.handle, &status);
     REQUIRE(status == 0);
-    CHECK(HALSIM_GetEncoderCount(encoder.index) == 0);
+    CHECK(HALSIM_GetQuadratureEncoderCount(encoder.index) == 0);
     packet[1] = 2;
     packet[8] = 50;
     REQUIRE(xrp.HandleXRPUpdate(packet));
-    CHECK(HALSIM_GetEncoderCount(encoder.index) == 8);
-    HAL_ResetEncoder(encoder.handle, &status);
+    CHECK(HALSIM_GetQuadratureEncoderCount(encoder.index) == 8);
+    HAL_ResetQuadratureEncoder(encoder.handle, &status);
     packet[1] = 3;
     packet[8] = 55;
     REQUIRE(xrp.HandleXRPUpdate(packet));
-    CHECK(HALSIM_GetEncoderCount(encoder.index) == 5);
+    CHECK(HALSIM_GetQuadratureEncoderCount(encoder.index) == 5);
   }
   {
-    TestEncoder unrelated{4, 6};
+    TestQuadratureEncoder unrelated{4, 6};
     packet[1] = 4;
     REQUIRE(xrp.HandleXRPUpdate(packet));
-    CHECK(HALSIM_GetEncoderCount(unrelated.index) == 0);
+    CHECK(HALSIM_GetQuadratureEncoderCount(unrelated.index) == 0);
   }
   {
-    TestEncoder replacement{4, 5};
+    TestQuadratureEncoder replacement{4, 5};
     packet[1] = 5;
     REQUIRE(xrp.HandleXRPUpdate(packet));
-    CHECK(HALSIM_GetEncoderCount(replacement.index) == 55);
+    CHECK(HALSIM_GetQuadratureEncoderCount(replacement.index) == 55);
   }
 }
 
 TEST_CASE_METHOD(HALSimulationTest,
                  "XRP maps all four encoder channel pairs to HAL", "[xrp]") {
   XRP xrp;
-  TestEncoder encoder3{11, 10};
-  TestEncoder encoder2{8, 9};
-  TestEncoder encoder1{7, 6};
-  TestEncoder encoder0{4, 5};
+  TestQuadratureEncoder encoder3{11, 10};
+  TestQuadratureEncoder encoder2{8, 9};
+  TestQuadratureEncoder encoder1{7, 6};
+  TestQuadratureEncoder encoder0{4, 5};
   auto packet = MakeStatus(
       1,
-      STATUS_ENCODER_0 | STATUS_ENCODER_1 | STATUS_ENCODER_2 | STATUS_ENCODER_3,
+      STATUS_QUADRATURE_ENCODER_0 | STATUS_QUADRATURE_ENCODER_1 |
+          STATUS_QUADRATURE_ENCODER_2 | STATUS_QUADRATURE_ENCODER_3,
       {0,    0,    0,    10,   0xff, 0xff, 0xff, 0xff, 0,    0,    0,
        20,   0xff, 0xff, 0xff, 0xff, 0,    0,    0,    30,   0xff, 0xff,
        0xff, 0xff, 0,    0,    0,    40,   0xff, 0xff, 0xff, 0xff});
   REQUIRE(xrp.HandleXRPUpdate(packet));
-  CHECK(HALSIM_GetEncoderCount(encoder0.index) == 10);
-  CHECK(HALSIM_GetEncoderCount(encoder1.index) == 20);
-  CHECK(HALSIM_GetEncoderCount(encoder2.index) == 30);
-  CHECK(HALSIM_GetEncoderCount(encoder3.index) == 40);
+  CHECK(HALSIM_GetQuadratureEncoderCount(encoder0.index) == 10);
+  CHECK(HALSIM_GetQuadratureEncoderCount(encoder1.index) == 20);
+  CHECK(HALSIM_GetQuadratureEncoderCount(encoder2.index) == 30);
+  CHECK(HALSIM_GetQuadratureEncoderCount(encoder3.index) == 40);
+}
+
+TEST_CASE("XRP resolves a dynamic SPSM for each typed connection",
+          "[xrp][bluetooth]") {
+  for (auto type :
+       {XRPBluetoothAddressType::PUBLIC, XRPBluetoothAddressType::RANDOM}) {
+    auto config = HALSimXRPTest::Config(type);
+    CHECK(config.address == "11:22:33:44:55:66");
+    CHECK(config.addressType == type);
+    CHECK(config.psm == 0);
+    CHECK(config.preferL2CAP);
+    CHECK(config.gattPsmCharacteristicUuid ==
+          "7d2ea28d-f7bd-485d-9d6a-2c3f0b214a3f");
+    CHECK(config.gattServiceUuid == XRP_GATT_SERVICE_UUID);
+    CHECK(config.maxPacketSize == 512);
+    CHECK(config.minReceivePacketSize == 92);
+    CHECK_FALSE(config.pairOnConnect);
+  }
+}
+
+TEST_CASE_METHOD(HALSimulationTest,
+                 "Connect checks a previously selected XRP again",
+                 "[xrp][scan]") {
+  std::string target;
+  auto type = XRPBluetoothAddressType::RANDOM;
+  SECTION("Public Bluetooth address") {
+    target = "11:22:33:44:55:AB";
+    type = XRPBluetoothAddressType::PUBLIC;
+  }
+  SECTION("Random Bluetooth address") {
+    target = "C1:22:33:44:55:AB";
+  }
+  SECTION("CoreBluetooth peripheral identifier") {
+    target = "B2551E25-AD75-48AC-9730-C84D398E2061";
+  }
+
+  wpi::net::EventLoopRunner runner;
+  XRPConnectionStatus pending, waiting, result;
+  runner.ExecSync([&](auto& loop) {
+    auto client = std::make_shared<HALSimXRP>(loop);
+    // Skip Initialize to avoid opening the user's settings or a radio client.
+    client->RememberBluetoothTarget(target, type, "Blue");
+    client->ConnectBluetooth(target, type, "Blue");
+    auto cancelled = HALSimXRPTest::AvailabilityId(*client);
+    client->DisconnectBluetooth();
+    client->ConnectBluetooth(target, type, "Blue");
+    HALSimXRPTest::ExpireCheck(*client, cancelled);
+    pending = client->GetConnectionStatus();
+    // Complete on the loop before the queued radio scan can start.
+    wpi::net::BluetoothLEDeviceScanResult scan;
+    scan.supported = true;
+    auto& device = scan.devices.emplace_back(target, "Blue", type);
+    device.serviceData[XRP_GATT_SERVICE_UUID] = {1, 1, 2, 3, 4, 'L', 'a', 'b'};
+    HALSimXRPTest::FinishStartupCheck(*client, scan);
+    waiting = client->GetConnectionStatus();
+    HALSimXRPTest::ExpireCheck(*client, HALSimXRPTest::AvailabilityId(*client));
+    result = client->GetConnectionStatus();
+  });
+  CHECK(pending.checkingAvailability);
+  CHECK(pending.connecting);
+  CHECK(waiting.checkingAvailability);
+  CHECK(waiting.status == "In use by Lab");
+  CHECK_FALSE(result.connecting);
+  CHECK(result.status == "In use by Lab");
+  CHECK_FALSE(result.startupBusyData.empty());
+}
+
+TEST_CASE_METHOD(HALSimulationTest, "XRP handoff needs a live idle report",
+                 "[xrp][scan]") {
+  using namespace std::chrono_literals;
+  const bool startup = GENERATE(false, true);
+  CAPTURE(startup);
+  constexpr auto ADDRESS = "11:22:33:44:55:AB";
+  constexpr auto TYPE = XRPBluetoothAddressType::PUBLIC;
+  wpi::net::BluetoothLEDeviceScanResult next;
+  next.supported = true;
+  auto& device = next.devices.emplace_back(ADDRESS, "Blue", TYPE);
+  device.advertisementReceived = true;
+  bool released = false;
+  bool cancelled = false;
+  bool retry = false;
+  SECTION("Live idle target") {
+    released = true;
+  }
+  SECTION("Retry after the owner left") {
+    retry = true;
+    released = true;
+  }
+  SECTION("Retry with only cached data") {
+    retry = true;
+    device.advertisementReceived = false;
+  }
+  SECTION("Cached target") {
+    device.advertisementReceived = false;
+  }
+  SECTION("Different address type") {
+    device.addressType = XRPBluetoothAddressType::RANDOM;
+  }
+  SECTION("A different XRP with the same name") {
+    device.target = "11:22:33:44:55:AC";
+  }
+  SECTION("Invalid service data") {
+    device.serviceData[XRP_GATT_SERVICE_UUID] = {2, 1, 2, 3, 4};
+  }
+  SECTION("Scan failed") {
+    next.error = "Discovery failed";
+  }
+  SECTION("Disconnect while waiting") {
+    cancelled = true;
+  }
+  SECTION("Another adapter still sees the owner") {
+    auto& owner = next.devices.emplace_back(ADDRESS, "Blue", TYPE);
+    owner.serviceData[XRP_GATT_SERVICE_UUID] = {1, 1, 2, 3, 4};
+  }
+
+  wpi::net::EventLoopRunner runner;
+  XRPConnectionStatus waiting, result;
+  std::chrono::milliseconds firstTimeout, handoffTimeout;
+  runner.ExecSync([&](auto& loop) {
+    auto client = std::make_shared<HALSimXRP>(loop);
+    if (startup) {
+      HALSimXRPTest::BeginStartupCheck(*client);
+      client->Start();
+    } else {
+      client->ConnectBluetooth(ADDRESS, TYPE, "Blue");
+    }
+    firstTimeout = HALSimXRPTest::ScanTimeout(*client);
+    wpi::net::BluetoothLEDeviceScanResult busy;
+    auto& owner = busy.devices.emplace_back(ADDRESS, "Blue", TYPE);
+    owner.serviceData[XRP_GATT_SERVICE_UUID] = {1, 1, 2, 3, 4};
+    HALSimXRPTest::FinishStartupCheck(*client, busy);
+    waiting = client->GetConnectionStatus();
+    if (retry) {
+      HALSimXRPTest::ExpireCheck(*client,
+                                 HALSimXRPTest::AvailabilityId(*client));
+      client->ConnectBluetooth(ADDRESS, TYPE, "Blue");
+    }
+    handoffTimeout = HALSimXRPTest::ScanTimeout(*client);
+    if (cancelled) {
+      client->DisconnectBluetooth();
+    }
+    HALSimXRPTest::FinishStartupCheck(*client, next);
+    HALSimXRPTest::ExpireCheck(*client, HALSimXRPTest::AvailabilityId(*client));
+    result = client->GetConnectionStatus();
+  });
+#ifdef _WIN32
+  CHECK(firstTimeout == 12s);
+#else
+  CHECK(firstTimeout == 4s);
+#endif
+  CHECK(handoffTimeout > 0ms);
+  CHECK(handoffTimeout <= 4s);
+  CHECK(waiting.checkingAvailability);
+  CHECK(waiting.status == "In use");
+  CHECK_FALSE(result.checkingAvailability);
+  CHECK(result.connecting == released);
+  CHECK(result.startupBusyData.empty() == (released || cancelled));
+  if (released) {
+    CHECK(result.status == "Connecting");
+    CHECK(result.error.empty());
+  } else if (cancelled) {
+    CHECK(result.status == "Disconnected by user");
+  } else {
+    CHECK(result.status == "In use");
+  }
 }
 
 TEST_CASE_METHOD(HALSimulationTest,
@@ -723,14 +939,15 @@ TEST_CASE_METHOD(HALSimulationTest,
     return client->GetConnectionStatus();
   };
 
-  SECTION("A live report stops auto-connect, even without a name") {
+  SECTION(
+      "A busy report at the deadline stops auto-connect, even without a name") {
     device.name.clear();
     data.insert(data.end(), {'T', 'a', 'b', 'l', 'e', ' ', '0', '7'});
     auto status = finish();
     CHECK_FALSE(status.checkingAvailability);
     CHECK_FALSE(status.connecting);
     CHECK(status.status == "In use by Table 07");
-    CHECK(status.error.find("Scan") != std::string::npos);
+    CHECK(status.error.find("Connect") != std::string::npos);
     CHECK(status.startupBusyData == data);
     CHECK(status.targetName == saved.targetName);
     scan.devices.clear();
@@ -874,6 +1091,16 @@ TEST_CASE_METHOD(HALSimulationTest,
   runner.ExecSync([&](auto&) { HAL_SimPeriodicAfter(); });
   snapshot = xrp->GetDataSnapshot();
   CHECK(snapshot.control.packet.sequence == 1);
+  // Without a transport the disabled write could not be submitted.
+  CHECK_FALSE(snapshot.control.enabled);
+  CHECK(snapshot.control.motors[0].value == 1.0f);
+
+  runner.ExecSync([&](auto&) {
+    HALSimXRPTest::SimulateDisabledSubmission(*xrp);
+    HAL_SimPeriodicAfter();
+  });
+  snapshot = xrp->GetDataSnapshot();
+  CHECK(snapshot.control.packet.sequence == 2);
   CHECK(snapshot.control.enabled);
   CHECK(snapshot.control.motors[0].value == 1.0f);
 

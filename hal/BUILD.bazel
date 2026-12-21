@@ -53,6 +53,7 @@ wpilib_cc_library(
     name = "wpiHal",
     srcs = [":platform-srcs"] + glob([
         "src/main/native/cpp/*.cpp",
+        "src/main/native/cpp/*.hpp",
         "src/main/native/cpp/handles/*.cpp",
     ]),
     hdrs = glob([

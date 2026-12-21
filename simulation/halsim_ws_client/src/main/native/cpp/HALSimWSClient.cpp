@@ -11,10 +11,10 @@
 #include "wpi/halsim/ws_core/WSProvider_Analog.hpp"
 #include "wpi/halsim/ws_core/WSProvider_DIO.hpp"
 #include "wpi/halsim/ws_core/WSProvider_DriverStation.hpp"
-#include "wpi/halsim/ws_core/WSProvider_Encoder.hpp"
 #include "wpi/halsim/ws_core/WSProvider_Joystick.hpp"
 #include "wpi/halsim/ws_core/WSProvider_PCM.hpp"
 #include "wpi/halsim/ws_core/WSProvider_PWM.hpp"
+#include "wpi/halsim/ws_core/WSProvider_QuadratureEncoder.hpp"
 #include "wpi/halsim/ws_core/WSProvider_SimDevice.hpp"
 #include "wpi/halsim/ws_core/WSProvider_Solenoid.hpp"
 #include "wpi/halsim/ws_core/WSProvider_Systemcore.hpp"
@@ -40,7 +40,7 @@ bool HALSimWSClient::Initialize() {
     HALSimWSProviderAnalogIn::Initialize(registerFunc);
     HALSimWSProviderDIO::Initialize(registerFunc);
     HALSimWSProviderDriverStation::Initialize(registerFunc);
-    HALSimWSProviderEncoder::Initialize(registerFunc);
+    HALSimWSProviderQuadratureEncoder::Initialize(registerFunc);
     HALSimWSProviderJoystick::Initialize(registerFunc);
     HALSimWSProviderPCM::Initialize(registerFunc);
     HALSimWSProviderPWM::Initialize(registerFunc);

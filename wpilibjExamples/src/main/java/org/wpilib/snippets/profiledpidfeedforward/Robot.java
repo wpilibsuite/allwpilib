@@ -6,7 +6,7 @@ package org.wpilib.snippets.profiledpidfeedforward;
 
 import org.wpilib.drivers.motor.PWMSparkMax;
 import org.wpilib.framework.TimedRobot;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 import org.wpilib.math.controller.ProfiledPIDController;
 import org.wpilib.math.controller.SimpleMotorFeedforward;
 import org.wpilib.math.trajectory.TrapezoidProfile;
@@ -19,7 +19,7 @@ public class Robot extends TimedRobot {
   private final ProfiledPIDController controller =
       new ProfiledPIDController(1.0, 0.0, 0.0, new TrapezoidProfile.Constraints(5.0, 10.0));
   private final SimpleMotorFeedforward feedforward = new SimpleMotorFeedforward(0.5, 1.5, 0.3);
-  private final Encoder encoder = new Encoder(0, 1);
+  private final QuadratureEncoder encoder = new QuadratureEncoder(0, 1);
   private final PWMSparkMax motor = new PWMSparkMax(0);
 
   double lastVelocity;

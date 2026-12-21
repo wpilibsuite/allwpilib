@@ -29,21 +29,6 @@ Java_org_wpilib_hardware_hal_PowerJNI_getVinVoltage
 
 /*
  * Class:     org_wpilib_hardware_hal_PowerJNI
- * Method:    getUserVoltage3V3
- * Signature: ()D
- */
-JNIEXPORT jdouble JNICALL
-Java_org_wpilib_hardware_hal_PowerJNI_getUserVoltage3V3
-  (JNIEnv* env, jclass)
-{
-  int32_t status = 0;
-  double val = HAL_GetUserVoltage3V3(&status);
-  CheckStatus(env, status);
-  return val;
-}
-
-/*
- * Class:     org_wpilib_hardware_hal_PowerJNI
  * Method:    getUserCurrent3V3
  * Signature: ()D
  */
@@ -55,20 +40,6 @@ Java_org_wpilib_hardware_hal_PowerJNI_getUserCurrent3V3
   double val = HAL_GetUserCurrent3V3(&status);
   CheckStatus(env, status);
   return val;
-}
-
-/*
- * Class:     org_wpilib_hardware_hal_PowerJNI
- * Method:    setUserEnabled3V3
- * Signature: (Z)V
- */
-JNIEXPORT void JNICALL
-Java_org_wpilib_hardware_hal_PowerJNI_setUserEnabled3V3
-  (JNIEnv* env, jclass, jboolean enabled)
-{
-  int32_t status = 0;
-  HAL_SetUserRailEnabled3V3(enabled, &status);
-  CheckStatus(env, status);
 }
 
 /*
@@ -99,20 +70,6 @@ Java_org_wpilib_hardware_hal_PowerJNI_getUserCurrentFaults3V3
   int32_t val = HAL_GetUserCurrentFaults3V3(&status);
   CheckStatus(env, status);
   return val;
-}
-
-/*
- * Class:     org_wpilib_hardware_hal_PowerJNI
- * Method:    resetUserCurrentFaults
- * Signature: ()V
- */
-JNIEXPORT void JNICALL
-Java_org_wpilib_hardware_hal_PowerJNI_resetUserCurrentFaults
-  (JNIEnv* env, jclass)
-{
-  int32_t status = 0;
-  HAL_ResetUserCurrentFaults(&status);
-  CheckStatus(env, status);
 }
 
 /*

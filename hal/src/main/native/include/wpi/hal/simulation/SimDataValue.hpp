@@ -29,9 +29,9 @@ class SimDataValueBase : protected SimCallbackRegistryBase {
   LLVM_ATTRIBUTE_ALWAYS_INLINE operator T() const { return Get(); }  // NOLINT
 
   void Reset(T value) {
-    std::scoped_lock lock(m_mutex);
-    DoReset();
+    Lock lock(m_mutex);
     m_value = value;
+    DoReset(lock);
   }
 
   wpi::util::recursive_spinlock& GetMutex() { return m_mutex; }
@@ -41,24 +41,26 @@ class SimDataValueBase : protected SimCallbackRegistryBase {
                              HAL_Bool initialNotify, const char* name) {
     std::unique_lock lock(m_mutex);
     int32_t newUid = DoRegister(reinterpret_cast<RawFunctor>(callback), param);
-    if (newUid == -1) {
-      return -1;
-    }
-    if (initialNotify) {
-      // We know that the callback is not null because of earlier null check
-      HAL_Value value = MakeValue(m_value);
+    if (initialNotify && newUid > 0) {
+      auto value = m_value;
       lock.unlock();
-      callback(name, param, &value);
+      DoNotify({newUid - 1, newUid}, value, name);
     }
     return newUid;
   }
 
-  void DoSet(T value, const char* name) {
-    std::scoped_lock lock(this->m_mutex);
+  auto DoSetDeferred(T value, const char* name) {
+    std::scoped_lock lock(m_mutex);
+    Range callbacks;
     if (m_value != value) {
       m_value = value;
-      DoNotify(name);
+      callbacks = DoSnapshot();
     }
+    return [this, callbacks, value, name] {
+      if (callbacks.last) {
+        DoNotify(callbacks, value, name);
+      }
+    };
   }
 
   bool DoSetNoNotify(T value) {
@@ -70,15 +72,11 @@ class SimDataValueBase : protected SimCallbackRegistryBase {
     return true;
   }
 
-  void DoNotify(const char* name) {
-    std::scoped_lock lock(this->m_mutex);
-    if (m_callbacks) {
-      HAL_Value halValue = MakeValue(m_value);
-      for (auto&& cb : *m_callbacks) {
-        reinterpret_cast<HAL_NotifyCallback>(cb.callback)(name, cb.param,
-                                                          &halValue);
-      }
-    }
+  void DoNotify(Range callbacks, T value, const char* name) const {
+    HAL_Value halValue = MakeValue(value);
+    DoInvoke(callbacks, [&](RawFunctor callback, void* param) {
+      reinterpret_cast<HAL_NotifyCallback>(callback)(name, param, &halValue);
+    });
   }
 
   T m_value;
@@ -122,9 +120,7 @@ class SimDataValue final : public impl::SimDataValueBase<T, MakeValue> {
     return this->DoRegisterCallback(callback, param, initialNotify, GetName());
   }
 
-  LLVM_ATTRIBUTE_ALWAYS_INLINE void Set(T value) {
-    this->DoSet(value, GetName());
-  }
+  LLVM_ATTRIBUTE_ALWAYS_INLINE void Set(T value) { SetDeferred(value)(); }
 
   /**
    * Set the value without invoking registered callbacks.
@@ -136,8 +132,20 @@ class SimDataValue final : public impl::SimDataValueBase<T, MakeValue> {
     return this->DoSetNoNotify(value);
   }
 
+  /**
+   * Set the value now and return a notification to run after releasing an
+   * outer lock. The value must outlive the notification.
+   */
+  auto SetDeferred(T value) { return this->DoSetDeferred(value, GetName()); }
+
   /** Invoke registered callbacks with the current value. */
-  LLVM_ATTRIBUTE_ALWAYS_INLINE void Notify() { this->DoNotify(GetName()); }
+  void Notify() {
+    std::unique_lock lock(this->m_mutex);
+    auto callbacks = this->DoSnapshot();
+    auto value = this->m_value;
+    lock.unlock();
+    this->DoNotify(callbacks, value, GetName());
+  }
 
   LLVM_ATTRIBUTE_ALWAYS_INLINE SimDataValue& operator=(T value) {
     Set(value);

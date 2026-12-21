@@ -14,12 +14,10 @@ class IntegerSource;
 
 class SystemcoreRailModel : public Model {
  public:
-  virtual DoubleSource* GetVoltageData() = 0;
   virtual DoubleSource* GetCurrentData() = 0;
   virtual BooleanSource* GetActiveData() = 0;
   virtual IntegerSource* GetFaultsData() = 0;
 
-  virtual void SetVoltage(double val) = 0;
   virtual void SetCurrent(double val) = 0;
   virtual void SetActive(bool val) = 0;
   virtual void SetFaults(int val) = 0;

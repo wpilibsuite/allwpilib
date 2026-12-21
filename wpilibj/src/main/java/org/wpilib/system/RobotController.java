@@ -136,6 +136,15 @@ public final class RobotController {
   }
 
   /**
+   * Gets the number of times the system has entered a brownout.
+   *
+   * @return the number of brownouts
+   */
+  public static int getBrownoutCount() {
+    return HAL.getBrownoutCount();
+  }
+
+  /**
    * Gets the number of times the system has been disabled due to communication errors with the
    * Driver Station.
    *
@@ -146,39 +155,12 @@ public final class RobotController {
   }
 
   /**
-   * Gets the current state of the Robot Signal Light (RSL).
-   *
-   * @return The current state of the RSL- true if on, false if off
-   */
-  public static boolean getRSLState() {
-    return HAL.getRSLState();
-  }
-
-  /**
    * Gets if the system time is valid.
    *
    * @return True if the system time is valid, false otherwise
    */
   public static boolean isSystemTimeValid() {
     return HAL.getSystemTimeValid();
-  }
-
-  /**
-   * Get the voltage of the 3.3V rail.
-   *
-   * @return The controller 3.3V rail voltage value in Volts
-   */
-  public static double getVoltage3V3() {
-    return PowerJNI.getUserVoltage3V3();
-  }
-
-  /**
-   * Get the voltage in a measure of the 3.3V rail.
-   *
-   * @return The controller 3.3V rail voltage value in a measure.
-   */
-  public static Voltage getMeasureVoltage3V3() {
-    return Volts.of(PowerJNI.getUserVoltage3V3());
   }
 
   /**
@@ -200,15 +182,6 @@ public final class RobotController {
   }
 
   /**
-   * Enables or disables the 3.3V rail.
-   *
-   * @param enabled whether to enable the 3.3V rail.
-   */
-  public static void setEnabled3V3(boolean enabled) {
-    PowerJNI.setUserEnabled3V3(enabled);
-  }
-
-  /**
    * Get the enabled state of the 3.3V rail. The rail may be disabled due to a controller brownout,
    * a short circuit on the rail, or controller over-voltage.
    *
@@ -219,17 +192,13 @@ public final class RobotController {
   }
 
   /**
-   * Get the count of the total current faults on the 3.3V rail since the code started.
+   * Get the count of the total current faults on the 3.3V rail, as counted by the system server.
+   * This can include faults from before the robot program started.
    *
    * @return The number of faults
    */
   public static int getFaultCount3V3() {
     return PowerJNI.getUserCurrentFaults3V3();
-  }
-
-  /** Reset the overcurrent fault counters for all user rails to 0. */
-  public static void resetRailFaultCounts() {
-    PowerJNI.resetUserCurrentFaults();
   }
 
   /**
@@ -275,6 +244,33 @@ public final class RobotController {
    */
   public static Temperature getMeasureCPUTemp() {
     return Celsius.of(PowerJNI.getCPUTemp());
+  }
+
+  /**
+   * Get the current CPU utilization.
+   *
+   * @return current CPU utilization as a percentage (0-100)
+   */
+  public static double getCPUUtilization() {
+    return HAL.getCPUUtilization();
+  }
+
+  /**
+   * Get the amount of RAM currently available.
+   *
+   * @return available RAM in bytes
+   */
+  public static long getRAMAvailable() {
+    return HAL.getRAMAvailable();
+  }
+
+  /**
+   * Get the amount of storage currently available.
+   *
+   * @return available storage in bytes
+   */
+  public static long getStorageAvailable() {
+    return HAL.getStorageAvailable();
   }
 
   /**

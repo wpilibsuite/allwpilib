@@ -19,6 +19,7 @@
 #include "mrclib/DsCommsControl.h"
 #include "mrclib/MrcLib.h"
 #include "mrclib/MrcString.hpp"
+#include "mrclib/Reporting.h"
 #include "wpi/hal/DashboardOpMode.hpp"
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/cpp/MrcLibAlert.hpp"
@@ -245,6 +246,18 @@ class MrcLibDsImpl : public MrcLibDs {
   int32_t getSystemTimeValid(bool* systemTimeValid) override;
 
   int32_t writeDisplayAnsi(const struct WPI_String* line) override;
+
+  void reportUsage(const struct WPI_String* resource,
+                   const struct WPI_String* data) override;
+
+  int32_t publishCanVersion(uint8_t busId, uint32_t deviceId,
+                            const struct WPI_String* name,
+                            const struct WPI_String* version) override;
+
+  int32_t publishVersion(const struct WPI_String* name,
+                         const struct WPI_String* version) override;
+
+  int32_t publishWpilibVersion(const struct WPI_String* version) override;
 
   wpi::util::EventVector newDataEvents;
 
@@ -709,6 +722,34 @@ int32_t MrcLibDsImpl::getSystemTimeValid(bool* systemTimeValid) {
 int32_t MrcLibDsImpl::writeDisplayAnsi(const struct WPI_String* line) {
   MRC_String mrcLine = WPIStringToMRCString(line);
   return MRC_DsCommsControl_WriteAnsi(&mrcLine);
+}
+
+void MrcLibDsImpl::reportUsage(const struct WPI_String* resource,
+                               const struct WPI_String* data) {
+  MRC_String mrcResource = WPIStringToMRCString(resource);
+  MRC_String mrcData = WPIStringToMRCString(data);
+  MRC_Reporting_ReportUsage(&mrcResource, &mrcData);
+}
+
+int32_t MrcLibDsImpl::publishCanVersion(uint8_t busId, uint32_t deviceId,
+                                        const struct WPI_String* name,
+                                        const struct WPI_String* version) {
+  MRC_String mrcName = WPIStringToMRCString(name);
+  MRC_String mrcVersion = WPIStringToMRCString(version);
+  return MRC_Reporting_PublishCanVersion(busId, deviceId, &mrcName,
+                                         &mrcVersion);
+}
+
+int32_t MrcLibDsImpl::publishVersion(const struct WPI_String* name,
+                                     const struct WPI_String* version) {
+  MRC_String mrcName = WPIStringToMRCString(name);
+  MRC_String mrcVersion = WPIStringToMRCString(version);
+  return MRC_Reporting_PublishVersion(&mrcName, &mrcVersion);
+}
+
+int32_t MrcLibDsImpl::publishWpilibVersion(const struct WPI_String* version) {
+  MRC_String mrcVersion = WPIStringToMRCString(version);
+  return MRC_Reporting_PublishWpilibVersion(&mrcVersion);
 }
 
 void MrcLibDsImpl::provideNewDataEventHandle(WPI_EventHandle handle) {

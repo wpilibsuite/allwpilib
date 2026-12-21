@@ -161,10 +161,10 @@ struct SocketCanState {
   void TimerCallback(uint8_t busId, uint32_t messageId);
 
   int32_t RemovePeriodic(uint8_t busId, uint32_t messageId);
-  int32_t AddOrUpdatePeriodic(wpi::net::uv::Loop& loop, uint8_t busId,
-                              uint32_t periodMs, const canfd_frame& frame,
-                              CANPeriodicSendCallback callback,
-                              void* callbackParam);
+  bool AddOrUpdatePeriodic(wpi::net::uv::Loop& loop, uint8_t busId,
+                           uint32_t periodMs, const canfd_frame& frame,
+                           CANPeriodicSendCallback callback,
+                           void* callbackParam, int32_t* status);
 };
 
 }  // namespace
@@ -441,20 +441,21 @@ int32_t SocketCanState::RemovePeriodic(uint8_t busId, uint32_t messageId) {
   return status;
 }
 
-int32_t SocketCanState::AddOrUpdatePeriodic(wpi::net::uv::Loop& loop,
-                                            uint8_t busId, uint32_t periodMs,
-                                            const canfd_frame& frame,
-                                            CANPeriodicSendCallback callback,
-                                            void* callbackParam) {
+bool SocketCanState::AddOrUpdatePeriodic(wpi::net::uv::Loop& loop,
+                                         uint8_t busId, uint32_t periodMs,
+                                         const canfd_frame& frame,
+                                         CANPeriodicSendCallback callback,
+                                         void* callbackParam, int32_t* status) {
   auto [messageIt, inserted] = periodicFrames.try_emplace(frame.can_id);
   auto& periodic = messageIt->second[busId];
   if (periodic) {
-    int32_t status = periodic->status;
+    // The previous transmit result doesn't affect replacing the payload.
+    *status = periodic->status;
     periodic->frame = frame;
     periodic->callback = callback;
     periodic->callbackParam = callbackParam;
     periodic->timer->SetRepeat(wpi::net::uv::Timer::Time{periodMs});
-    return status;
+    return true;
   }
 
   auto timer = wpi::net::uv::Timer::Create(loop);
@@ -462,7 +463,8 @@ int32_t SocketCanState::AddOrUpdatePeriodic(wpi::net::uv::Loop& loop,
     if (inserted) {
       periodicFrames.erase(messageIt);
     }
-    return HAL_ERR_CANSessionMux_NotInitialized;
+    *status = HAL_ERR_CANSessionMux_NotInitialized;
+    return false;
   }
 
   periodic.emplace(PeriodicFrame{frame, timer, callback, callbackParam, 0});
@@ -471,90 +473,52 @@ int32_t SocketCanState::AddOrUpdatePeriodic(wpi::net::uv::Loop& loop,
   });
   timer->Start(wpi::net::uv::Timer::Time{periodMs},
                wpi::net::uv::Timer::Time{periodMs});
-  return SendFrameWithCallback(busId, frame, callback, callbackParam);
+  *status = SendFrameWithCallback(busId, frame, callback, callbackParam);
+  return true;
 }
 
 namespace wpi::hal {
 bool InitializeCanBuses() {
   return canState->InitializeBuses();
 }
-}  // namespace wpi::hal
 
-namespace {
-
-void SendMessage(int32_t busId, uint32_t messageId,
-                 const struct HAL_CANMessage* message, int32_t periodMs,
-                 CANPeriodicSendCallback callback, void* callbackParam,
-                 int32_t* status) {
-  *status = 0;
-
-  if (busId < 0 || busId >= wpi::hal::NUM_CAN_BUSES) {
-    *status = HAL_PARAMETER_OUT_OF_RANGE;
-    return;
-  }
-
-  if (message == nullptr || periodMs < HAL_CAN_SEND_PERIOD_STOP_REPEATING) {
-    *status = HAL_PARAMETER_OUT_OF_RANGE;
-    return;
-  }
-
-  if (busId >= 5 &&
-      ((message->flags & HAL_CANFlags::HAL_CAN_FD_DATALENGTH) ||
-       (message->flags & HAL_CANFlags::HAL_CAN_FD_BITRATESWITCH))) {
-    *status = HAL_PARAMETER_OUT_OF_RANGE;
-    return;
-  }
-
-  messageId = MapMessageIdToSocketCan(messageId);
-
-  if (periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING) {
-    canState->writeLoopRunner.ExecSync(
-        [messageId, busId, status](wpi::net::uv::Loop&) {
-          *status = canState->RemovePeriodic(busId, messageId);
-        });
-    return;
-  }
-
-  canfd_frame frame = MakeSocketCanFrame(messageId, *message);
-
-  if (periodMs == HAL_CAN_SEND_PERIOD_NO_REPEAT) {
-    canState->writeLoopRunner.ExecSync([messageId, busId, &frame, callback,
-                                        callbackParam,
-                                        status](wpi::net::uv::Loop&) {
-      canState->RemovePeriodic(busId, messageId);
-      *status = canState->SendFrameWithCallback(busId, frame, callback,
-                                                callbackParam);
-    });
-    return;
-  }
-
-  canState->writeLoopRunner.ExecSync([busId, periodMs, &frame, callback,
-                                      callbackParam,
-                                      status](wpi::net::uv::Loop& loop) {
-    *status = canState->AddOrUpdatePeriodic(loop, busId, periodMs, frame,
-                                            callback, callbackParam);
-  });
-}
-
-}  // namespace
-
-namespace wpi::hal {
-void SendCANMessageWithPeriodicCallback(int32_t busId, uint32_t messageId,
+bool SendCANMessageWithPeriodicCallback(int32_t busId, uint32_t messageId,
                                         const HAL_CANMessage* message,
                                         int32_t periodMs,
                                         CANPeriodicSendCallback callback,
-                                        void* param, int32_t* status) {
-  SendMessage(busId, messageId, message, periodMs, callback, param, status);
+                                        void* callbackParam, int32_t* status,
+                                        int64_t* sendTime) {
+  // ExecSync can return without dispatching if the loop is unavailable.
+  *status = HAL_ERR_CANSessionMux_NotInitialized;
+
+  messageId = MapMessageIdToSocketCan(messageId);
+
+  bool accepted = false;
+  canState->writeLoopRunner.ExecSync([=, &accepted](wpi::net::uv::Loop& loop) {
+    if (periodMs == HAL_CAN_SEND_PERIOD_STOP_REPEATING) {
+      *status = canState->RemovePeriodic(busId, messageId);
+      accepted = true;
+      return;
+    }
+    auto frame = MakeSocketCanFrame(messageId, *message);
+    if (periodMs == HAL_CAN_SEND_PERIOD_NO_REPEAT) {
+      canState->RemovePeriodic(busId, messageId);
+      accepted = true;
+      if (sendTime) {
+        *sendTime = wpi::util::Now();
+      }
+      *status = canState->SendFrameWithCallback(busId, frame, callback,
+                                                callbackParam);
+      return;
+    }
+    accepted = canState->AddOrUpdatePeriodic(loop, busId, periodMs, frame,
+                                             callback, callbackParam, status);
+  });
+  return accepted;
 }
 }  // namespace wpi::hal
 
 extern "C" {
-
-void HAL_CAN_SendMessage(int32_t busId, uint32_t messageId,
-                         const struct HAL_CANMessage* message, int32_t periodMs,
-                         int32_t* status) {
-  SendMessage(busId, messageId, message, periodMs, nullptr, nullptr, status);
-}
 
 void HAL_CAN_ReceiveMessage(int32_t busId, uint32_t messageId,
                             struct HAL_CANReceiveMessage* message,

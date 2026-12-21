@@ -37,8 +37,8 @@ int32_t HAL_GetNumDigitalChannels(void) {
 int32_t HAL_GetNumPWMChannels(void) {
   return NUM_PWM_CHANNELS;
 }
-int32_t HAL_GetNumEncoders(void) {
-  return NUM_ENCODERS;
+int32_t HAL_GetNumQuadratureEncoders(void) {
+  return NUM_QUADRATURE_ENCODERS;
 }
 int32_t HAL_GetNumInterrupts(void) {
   return NUM_INTERRUPTS;

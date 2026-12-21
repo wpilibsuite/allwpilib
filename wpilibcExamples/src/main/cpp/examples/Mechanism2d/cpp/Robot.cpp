@@ -6,7 +6,7 @@
 #include "wpi/driverstation/Joystick.hpp"
 #include "wpi/framework/TimedRobot.hpp"
 #include "wpi/hardware/rotation/AnalogPotentiometer.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/smartdashboard/Mechanism2d.hpp"
 #include "wpi/smartdashboard/MechanismLigament2d.hpp"
 #include "wpi/telemetry/Telemetry.hpp"
@@ -49,7 +49,7 @@ class Robot : public wpi::TimedRobot {
  private:
   wpi::PWMSparkMax elevatorMotor{0};
   wpi::PWMSparkMax wristMotor{1};
-  wpi::Encoder elevatorEncoder{0, 1};
+  wpi::QuadratureEncoder elevatorEncoder{0, 1};
   wpi::AnalogPotentiometer wristPotentiometer{1, 90};
   wpi::Joystick joystick{0};
 

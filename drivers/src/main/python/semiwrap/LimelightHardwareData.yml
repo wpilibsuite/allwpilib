@@ -1,0 +1,18 @@
+defaults:
+  subpackage: limelight
+
+classes:
+  wpi::limelight::HardwareData:
+    attributes:
+      cpuTemp:
+      cpuUsagePercent:
+      ramUsagePercent:
+      fps:
+      diskFreeMB:
+      diskTotalMB:
+      cameraId:
+      accelPresent:
+      accelType:
+      accelTemp:
+      accelPower:
+      accelThrottling:

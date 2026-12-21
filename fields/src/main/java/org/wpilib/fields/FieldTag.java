@@ -6,11 +6,15 @@ package org.wpilib.fields;
 
 import io.avaje.jsonb.Json;
 import java.util.Objects;
+import org.wpilib.fields.proto.FieldTagProto;
+import org.wpilib.fields.struct.FieldTagStruct;
 import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.util.protobuf.ProtobufSerializable;
+import org.wpilib.util.struct.StructSerializable;
 
 /** Represents a field tag's metadata. */
 @Json
-public final class FieldTag {
+public final class FieldTag implements StructSerializable, ProtobufSerializable {
   @Json.Property("ID")
   private final int m_id;
 
@@ -62,4 +66,10 @@ public final class FieldTag {
   public String toString() {
     return "FieldTag(ID: " + m_id + ", pose: " + m_pose + ")";
   }
+
+  /** FieldTag protobuf for serialization. */
+  public static final FieldTagProto proto = new FieldTagProto();
+
+  /** FieldTag struct for serialization. */
+  public static final FieldTagStruct struct = new FieldTagStruct();
 }

@@ -1,0 +1,95 @@
+defaults:
+  subpackage: limelight
+
+classes:
+  wpi::limelight::Limelight:
+    methods:
+      Limelight:
+        overloads:
+          "":
+          std::string_view:
+          std::string_view, const wpi::math::Pose3d&:
+          ? std::string_view, wpi::units::meter_t, wpi::units::meter_t, wpi::units::meter_t, wpi::units::degree_t, wpi::units::degree_t, wpi::units::degree_t
+          :
+      WithStaleFrameThreshold:
+      WithPoseEstimateConfigMT1:
+      WithPoseEstimateConfigMT2:
+      WithTelemetryPath:
+      LogTo:
+      GetName:
+      GetProtocolVersion:
+      GetLatestResults:
+      Decode:
+        overloads:
+          std::span<const uint8_t>:
+          std::span<const uint8_t>, int64_t:
+      GetStatus:
+      IsConnected:
+      GetPoseEstimate:
+        overloads:
+          PoseEstimateType [const]:
+          PoseEstimateType, const LimelightResults& [const]:
+      ReadResultsQueue:
+      ReadPoseEstimateQueue:
+      ReadAcceptedPoseEstimates:
+      GetLatestRawFrame:
+      ReadRawFrameQueue:
+      SetPipelineIndex:
+      SetPipelineConfigurationOverride:
+      ClearPipelineConfigurationOverride:
+      SetUsePipelineConfigurationOverride:
+      SetSharedMap:
+      ClearSharedMap:
+      SetPriorityTagIdOverride:
+      ClearPriorityTagIdOverride:
+      SetLEDMode:
+      SetCropWindowOverride:
+      ClearCropWindowOverride:
+      SetKeystoneOverride:
+      ClearKeystoneOverride:
+      SetFiducial3DOffsetOverride:
+        overloads:
+          wpi::units::meter_t, wpi::units::meter_t, wpi::units::meter_t:
+          const wpi::math::Translation3d&:
+      ClearFiducial3DOffsetOverride:
+      SetRobotOrientation:
+        overloads:
+          wpi::units::degree_t:
+          ? wpi::units::degree_t, wpi::units::degrees_per_second_t, wpi::units::degree_t, wpi::units::degrees_per_second_t, wpi::units::degree_t, wpi::units::degrees_per_second_t
+          :
+      SetUseSharedOrientation:
+      SetSharedRobotOrientation:
+        overloads:
+          wpi::units::degree_t:
+          const wpi::math::Rotation2d&:
+          ? wpi::units::degree_t, wpi::units::degrees_per_second_t, wpi::units::degree_t, wpi::units::degrees_per_second_t, wpi::units::degree_t, wpi::units::degrees_per_second_t
+          :
+      SetIMUMode:
+      SetIMUAssistAlpha:
+      SetThrottle:
+      SetFiducialIdFiltersOverride:
+      ClearFiducialIdFiltersOverride:
+      SetFiducialDownscalingOverride:
+      ClearFiducialDownscalingOverride:
+      SetCameraPoseRobotSpaceOverride:
+        overloads:
+          ? wpi::units::meter_t, wpi::units::meter_t, wpi::units::meter_t, wpi::units::degree_t, wpi::units::degree_t, wpi::units::degree_t
+          :
+          const wpi::math::Pose3d&:
+      ClearCameraPoseRobotSpaceOverride:
+      SetPythonScriptData:
+      TriggerSnapshot:
+      ResetCounter:
+      SetRewindEnabled:
+      TriggerRewindCapture:
+      FlushNT:
+      LogTelemetry:
+    attributes:
+      STALE_FRAME_SECONDS:
+      MAX_PIPELINE_CONFIGURATION_OVERRIDE_BYTES:
+      MAX_SHARED_MAP_BYTES:
+      SUPPORTED_PROTOCOL_VERSION:
+      SYSTEMCORE_USB0:
+      SYSTEMCORE_USB1:
+      SYSTEMCORE_USB2:
+      SYSTEMCORE_USB3:
