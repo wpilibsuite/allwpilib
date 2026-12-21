@@ -45,6 +45,16 @@ class HeaderToDatConfig:
                 includes.append(header_to_dat_args.args[idx + 1])
             elif header_to_dat_args.args[idx] == "-D":
                 defines.append(header_to_dat_args.args[idx + 1])
+            elif header_to_dat_args.args[idx] == "--enum-native":
+                # Added in semiwrap 0.10. header2dat defaults to true, which is
+                # what the bazel header_to_dat rule relies on, so a project that
+                # turns it off would need it plumbed through to
+                # semiwrap_helpers.bzl.
+                enum_native = header_to_dat_args.args[idx + 1]
+                if enum_native != "true":
+                    raise NotImplementedError(
+                        f"--enum-native {enum_native} is not supported by the bazel build"
+                    )
             else:
                 break
             idx += 2

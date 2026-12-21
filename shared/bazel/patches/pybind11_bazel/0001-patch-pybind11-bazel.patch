@@ -37,14 +37,14 @@ index 6f439c9..c83de7b 100644
      "2.13.6": "sha256-4Iy4f0dz2pf6e18DXeh2OrxlbYfVdz5i9toFh9Hw7CA=",
      "3.0.0": "sha256-RTsaPismbDrp2ockEcrbbWk6wYBjvXMibZbPtwFaIAw=",
      "3.0.1": "sha256-dBYz2nRrfHOLtx8YVPlXudpmC80tzmjXGUkDfwlp0Mo=",
-+    "3.0.2": "sha256-LyCgrwuSGBXg4Wnqf+xjkJhpMjWBuJ194VU0aFU/ai0=",
++    "3.1.0": "sha256-73EmVWkqLpv3u3h0wCJWSkX5HYR93umH5yDNniiElmU=",
  }
  
  def _internal_configure_extension_impl(module_ctx):
 -    (pybind11_bazel,) = [module for module in module_ctx.modules if module.name == "pybind11_bazel"]
 -    version = pybind11_bazel.version
-+    # Hardcode version to 3.0.2 to use the newer pybind11 release.
-+    version = "3.0.2"
++    # Hardcode version to 3.1.0 to use the newer pybind11 release.
++    version = "3.1.0"
  
 -    # The pybind11_bazel version should typically just be the pybind11 version,
 -    # but can end with ".bzl.<N>" if the Bazel plumbing was updated separately.

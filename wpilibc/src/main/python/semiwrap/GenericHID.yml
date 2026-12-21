@@ -8,6 +8,7 @@ classes:
       RumbleType:
       SupportedOutputs:
         arithmetic: true
+        is_flag: true
       HIDType:
     methods:
       GetRawButton:

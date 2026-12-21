@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.14'",
@@ -46,7 +46,7 @@ dev = [
     { name = "jinja2", specifier = "==3.1.6" },
     { name = "protobuf", specifier = "==7.36.2" },
     { name = "pytest-order" },
-    { name = "semiwrap", specifier = "==0.9.0" },
+    { name = "semiwrap", specifier = "==0.10.1" },
 ]
 
 [[package]]
@@ -467,11 +467,11 @@ wheels = [
 
 [[package]]
 name = "pybind11"
-version = "3.0.2"
+version = "3.1.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/a5/98/9118a0659646f1628c592ef9bb48e0056efa6bf27c951fd12a178e0136fb/pybind11-3.0.2.tar.gz", hash = "sha256:432f01aeb68e361a3a7fc7575c2c7f497595bf640f747acd909ff238dd766e06", size = 577131, upload-time = "2026-02-17T04:46:52.556Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/76/f3/95b0f40b31df41dbfe6bb0857419c9442c15839cbac4796f1c26ae0b6081/pybind11-3.1.0.tar.gz", hash = "sha256:a1cc06b524ab3edca51f8ad3895f9c4fa20b8b19283173dff4ae781449dc9639", size = 603746, upload-time = "2026-08-06T23:33:00.675Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/88/c5/e98d9c51f3d5300d5e40ad9037dd6b3b60736fd02ab68dcc98c96be7592d/pybind11-3.0.2-py3-none-any.whl", hash = "sha256:f8a6500548919cc33bcd220d5f984688326f574fa97f1107f2f4fdb4c6fb019f", size = 310158, upload-time = "2026-02-17T04:46:49.91Z" },
+    { url = "https://files.pythonhosted.org/packages/33/fd/8762f7ee3e4e4be6d1d846cffb4916dd9bb02b2f800d3603718a0efe494c/pybind11-3.1.0-py3-none-any.whl", hash = "sha256:b8488090f8acffbcb6b5d6a85571a6827a0a2981ffb75e5a0b27b87c4a6b7dd0", size = 319402, upload-time = "2026-08-06T23:32:59.047Z" },
 ]
 
 [[package]]
@@ -668,7 +668,7 @@ wheels = [
 
 [[package]]
 name = "semiwrap"
-version = "0.9.0"
+version = "0.10.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cxxheaderparser", extra = ["pcpp"] },
@@ -686,9 +686,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "validobj" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b0/b2/51d1a42e4e3fa35beabf5d5b30721759fec1e9378c7f674a787eae45750c/semiwrap-0.9.0.tar.gz", hash = "sha256:72d6d4a23ad661cf1844669cc714774bd982a636992c4e6ef8be35d65d158eb9", size = 85456, upload-time = "2026-11-20T06:17:06.823Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ae/c2/2f0c662fae6f727c1436adeb0f243945d63d6c81df4a305279b36ab18dee/semiwrap-0.10.1.tar.gz", hash = "sha256:9793536a0fdee82a9cd4be08d673ae258cfa36996268b11475644e8c52a5a50a", size = 86340, upload-time = "2026-12-21T01:15:59.858Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/73/60/cd2845627a3b6a637af141faa3c16fc5ee714c857e34e4c1e1e106250e00/semiwrap-0.9.0-py3-none-any.whl", hash = "sha256:a57db1e70f2681aab0e21d8c9c64106413e06bf5bd27b5311369e23e212f85a9", size = 106925, upload-time = "2026-11-20T06:17:05.482Z" },
+    { url = "https://files.pythonhosted.org/packages/de/43/fb5f660c46acde70aaa0d2893eba5db8178a96175190bae88a5e28b0ec47/semiwrap-0.10.1-py3-none-any.whl", hash = "sha256:ce0366a6e2aa92ffc70e871eee1f25a917b77904ad65b8f39a6c203153adc707", size = 107910, upload-time = "2026-12-21T01:15:58.547Z" },
 ]
 
 [[package]]
