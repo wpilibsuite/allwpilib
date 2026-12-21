@@ -248,7 +248,7 @@ public final class Scheduler implements ProtobufSerializable {
       case BindingScope.AutonomousMode _ -> reportCountable(DEFAULT_COMMAND_SCOPE_AUTONOMOUS_MODE);
       case BindingScope.TeleopMode _ -> reportCountable(DEFAULT_COMMAND_SCOPE_TELEOP_MODE);
       case BindingScope.UtilityMode _ -> reportCountable(DEFAULT_COMMAND_SCOPE_UTILITY_MODE);
-    };
+    }
 
     var binding =
         new Binding(
@@ -601,10 +601,8 @@ public final class Scheduler implements ProtobufSerializable {
     switch (scope) {
       case BindingScope.ForCommand _ ->
           reportUsage(Commandsv3UsageReporting.SCHEDULE_SCOPE_COMMAND);
-      case BindingScope.ForOpmode _ ->
-          reportUsage(Commandsv3UsageReporting.SCHEDULE_SCOPE_OPMODE);
-      case BindingScope.Global _ ->
-          reportUsage(Commandsv3UsageReporting.SCHEDULE_SCOPE_GLOBAL);
+      case BindingScope.ForOpmode _ -> reportUsage(Commandsv3UsageReporting.SCHEDULE_SCOPE_OPMODE);
+      case BindingScope.Global _ -> reportUsage(Commandsv3UsageReporting.SCHEDULE_SCOPE_GLOBAL);
       default -> {
         // Ignore
       }

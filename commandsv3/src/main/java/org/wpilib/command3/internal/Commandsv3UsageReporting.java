@@ -161,7 +161,8 @@ public final class Commandsv3UsageReporting {
   public static void reportUsage(@MaxLength(MAX_KEY_LENGTH) String key) {
     if (!s_reportedUncountables.contains(key)) {
       // Avoid string concatenation outside the condition to prevent unnecessary allocations
-      // Note: if the key is too long, usage reporting will truncate it to MAX_KEY_LENGTH characters.
+      // Note: if the key is too long, usage reporting will truncate it to MAX_KEY_LENGTH
+      // characters.
       UsageReporting.reportUsage(PREFIX + "/" + key, "");
       s_reportedUncountables.add(key);
     }
