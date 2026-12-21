@@ -323,9 +323,9 @@ final class ResultsDecoder {
             imu.gyroXDegreesPerSecond = d[4];
             imu.gyroYDegreesPerSecond = d[5];
             imu.gyroZDegreesPerSecond = d[6];
-            imu.accelX = d[7];
-            imu.accelY = d[8];
-            imu.accelZ = d[9];
+            imu.accelXMetersPerSecondSquared = d[7];
+            imu.accelYMetersPerSecondSquared = d[8];
+            imu.accelZMetersPerSecondSquared = d[9];
           }
         }
         default -> r.skipValue();
