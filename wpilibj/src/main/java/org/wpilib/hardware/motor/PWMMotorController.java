@@ -271,6 +271,7 @@ public abstract class PWMMotorController extends MotorSafety
         throw new IllegalArgumentException(
             "Follower cycle detected: " + getFollowerStringCycle(visitedChannels));
       }
+      m_leader.validateFollowerConfiguration(visitedChannels);
     }
   }
 

@@ -88,7 +88,7 @@ class PWMMotorControllerTest {
       motor1.follow(motor0);
       motor2.follow(motor1);
 
-      assertDoesNotThrow(() -> motor2.follow(motor2));
+      assertDoesNotThrow(() -> motor2.follow(motor0));
     }
   }
 
