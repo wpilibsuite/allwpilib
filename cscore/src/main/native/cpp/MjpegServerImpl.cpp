@@ -19,12 +19,12 @@
 #include "c_util.hpp"
 #include "wpi/cs/cscore_cpp.hpp"
 #include "wpi/net/HttpUtil.hpp"
+#include "wpi/net/NetworkStream.hpp"
 #include "wpi/net/TCPAcceptor.h"
-#include "wpi/net/raw_socket_istream.hpp"
-#include "wpi/net/raw_socket_ostream.hpp"
 #include "wpi/util/SmallString.hpp"
 #include "wpi/util/StringExtras.hpp"
 #include "wpi/util/fmt/raw_ostream.hpp"
+#include "wpi/util/raw_ostream.hpp"
 #include "wpi/util/scope"
 #include "wpi/util/string.hpp"
 
@@ -77,10 +77,59 @@ static const char* startRootPage =
     "<div class=\"settings\">\n";
 static const char* endRootPage = "</div></body></html>";
 
+namespace {
+using Clock = std::chrono::steady_clock;
+using Stream = wpi::net::NetworkStream;
+constexpr auto RETRY_DELAY = std::chrono::milliseconds{5};
+
+// A blocked client must not hold a worker forever. Give each write a single
+// deadline, including short writes, and stop retrying when the server stops.
+class ResponseStream final : public wpi::util::raw_ostream {
+ public:
+  ResponseStream(Stream& stream, const std::atomic_bool& active,
+                 std::chrono::milliseconds timeout)
+      : m_stream{stream}, m_active{active}, m_timeout{timeout} {}
+  ~ResponseStream() override { flush(); }
+
+  bool has_error() const { return m_error; }
+
+ private:
+  void write_impl(const char* data, size_t len) override {
+    auto deadline = Clock::now() + m_timeout;
+    while (!m_error && len > 0) {
+      if (!m_active || Clock::now() >= deadline) {
+        m_error = true;
+        return;
+      }
+      Stream::Error err = Stream::Error::CONNECTION_CLOSED;
+      auto count = m_stream.send(data, len, &err);
+      if (count > 0) {
+        data += count;
+        len -= count;
+      } else if (err == Stream::Error::WOULD_BLOCK) {
+        std::this_thread::sleep_for(RETRY_DELAY);
+      } else {
+        m_error = true;
+      }
+    }
+  }
+
+  uint64_t current_pos() const override { return 0; }
+
+  Stream& m_stream;
+  const std::atomic_bool& m_active;
+  std::chrono::milliseconds m_timeout;
+  bool m_error = false;
+};
+}  // namespace
+
 class MjpegServerImpl::ConnThread : public wpi::util::SafeThread {
  public:
-  explicit ConnThread(std::string_view name, wpi::util::Logger& logger)
-      : m_name(name), m_logger(logger) {}
+  explicit ConnThread(MjpegServerImpl& server)
+      : m_name{server.GetName()},
+        m_logger{server.m_logger},
+        m_timeout{server.m_timeout},
+        m_streamSlots{server.m_streamSlots} {}
 
   void Main() override;
 
@@ -89,13 +138,12 @@ class MjpegServerImpl::ConnThread : public wpi::util::SafeThread {
   void SendJSON(wpi::util::raw_ostream& os, SourceImpl& source, bool header);
   void SendHTMLHeadTitle(wpi::util::raw_ostream& os) const;
   void SendHTML(wpi::util::raw_ostream& os, SourceImpl& source, bool header);
-  void SendStream(wpi::net::raw_socket_ostream& os);
+  void SendStream(ResponseStream& os);
   void ProcessRequest();
 
   std::unique_ptr<wpi::net::NetworkStream> m_stream;
   std::shared_ptr<SourceImpl> m_source;
   bool m_streaming = false;
-  bool m_noStreaming = false;
   int m_width = 0;
   int m_height = 0;
   int m_compression = -1;
@@ -105,6 +153,10 @@ class MjpegServerImpl::ConnThread : public wpi::util::SafeThread {
  private:
   std::string m_name;
   wpi::util::Logger& m_logger;
+  std::chrono::milliseconds m_timeout;
+  std::counting_semaphore<MAX_STREAMS>& m_streamSlots;
+
+  bool ReadRequest(std::string& request);
 
   std::string_view GetName() { return m_name; }
 
@@ -588,11 +640,13 @@ void MjpegServerImpl::ConnThread::SendJSON(wpi::util::raw_ostream& os,
 MjpegServerImpl::MjpegServerImpl(
     std::string_view name, wpi::util::Logger& logger, Notifier& notifier,
     Telemetry& telemetry, std::string_view listenAddress, int port,
-    std::unique_ptr<wpi::net::NetworkAcceptor> acceptor)
+    std::unique_ptr<wpi::net::NetworkAcceptor> acceptor,
+    std::chrono::milliseconds timeout)
     : SinkImpl{name, logger, notifier, telemetry},
       m_listenAddress(listenAddress),
       m_port(port),
-      m_acceptor{std::move(acceptor)} {
+      m_acceptor{std::move(acceptor)},
+      m_timeout{timeout} {
   m_active = true;
 
   SetDescription(std::format("HTTP Server on port {}", port));
@@ -634,30 +688,31 @@ void MjpegServerImpl::Stop() {
     m_serverThread.join();
   }
 
-  // close streams
-  for (auto& connThread : m_connThreads) {
-    if (auto thr = connThread.GetThread()) {
-      if (thr->m_stream) {
-        thr->m_stream->close();
-      }
+  // Workers own their nonblocking sockets. Signal all of them before joining.
+  for (auto& owner : m_connThreads) {
+    if (auto thr = owner.GetThreadSharedPtr()) {
+      thr->Stop();
     }
-    connThread.Stop();
   }
 
   // wake up connection threads by forcing an empty frame to be sent
   if (auto source = GetSource()) {
     source->Wakeup();
   }
+  for (auto& owner : m_connThreads) {
+    owner.Join();
+  }
 }
 
 // Send HTTP response and a stream of JPG-frames
-void MjpegServerImpl::ConnThread::SendStream(wpi::net::raw_socket_ostream& os) {
-  if (m_noStreaming) {
+void MjpegServerImpl::ConnThread::SendStream(ResponseStream& os) {
+  if (!m_streamSlots.try_acquire()) {
     SERROR("Too many simultaneous client streams");
     SendError(os, 503, "Too many simultaneous streams");
     return;
   }
 
+  auto release = wpi::util::scope_exit{[this] { m_streamSlots.release(); }};
   os.SetUnbuffered();
 
   wpi::util::SmallString<256> header;
@@ -784,16 +839,60 @@ void MjpegServerImpl::ConnThread::SendStream(wpi::net::raw_socket_ostream& os) {
   }
 }
 
-void MjpegServerImpl::ConnThread::ProcessRequest() {
-  wpi::net::raw_socket_istream is{*m_stream};
-  wpi::net::raw_socket_ostream os{*m_stream, true};
+// Only the request line is needed. Bound the entire header, including
+// clients that send a few bytes at a time without completing a line.
+bool MjpegServerImpl::ConnThread::ReadRequest(std::string& request) {
+  constexpr size_t MAX_HEADER_BYTES = 16 * 1024;
+  constexpr size_t MAX_REQUEST_LINE = 4096;
+  auto deadline = Clock::now() + m_timeout;
+  bool firstLine = true;
+  bool emptyLine = true;
+  size_t total = 0;
+  char buf[1024];
+  while (m_active && Clock::now() < deadline) {
+    Stream::Error err = Stream::Error::CONNECTION_CLOSED;
+    auto count = m_stream->receive(buf, sizeof(buf), &err);
+    if (count == 0) {
+      if (err != Stream::Error::WOULD_BLOCK) {
+        return false;
+      }
+      std::this_thread::sleep_for(RETRY_DELAY);
+      continue;
+    }
+    for (size_t i = 0; i < count; ++i) {
+      if (++total > MAX_HEADER_BYTES) {
+        return false;
+      }
+      char c = buf[i];
+      if (c == '\r') {
+        continue;
+      }
+      if (firstLine) {
+        if (request.size() >= MAX_REQUEST_LINE) {
+          return false;
+        }
+        request.push_back(c);
+      }
+      if (c == '\n') {
+        if (emptyLine) {
+          return !firstLine;
+        }
+        firstLine = false;
+        emptyLine = true;
+      } else {
+        emptyLine = false;
+      }
+    }
+  }
+  return false;
+}
 
-  // Read the request string from the stream
-  std::string req = is.getline(4096);
-  if (is.has_error()) {
-    SDEBUG("error getting request string");
+void MjpegServerImpl::ConnThread::ProcessRequest() {
+  std::string req;
+  if (!m_stream->setBlocking(false) || !ReadRequest(req)) {
     return;
   }
+  ResponseStream os{*m_stream, m_active, m_timeout};
 
   enum { COMMAND, STREAM, GET_SETTINGS, GET_SOURCE_CONFIG, ROOT_PAGE } kind;
   std::string_view parameters;
@@ -847,17 +946,6 @@ void MjpegServerImpl::ConnThread::ProcessRequest() {
       "-=&1234567890%./");
   parameters = wpi::util::substr(parameters, 0, pos);
   SDEBUG("command parameters: \"{}\"", parameters);
-
-  // Read the rest of the HTTP request.
-  // The end of the request is marked by a single, empty line
-  for (;;) {
-    if (wpi::util::starts_with(is.getline(4096), "\n")) {
-      break;
-    }
-    if (is.has_error()) {
-      return;
-    }
-  }
 
   // Send response
   switch (kind) {
@@ -929,6 +1017,7 @@ void MjpegServerImpl::ConnThread::Main() {
     } catch (const std::exception& e) {
       SWARNING("MJPEG request failed: {}", e.what());
     }
+    m_stream->close();
     lock.lock();
     m_stream = nullptr;
   }
@@ -964,26 +1053,28 @@ void MjpegServerImpl::ServerThreadMain() {
                        auto thr = owner.GetThread();
                        return !thr || !thr->m_stream;
                      });
-    if (it == m_connThreads.end()) {
-      m_connThreads.emplace_back();
-      it = std::prev(m_connThreads.end());
+    try {
+      if (it == m_connThreads.end()) {
+        if (m_connThreads.size() >= MAX_CONNECTIONS) {
+          stream->close();
+          continue;
+        }
+        m_connThreads.emplace_back();
+        it = std::prev(m_connThreads.end());
+      }
+      if (!*it) {
+        it->Start(*this);
+      }
+    } catch (const std::exception& e) {
+      stream->close();
+      SWARNING("Could not start MJPEG worker: {}", e.what());
+      continue;
     }
-
-    // Start it if not already started
-    it->Start(GetName(), m_logger);
-
-    auto nstreams =
-        std::count_if(m_connThreads.begin(), m_connThreads.end(),
-                      [](const wpi::util::SafeThreadOwner<ConnThread>& owner) {
-                        auto thr = owner.GetThread();
-                        return thr && thr->m_streaming;
-                      });
 
     // Hand off connection to it
     auto thr = it->GetThread();
     thr->m_stream = std::move(stream);
     thr->m_source = source;
-    thr->m_noStreaming = nstreams >= 10;
     thr->m_width = GetProperty(m_widthProp)->value;
     thr->m_height = GetProperty(m_heightProp)->value;
     thr->m_compression = GetProperty(m_compressionProp)->value;
