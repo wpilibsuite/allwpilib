@@ -35,5 +35,6 @@ install(EXPORT hal DESTINATION share/hal)
 
 if(WPILIB_WITH_TESTS)
     wpilib_add_test(hal src/test/native/cpp)
+    target_include_directories(hal_test PRIVATE src/main/native/cpp)
     target_link_libraries(hal_test hal)
 endif()

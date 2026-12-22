@@ -43,12 +43,12 @@ class SimPeriodicCallbackRegistry : public impl::SimCallbackRegistryBase {
   }
 
   void operator()() const {
-    std::scoped_lock lock(m_mutex);
-    if (m_callbacks) {
-      for (auto&& cb : *m_callbacks) {
-        reinterpret_cast<HALSIM_SimPeriodicCallback>(cb.callback)(cb.param);
-      }
-    }
+    std::unique_lock lock(m_mutex);
+    auto callbacks = DoSnapshot();
+    lock.unlock();
+    DoInvoke(callbacks, [](RawFunctor callback, void* param) {
+      reinterpret_cast<HALSIM_SimPeriodicCallback>(callback)(param);
+    });
   }
 };
 }  // namespace
@@ -176,19 +176,38 @@ int64_t HAL_GetMonotonicTime(void) {
 }
 
 HAL_Bool HAL_GetSystemActive(int32_t* status) {
+  *status = HAL_SUCCESS;
   return HALSIM_GetDriverStationEnabled();
 }
 
 HAL_Bool HAL_GetBrownedOut(int32_t* status) {
+  *status = HAL_SUCCESS;
   return false;  // Figure out if we need to detect a brownout condition
 }
 
 int32_t HAL_GetCommsDisableCount(int32_t* status) {
+  *status = HAL_SUCCESS;
   return 0;
 }
 
-HAL_Bool HAL_GetRSLState(int32_t* status) {
-  return false;
+int32_t HAL_GetBrownoutCount(int32_t* status) {
+  *status = HAL_SUCCESS;
+  return SimSystemcoreData->brownoutCount;
+}
+
+double HAL_GetCPUUtilization(int32_t* status) {
+  *status = HAL_SUCCESS;
+  return SimSystemcoreData->cpuUtilization;
+}
+
+int64_t HAL_GetRAMAvailable(int32_t* status) {
+  *status = HAL_SUCCESS;
+  return SimSystemcoreData->ramAvailable;
+}
+
+int64_t HAL_GetStorageAvailable(int32_t* status) {
+  *status = HAL_SUCCESS;
+  return SimSystemcoreData->storageAvailable;
 }
 
 HAL_Bool HAL_Initialize(void) {

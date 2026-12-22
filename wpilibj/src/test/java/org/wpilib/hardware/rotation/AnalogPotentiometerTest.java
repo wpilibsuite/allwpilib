@@ -80,33 +80,4 @@ class AnalogPotentiometerTest {
       assertEquals(0.0, pot.get());
     }
   }
-
-  @Test
-  void testWithModifiedBatteryVoltage() {
-    HAL.initialize();
-    resetAnalogPotentiometerTestData(1);
-
-    try (AnalogPotentiometer pot = new AnalogPotentiometer(1, 180.0, 90.0)) {
-      AnalogInputSim sim = new AnalogInputSim(1);
-
-      // Test at 3.3v
-      sim.setVoltage(3.3);
-      assertEquals(270, pot.get());
-
-      sim.setVoltage(0.0);
-      assertEquals(90, pot.get());
-
-      // Simulate a lower battery voltage
-      SystemcoreSim.setUserVoltage3V3(2.5);
-
-      sim.setVoltage(2.5);
-      assertEquals(270, pot.get());
-
-      sim.setVoltage(2.0);
-      assertEquals(234, pot.get());
-
-      sim.setVoltage(0.0);
-      assertEquals(90, pot.get());
-    }
-  }
 }

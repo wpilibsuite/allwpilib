@@ -67,57 +67,6 @@ Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_setVInVoltage
 
 /*
  * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
- * Method:    registerUserVoltage3V3Callback
- * Signature: (Ljava/lang/Object;Z)I
- */
-JNIEXPORT jint JNICALL
-Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_registerUserVoltage3V3Callback
-  (JNIEnv* env, jclass, jobject callback, jboolean initialNotify)
-{
-  return sim::AllocateCallbackNoIndex(
-      env, callback, initialNotify,
-      &HALSIM_RegisterSystemcoreUserVoltage3V3Callback);
-}
-
-/*
- * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
- * Method:    cancelUserVoltage3V3Callback
- * Signature: (I)V
- */
-JNIEXPORT void JNICALL
-Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_cancelUserVoltage3V3Callback
-  (JNIEnv* env, jclass, jint handle)
-{
-  return sim::FreeCallbackNoIndex(
-      env, handle, &HALSIM_CancelSystemcoreUserVoltage3V3Callback);
-}
-
-/*
- * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
- * Method:    getUserVoltage3V3
- * Signature: ()D
- */
-JNIEXPORT jdouble JNICALL
-Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_getUserVoltage3V3
-  (JNIEnv*, jclass)
-{
-  return HALSIM_GetSystemcoreUserVoltage3V3();
-}
-
-/*
- * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
- * Method:    setUserVoltage3V3
- * Signature: (D)V
- */
-JNIEXPORT void JNICALL
-Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_setUserVoltage3V3
-  (JNIEnv*, jclass, jdouble value)
-{
-  HALSIM_SetSystemcoreUserVoltage3V3(value);
-}
-
-/*
- * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
  * Method:    registerUserCurrent3V3Callback
  * Signature: (Ljava/lang/Object;Z)I
  */
@@ -469,6 +418,210 @@ Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_setCPUTemp
   (JNIEnv*, jclass, jdouble cpuTemp)
 {
   HALSIM_SetSystemcoreCPUTemp(cpuTemp);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
+ * Method:    registerCPUUtilizationCallback
+ * Signature: (Ljava/lang/Object;Z)I
+ */
+JNIEXPORT jint JNICALL
+Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_registerCPUUtilizationCallback
+  (JNIEnv* env, jclass, jobject callback, jboolean initialNotify)
+{
+  return sim::AllocateCallbackNoIndex(
+      env, callback, initialNotify,
+      &HALSIM_RegisterSystemcoreCPUUtilizationCallback);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
+ * Method:    cancelCPUUtilizationCallback
+ * Signature: (I)V
+ */
+JNIEXPORT void JNICALL
+Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_cancelCPUUtilizationCallback
+  (JNIEnv* env, jclass, jint handle)
+{
+  return sim::FreeCallbackNoIndex(
+      env, handle, &HALSIM_CancelSystemcoreCPUUtilizationCallback);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
+ * Method:    getCPUUtilization
+ * Signature: ()D
+ */
+JNIEXPORT jdouble JNICALL
+Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_getCPUUtilization
+  (JNIEnv*, jclass)
+{
+  return HALSIM_GetSystemcoreCPUUtilization();
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
+ * Method:    setCPUUtilization
+ * Signature: (D)V
+ */
+JNIEXPORT void JNICALL
+Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_setCPUUtilization
+  (JNIEnv*, jclass, jdouble cpuUtilization)
+{
+  HALSIM_SetSystemcoreCPUUtilization(cpuUtilization);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
+ * Method:    registerRAMAvailableCallback
+ * Signature: (Ljava/lang/Object;Z)I
+ */
+JNIEXPORT jint JNICALL
+Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_registerRAMAvailableCallback
+  (JNIEnv* env, jclass, jobject callback, jboolean initialNotify)
+{
+  return sim::AllocateCallbackNoIndex(
+      env, callback, initialNotify,
+      &HALSIM_RegisterSystemcoreRAMAvailableCallback);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
+ * Method:    cancelRAMAvailableCallback
+ * Signature: (I)V
+ */
+JNIEXPORT void JNICALL
+Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_cancelRAMAvailableCallback
+  (JNIEnv* env, jclass, jint handle)
+{
+  return sim::FreeCallbackNoIndex(env, handle,
+                                  &HALSIM_CancelSystemcoreRAMAvailableCallback);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
+ * Method:    getRAMAvailable
+ * Signature: ()J
+ */
+JNIEXPORT jlong JNICALL
+Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_getRAMAvailable
+  (JNIEnv*, jclass)
+{
+  return HALSIM_GetSystemcoreRAMAvailable();
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
+ * Method:    setRAMAvailable
+ * Signature: (J)V
+ */
+JNIEXPORT void JNICALL
+Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_setRAMAvailable
+  (JNIEnv*, jclass, jlong ramAvailable)
+{
+  HALSIM_SetSystemcoreRAMAvailable(ramAvailable);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
+ * Method:    registerStorageAvailableCallback
+ * Signature: (Ljava/lang/Object;Z)I
+ */
+JNIEXPORT jint JNICALL
+Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_registerStorageAvailableCallback
+  (JNIEnv* env, jclass, jobject callback, jboolean initialNotify)
+{
+  return sim::AllocateCallbackNoIndex(
+      env, callback, initialNotify,
+      &HALSIM_RegisterSystemcoreStorageAvailableCallback);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
+ * Method:    cancelStorageAvailableCallback
+ * Signature: (I)V
+ */
+JNIEXPORT void JNICALL
+Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_cancelStorageAvailableCallback
+  (JNIEnv* env, jclass, jint handle)
+{
+  return sim::FreeCallbackNoIndex(
+      env, handle, &HALSIM_CancelSystemcoreStorageAvailableCallback);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
+ * Method:    getStorageAvailable
+ * Signature: ()J
+ */
+JNIEXPORT jlong JNICALL
+Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_getStorageAvailable
+  (JNIEnv*, jclass)
+{
+  return HALSIM_GetSystemcoreStorageAvailable();
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
+ * Method:    setStorageAvailable
+ * Signature: (J)V
+ */
+JNIEXPORT void JNICALL
+Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_setStorageAvailable
+  (JNIEnv*, jclass, jlong storageAvailable)
+{
+  HALSIM_SetSystemcoreStorageAvailable(storageAvailable);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
+ * Method:    registerBrownoutCountCallback
+ * Signature: (Ljava/lang/Object;Z)I
+ */
+JNIEXPORT jint JNICALL
+Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_registerBrownoutCountCallback
+  (JNIEnv* env, jclass, jobject callback, jboolean initialNotify)
+{
+  return sim::AllocateCallbackNoIndex(
+      env, callback, initialNotify,
+      &HALSIM_RegisterSystemcoreBrownoutCountCallback);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
+ * Method:    cancelBrownoutCountCallback
+ * Signature: (I)V
+ */
+JNIEXPORT void JNICALL
+Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_cancelBrownoutCountCallback
+  (JNIEnv* env, jclass, jint handle)
+{
+  return sim::FreeCallbackNoIndex(
+      env, handle, &HALSIM_CancelSystemcoreBrownoutCountCallback);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
+ * Method:    getBrownoutCount
+ * Signature: ()I
+ */
+JNIEXPORT jint JNICALL
+Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_getBrownoutCount
+  (JNIEnv*, jclass)
+{
+  return HALSIM_GetSystemcoreBrownoutCount();
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_SystemcoreDataJNI
+ * Method:    setBrownoutCount
+ * Signature: (I)V
+ */
+JNIEXPORT void JNICALL
+Java_org_wpilib_hardware_hal_simulation_SystemcoreDataJNI_setBrownoutCount
+  (JNIEnv*, jclass, jint brownoutCount)
+{
+  HALSIM_SetSystemcoreBrownoutCount(brownoutCount);
 }
 
 /*

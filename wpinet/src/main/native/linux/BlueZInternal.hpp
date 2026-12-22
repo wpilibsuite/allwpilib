@@ -6,13 +6,27 @@
 
 #include <chrono>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "DBusRuntime.hpp"
 #include "wpi/net/BluetoothLEPacketClient.hpp"
 
 namespace wpi::net::linuxbluetooth {
+
+struct BlueZDeviceInfo {
+  std::string path;
+  BluetoothLEDeviceInfo device;
+  bool connected = false;
+  bool bonded = false;
+  std::string adapter;
+};
+
+const BlueZDeviceInfo* FindBluetoothDevice(
+    const std::vector<BlueZDeviceInfo>& devices, std::string_view target,
+    std::optional<BluetoothAddressType> type);
 
 /**
  * Creates a pairing-agent reply scoped to one requested device.
@@ -27,13 +41,21 @@ DBusHandlerResult CreateBlueZPairingReply(DBusMessage* message,
                                           DBusMessagePtr* reply);
 
 BluetoothLEDeviceScanResult ScanBlueZDevices(
-    std::chrono::milliseconds timeout, std::string_view stopOnTarget = {});
+    std::chrono::milliseconds timeout, std::string_view stopOnTarget = {},
+    std::optional<BluetoothAddressType> type = {});
 BluetoothLEPairingResult PairBlueZDevice(
     std::string_view target, bool markTrusted,
     const std::function<bool()>& canceled = {},
-    const std::function<void()>& pairingStarted = {});
+    const std::function<void()>& pairingStarted = {},
+    std::optional<BluetoothAddressType> type = {},
+    BluetoothLEDeviceInfo* identity = nullptr,
+    std::string* adapterAddress = nullptr);
+
+bool HasBlueZBond(std::string_view target, BluetoothAddressType type,
+                  std::string_view adapterAddress);
 std::string UnpairBlueZDevice(std::string_view target,
                               BluetoothAddressType type);
-bool DisconnectBlueZDevice(std::string_view target, std::string* error);
+bool DisconnectBlueZDevice(std::string_view target, BluetoothAddressType type,
+                           std::string* error);
 
 }  // namespace wpi::net::linuxbluetooth

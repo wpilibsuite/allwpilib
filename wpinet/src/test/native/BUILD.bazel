@@ -43,6 +43,7 @@ cc_test(
         ":main",
         "//thirdparty/catch2",
         "//wpinet",
+        "//wpinet:private_includes",
         "//wpiutil/src/test/native:wpiutil-testlib",
     ] + select({
         "@platforms//os:osx": [":mac_bluetooth_tests"],

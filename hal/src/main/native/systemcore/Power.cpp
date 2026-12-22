@@ -37,18 +37,12 @@ double HAL_GetVinVoltage(int32_t* status) {
   return voltage;
 }
 
-double HAL_GetUserVoltage3V3(int32_t* status) {
-  initializePower(status);
-  // Until we have a value, make this work, as lots of other
-  // code depends on it.
-  return 3.3;
-}
-
 double HAL_GetUserCurrent3V3(int32_t* status) {
   initializePower(status);
   double current = 0;
   MRC_Status mrcStatus = MRC_Systemcore_GetCurrent3v3(&current);
-  if (mrcStatus != MRC_STATUS_SUCCESS) {
+  // Return without an error while waiting for the first reading.
+  if (mrcStatus != MRC_STATUS_SUCCESS && mrcStatus != MRC_STATUS_NO_VALUE) {
     *status = HAL_INCOMPATIBLE_STATE;
     return 0;
   }
@@ -56,28 +50,34 @@ double HAL_GetUserCurrent3V3(int32_t* status) {
   return current;
 }
 
-HAL_Bool HAL_GetUserActive3V3(int32_t* status) {
+// The system server reports 3.3V rail faults as its "io" fault. Returns false
+// when there is no reading; status is only set to an error on failure, not
+// while waiting for the first reading.
+static bool GetIOFaults(MRC_IOFaults* faults, int32_t* status) {
   initializePower(status);
-  *status = HAL_HANDLE_ERROR;
-  return 0;
+  MRC_Status mrcStatus = MRC_Systemcore_GetIOFaults(faults);
+  if (mrcStatus != MRC_STATUS_SUCCESS && mrcStatus != MRC_STATUS_NO_VALUE) {
+    *status = HAL_INCOMPATIBLE_STATE;
+    return false;
+  }
+  *status = HAL_SUCCESS;
+  return mrcStatus == MRC_STATUS_SUCCESS;
+}
+
+HAL_Bool HAL_GetUserActive3V3(int32_t* status) {
+  MRC_IOFaults faults{};
+  if (!GetIOFaults(&faults, status)) {
+    return false;
+  }
+  return !faults.io;
 }
 
 int32_t HAL_GetUserCurrentFaults3V3(int32_t* status) {
-  initializePower(status);
-  *status = HAL_HANDLE_ERROR;
-  return 0;
-}
-
-void HAL_SetUserRailEnabled3V3(HAL_Bool enabled, int32_t* status) {
-  initializePower(status);
-  *status = HAL_HANDLE_ERROR;
-  return;
-}
-
-void HAL_ResetUserCurrentFaults(int32_t* status) {
-  initializePower(status);
-  *status = HAL_HANDLE_ERROR;
-  return;
+  MRC_IOFaults faults{};
+  if (!GetIOFaults(&faults, status)) {
+    return 0;
+  }
+  return faults.ioCount;
 }
 
 void HAL_SetBrownoutVoltages(double brownoutVoltage, double recoveryVoltage,

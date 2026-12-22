@@ -16,10 +16,10 @@ class Intake(Subsystem):
         super().__init__()
         self.motor = wpilib_drivers.PWMSparkMax(IntakeConstants.MOTOR_PORT)
 
-        # Double solenoid connected to two channels of a PCM with the default CAN ID
+        # Double solenoid connected to two channels of a PH with the default CAN ID
         self.pistons = wpilib.DoubleSolenoid(
             wpilib.CANPort.CAN_S0,
-            wpilib.PneumaticsModuleType.CTRE_PCM,
+            wpilib.PneumaticsModuleType.REV_PH,
             IntakeConstants.SOLENOID_PORTS[0],
             IntakeConstants.SOLENOID_PORTS[1],
         )

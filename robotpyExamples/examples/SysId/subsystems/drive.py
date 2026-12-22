@@ -87,14 +87,14 @@ class Drive(Subsystem):
         # the entire group to be one motor.
         sys_id_routine.motor("drive-left").voltage(
             self.left_motor.get_throttle() * RobotController.get_battery_voltage()
-        ).position(self.left_encoder.get_distance()).velocity(
+        ).linear_position(self.left_encoder.get_distance()).linear_velocity(
             self.left_encoder.get_rate()
         )
         # Record a frame for the right motors. Since these share an encoder, we consider
         # the entire group to be one motor.
         sys_id_routine.motor("drive-right").voltage(
             self.right_motor.get_throttle() * RobotController.get_battery_voltage()
-        ).position(self.right_encoder.get_distance()).velocity(
+        ).linear_position(self.right_encoder.get_distance()).linear_velocity(
             self.right_encoder.get_rate()
         )
 

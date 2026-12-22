@@ -517,9 +517,6 @@ components:
             ">vin_voltage":
               type: number
               description: "Vin rail voltage"
-            ">3v3_voltage":
-              type: number
-              description: "3.3V rail voltage"
             ">3v3_current":
               type: number
               description: "3.3V rail current"

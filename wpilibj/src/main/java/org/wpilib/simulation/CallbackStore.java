@@ -110,10 +110,20 @@ public class CallbackStore implements AutoCloseable {
   private static final int NO_INDEX_CANCEL = 2;
   private int m_cancelType;
 
-  /** Cancel the callback associated with this object. */
+  /**
+   * Cancels the callback once. Concurrent or repeated calls return immediately, even while the
+   * first call is waiting for other invocations to finish.
+   */
   @Override
   public void close() {
-    switch (m_cancelType) {
+    // Native cancellation may wait for another invocation that also calls close().
+    // Claim the cancellation here, then release the monitor before calling into JNI.
+    int cancelType;
+    synchronized (this) {
+      cancelType = m_cancelType;
+      m_cancelType = ALREADY_CANCELLED;
+    }
+    switch (cancelType) {
       case ALREADY_CANCELLED -> {
         // Already cancelled so do nothing so that close() is idempotent.
         return;
@@ -125,6 +135,5 @@ public class CallbackStore implements AutoCloseable {
         assert false;
       }
     }
-    m_cancelType = ALREADY_CANCELLED;
   }
 }

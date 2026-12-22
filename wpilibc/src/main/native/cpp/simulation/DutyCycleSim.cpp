@@ -8,7 +8,7 @@
 #include <stdexcept>
 
 #include "wpi/hal/simulation/DutyCycleData.h"
-#include "wpi/hardware/rotation/DutyCycle.hpp"
+#include "wpi/hardware/discrete/DutyCycle.hpp"
 
 using namespace wpi;
 using namespace wpi::sim;

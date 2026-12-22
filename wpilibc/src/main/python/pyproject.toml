@@ -83,7 +83,7 @@ scan_headers_ignore = [
 [tool.semiwrap.name_transform]
 default = "snake_case"
 enum_value = "CAPS_CASE"
-known_words = ["3V3", "5V", "CAN", "CPU", "DS", "FMS", "FPGA", "HAL", "HTTP", "I2C", "IMU", "JNI", "JSON", "mDNS", "NT", "OpMode", "PCM", "PDH", "PDP", "PID", "POVs", "PWM", "RIO", "SPI", "URI", "URL", "USB", "VIn"]
+known_words = ["2D", "3D", "3V3", "5V", "CAN", "CPU", "DS", "FMS", "FPGA", "FPS", "HAL", "HTTP", "I2C", "ID", "IMU", "JNI", "JSON", "LED", "MB", "mDNS", "MT1", "MT2", "NT", "OCR", "OpMode", "PCM", "PDH", "PDP", "PID", "POVs", "PWM", "RIO", "SPI", "TX", "TY", "URI", "URL", "USB", "VIn", "XY"]
 
 [tool.semiwrap.extension_modules."wpilib._wpilib"]
 name = "wpilib"
@@ -171,6 +171,7 @@ AnalogInput = "wpi/hardware/discrete/AnalogInput.hpp"
 CounterBase = "wpi/hardware/discrete/CounterBase.hpp"
 DigitalInput = "wpi/hardware/discrete/DigitalInput.hpp"
 DigitalOutput = "wpi/hardware/discrete/DigitalOutput.hpp"
+DutyCycle = "wpi/hardware/discrete/DutyCycle.hpp"
 PWM = "wpi/hardware/discrete/PWM.hpp"
 
 # wpi/hardware/expansionhub
@@ -212,7 +213,6 @@ SharpIR = "wpi/hardware/range/SharpIR.hpp"
 # wpi/hardware/rotation
 AnalogEncoder = "wpi/hardware/rotation/AnalogEncoder.hpp"
 AnalogPotentiometer = "wpi/hardware/rotation/AnalogPotentiometer.hpp"
-DutyCycle = "wpi/hardware/rotation/DutyCycle.hpp"
 DutyCycleEncoder = "wpi/hardware/rotation/DutyCycleEncoder.hpp"
 QuadratureEncoder = "wpi/hardware/rotation/QuadratureEncoder.hpp"
 

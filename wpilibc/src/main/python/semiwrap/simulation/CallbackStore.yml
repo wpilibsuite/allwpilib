@@ -7,24 +7,10 @@ functions:
     ignore: true
 classes:
   wpi::sim::CallbackStore:
-    force_type_casters:
-    - std::function
+    # The destructor waits for callbacks that may still need the GIL.
+    release_gil_before_calling_cpp_dtor: true
     methods:
       CallbackStore:
-        overloads:
-          # All are ignored because pybind11 can't use raw function pointers
-          int32_t, NotifyCallback, CancelCallbackNoIndexFunc:
-            ignore: true
-          int32_t, int32_t, NotifyCallback, CancelCallbackFunc:
-            ignore: true
-          int32_t, int32_t, int32_t, NotifyCallback, CancelCallbackChannelFunc:
-            ignore: true
-          int32_t, ConstBufferCallback, CancelCallbackNoIndexFunc:
-            ignore: true
-          int32_t, int32_t, ConstBufferCallback, CancelCallbackFunc:
-            ignore: true
-          int32_t, int32_t, int32_t, ConstBufferCallback, CancelCallbackChannelFunc:
-            ignore: true
-          int32_t, OpModeOptionsCallback, CancelCallbackNoIndexFunc:
-            ignore: true
+        # The cancellation functions are raw function pointers.
+        ignore: true
       SetUid:

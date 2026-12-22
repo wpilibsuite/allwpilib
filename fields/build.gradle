@@ -5,10 +5,6 @@ apply plugin: 'java'
 apply plugin: 'visual-studio'
 apply plugin: 'org.wpilib.NativeUtils'
 
-if (OperatingSystem.current().isWindows()) {
-    apply plugin: 'windows-resources'
-}
-
 dependencies {
     annotationProcessor libs.avaje.jsonb.generator
     implementation libs.avaje.jsonb
@@ -139,12 +135,6 @@ model {
                                 'src/generated/main/native/include'
                     }
                 }
-                if (OperatingSystem.current().isWindows()) {
-                    rc.source {
-                        srcDirs 'src/main/native/win'
-                        include '*.rc'
-                    }
-                }
             }
             binaries.all {
                 it.cppCompiler.define 'WPILIB_EXPORTS'
@@ -162,8 +152,7 @@ model {
                     }
                     exportedHeaders {
                         srcDirs 'src/main/native/include',
-                                'src/generated/main/native/include',
-                                project(':wpiutil').file('src/main/native/include')
+                                'src/generated/main/native/include'
                     }
                 }
             }
@@ -173,6 +162,7 @@ model {
                     it.buildable = false
                     return
                 }
+                lib project: ':wpiutil', library: 'wpiutil', linkage: 'shared'
             }
             appendDebugPathToBinaries(binaries)
         }

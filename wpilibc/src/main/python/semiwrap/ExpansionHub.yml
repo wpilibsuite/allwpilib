@@ -11,8 +11,28 @@ classes:
       NumMotorPorts:
     methods:
       ExpansionHub:
+      # These devices are neither copyable nor movable. Construct each factory
+      # result directly in owned storage via guaranteed copy elision.
       MakeServo:
+        no_release_gil: false
+        cpp_code: |
+          [](ExpansionHub *self, int channel) {
+            return std::unique_ptr<ExpansionHubServo>(
+                new ExpansionHubServo(self->MakeServo(channel)));
+          }
       MakeCRServo:
+        no_release_gil: false
+        cpp_code: |
+          [](ExpansionHub *self, int channel) {
+            return std::unique_ptr<ExpansionHubCRServo>(
+                new ExpansionHubCRServo(self->MakeCRServo(channel)));
+          }
       MakeMotor:
+        no_release_gil: false
+        cpp_code: |
+          [](ExpansionHub *self, int channel) {
+            return std::unique_ptr<ExpansionHubMotor>(
+                new ExpansionHubMotor(self->MakeMotor(channel)));
+          }
       IsHubConnected:
       GetUsbId:

@@ -10,6 +10,12 @@
 extern "C" {
 #endif
 
+/**
+ * CAN send and receive callbacks run synchronously on the calling thread.
+ * Multiple threads can invoke the same callback concurrently. Synchronize
+ * access to shared state and cancel the registration before freeing param.
+ * A callback that cancels itself must keep param alive until it returns.
+ */
 typedef void (*HAL_CAN_SendMessageCallback)(
     const char* name, void* param, int32_t busId, uint32_t messageId,
     const struct HAL_CANMessage* message, int32_t periodMs, int32_t* status);

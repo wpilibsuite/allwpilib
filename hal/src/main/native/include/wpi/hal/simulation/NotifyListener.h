@@ -10,6 +10,12 @@
 extern "C" {
 #endif
 
+/**
+ * Simulation notifications run synchronously on the updating thread. Multiple
+ * threads can invoke a listener concurrently. Copy any data needed after the
+ * call. Cancel the registration before freeing param. If canceling inside
+ * the callback, keep param alive until the callback returns.
+ */
 typedef void (*HAL_NotifyCallback)(const char* name, void* param,
                                    const struct HAL_Value* value);
 
