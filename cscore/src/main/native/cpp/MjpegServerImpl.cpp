@@ -5,6 +5,7 @@
 #include "MjpegServerImpl.hpp"
 
 #include <chrono>
+#include <exception>
 #include <format>
 #include <memory>
 #include <string>
@@ -24,6 +25,7 @@
 #include "wpi/util/SmallString.hpp"
 #include "wpi/util/StringExtras.hpp"
 #include "wpi/util/fmt/raw_ostream.hpp"
+#include "wpi/util/scope"
 #include "wpi/util/string.hpp"
 
 using namespace wpi::cs;
@@ -174,7 +176,7 @@ static void SendError(wpi::util::raw_ostream& os, int code,
       break;
     case 400:
       codeText = "Bad Request";
-      baseMessage = "400: Not Found!";
+      baseMessage = "400: Bad Request!";
       break;
     case 403:
       codeText = "Forbidden";
@@ -240,17 +242,9 @@ bool MjpegServerImpl::ConnThread::ProcessCommand(wpi::util::raw_ostream& os,
       auto [widthStr, heightStr] = wpi::util::split(value, 'x');
       int width = wpi::util::parse_integer<int>(widthStr, 10).value_or(-1);
       int height = wpi::util::parse_integer<int>(heightStr, 10).value_or(-1);
-      if (width < 0) {
-        response << param << ": \"width is not an integer\"\r\n";
-        SWARNING("HTTP parameter \"{}\" width \"{}\" is not an integer", param,
-                 widthStr);
-        continue;
-      }
-      if (height < 0) {
-        response << param << ": \"height is not an integer\"\r\n";
-        SWARNING("HTTP parameter \"{}\" height \"{}\" is not an integer", param,
-                 heightStr);
-        continue;
+      if (!Image::IsValidSize(width, height)) {
+        SendError(os, 400, "Invalid stream resolution");
+        return false;
       }
       m_width = width;
       m_height = height;
@@ -686,6 +680,7 @@ void MjpegServerImpl::ConnThread::SendStream(wpi::net::raw_socket_ostream& os) {
   }
 
   StartStream();
+  auto stop = wpi::util::scope_exit{[this] { StopStream(); }};
   while (m_active && !os.has_error()) {
     auto source = GetSource();
     if (!source) {
@@ -787,7 +782,6 @@ void MjpegServerImpl::ConnThread::SendStream(wpi::net::raw_socket_ostream& os) {
     }
     // os.flush();
   }
-  StopStream();
 }
 
 void MjpegServerImpl::ConnThread::ProcessRequest() {
@@ -930,7 +924,11 @@ void MjpegServerImpl::ConnThread::Main() {
       }
     }
     lock.unlock();
-    ProcessRequest();
+    try {
+      ProcessRequest();
+    } catch (const std::exception& e) {
+      SWARNING("MJPEG request failed: {}", e.what());
+    }
     lock.lock();
     m_stream = nullptr;
   }

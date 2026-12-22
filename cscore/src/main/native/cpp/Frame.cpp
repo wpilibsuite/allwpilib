@@ -205,8 +205,11 @@ Image* Frame::GetNearestImage(int width, int height,
 
 Image* Frame::ConvertImpl(Image* image, wpi::util::PixelFormat pixelFormat,
                           int requiredJpegQuality, int defaultJpegQuality) {
-  if (!image || image->Is(image->width, image->height, pixelFormat,
-                          requiredJpegQuality)) {
+  if (!image || !image->IsValid()) {
+    return nullptr;
+  }
+  if (image->Is(image->width, image->height, pixelFormat,
+                requiredJpegQuality)) {
     return image;
   }
   Image* cur = image;
@@ -388,14 +391,15 @@ Image* Frame::ConvertImpl(Image* image, wpi::util::PixelFormat pixelFormat,
 }
 
 Image* Frame::ConvertMJPEGToBGR(Image* image) {
-  if (!image || image->pixelFormat != wpi::util::PixelFormat::MJPEG) {
+  if (!image || !image->IsValid() ||
+      image->pixelFormat != wpi::util::PixelFormat::MJPEG) {
     return nullptr;
   }
 
   // Allocate an BGR image
-  auto newImage = m_impl->source.AllocImage(wpi::util::PixelFormat::BGR,
-                                            image->width, image->height,
-                                            image->width * image->height * 3);
+  auto newImage =
+      m_impl->source.AllocImage(wpi::util::PixelFormat::BGR, image->width,
+                                image->height, image->PixelCount() * 3);
 
   // Decode
   cv::Mat newMat = newImage->AsMat();
@@ -411,14 +415,15 @@ Image* Frame::ConvertMJPEGToBGR(Image* image) {
 }
 
 Image* Frame::ConvertMJPEGToGray(Image* image) {
-  if (!image || image->pixelFormat != wpi::util::PixelFormat::MJPEG) {
+  if (!image || !image->IsValid() ||
+      image->pixelFormat != wpi::util::PixelFormat::MJPEG) {
     return nullptr;
   }
 
   // Allocate an grayscale image
   auto newImage =
       m_impl->source.AllocImage(wpi::util::PixelFormat::GRAY, image->width,
-                                image->height, image->width * image->height);
+                                image->height, image->PixelCount());
 
   // Decode
   cv::Mat newMat = newImage->AsMat();
@@ -434,14 +439,15 @@ Image* Frame::ConvertMJPEGToGray(Image* image) {
 }
 
 Image* Frame::ConvertYUYVToBGR(Image* image) {
-  if (!image || image->pixelFormat != wpi::util::PixelFormat::YUYV) {
+  if (!image || !image->IsValid() ||
+      image->pixelFormat != wpi::util::PixelFormat::YUYV) {
     return nullptr;
   }
 
   // Allocate a BGR image
-  auto newImage = m_impl->source.AllocImage(wpi::util::PixelFormat::BGR,
-                                            image->width, image->height,
-                                            image->width * image->height * 3);
+  auto newImage =
+      m_impl->source.AllocImage(wpi::util::PixelFormat::BGR, image->width,
+                                image->height, image->PixelCount() * 3);
 
   // Convert
   cv::cvtColor(image->AsMat(), newImage->AsMat(), cv::COLOR_YUV2BGR_YUYV);
@@ -456,14 +462,15 @@ Image* Frame::ConvertYUYVToBGR(Image* image) {
 }
 
 Image* Frame::ConvertYUYVToGray(Image* image) {
-  if (!image || image->pixelFormat != wpi::util::PixelFormat::YUYV) {
+  if (!image || !image->IsValid() ||
+      image->pixelFormat != wpi::util::PixelFormat::YUYV) {
     return nullptr;
   }
 
   // Allocate a grayscale image
   auto newImage =
       m_impl->source.AllocImage(wpi::util::PixelFormat::GRAY, image->width,
-                                image->height, image->width * image->height);
+                                image->height, image->PixelCount());
 
   // Convert
   cv::cvtColor(image->AsMat(), newImage->AsMat(), cv::COLOR_YUV2GRAY_YUYV);
@@ -478,14 +485,15 @@ Image* Frame::ConvertYUYVToGray(Image* image) {
 }
 
 Image* Frame::ConvertUYVYToBGR(Image* image) {
-  if (!image || image->pixelFormat != wpi::util::PixelFormat::UYVY) {
+  if (!image || !image->IsValid() ||
+      image->pixelFormat != wpi::util::PixelFormat::UYVY) {
     return nullptr;
   }
 
   // Allocate a BGR image
-  auto newImage = m_impl->source.AllocImage(wpi::util::PixelFormat::BGR,
-                                            image->width, image->height,
-                                            image->width * image->height * 3);
+  auto newImage =
+      m_impl->source.AllocImage(wpi::util::PixelFormat::BGR, image->width,
+                                image->height, image->PixelCount() * 3);
 
   // Convert
   cv::cvtColor(image->AsMat(), newImage->AsMat(), cv::COLOR_YUV2BGR_UYVY);
@@ -500,14 +508,15 @@ Image* Frame::ConvertUYVYToBGR(Image* image) {
 }
 
 Image* Frame::ConvertUYVYToGray(Image* image) {
-  if (!image || image->pixelFormat != wpi::util::PixelFormat::UYVY) {
+  if (!image || !image->IsValid() ||
+      image->pixelFormat != wpi::util::PixelFormat::UYVY) {
     return nullptr;
   }
 
   // Allocate a grayscale image
   auto newImage =
       m_impl->source.AllocImage(wpi::util::PixelFormat::GRAY, image->width,
-                                image->height, image->width * image->height);
+                                image->height, image->PixelCount());
 
   // Convert
   cv::cvtColor(image->AsMat(), newImage->AsMat(), cv::COLOR_YUV2GRAY_UYVY);
@@ -522,14 +531,15 @@ Image* Frame::ConvertUYVYToGray(Image* image) {
 }
 
 Image* Frame::ConvertBGRToRGB565(Image* image) {
-  if (!image || image->pixelFormat != wpi::util::PixelFormat::BGR) {
+  if (!image || !image->IsValid() ||
+      image->pixelFormat != wpi::util::PixelFormat::BGR) {
     return nullptr;
   }
 
   // Allocate a RGB565 image
-  auto newImage = m_impl->source.AllocImage(wpi::util::PixelFormat::RGB565,
-                                            image->width, image->height,
-                                            image->width * image->height * 2);
+  auto newImage =
+      m_impl->source.AllocImage(wpi::util::PixelFormat::RGB565, image->width,
+                                image->height, image->PixelCount() * 2);
 
   // Convert
   cv::cvtColor(image->AsMat(), newImage->AsMat(), cv::COLOR_RGB2BGR565);
@@ -544,14 +554,15 @@ Image* Frame::ConvertBGRToRGB565(Image* image) {
 }
 
 Image* Frame::ConvertRGB565ToBGR(Image* image) {
-  if (!image || image->pixelFormat != wpi::util::PixelFormat::RGB565) {
+  if (!image || !image->IsValid() ||
+      image->pixelFormat != wpi::util::PixelFormat::RGB565) {
     return nullptr;
   }
 
   // Allocate a BGR image
-  auto newImage = m_impl->source.AllocImage(wpi::util::PixelFormat::BGR,
-                                            image->width, image->height,
-                                            image->width * image->height * 3);
+  auto newImage =
+      m_impl->source.AllocImage(wpi::util::PixelFormat::BGR, image->width,
+                                image->height, image->PixelCount() * 3);
 
   // Convert
   cv::cvtColor(image->AsMat(), newImage->AsMat(), cv::COLOR_BGR5652RGB);
@@ -566,14 +577,15 @@ Image* Frame::ConvertRGB565ToBGR(Image* image) {
 }
 
 Image* Frame::ConvertBGRToGray(Image* image) {
-  if (!image || image->pixelFormat != wpi::util::PixelFormat::BGR) {
+  if (!image || !image->IsValid() ||
+      image->pixelFormat != wpi::util::PixelFormat::BGR) {
     return nullptr;
   }
 
   // Allocate a Grayscale image
   auto newImage =
       m_impl->source.AllocImage(wpi::util::PixelFormat::GRAY, image->width,
-                                image->height, image->width * image->height);
+                                image->height, image->PixelCount());
 
   // Convert
   cv::cvtColor(image->AsMat(), newImage->AsMat(), cv::COLOR_BGR2GRAY);
@@ -588,14 +600,15 @@ Image* Frame::ConvertBGRToGray(Image* image) {
 }
 
 Image* Frame::ConvertGrayToBGR(Image* image) {
-  if (!image || image->pixelFormat != wpi::util::PixelFormat::GRAY) {
+  if (!image || !image->IsValid() ||
+      image->pixelFormat != wpi::util::PixelFormat::GRAY) {
     return nullptr;
   }
 
   // Allocate a BGR image
-  auto newImage = m_impl->source.AllocImage(wpi::util::PixelFormat::BGR,
-                                            image->width, image->height,
-                                            image->width * image->height * 3);
+  auto newImage =
+      m_impl->source.AllocImage(wpi::util::PixelFormat::BGR, image->width,
+                                image->height, image->PixelCount() * 3);
 
   // Convert
   cv::cvtColor(image->AsMat(), newImage->AsMat(), cv::COLOR_GRAY2BGR);
@@ -610,7 +623,8 @@ Image* Frame::ConvertGrayToBGR(Image* image) {
 }
 
 Image* Frame::ConvertBGRToMJPEG(Image* image, int quality) {
-  if (!image || image->pixelFormat != wpi::util::PixelFormat::BGR) {
+  if (!image || !image->IsValid() ||
+      image->pixelFormat != wpi::util::PixelFormat::BGR) {
     return nullptr;
   }
   if (!m_impl) {
@@ -624,9 +638,9 @@ Image* Frame::ConvertBGRToMJPEG(Image* image, int quality) {
   // Per Wikipedia, Q=100 on a sample image results in 8.25 bits per pixel,
   // this is a little bit more conservative in assuming 50% space savings over
   // the equivalent BGR image.
-  auto newImage = m_impl->source.AllocImage(wpi::util::PixelFormat::MJPEG,
-                                            image->width, image->height,
-                                            image->width * image->height * 1.5);
+  auto newImage =
+      m_impl->source.AllocImage(wpi::util::PixelFormat::MJPEG, image->width,
+                                image->height, image->PixelCount() * 3 / 2);
 
   // Compress
   if (m_impl->compressionParams.empty()) {
@@ -635,8 +649,10 @@ Image* Frame::ConvertBGRToMJPEG(Image* image, int quality) {
   } else {
     m_impl->compressionParams[1] = quality;
   }
-  cv::imencode(".jpg", image->AsMat(), newImage->vec(),
-               m_impl->compressionParams);
+  if (!cv::imencode(".jpg", image->AsMat(), newImage->vec(),
+                    m_impl->compressionParams)) {
+    return nullptr;
+  }
 
   // Save the result
   Image* rv = newImage.release();
@@ -645,7 +661,8 @@ Image* Frame::ConvertBGRToMJPEG(Image* image, int quality) {
 }
 
 Image* Frame::ConvertGrayToMJPEG(Image* image, int quality) {
-  if (!image || image->pixelFormat != wpi::util::PixelFormat::GRAY) {
+  if (!image || !image->IsValid() ||
+      image->pixelFormat != wpi::util::PixelFormat::GRAY) {
     return nullptr;
   }
   if (!m_impl) {
@@ -659,9 +676,9 @@ Image* Frame::ConvertGrayToMJPEG(Image* image, int quality) {
   // Per Wikipedia, Q=100 on a sample image results in 8.25 bits per pixel,
   // this is a little bit more conservative in assuming 25% space savings over
   // the equivalent grayscale image.
-  auto newImage = m_impl->source.AllocImage(
-      wpi::util::PixelFormat::MJPEG, image->width, image->height,
-      image->width * image->height * 0.75);
+  auto newImage =
+      m_impl->source.AllocImage(wpi::util::PixelFormat::MJPEG, image->width,
+                                image->height, image->PixelCount() * 3 / 4);
 
   // Compress
   if (m_impl->compressionParams.empty()) {
@@ -670,8 +687,10 @@ Image* Frame::ConvertGrayToMJPEG(Image* image, int quality) {
   } else {
     m_impl->compressionParams[1] = quality;
   }
-  cv::imencode(".jpg", image->AsMat(), newImage->vec(),
-               m_impl->compressionParams);
+  if (!cv::imencode(".jpg", image->AsMat(), newImage->vec(),
+                    m_impl->compressionParams)) {
+    return nullptr;
+  }
 
   // Save the result
   Image* rv = newImage.release();
@@ -680,14 +699,15 @@ Image* Frame::ConvertGrayToMJPEG(Image* image, int quality) {
 }
 
 Image* Frame::ConvertGrayToY16(Image* image) {
-  if (!image || image->pixelFormat != wpi::util::PixelFormat::GRAY) {
+  if (!image || !image->IsValid() ||
+      image->pixelFormat != wpi::util::PixelFormat::GRAY) {
     return nullptr;
   }
 
   // Allocate a Y16 image
-  auto newImage = m_impl->source.AllocImage(wpi::util::PixelFormat::Y16,
-                                            image->width, image->height,
-                                            image->width * image->height * 2);
+  auto newImage =
+      m_impl->source.AllocImage(wpi::util::PixelFormat::Y16, image->width,
+                                image->height, image->PixelCount() * 2);
 
   // Convert with linear scaling
   image->AsMat().convertTo(newImage->AsMat(), CV_16U, 256);
@@ -702,14 +722,15 @@ Image* Frame::ConvertGrayToY16(Image* image) {
 }
 
 Image* Frame::ConvertY16ToGray(Image* image) {
-  if (!image || image->pixelFormat != wpi::util::PixelFormat::Y16) {
+  if (!image || !image->IsValid() ||
+      image->pixelFormat != wpi::util::PixelFormat::Y16) {
     return nullptr;
   }
 
   // Allocate a Grayscale image
   auto newImage =
       m_impl->source.AllocImage(wpi::util::PixelFormat::GRAY, image->width,
-                                image->height, image->width * image->height);
+                                image->height, image->PixelCount());
 
   // Scale min to 0 and max to 255
   cv::normalize(image->AsMat(), newImage->AsMat(), 255, 0, cv::NORM_MINMAX);
@@ -724,14 +745,15 @@ Image* Frame::ConvertY16ToGray(Image* image) {
 }
 
 Image* Frame::ConvertBGRToBGRA(Image* image) {
-  if (!image || image->pixelFormat != wpi::util::PixelFormat::BGR) {
+  if (!image || !image->IsValid() ||
+      image->pixelFormat != wpi::util::PixelFormat::BGR) {
     return nullptr;
   }
 
   // Allocate a RGB565 image
-  auto newImage = m_impl->source.AllocImage(wpi::util::PixelFormat::BGRA,
-                                            image->width, image->height,
-                                            image->width * image->height * 4);
+  auto newImage =
+      m_impl->source.AllocImage(wpi::util::PixelFormat::BGRA, image->width,
+                                image->height, image->PixelCount() * 4);
 
   // Convert
   cv::cvtColor(image->AsMat(), newImage->AsMat(), cv::COLOR_BGR2BGRA);
@@ -748,12 +770,15 @@ Image* Frame::ConvertBGRToBGRA(Image* image) {
 Image* Frame::GetImageImpl(int width, int height,
                            wpi::util::PixelFormat pixelFormat,
                            int requiredJpegQuality, int defaultJpegQuality) {
-  if (!m_impl) {
+  if (!m_impl || !Image::IsValidSize(width, height)) {
     return nullptr;
   }
   std::scoped_lock lock(m_impl->mutex);
   Image* cur = GetNearestImage(width, height, pixelFormat, requiredJpegQuality);
-  if (!cur || cur->Is(width, height, pixelFormat, requiredJpegQuality)) {
+  if (!cur || !cur->IsValid()) {
+    return nullptr;
+  }
+  if (cur->Is(width, height, pixelFormat, requiredJpegQuality)) {
     return cur;
   }
 
@@ -779,7 +804,7 @@ Image* Frame::GetImageImpl(int width, int height,
     // Allocate an image.
     auto newImage = m_impl->source.AllocImage(
         cur->pixelFormat, width, height,
-        width * height * (cur->size() / (cur->width * cur->height)));
+        static_cast<size_t>(width) * height * cur->BytesPerPixel());
 
     // Resize
     cv::Mat newMat = newImage->AsMat();
@@ -817,6 +842,9 @@ namespace wpi::cs {
 std::unique_ptr<Image> CreateImageFromBGRA(wpi::cs::SourceImpl* source,
                                            size_t width, size_t height,
                                            size_t stride, const uint8_t* data) {
+  if (!Image::IsValidSize(width, height) || stride < width * 4 || !data) {
+    return nullptr;
+  }
   cv::Mat finalImage{static_cast<int>(height), static_cast<int>(width), CV_8UC4,
                      const_cast<uint8_t*>(data), stride};
   std::unique_ptr<Image> dest = source->AllocImage(
