@@ -14,6 +14,39 @@ using namespace mpack;
 
 using namespace wpi::nt::meta;
 
+// MPack's discard recursively walks containers without a depth limit.
+// Only use it for leaf values. Each iteration must consume a tag or stop.
+static void SkipUnknown(mpack_reader_t& r, unsigned int depth = 0) {
+  auto tag = mpack_peek_tag(&r);
+  if (mpack_reader_error(&r) != mpack_ok) {
+    return;
+  }
+  auto type = mpack_tag_type(&tag);
+  if (type != mpack_type_array && type != mpack_type_map) {
+    mpack_discard(&r);
+    return;
+  }
+  if (depth >= 32) {
+    mpack_reader_flag_error(&r, mpack_error_too_big);
+    return;
+  }
+
+  if (type == mpack_type_array) {
+    auto count = mpack_expect_array(&r);
+    while (count-- && mpack_reader_error(&r) == mpack_ok) {
+      SkipUnknown(r, depth + 1);
+    }
+    mpack_done_array(&r);
+  } else {
+    auto count = mpack_expect_map(&r);
+    while (count-- && mpack_reader_error(&r) == mpack_ok) {
+      SkipUnknown(r, depth + 1);  // key
+      SkipUnknown(r, depth + 1);  // value
+    }
+    mpack_done_map(&r);
+  }
+}
+
 static SubscriberOptions DecodeSubscriberOptions(mpack_reader_t& r) {
   SubscriberOptions options;
   uint32_t numMapElem = mpack_expect_map(&r);
@@ -30,7 +63,7 @@ static SubscriberOptions DecodeSubscriberOptions(mpack_reader_t& r) {
       options.prefixMatch = mpack_expect_bool(&r);
     } else {
       // TODO: Save other options
-      mpack_discard(&r);
+      SkipUnknown(r);
     }
   }
   mpack_done_map(&r);
@@ -55,7 +88,7 @@ wpi::nt::meta::DecodeClientPublishers(std::span<const uint8_t> data) {
       } else if (key == "topic") {
         mpack_expect_str(&r, &pub.topic);
       } else {
-        mpack_discard(&r);
+        SkipUnknown(r);
       }
     }
     mpack_done_map(&r);
@@ -97,7 +130,7 @@ wpi::nt::meta::DecodeClientSubscribers(std::span<const uint8_t> data) {
       } else if (key == "options") {
         sub.options = DecodeSubscriberOptions(r);
       } else {
-        mpack_discard(&r);
+        SkipUnknown(r);
       }
     }
     mpack_done_map(&r);
@@ -129,7 +162,7 @@ std::optional<std::vector<TopicPublisher>> wpi::nt::meta::DecodeTopicPublishers(
       } else if (key == "client") {
         mpack_expect_str(&r, &pub.client);
       } else {
-        mpack_discard(&r);
+        SkipUnknown(r);
       }
     }
     mpack_done_map(&r);
@@ -163,7 +196,7 @@ wpi::nt::meta::DecodeTopicSubscribers(std::span<const uint8_t> data) {
       } else if (key == "options") {
         sub.options = DecodeSubscriberOptions(r);
       } else {
-        mpack_discard(&r);
+        SkipUnknown(r);
       }
     }
     mpack_done_map(&r);
@@ -197,7 +230,7 @@ std::optional<std::vector<Client>> wpi::nt::meta::DecodeClients(
       } else if (key == "ver") {
         client.version = mpack_expect_u16(&r);
       } else {
-        mpack_discard(&r);
+        SkipUnknown(r);
       }
     }
     mpack_done_map(&r);

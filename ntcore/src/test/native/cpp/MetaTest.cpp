@@ -113,4 +113,35 @@ TEST_CASE("MetaTest DecodeTopicMetadataSignedUids", "[ntcore][meta]") {
   NT_Meta_FreeTopicSubscribers(cSubscribers, subscriberCount);
 }
 
+TEST_CASE("MetaTest UnknownFieldsHaveBoundedNesting", "[ntcore][meta]") {
+  // [{ "x": [{"k": <binary>}], "uid": 7 }]
+  std::vector<uint8_t> data{0x91, 0x82, 0xa1, 'x',  0x91, 0x81, 0xa1, 'k',
+                            0xc4, 1,    42,   0xa3, 'u',  'i',  'd',  7};
+  auto publishers = meta::DecodeClientPublishers(data);
+  REQUIRE(publishers);
+  REQUIRE(publishers->size() == 1);
+  CHECK(publishers->front().uid == 7);
+
+  data.insert(data.begin() + 4, 32, 0x91);
+  CHECK_FALSE(meta::DecodeClientPublishers(data));
+  CHECK_FALSE(meta::DecodeClientSubscribers(data));
+  CHECK_FALSE(meta::DecodeTopicPublishers(data));
+  CHECK_FALSE(meta::DecodeTopicSubscribers(data));
+  CHECK_FALSE(meta::DecodeClients(data));
+}
+
+TEST_CASE("MetaTest UnknownSubscriberOptionsHaveBoundedNesting",
+          "[ntcore][meta]") {
+  std::vector<uint8_t> data{0x91, 0x81, 0xa7, 'o',  'p',  't', 'i',
+                            'o',  'n',  's',  0x81, 0xa1, 'x'};
+  for (int i = 0; i < 32; ++i) {
+    data.insert(data.end(), {0x81, 0xc0});
+  }
+  data.push_back(0xc0);
+  CHECK(meta::DecodeClientSubscribers(data));
+  data.insert(data.end() - 1, {0x81, 0xc0});
+  CHECK_FALSE(meta::DecodeClientSubscribers(data));
+  CHECK_FALSE(meta::DecodeTopicSubscribers(data));
+}
+
 }  // namespace wpi::nt
