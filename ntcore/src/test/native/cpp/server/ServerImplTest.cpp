@@ -1060,6 +1060,27 @@ TEST_CASE_METHOD(ServerImplTest,
   CHECK(wire.writeTextCalls.empty());
 }
 
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest BoundsPendingPropertyReplies",
+                 "[ntcore][server]") {
+  net::MockWireConnection wire;
+  wire.defaultReady = false;
+  auto id = server.AddClient("pub", "", false, wire, [](uint32_t) {}).second;
+  ProcessPublish(server, id, 1, "topic");
+  std::string payload(128 * 1024, 'x');
+  for (int i = 0; i < 32 && wire.disconnectCalls.empty(); ++i) {
+    payload.front() = i % 2 ? 'x' : 'y';
+    auto update = wpi::util::json::object("unit", payload);
+    server.ProcessIncomingText(
+        id, EncodeText(std::vector{
+                net::ClientMessage{net::SetPropertiesMsg{"topic", update}}}));
+    server.SendOutgoing(id, (i + 1) * 100);
+    CHECK(wire.GetOutgoingSize() <= net::WireConnection::MAX_OUTGOING_BYTES);
+  }
+  REQUIRE(wire.disconnectCalls.size() == 1);
+  CHECK(wire.disconnectCalls.front() == "outgoing queue full");
+  CHECK(wire.writeTextCalls.empty());
+}
+
 TEST_CASE_METHOD(ServerImplTest, "ServerImplTest AcksOnlyPropertyRequester",
                  "[ntcore][server]") {
   net::MockWireConnection publisher;
