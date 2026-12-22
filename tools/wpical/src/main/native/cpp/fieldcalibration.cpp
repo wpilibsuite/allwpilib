@@ -4,6 +4,7 @@
 
 #include "fieldcalibration.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <functional>
@@ -369,6 +370,19 @@ std::optional<wpi::fields::Field> wpical::calibrate(
     if (ec) {
       return std::nullopt;
     }
+  }
+
+  // The pinned tag must share a constraint with another tag. Otherwise its pose
+  // is never added to the optimization problem, so it cannot be pinned, and the
+  // result would place the other tags relative to an unconnected pose.
+  bool pinnedTagConnected =
+      std::any_of(constraints.begin(), constraints.end(),
+                  [&](const Constraint& constraint) {
+                    return constraint.idBegin == pinnedTagId ||
+                           constraint.idEnd == pinnedTagId;
+                  });
+  if (!pinnedTagConnected) {
+    return std::nullopt;
   }
 
   // Build optimization problem

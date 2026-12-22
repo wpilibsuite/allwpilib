@@ -122,6 +122,17 @@ TEST_CASE("FieldCalibrationTest Atypical_Bad_Pinned_Tag", "[wpical]") {
   CHECK(ret == std::nullopt);
 }
 
+TEST_CASE("FieldCalibrationTest Atypical_Pinned_Tag_Not_Connected", "[wpical]") {
+  // Tag 5 is in the 2024 field layout but never appears in the test video,
+  // so the pinned tag has no constraints and calibration must fail cleanly.
+  auto model = GetCameraModel();
+  auto ret = wpical::calibrate(
+      LookupPath(projectRootPath + videoLocation), model,
+      wpi::fields::GetField(wpi::fields::FieldId::FRC_2024_CRESCENDO), 5,
+      false);
+  CHECK(ret == std::nullopt);
+}
+
 TEST_CASE("FieldCalibrationTest Atypical_Bad_Pinned_Tag_Negative", "[wpical]") {
   auto model = GetCameraModel();
   auto ret = wpical::calibrate(
