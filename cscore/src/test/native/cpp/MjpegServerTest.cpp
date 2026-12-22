@@ -200,3 +200,36 @@ TEST_CASE_METHOD(ServerTest,
     CHECK(stream.get().response.starts_with("HTTP/1.0 200"));
   }
 }
+
+TEST_CASE_METHOD(ServerTest,
+                 "MJPEG parameters only update known source properties",
+                 "[cscore][mjpeg-server]") {
+  auto source = std::make_shared<RawSourceImpl>("test", logger, notifier,
+                                                telemetry, VideoMode{});
+  server.SetSource(source);
+  CS_Status status = CS_OK;
+  int gain = source->CreateProperty("gain", CS_PROP_INTEGER, 0, 100, 1, 0, 0);
+  auto before = source->EnumerateProperties(&status);
+  auto result =
+      Request("GET /?action=command&missing=3&gain=17 HTTP/1.0\r\n\r\n");
+  CHECK(result.response.contains("missing: \"ignored\""));
+  CHECK(source->GetProperty(gain, &status) == 17);
+
+  // End the request after processing the stream parameter.
+  auto stream =
+      Request("GET /stream.mjpg?other=1&resolution=invalid HTTP/1.0\r\n\r\n");
+  CHECK(stream.response.starts_with("HTTP/1.0 400"));
+  CHECK(source->EnumerateProperties(&status) == before);
+  auto settings = Request("GET /settings.json HTTP/1.0\r\n\r\n");
+  CHECK(settings.response.contains("gain"));
+  CHECK_FALSE(settings.response.contains("missing"));
+  CHECK_FALSE(settings.response.contains("other"));
+
+  // Local callers can still request a property before discovery.
+  int pending = source->GetPropertyIndex("pending");
+  REQUIRE(pending != 0);
+  CHECK(source->FindPropertyIndex("pending") == 0);
+  CHECK(source->CreateProperty("pending", CS_PROP_INTEGER, 0, 10, 1, 0, 0) ==
+        pending);
+  CHECK(source->FindPropertyIndex("pending") == pending);
+}

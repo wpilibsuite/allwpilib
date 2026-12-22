@@ -334,7 +334,7 @@ bool MjpegServerImpl::ConnThread::ProcessCommand(wpi::util::raw_ostream& os,
     }
 
     // try to assign parameter
-    auto prop = source.GetPropertyIndex(param);
+    auto prop = source.FindPropertyIndex(param);
     if (!prop) {
       response << param << ": \"ignored\"\r\n";
       SWARNING("ignoring HTTP parameter \"{}\"", param);
