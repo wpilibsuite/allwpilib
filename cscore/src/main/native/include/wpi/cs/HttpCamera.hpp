@@ -17,6 +17,10 @@ namespace wpi::cs {
 
 /**
  * A source that represents a MJPEG-over-HTTP (IP) camera.
+ *
+ * Compressed frames are limited to 16 MiB by default. To override this limit,
+ * set CSCORE_HTTP_CAMERA_MAX_FRAME_BYTES to a positive byte count up to
+ * 64 MiB before starting the camera. Invalid settings use the default.
  */
 class HttpCamera : public VideoCamera {
  public:

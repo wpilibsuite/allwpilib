@@ -172,11 +172,14 @@ bool GetJpegSize(std::string_view data, int* width, int* height) {
 }
 
 bool ReadJpeg(wpi::util::raw_istream& is, std::string& buf, int* width,
-              int* height) {
+              int* height, size_t maxBytes) {
   buf.clear();
   return ParseJpeg(
       [&](size_t count, bool = false) -> const unsigned char* {
         size_t pos = buf.size();
+        if (count > maxBytes - pos) {
+          return nullptr;
+        }
         buf.resize(pos + count);
         is.read(buf.data() + pos, count);
         if (is.has_error()) {

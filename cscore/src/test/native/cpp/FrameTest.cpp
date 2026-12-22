@@ -65,7 +65,7 @@ TEST_CASE_METHOD(FrameTest, "JPEG readers validate the frame and scan headers",
     CHECK_FALSE(GetJpegSize(data, &width, &height));
     wpi::util::raw_mem_istream is{data};
     std::string buf;
-    CHECK_FALSE(ReadJpeg(is, buf, &width, &height));
+    CHECK_FALSE(ReadJpeg(is, buf, &width, &height, data.size()));
   };
   using namespace std::literals;
   auto header = "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00"s;
@@ -93,7 +93,7 @@ TEST_CASE_METHOD(FrameTest, "JPEG decode only caches verified output",
   wpi::util::raw_mem_istream is{data};
   std::string buf;
   int width, height;
-  REQUIRE(ReadJpeg(is, buf, &width, &height));
+  REQUIRE(ReadJpeg(is, buf, &width, &height, data.size()));
   CHECK(width == 8);
   CHECK(height == 4);
   CHECK(buf == jpeg->str());

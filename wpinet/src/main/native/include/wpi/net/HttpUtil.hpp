@@ -67,7 +67,7 @@ std::string_view EscapeHTML(std::string_view str,
 // @param is Input stream
 // @param contentType If not null, Content-Type contents are saved here.
 // @param contentLength If not null, Content-Length contents are saved here.
-// @return False if error occurred in input stream
+// @return False on a stream error or an empty or repeated Content-Length.
 bool ParseHttpHeaders(wpi::util::raw_istream& is,
                       wpi::util::SmallVectorImpl<char>* contentType,
                       wpi::util::SmallVectorImpl<char>* contentLength);

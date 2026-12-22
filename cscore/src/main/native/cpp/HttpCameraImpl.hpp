@@ -24,6 +24,8 @@
 namespace wpi::cs {
 
 class HttpCameraImpl : public SourceImpl {
+  friend class HttpCameraTest;
+
  public:
   HttpCameraImpl(std::string_view name, CS_HttpCameraKind kind,
                  wpi::util::Logger& logger, Notifier& notifier,
@@ -101,7 +103,8 @@ class HttpCameraImpl : public SourceImpl {
   wpi::net::HttpConnection* DeviceStreamConnect(
       wpi::util::SmallVectorImpl<char>& boundary);
   void DeviceStream(wpi::util::raw_istream& is, std::string_view boundary);
-  bool DeviceStreamFrame(wpi::util::raw_istream& is, std::string& imageBuf);
+  bool DeviceStreamFrame(wpi::util::raw_istream& is, std::string& imageBuf,
+                         size_t maxBytes);
 
   // The camera settings thread
   void SettingsThreadMain();
