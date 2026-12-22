@@ -4,6 +4,7 @@
 
 #include "wpi/math/system/Discretization.hpp"
 
+#include <cmath>
 #include <functional>
 
 #include <Eigen/Eigenvalues>
@@ -115,6 +116,41 @@ TEST_CASE("DiscretizationTest DiscretizeFastModelAQ", "[wpimath]") {
                 << discQ << "\ndiscQIntegrated:\n"
                 << discQIntegrated);
   CHECK((discQIntegrated - discQ).norm() < 1e-5);
+}
+
+// Test that Q_d is accurate when the model's fastest pole is much faster than
+// the timestep. e^(-Aᵀdt) is so large here that computing Q_d directly from one
+// matrix exponential over dt loses all precision.
+TEST_CASE("DiscretizationTest DiscretizeStiffModelAQ", "[wpimath]") {
+  constexpr double a = -3000.0;
+  constexpr double q0 = 0.0025;
+  constexpr double q1 = 1.0;
+  constexpr wpi::units::second_t dt = 20_ms;
+
+  wpi::math::Matrixd<2, 2> contA{{0, 1}, {0, a}};
+  wpi::math::Matrixd<2, 2> contQ{{q0, 0}, {0, q1}};
+
+  // e^(Aτ) = [1  (e^(aτ) − 1)/a]
+  //          [0      e^(aτ)    ]
+  //
+  // so Q_d = ∫ e^(Aτ) Q e^(Aᵀτ) dτ from 0 to T has a closed-form solution
+  const double T = dt.value();
+  const double I1 = std::expm1(a * T) / a;
+  const double I2 = std::expm1(2.0 * a * T) / (2.0 * a);
+  const double q01 = q1 * (I2 - I1) / a;
+  wpi::math::Matrixd<2, 2> discATruth{{1, I1}, {0, std::exp(a * T)}};
+  wpi::math::Matrixd<2, 2> discQTruth{
+      {q0 * T + q1 * (I2 - 2.0 * I1 + T) / (a * a), q01}, {q01, q1 * I2}};
+
+  wpi::math::Matrixd<2, 2> discA;
+  wpi::math::Matrixd<2, 2> discQ;
+  wpi::math::DiscretizeAQ<2>(contA, contQ, dt, &discA, &discQ);
+
+  UNSCOPED_INFO("Expected these to be nearly equal:\ndiscQ:\n"
+                << discQ << "\ndiscQTruth:\n"
+                << discQTruth);
+  CHECK((discATruth - discA).norm() < 1e-12);
+  CHECK((discQTruth - discQ).norm() < 1e-12 * discQTruth.norm());
 }
 
 // Test that DiscretizeR() works
