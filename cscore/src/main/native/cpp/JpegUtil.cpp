@@ -6,6 +6,7 @@
 
 #include <string>
 
+#include "Image.hpp"
 #include "wpi/util/StringExtras.hpp"
 #include "wpi/util/raw_istream.hpp"
 
@@ -62,38 +63,128 @@ bool IsJpeg(std::string_view data) {
   return true;
 }
 
-bool GetJpegSize(std::string_view data, int* width, int* height) {
-  if (!IsJpeg(data)) {
+// Both multipart paths must agree on frame boundaries and dimensions.
+// read(n) returns n bytes valid until the next read, or nullptr. In scan
+// data a buffered reader can skip ahead to the next marker prefix.
+template <typename Read>
+static bool ParseJpeg(Read&& read, int* width, int* height) {
+  auto soi = read(2);
+  if (!soi || soi[0] != 0xff || soi[1] != 0xd8) {
     return false;
   }
 
-  data = wpi::util::substr(data, 2);  // Get to the first block
+  int w = 0;
+  int h = 0;
+  int components = 0;
+  bool inScan = false;
+  bool sawScan = false;
   for (;;) {
-    if (data.size() < 4) {
-      return false;  // EOF
+    auto byte = read(1, inScan);
+    if (!byte) {
+      return false;
     }
-    auto bytes = reinterpret_cast<const unsigned char*>(data.data());
-    if (bytes[0] != 0xff) {
-      return false;  // not a tag
-    }
-    if (bytes[1] == 0xd9) {
-      return false;  // EOI without finding SOF?
-    }
-    if (bytes[1] == 0xda) {
-      return false;  // SOS without finding SOF?
-    }
-    if (bytes[1] == 0xc0) {
-      // SOF contains the file size
-      if (data.size() < 9) {
+    if (*byte != 0xff) {
+      if (!inScan) {
         return false;
       }
-      *height = bytes[5] * 256 + bytes[6];
-      *width = bytes[7] * 256 + bytes[8];
+      continue;
+    }
+    do {
+      byte = read(1);
+    } while (byte && *byte == 0xff);  // marker fill bytes
+    if (!byte) {
+      return false;
+    }
+    int marker = *byte;
+    if (inScan && (marker == 0 || (marker >= 0xd0 && marker <= 0xd7))) {
+      continue;  // stuffed byte or restart marker
+    }
+    inScan = false;
+    if (marker == 0xd9) {
+      if (!sawScan) {
+        return false;
+      }
+      *width = w;
+      *height = h;
       return true;
     }
-    // Go to the next block
-    data = wpi::util::substr(data, bytes[2] * 256 + bytes[3] + 2);
+    if (marker == 0 || (marker >= 0xd0 && marker <= 0xd8)) {
+      return false;
+    }
+
+    auto length = read(2);
+    if (!length) {
+      return false;
+    }
+    int size = length[0] * 256 + length[1];
+    if (size < 2) {
+      return false;
+    }
+    auto block = read(size - 2);
+    if (!block) {
+      return false;
+    }
+    if (marker >= 0xc0 && marker <= 0xc2) {
+      // Baseline, extended sequential or progressive SOF.
+      if (components || size < 8 || block[0] != 8) {
+        return false;
+      }
+      h = block[1] * 256 + block[2];
+      w = block[3] * 256 + block[4];
+      components = block[5];
+      if (!Image::IsValidSize(w, h) || components == 0 || components > 4 ||
+          size != 8 + 3 * components) {
+        return false;
+      }
+    } else if (marker >= 0xc3 && marker <= 0xcf && marker != 0xc4 &&
+               marker != 0xc8 && marker != 0xcc) {
+      return false;  // unsupported SOF
+    } else if (marker == 0xda) {
+      // SOS must describe at least one component from the preceding SOF.
+      if (size < 6 || block[0] == 0 || block[0] > components ||
+          size != 6 + 2 * block[0]) {
+        return false;
+      }
+      inScan = true;
+      sawScan = true;
+    }
   }
+}
+
+bool GetJpegSize(std::string_view data, int* width, int* height) {
+  return ParseJpeg(
+      [&](size_t count, bool scan = false) -> const unsigned char* {
+        if (scan) {
+          auto next = data.find('\xff');
+          if (next == std::string_view::npos) {
+            return nullptr;
+          }
+          data.remove_prefix(next);
+        }
+        if (count > data.size()) {
+          return nullptr;
+        }
+        auto bytes = reinterpret_cast<const unsigned char*>(data.data());
+        data.remove_prefix(count);
+        return bytes;
+      },
+      width, height);
+}
+
+bool ReadJpeg(wpi::util::raw_istream& is, std::string& buf, int* width,
+              int* height) {
+  buf.clear();
+  return ParseJpeg(
+      [&](size_t count, bool = false) -> const unsigned char* {
+        size_t pos = buf.size();
+        buf.resize(pos + count);
+        is.read(buf.data() + pos, count);
+        if (is.has_error()) {
+          return nullptr;
+        }
+        return reinterpret_cast<const unsigned char*>(buf.data() + pos);
+      },
+      width, height);
 }
 
 bool JpegNeedsDHT(const char* data, size_t* size, size_t* locSOF) {
@@ -137,102 +228,6 @@ bool JpegNeedsDHT(const char* data, size_t* size, size_t* locSOF) {
 
 std::string_view JpegGetDHT() {
   return {reinterpret_cast<const char*>(dhtData), sizeof(dhtData)};
-}
-
-static inline void ReadInto(wpi::util::raw_istream& is, std::string& buf,
-                            size_t len) {
-  size_t oldSize = buf.size();
-  buf.resize(oldSize + len);
-  is.read(&(*buf.begin()) + oldSize, len);
-}
-
-bool ReadJpeg(wpi::util::raw_istream& is, std::string& buf, int* width,
-              int* height) {
-  // in case we don't get a SOF
-  *width = 0;
-  *height = 0;
-
-  // read SOI and first marker
-  buf.resize(4);
-  is.read(&(*buf.begin()), 4);
-  if (is.has_error()) {
-    return false;
-  }
-
-  // Check for valid SOI
-  auto bytes = reinterpret_cast<const unsigned char*>(buf.data());
-  if (bytes[0] != 0xff || bytes[1] != 0xd8) {
-    return false;
-  }
-  size_t pos = 2;  // point to first marker
-  for (;;) {
-    bytes = reinterpret_cast<const unsigned char*>(buf.data() + pos);
-    if (bytes[0] != 0xff) {
-      return false;  // not a marker
-    }
-    unsigned char marker = bytes[1];
-
-    if (marker == 0xd9) {
-      return true;  // EOI, we're done
-    }
-
-    if (marker == 0xda) {
-      // SOS: need to keep reading until we reach a normal marker.
-      // Byte stuffing ensures we don't get false markers.
-      // Have to read a byte at a time as we don't want to overread.
-      pos += 2;  // point after SOS marker
-      bool maybeMarker = false;
-      for (;;) {
-        ReadInto(is, buf, 1);
-        if (is.has_error()) {
-          return false;
-        }
-        bytes = reinterpret_cast<const unsigned char*>(buf.data() + pos);
-        if (maybeMarker) {
-          if (bytes[0] != 0x00 && bytes[0] != 0xff &&
-              (bytes[0] < 0xd0 || bytes[0] > 0xd7)) {
-            break;
-          }
-          maybeMarker = false;
-        } else if (bytes[0] == 0xff) {
-          maybeMarker = true;
-        }
-        ++pos;  // point after byte we finished reading
-      }
-      --pos;  // point back to start of marker
-      continue;
-    }
-
-    // A normal block. Read the length
-    ReadInto(is, buf, 2);  // read length
-    if (is.has_error()) {
-      return false;
-    }
-
-    // Point to length
-    pos += 2;
-    bytes = reinterpret_cast<const unsigned char*>(buf.data() + pos);
-
-    // Read the block and the next marker
-    size_t blockLength = bytes[0] * 256 + bytes[1];
-    ReadInto(is, buf, blockLength);
-    if (is.has_error()) {
-      return false;
-    }
-    bytes = reinterpret_cast<const unsigned char*>(buf.data() + pos);
-
-    // Special block processing
-    if (marker == 0xc0) {
-      // SOF: contains the file size; make sure we actually read enough bytes
-      if (blockLength >= 7) {
-        *height = bytes[3] * 256 + bytes[4];
-        *width = bytes[5] * 256 + bytes[6];
-      }
-    }
-
-    // Point to next marker
-    pos += blockLength;
-  }
 }
 
 }  // namespace wpi::cs

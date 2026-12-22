@@ -6,12 +6,14 @@
 
 #include <cstdlib>
 #include <memory>
+#include <new>
 
 #include <opencv2/core/core.hpp>
 #include <opencv2/imgcodecs/imgcodecs.hpp>
 #include <opencv2/imgproc/imgproc.hpp>
 
 #include "Instance.hpp"
+#include "JpegUtil.hpp"
 #include "SourceImpl.hpp"
 #include "wpi/util/PixelFormat.hpp"
 
@@ -223,7 +225,7 @@ Image* Frame::ConvertImpl(Image* image, wpi::util::PixelFormat pixelFormat,
       return ConvertMJPEGToGray(cur);
     }
     cur = ConvertMJPEGToBGR(cur);
-    if (pixelFormat == wpi::util::PixelFormat::BGR) {
+    if (!cur || pixelFormat == wpi::util::PixelFormat::BGR) {
       return cur;
     }
   }
@@ -391,51 +393,44 @@ Image* Frame::ConvertImpl(Image* image, wpi::util::PixelFormat pixelFormat,
 }
 
 Image* Frame::ConvertMJPEGToBGR(Image* image) {
-  if (!image || !image->IsValid() ||
-      image->pixelFormat != wpi::util::PixelFormat::MJPEG) {
-    return nullptr;
-  }
-
-  // Allocate an BGR image
-  auto newImage =
-      m_impl->source.AllocImage(wpi::util::PixelFormat::BGR, image->width,
-                                image->height, image->PixelCount() * 3);
-
-  // Decode
-  cv::Mat newMat = newImage->AsMat();
-  cv::imdecode(image->AsInputArray(), cv::IMREAD_COLOR, &newMat);
-
-  // Save the result
-  Image* rv = newImage.release();
-  if (m_impl) {
-    std::scoped_lock lock(m_impl->mutex);
-    m_impl->images.push_back(rv);
-  }
-  return rv;
+  return DecodeJpeg(image, wpi::util::PixelFormat::BGR);
 }
 
 Image* Frame::ConvertMJPEGToGray(Image* image) {
-  if (!image || !image->IsValid() ||
-      image->pixelFormat != wpi::util::PixelFormat::MJPEG) {
+  return DecodeJpeg(image, wpi::util::PixelFormat::GRAY);
+}
+
+Image* Frame::DecodeJpeg(Image* image, wpi::util::PixelFormat format) {
+  int width, height;
+  if (!m_impl || !image ||
+      image->pixelFormat != wpi::util::PixelFormat::MJPEG ||
+      !GetJpegSize(image->str(), &width, &height) ||
+      !image->Is(width, height)) {
     return nullptr;
   }
 
-  // Allocate an grayscale image
-  auto newImage =
-      m_impl->source.AllocImage(wpi::util::PixelFormat::GRAY, image->width,
-                                image->height, image->PixelCount());
-
-  // Decode
-  cv::Mat newMat = newImage->AsMat();
-  cv::imdecode(image->AsInputArray(), cv::IMREAD_GRAYSCALE, &newMat);
-
-  // Save the result
-  Image* rv = newImage.release();
-  if (m_impl) {
+  try {
+    bool color = format == wpi::util::PixelFormat::BGR;
+    auto decoded = m_impl->source.AllocImage(
+        format, width, height, image->PixelCount() * (color ? 3 : 1));
+    cv::Mat dest = decoded->AsMat();
+    int flags = color ? cv::IMREAD_COLOR : cv::IMREAD_GRAYSCALE;
+    // Check the return value: on failure OpenCV may leave dest allocated.
+    auto result = cv::imdecode(image->AsInputArray(),
+                               flags | cv::IMREAD_IGNORE_ORIENTATION, &dest);
+    if (result.empty() || result.cols != width || result.rows != height ||
+        result.type() != (color ? CV_8UC3 : CV_8UC1) ||
+        result.data != decoded->vec().data()) {
+      return nullptr;
+    }
     std::scoped_lock lock(m_impl->mutex);
-    m_impl->images.push_back(rv);
+    m_impl->images.push_back(decoded.get());
+    return decoded.release();
+  } catch (const cv::Exception&) {
+    return nullptr;
+  } catch (const std::bad_alloc&) {
+    return nullptr;
   }
-  return rv;
 }
 
 Image* Frame::ConvertYUYVToBGR(Image* image) {
@@ -796,6 +791,9 @@ Image* Frame::GetImageImpl(int width, int height,
       cur = ConvertMJPEGToGray(cur);
     } else {
       cur = ConvertMJPEGToBGR(cur);
+    }
+    if (!cur) {
+      return nullptr;
     }
   }
 

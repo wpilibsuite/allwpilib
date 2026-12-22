@@ -5,12 +5,17 @@
 #include "Frame.hpp"
 
 #include <limits>
+#include <string>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
+#include <opencv2/imgcodecs/imgcodecs.hpp>
 
+#include "JpegUtil.hpp"
 #include "Notifier.hpp"
 #include "RawSourceImpl.hpp"
 #include "Telemetry.hpp"
+#include "wpi/util/raw_istream.hpp"
 
 using namespace wpi::cs;
 using wpi::util::PixelFormat;
@@ -50,5 +55,70 @@ TEST_CASE_METHOD(FrameTest, "Frame rejects invalid source storage",
               WPI_TIMESRC_UNKNOWN};
   CHECK_FALSE(frame.GetImageMJPEG(3, 2, -1));
   CHECK_FALSE(frame.ConvertBGRToBGRA(frame.GetExistingImage()));
+  CHECK_FALSE(frame.GetExistingImage(1));
+}
+
+TEST_CASE_METHOD(FrameTest, "JPEG readers validate the frame and scan headers",
+                 "[cscore][frame]") {
+  auto check = [](std::string data) {
+    int width, height;
+    CHECK_FALSE(GetJpegSize(data, &width, &height));
+    wpi::util::raw_mem_istream is{data};
+    std::string buf;
+    CHECK_FALSE(ReadJpeg(is, buf, &width, &height));
+  };
+  using namespace std::literals;
+  auto header = "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00"s;
+  auto scan = "\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00\x01\xff\xd9"s;
+  check("\xff\xd8\xff\xd9");
+  check("\xff\xd8" + scan);
+  check(header + "\xff\xd9");
+  check(header + scan.substr(0, scan.size() - 1));
+  check(header + header.substr(2) + scan);
+  for (auto pos : {5, 8, 10, 11}) {
+    auto invalid = header;
+    invalid[pos] = 0;
+    check(invalid + scan);
+  }
+  header[9] = 0x40;
+  check(header + scan);
+}
+
+TEST_CASE_METHOD(FrameTest, "JPEG decode only caches verified output",
+                 "[cscore][frame]") {
+  auto jpeg = source.AllocImage(PixelFormat::MJPEG, 8, 4, 0);
+  REQUIRE(cv::imencode(".jpg", cv::Mat::zeros(4, 8, CV_8UC3), jpeg->vec()));
+  std::string data{jpeg->str()};
+  data += "next";
+  wpi::util::raw_mem_istream is{data};
+  std::string buf;
+  int width, height;
+  REQUIRE(ReadJpeg(is, buf, &width, &height));
+  CHECK(width == 8);
+  CHECK(height == 4);
+  CHECK(buf == jpeg->str());
+  CHECK(is.in_avail() == 4);
+
+  Frame frame{source, std::move(jpeg), 1, WPI_TIMESRC_UNKNOWN};
+  auto image = frame.GetExistingImage();
+  image->width = 7;
+  CHECK_FALSE(frame.GetImage(2, 2, PixelFormat::GRAY));
+  CHECK_FALSE(frame.Convert(image, PixelFormat::BGRA));
+  CHECK_FALSE(frame.GetExistingImage(1));
+  image->width = 8;
+  REQUIRE(frame.ConvertMJPEGToGray(image));
+  REQUIRE(frame.ConvertMJPEGToBGR(image));
+  CHECK(frame.GetImage(2, 2, PixelFormat::BGR));
+}
+
+TEST_CASE_METHOD(FrameTest, "Undecodable JPEG is a bad frame",
+                 "[cscore][frame]") {
+  // Structurally complete, but missing the quantization table.
+  auto jpeg = source.AllocImage(PixelFormat::MJPEG, 1, 1, 0);
+  jpeg->vec() = {0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 1, 0,  1, 1, 1,    0x11,
+                 0,    0xff, 0xda, 0,    8, 1,  1, 0, 0, 63, 0, 1, 0xff, 0xd9};
+  Frame frame{source, std::move(jpeg), 1, WPI_TIMESRC_UNKNOWN};
+  CHECK_FALSE(frame.GetImage(2, 2, PixelFormat::GRAY));
+  CHECK_FALSE(frame.GetImageMJPEG(2, 2, -1));
   CHECK_FALSE(frame.GetExistingImage(1));
 }
