@@ -10,7 +10,6 @@ import io.avaje.json.JsonReader;
 import io.avaje.json.JsonWriter;
 import io.avaje.jsonb.CustomAdapter;
 import io.avaje.jsonb.Jsonb;
-import java.util.ArrayList;
 import java.util.List;
 import org.wpilib.math.geometry.Pose3d;
 
@@ -63,7 +62,7 @@ public final class FieldTargetJsonAdapter implements JsonAdapter<FieldTarget> {
       switch (fieldName) {
         case "ID" -> id = reader.readInt();
         case "pose" -> pose = m_poseAdapter.fromJson(reader);
-        case "tags" -> tags = readClusterTags(reader);
+        case "tags" -> tags = FieldClusterJsonAdapter.readTags(reader, m_poseAdapter);
         default -> {
           reader.unmappedField(fieldName);
           reader.skipValue();
@@ -88,42 +87,5 @@ public final class FieldTargetJsonAdapter implements JsonAdapter<FieldTarget> {
               + reader.location());
     }
     return new FieldTag(id, pose);
-  }
-
-  // Decodes cluster members field by field rather than with the generated FieldTag adapter, which
-  // would silently skip a nested "tags" key and default a missing "ID" to 0.
-  private List<FieldTag> readClusterTags(JsonReader reader) {
-    List<FieldTag> tags = new ArrayList<>();
-    reader.beginArray();
-    while (reader.hasNextElement()) {
-      Integer id = null;
-      Pose3d pose = null;
-
-      reader.beginObject();
-      while (reader.hasNextField()) {
-        String fieldName = reader.nextField();
-        switch (fieldName) {
-          case "ID" -> id = reader.readInt();
-          case "pose" -> pose = m_poseAdapter.fromJson(reader);
-          case "tags" ->
-              throw new JsonDataException("clusters cannot be nested at " + reader.location());
-          default -> {
-            reader.unmappedField(fieldName);
-            reader.skipValue();
-          }
-        }
-      }
-      reader.endObject();
-
-      if (id == null) {
-        throw new JsonDataException("cluster tag needs \"ID\" at " + reader.location());
-      }
-      if (pose == null) {
-        throw new JsonDataException("cluster tag is missing \"pose\" at " + reader.location());
-      }
-      tags.add(new FieldTag(id, pose));
-    }
-    reader.endArray();
-    return tags;
   }
 }

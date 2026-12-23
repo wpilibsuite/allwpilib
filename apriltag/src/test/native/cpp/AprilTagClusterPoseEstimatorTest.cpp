@@ -211,12 +211,14 @@ TEST_CASE("AprilTagClusterPoseEstimatorTest SingleTagNoisyCornersAmbiguous",
 
   CHECK(std::isfinite(estimate.error2));
   CHECK(estimate.GetAmbiguity() > 0.2);
-  // Compare camera positions in field coordinates
+  // Compare camera positions in field coordinates. At 5 m, this much corner
+  // noise moves the solved camera by a few tens of centimeters, while the
+  // reflected pose lands about 3.4 m away, so 1 m tells the two apart.
   auto expected = kObliqueCameraToField.Inverse().Translation();
   double nearest = std::min(
       expected.Distance(estimate.pose1.Inverse().Translation()).value(),
       expected.Distance(estimate.pose2.Inverse().Translation()).value());
-  CHECK(nearest < 0.25);
+  CHECK(nearest < 1.0);
 }
 
 TEST_CASE("AprilTagClusterPoseEstimatorTest NonFiniteSolveReturnsFailed",
