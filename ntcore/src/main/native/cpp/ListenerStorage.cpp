@@ -5,6 +5,7 @@
 #include "ListenerStorage.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -24,19 +25,18 @@ void ListenerStorage::Thread::Main() {
     }
     // call all the way back out to the C++ API to ensure valid handle
     auto events = wpi::nt::ReadListenerQueue(m_poller);
-    if (!events.empty()) {
-      std::unique_lock lock{m_mutex};
-      for (auto&& event : events) {
+    for (auto&& event : events) {
+      std::shared_ptr<ListenerCallback> callback;
+      {
+        std::scoped_lock lock{m_mutex};
         if (!m_active) {
           break;
         }
-        auto callbackIt = m_callbacks.find(event.listener);
-        if (callbackIt != m_callbacks.end()) {
-          auto callback = callbackIt->second;
-          lock.unlock();
-          callback(event);
-          lock.lock();
-        }
+        callback = m_callbacks.lookup(event.listener);
+      }
+      // Both invocation and destruction can reenter listener storage.
+      if (callback) {
+        (*callback)(event);
       }
     }
     if (std::find(signaled.begin(), signaled.end(),
@@ -264,6 +264,8 @@ void ListenerStorage::NotifyTimeSync(std::span<const NT_Listener> handles,
 }
 
 NT_Listener ListenerStorage::AddListener(ListenerCallback callback) {
+  auto cb = callback ? std::make_shared<ListenerCallback>(std::move(callback))
+                     : nullptr;
   std::scoped_lock lock{m_mutex};
   if (m_resetting) {
     return {};
@@ -273,8 +275,8 @@ NT_Listener ListenerStorage::AddListener(ListenerCallback callback) {
   }
   if (auto thr = m_thread.GetThread()) {
     auto listener = DoAddListener(thr->m_poller);
-    if (listener) {
-      thr->m_callbacks.try_emplace(listener, std::move(callback));
+    if (listener && cb) {
+      thr->m_callbacks.try_emplace(listener, std::move(cb));
     }
     return listener;
   } else {
@@ -306,7 +308,7 @@ NT_ListenerPoller ListenerStorage::CreateListenerPoller() {
   return m_pollers.Add(m_inst)->handle;
 }
 
-std::vector<std::pair<NT_Listener, unsigned int>>
+std::vector<ListenerStorage::RemovedListener>
 ListenerStorage::DestroyListenerPoller(NT_ListenerPoller pollerHandle) {
   std::scoped_lock lock{m_mutex};
   if (auto poller = m_pollers.Remove(pollerHandle)) {
@@ -335,8 +337,8 @@ std::vector<Event> ListenerStorage::ReadListenerQueue(
   }
 }
 
-std::vector<std::pair<NT_Listener, unsigned int>>
-ListenerStorage::RemoveListener(NT_Listener listenerHandle) {
+std::vector<ListenerStorage::RemovedListener> ListenerStorage::RemoveListener(
+    NT_Listener listenerHandle) {
   std::scoped_lock lock{m_mutex};
   return DoRemoveListeners({&listenerHandle, 1});
 }
@@ -381,16 +383,18 @@ void ListenerStorage::Reset() {
   m_resetting = false;
 }
 
-std::vector<std::pair<NT_Listener, unsigned int>>
+std::vector<ListenerStorage::RemovedListener>
 ListenerStorage::DoRemoveListeners(std::span<const NT_Listener> handles) {
-  std::vector<std::pair<NT_Listener, unsigned int>> rv;
+  std::vector<RemovedListener> rv;
   auto thr = m_thread.GetThread();
   for (auto handle : handles) {
     if (auto listener = m_listeners.Remove(handle)) {
-      rv.emplace_back(handle, listener->eventMask);
-      if (thr) {
-        if (thr->m_poller == listener->poller->handle) {
-          thr->m_callbacks.erase(handle);
+      auto& removed = rv.emplace_back(handle, listener->eventMask);
+      if (thr && thr->m_poller == listener->poller->handle) {
+        auto it = thr->m_callbacks.find(handle);
+        if (it != thr->m_callbacks.end()) {
+          removed.callback = std::move(it->second);
+          thr->m_callbacks.erase(it);
         }
       }
       if ((listener->eventMask & NT_EVENT_CONNECTION) != 0) {

@@ -49,17 +49,21 @@ class ListenerStorage final : public IListenerStorage {
   NT_Listener AddListener(NT_ListenerPoller pollerHandle);
   NT_ListenerPoller CreateListenerPoller();
 
-  // returns listener handle and mask for each listener that was destroyed
+  struct RemovedListener {
+    NT_Listener handle;
+    unsigned int mask;
+    // Keep captures alive until cleanup finishes outside both listener locks.
+    std::shared_ptr<ListenerCallback> callback;
+  };
+
   [[nodiscard]]
-  std::vector<std::pair<NT_Listener, unsigned int>> DestroyListenerPoller(
+  std::vector<RemovedListener> DestroyListenerPoller(
       NT_ListenerPoller pollerHandle);
 
   std::vector<Event> ReadListenerQueue(NT_ListenerPoller pollerHandle);
 
-  // returns listener handle and mask for each listener that was destroyed
   [[nodiscard]]
-  std::vector<std::pair<NT_Listener, unsigned int>> RemoveListener(
-      NT_Listener listenerHandle);
+  std::vector<RemovedListener> RemoveListener(NT_Listener listenerHandle);
 
   bool WaitForListenerQueue(double timeout);
 
@@ -68,7 +72,7 @@ class ListenerStorage final : public IListenerStorage {
  private:
   // these assume the mutex is already held
   NT_Listener DoAddListener(NT_ListenerPoller pollerHandle);
-  std::vector<std::pair<NT_Listener, unsigned int>> DoRemoveListeners(
+  std::vector<RemovedListener> DoRemoveListeners(
       std::span<const NT_Listener> handles);
 
   int m_inst;
@@ -110,7 +114,8 @@ class ListenerStorage final : public IListenerStorage {
     void Main() final;
 
     NT_ListenerPoller m_poller;
-    wpi::util::DenseMap<NT_Listener, ListenerCallback> m_callbacks;
+    wpi::util::DenseMap<NT_Listener, std::shared_ptr<ListenerCallback>>
+        m_callbacks;
     wpi::util::Event m_waitQueueWakeup;
     wpi::util::Event m_waitQueueWaiter;
   };
