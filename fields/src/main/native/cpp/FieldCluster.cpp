@@ -44,5 +44,8 @@ void wpi::fields::from_json(const wpi::util::json& json,
     }
     tags.emplace_back(jtag.get<FieldTag>());
   }
+  if (tags.empty()) {
+    throw std::invalid_argument("cluster \"tags\" cannot be empty");
+  }
   cluster.tags = std::move(tags);
 }

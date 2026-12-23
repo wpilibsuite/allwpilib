@@ -79,8 +79,8 @@ public final class FieldClusterJsonAdapter implements JsonAdapter<FieldCluster> 
   }
 
   /**
-   * Reads a cluster's "tags" array, rejecting members that are clusters themselves or that lack an
-   * "ID" or "pose".
+   * Reads a cluster's "tags" array, rejecting an empty array and members that are clusters
+   * themselves or that lack an "ID" or "pose".
    *
    * @param reader The reader, positioned at the start of the array.
    * @param poseAdapter The adapter for member poses.
@@ -118,6 +118,10 @@ public final class FieldClusterJsonAdapter implements JsonAdapter<FieldCluster> 
       tags.add(new FieldTag(id, pose));
     }
     reader.endArray();
+
+    if (tags.isEmpty()) {
+      throw new JsonDataException("cluster \"tags\" cannot be empty at " + reader.location());
+    }
     return tags;
   }
 }

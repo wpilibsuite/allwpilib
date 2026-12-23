@@ -148,6 +148,18 @@ TEST_CASE("FieldClusterTest RejectsInvalidClusterMembers",
                   std::invalid_argument);
 }
 
+// The field generator applies the same rule to bundled layouts.
+TEST_CASE("FieldClusterTest RejectsEmptyCluster", "[field-cluster][json]") {
+  CHECK_THROWS_AS(Parse(R"({
+    "name": "Bad", "season": "2027", "game": "Test", "program": "frc",
+    "field-dimensions": {"length": 16.0, "width": 8.0},
+    "field-tags": [{"pose": {"translation": {"x": 0.0, "y": 0.0, "z": 0.0},
+                             "rotation": {"quaternion": {"W": 1.0, "X": 0.0, "Y": 0.0, "Z": 0.0}}},
+                    "tags": []}]
+  })"),
+                  std::invalid_argument);
+}
+
 TEST_CASE("FieldClusterTest RejectsDuplicateTagIds", "[field-cluster]") {
   auto make = [](std::vector<FieldTag> tags,
                  std::vector<FieldCluster> clusters) {
