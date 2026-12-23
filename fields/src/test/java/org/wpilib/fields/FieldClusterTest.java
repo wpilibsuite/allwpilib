@@ -153,9 +153,20 @@ class FieldClusterTest {
   @Test
   void clusterWithoutPoseOrTagsIsRejected() {
     var type = Jsonb.instance().type(FieldCluster.class);
+    String missingPose = "{\"tags\":[{\"ID\":7,\"pose\":%s}]}".formatted(POSE_JSON);
 
-    assertThrows(JsonDataException.class, () -> type.fromJson("{\"tags\":[]}"));
+    assertThrows(JsonDataException.class, () -> type.fromJson(missingPose));
     assertThrows(JsonDataException.class, () -> type.fromJson("{\"pose\":" + POSE_JSON + "}"));
+  }
+
+  // The field generator applies the same rule to bundled layouts.
+  @Test
+  void emptyClusterIsRejected() {
+    var fieldType = Jsonb.instance().type(Field.class);
+    var clusterType = Jsonb.instance().type(FieldCluster.class);
+
+    assertThrows(JsonDataException.class, () -> fieldType.fromJson(fieldWithClusterMembers("")));
+    assertThrows(JsonDataException.class, () -> clusterType.fromJson(clusterWithMembers("")));
   }
 
   private static Field fieldWithTargets(List<FieldTarget> targets) {
