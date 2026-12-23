@@ -1,9 +1,18 @@
+import functools
+import threading
+import weakref
+
 import pytest
 
 import hal
 import hal.simulation as halsim
 from wpilib import Watchdog
-from wpilib.simulation import pause_timing, resume_timing, step_timing
+from wpilib.simulation import (
+    pause_timing,
+    resume_timing,
+    step_timing,
+    step_timing_async,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -195,3 +204,72 @@ def test_multi_watchdog():
 
     assert counter1 == 1
     assert counter2 == 0
+
+
+def test_destroy_during_callback():
+    started = threading.Event()
+    resume = threading.Event()
+    finished = threading.Event()
+    released = threading.Event()
+
+    def on_expire():
+        started.set()
+        resume.wait()
+        finished.set()
+
+    # Track a wrapper that the running Python frame doesn't keep alive via self.
+    callback = functools.partial(on_expire)
+    lifetime = weakref.ref(callback)
+    weakref.finalize(callback, released.set)
+    watchdog = Watchdog(0.4, callback)
+    del callback
+    watchdog.suppress_timeout_message(True)
+    watchdog.enable()
+    step_timing_async(0.4)
+    try:
+        assert started.wait(5)
+        watchdog = None
+        assert lifetime() is not None
+    finally:
+        watchdog = None
+        resume.set()
+        assert finished.wait(5)
+        assert released.wait(5)
+
+    assert finished.is_set()
+    assert lifetime() is None
+
+
+def test_destroy_from_callback():
+    watchdog = None
+    finished = threading.Event()
+
+    def on_expire():
+        nonlocal watchdog
+        watchdog = None
+        finished.set()
+
+    watchdog = Watchdog(0.4, on_expire)
+    watchdog.suppress_timeout_message(True)
+    watchdog.enable()
+    step_timing(0.4)
+
+    assert finished.wait(5)
+    assert watchdog is None
+
+
+def test_mutable_callback_state():
+    class Callback:
+        count = 0
+
+        def __call__(self):
+            self.count += 1
+
+    callback = Callback()
+    watchdog = Watchdog(0.4, callback)
+    watchdog.suppress_timeout_message(True)
+
+    for expected in range(1, 4):
+        watchdog.enable()
+        step_timing(0.4)
+        assert callback.count == expected

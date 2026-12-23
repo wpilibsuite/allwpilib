@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <memory>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -124,8 +125,12 @@ void Watchdog::Impl::Main() {
     // clobbered.
     watchdog->m_isExpired = true;
 
+    // Retain the callable so destroying the watchdog after unlocking is safe.
+    auto callback = watchdog->m_callback;
     lock.unlock();
-    watchdog->m_callback();
+    (*callback)();
+    // Destroy captures outside the lock so they can also access watchdogs.
+    callback.reset();
     lock.lock();
 
     UpdateAlarm();
@@ -133,7 +138,9 @@ void Watchdog::Impl::Main() {
 }
 
 Watchdog::Watchdog(wpi::units::second_t timeout, std::function<void()> callback)
-    : m_timeout(timeout), m_callback(std::move(callback)), m_impl(GetImpl()) {}
+    : m_timeout(timeout),
+      m_callback(std::make_shared<std::function<void()>>(std::move(callback))),
+      m_impl(GetImpl()) {}
 
 Watchdog::~Watchdog() {
   try {
