@@ -4,7 +4,6 @@
 
 #include <benchmark/benchmark.h>
 
-#include "AprilTagClusterPoseEstimatorBenchmark.hpp"
 #include "CartPoleBenchmark.hpp"
 #include "CholeskyRankUpdateBenchmark.hpp"
 #include "DAREBenchmark.hpp"
@@ -12,10 +11,16 @@
 #include "MatrixExpBenchmark.hpp"
 #include "TravelingSalesmanBenchmark.hpp"
 
+// CMake builds this project without apriltag when WPILIB_WITH_WPILIB is off.
+#if __has_include("wpi/apriltag/AprilTagClusterPoseEstimator.hpp")
+#include "AprilTagClusterPoseEstimatorBenchmark.hpp"
+
 BENCHMARK(BM_AprilTagClusterPoseEstimate)
     ->ArgNames({"visibleTags", "wholeField"})
     ->ArgsProduct({{1, 2, 4, 8}, {0, 1}})
     ->Unit(benchmark::kMicrosecond);
+#endif
+
 BENCHMARK(BM_CartPole);
 BENCHMARK(BM_CholeskyRankDowndate);
 BENCHMARK(BM_CholeskyRankUpdate);

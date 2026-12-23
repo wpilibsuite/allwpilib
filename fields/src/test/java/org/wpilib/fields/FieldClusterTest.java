@@ -95,14 +95,16 @@ class FieldClusterTest {
       {"translation":{"x":0.0,"y":0.0,"z":0.0},
        "rotation":{"quaternion":{"W":1.0,"X":0.0,"Y":0.0,"Z":0.0}}}""";
 
+  private static String clusterWithMembers(String members) {
+    return "{\"pose\":" + POSE_JSON + ",\"tags\":[" + members + "]}";
+  }
+
   private static String fieldWithClusterMembers(String members) {
     return "{\"name\":\"Bad\",\"season\":\"2027\",\"game\":\"Test\",\"program\":\"frc\","
         + "\"field-dimensions\":{\"length\":16.0,\"width\":8.0},"
-        + "\"field-tags\":[{\"pose\":"
-        + POSE_JSON
-        + ",\"tags\":["
-        + members
-        + "]}]}";
+        + "\"field-tags\":["
+        + clusterWithMembers(members)
+        + "]}";
   }
 
   @Test
@@ -124,6 +126,36 @@ class FieldClusterTest {
     String json = fieldWithClusterMembers("{\"pose\":%s}".formatted(POSE_JSON));
 
     assertThrows(JsonDataException.class, () -> type.fromJson(json));
+  }
+
+  @Test
+  void clusterRoundTripsOnItsOwn() {
+    var cluster = (FieldCluster) makeField().getTargets().get(1);
+    var type = Jsonb.instance().type(FieldCluster.class);
+
+    assertEquals(cluster, type.fromJson(type.toJson(cluster)));
+  }
+
+  // Reading a FieldCluster directly applies the same member rules as loading a whole Field.
+  @Test
+  void malformedMembersAreRejectedWhenReadingAClusterDirectly() {
+    var type = Jsonb.instance().type(FieldCluster.class);
+    String nested =
+        clusterWithMembers(clusterWithMembers("{\"ID\":7,\"pose\":%s}".formatted(POSE_JSON)));
+    String missingId = clusterWithMembers("{\"pose\":%s}".formatted(POSE_JSON));
+    String missingPose = clusterWithMembers("{\"ID\":7}");
+
+    assertThrows(JsonDataException.class, () -> type.fromJson(nested));
+    assertThrows(JsonDataException.class, () -> type.fromJson(missingId));
+    assertThrows(JsonDataException.class, () -> type.fromJson(missingPose));
+  }
+
+  @Test
+  void clusterWithoutPoseOrTagsIsRejected() {
+    var type = Jsonb.instance().type(FieldCluster.class);
+
+    assertThrows(JsonDataException.class, () -> type.fromJson("{\"tags\":[]}"));
+    assertThrows(JsonDataException.class, () -> type.fromJson("{\"pose\":" + POSE_JSON + "}"));
   }
 
   private static Field fieldWithTargets(List<FieldTarget> targets) {

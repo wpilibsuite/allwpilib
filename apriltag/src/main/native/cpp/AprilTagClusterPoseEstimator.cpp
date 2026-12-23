@@ -165,8 +165,8 @@ AprilTagPoseEstimate AprilTagClusterPoseEstimator::Estimate(
     tagFromSquare << 0, 0, -1,  //
         1, 0, 0,                //
         0, -1, 0;
-    const wpi::math::Transform3d tagToSquare{wpi::math::Translation3d{},
-                                             wpi::math::Rotation3d{tagFromSquare}};
+    const wpi::math::Transform3d tagToSquare{
+        wpi::math::Translation3d{}, wpi::math::Rotation3d{tagFromSquare}};
     const wpi::math::Transform3d originToTag{singleTagPose->Translation(),
                                              singleTagPose->Rotation()};
     squareToOrigin = tagToSquare.Inverse() + originToTag.Inverse();

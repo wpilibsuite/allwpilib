@@ -4,7 +4,6 @@
 
 package org.wpilib.fields;
 
-import io.avaje.jsonb.Json;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,12 +17,9 @@ import org.wpilib.math.geometry.Transform3d;
  * <p>Tag poses are in field coordinates, like standalone {@link FieldTag FieldTags}. Each tag's
  * offset from the cluster is derived from the cluster pose; see {@link #getTagOffsets()}.
  */
-@Json
 public final class FieldCluster implements FieldTarget {
-  @Json.Property("pose")
+  // Not @Json: FieldClusterJsonAdapter reads and writes this class so it can validate members.
   private final Pose3d m_pose;
-
-  @Json.Property("tags")
   private final List<FieldTag> m_tags;
 
   /**
@@ -32,7 +28,6 @@ public final class FieldCluster implements FieldTarget {
    * @param pose The cluster's pose in field coordinates.
    * @param tags The tags in this cluster, with poses in field coordinates.
    */
-  @Json.Creator
   public FieldCluster(Pose3d pose, List<FieldTag> tags) {
     m_pose = Objects.requireNonNull(pose, "pose");
     m_tags = List.copyOf(Objects.requireNonNull(tags, "tags"));
