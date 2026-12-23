@@ -32,7 +32,8 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
   private long m_startTime;
   private double m_timeout;
   private long m_expirationTime;
-  private final Runnable m_callback;
+  private Runnable m_callback;
+  private final Object m_callbackMutex = new Object();
   private long m_lastTimeoutPrint; // ns
 
   boolean m_isExpired;
@@ -73,8 +74,15 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
     this(timeout.in(Seconds), callback);
   }
 
+  /**
+   * Disables the watchdog and prevents any further callbacks. If the callback is running, this
+   * waits for it to finish, so resources the callback uses can be safely closed afterward.
+   */
   @Override
   public void close() {
+    synchronized (m_callbackMutex) {
+      m_callback = () -> {};
+    }
     disable();
   }
 
@@ -215,6 +223,17 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
     }
   }
 
+  /** Disables all watchdogs. For internal unit testing in WPILib. */
+  public static void disableAll() {
+    m_queueMutex.lock();
+    try {
+      m_watchdogs.clear();
+      updateAlarm();
+    } finally {
+      m_queueMutex.unlock();
+    }
+  }
+
   /**
    * Enable or disable suppression of the generic timeout message.
    *
@@ -224,6 +243,13 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
    */
   public void suppressTimeoutMessage(boolean suppress) {
     m_suppressTimeoutMessage = suppress;
+  }
+
+  // Run the user's callback routine. Package-private for testing.
+  void runCallback() {
+    synchronized (m_callbackMutex) {
+      m_callback.run();
+    }
   }
 
   @SuppressWarnings("resource")
@@ -254,7 +280,10 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
 
       m_queueMutex.lock();
       try {
-        if (m_watchdogs.isEmpty()) {
+        // The watchdog that triggered the alarm may have been removed or fed while this thread was
+        // waiting for the mutex. Simulated time can also move backward, so rearm the alarm.
+        if (m_watchdogs.isEmpty() || m_watchdogs.peek().m_expirationTime > curTime) {
+          updateAlarm();
           continue;
         }
 
@@ -277,7 +306,7 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
 
         m_queueMutex.unlock();
         try {
-          watchdog.m_callback.run();
+          watchdog.runCallback();
         } finally {
           m_queueMutex.lock();
         }

@@ -7,6 +7,12 @@
 #include <stdint.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <latch>
+#include <memory>
+#include <thread>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -202,4 +208,100 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest MultiWatchdog", "[wpilibc]") {
   CHECK(1u == watchdogCounter1);
   UNSCOPED_INFO("Watchdog triggered early");
   CHECK(0u == watchdogCounter2);
+}
+
+TEST_CASE_METHOD(WatchdogTest, "WatchdogTest WaitsForRunningCallback",
+                 "[wpilibc]") {
+  std::latch started{1};
+  std::atomic<bool> finished = false;
+
+  auto watchdog = std::make_unique<Watchdog>(0.2_s, [&] {
+    started.count_down();
+    // Give the main thread time to incorrectly return early
+    std::this_thread::sleep_for(std::chrono::milliseconds{100});
+    finished = true;
+  });
+  Watchdog other{0.2_s, [] {}};
+
+  // Start the callback, but don't wait for it to finish like StepTiming() would
+  watchdog->Enable();
+  wpi::sim::StepTimingAsync(0.2_s);
+  started.wait();
+
+  // Each of these must block until the callback finishes
+  SECTION("Destroy") {
+    watchdog.reset();
+  }
+  SECTION("Move from") {
+    other = std::move(*watchdog);
+  }
+  SECTION("Move to") {
+    *watchdog = std::move(other);
+  }
+
+  CHECK(finished);
+}
+
+TEST_CASE_METHOD(WatchdogTest, "WatchdogTest DestroyInCallback", "[wpilibc]") {
+  std::unique_ptr<Watchdog> watchdog;
+  watchdog = std::make_unique<Watchdog>(0.2_s, [&] { watchdog.reset(); });
+
+  watchdog->Enable();
+  wpi::sim::StepTiming(0.2_s);
+
+  CHECK_FALSE(watchdog);
+}
+
+TEST_CASE_METHOD(WatchdogTest, "WatchdogTest MoveAssign", "[wpilibc]") {
+  uint32_t watchdogCounter1 = 0;
+  uint32_t watchdogCounter2 = 0;
+
+  Watchdog watchdog1(0.2_s, [&] { watchdogCounter1++; });
+  Watchdog watchdog2(0.4_s, [&] { watchdogCounter2++; });
+
+  // Replace an enabled watchdog with one that has a later timeout
+  watchdog1.Enable();
+  watchdog2.Enable();
+  watchdog1 = std::move(watchdog2);
+  wpi::sim::StepTiming(0.3_s);
+  CHECK(0u == watchdogCounter1);
+  CHECK(0u == watchdogCounter2);
+  wpi::sim::StepTiming(0.1_s);
+  CHECK(1u == watchdogCounter2);
+
+  // An expired watchdog doesn't trigger again after being moved, even once
+  // another watchdog updates the alarm
+  Watchdog watchdog3{std::move(watchdog1)};
+  watchdog2.Enable();
+  watchdog2.Disable();
+  wpi::sim::StepTiming(1_s);
+  CHECK(0u == watchdogCounter1);
+  CHECK(1u == watchdogCounter2);
+}
+
+TEST_CASE_METHOD(WatchdogTest, "WatchdogTest MoveAssignEnabledByCallback",
+                 "[wpilibc]") {
+  std::latch started{1};
+  uint32_t watchdogCounter = 0;
+
+  Watchdog watchdog1(0.2_s, [] {});
+  Watchdog watchdog2(0.2_s, [&] {
+    if (++watchdogCounter == 1) {
+      started.count_down();
+      // Give the main thread time to start the move
+      std::this_thread::sleep_for(std::chrono::milliseconds{100});
+      watchdog1.Enable();
+      watchdog2.Enable();
+    }
+  });
+
+  watchdog2.Enable();
+  wpi::sim::StepTimingAsync(0.2_s);
+  started.wait();
+  // Try to move while the callback is running.
+  watchdog1 = std::move(watchdog2);
+
+  // The moved watchdog must only be queued once
+  wpi::sim::StepTiming(1_s);
+  CHECK(2u == watchdogCounter);
 }

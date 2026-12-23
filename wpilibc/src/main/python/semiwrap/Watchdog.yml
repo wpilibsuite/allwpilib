@@ -1,5 +1,10 @@
+functions:
+  ShutdownWatchdogs:
+    ignore: true
 classes:
   wpi::Watchdog:
+    # The destructor waits for a running callback, which needs the GIL to finish.
+    release_gil_before_calling_cpp_dtor: true
     methods:
       Watchdog:
         overloads:

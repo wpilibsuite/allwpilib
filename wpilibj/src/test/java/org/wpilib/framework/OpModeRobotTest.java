@@ -8,8 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -25,7 +28,9 @@ import org.wpilib.hardware.hal.OpModeOption;
 import org.wpilib.hardware.hal.RobotMode;
 import org.wpilib.opmode.OpMode;
 import org.wpilib.simulation.DriverStationSim;
+import org.wpilib.simulation.NotifierSim;
 import org.wpilib.simulation.SimHooks;
+import org.wpilib.system.Watchdog;
 import org.wpilib.util.Color;
 
 @ResourceLock("timing")
@@ -150,6 +155,7 @@ class OpModeRobotTest {
   @AfterEach
   void tearDown() {
     RobotState.clearOpModes();
+    Watchdog.disableAll();
     SimHooks.resumeTiming();
   }
 
@@ -693,5 +699,39 @@ class OpModeRobotTest {
     robot.endCompetition();
     robotThread.join();
     robot.close();
+  }
+
+  @Test
+  void closeAfterExceptionDisablesWatchdogs() throws Exception {
+    final long nextTimeout = NotifierSim.getNextTimeout();
+
+    class ThrowingOpMode extends MockOpMode {
+      @Override
+      public void periodic() {
+        throw new IllegalStateException();
+      }
+    }
+
+    try (MockRobot robot = new MockRobot()) {
+      robot.addOpMode(RobotMode.TELEOPERATED, "TestOpMode", ThrowingOpMode::new);
+      robot.publishOpModes();
+
+      var loop =
+          MethodHandles.privateLookupIn(OpModeRobot.class, MethodHandles.lookup())
+              .findVirtual(OpModeRobot.class, "loopFunc", MethodType.methodType(void.class));
+
+      DriverStationSim.setDsAttached(true);
+      selectTeleop("TestOpMode", true);
+
+      // The exception skips the code that normally disables the loop and opmode watchdogs at the
+      // end of the loop.
+      assertThrows(IllegalStateException.class, () -> loop.invoke(robot));
+
+      // Since we skipped the cleanup at the end of the loop, the watchdog is still enabled.
+      assertNotEquals(nextTimeout, NotifierSim.getNextTimeout());
+    }
+
+    // Closing the robot disabled the watchdog, restoring the previous notifier scheduler state.
+    assertEquals(nextTimeout, NotifierSim.getNextTimeout());
   }
 }
