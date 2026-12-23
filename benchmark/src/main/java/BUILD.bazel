@@ -10,6 +10,7 @@ java_binary(
         java_plugin_artifact("org.openjdk.jmh:jmh-generator-annprocess", "org.openjdk.jmh.generators.BenchmarkProcessor"),
     ],
     deps = [
+        "//apriltag/src/main/java",
         "//ntcore/src/main/java",
         "//telemetry/src/main/java",
         "//tunables/src/main/java",
