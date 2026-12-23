@@ -242,19 +242,22 @@ def test_destroy_during_callback():
 
 def test_destroy_from_callback():
     watchdog = None
-    finished = threading.Event()
+    step_returned = threading.Event()
+    returned_early = None
 
     def on_expire():
-        nonlocal watchdog
+        nonlocal watchdog, returned_early
         watchdog = None
-        finished.set()
+        # Destroying the watchdog must not let step_timing finish mid-callback.
+        returned_early = step_returned.wait(0.05)
 
     watchdog = Watchdog(0.4, on_expire)
     watchdog.suppress_timeout_message(True)
     watchdog.enable()
     step_timing(0.4)
+    step_returned.set()
 
-    assert finished.wait(5)
+    assert returned_early is False
     assert watchdog is None
 
 

@@ -52,6 +52,7 @@ class Watchdog::Impl {
  private:
   void Main();
 
+  bool m_inCallback = false;
   std::thread m_thread;
 };
 
@@ -76,6 +77,12 @@ Watchdog::Impl::~Impl() {
 }
 
 void Watchdog::Impl::UpdateAlarm() {
+  // Updating the shared alarm also acknowledges it. Let Main apply any queue
+  // changes once the callback and its capture destructors have finished.
+  if (m_inCallback) {
+    return;
+  }
+
   int32_t status = 0;
   // Return if we are being destructed, or were not created successfully
   auto notifier = m_notifier.load();
@@ -127,11 +134,13 @@ void Watchdog::Impl::Main() {
 
     // Retain the callable so destroying the watchdog after unlocking is safe.
     auto callback = watchdog->m_callback;
+    m_inCallback = true;
     lock.unlock();
     (*callback)();
     // Destroy captures outside the lock so they can also access watchdogs.
     callback.reset();
     lock.lock();
+    m_inCallback = false;
 
     UpdateAlarm();
   }

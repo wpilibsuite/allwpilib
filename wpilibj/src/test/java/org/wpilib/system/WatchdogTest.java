@@ -8,6 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -98,6 +101,33 @@ class WatchdogTest {
 
       assertEquals(
           1, watchdogCounter.get(), "Watchdog either didn't trigger or triggered more than once");
+    }
+  }
+
+  @Test
+  @ResourceLock("timing")
+  void disableDuringCallbackTest() {
+    var stepReturned = new CountDownLatch(1);
+    var finishedBeforeReturn = new AtomicBoolean();
+    try (var other = new Watchdog(1.0, () -> {});
+        var watchdog =
+            new Watchdog(
+                0.4,
+                () -> {
+                  other.disable();
+                  // Changing the queue must not let stepTiming finish mid-callback.
+                  try {
+                    finishedBeforeReturn.set(!stepReturned.await(50, TimeUnit.MILLISECONDS));
+                  } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                  }
+                })) {
+      watchdog.suppressTimeoutMessage(true);
+      other.enable();
+      watchdog.enable();
+      SimHooks.stepTiming(0.4);
+      stepReturned.countDown();
+      assertTrue(finishedBeforeReturn.get());
     }
   }
 

@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include <algorithm>
+#include <chrono>
 #include <memory>
 #include <semaphore>
 #include <utility>
@@ -244,17 +245,25 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest DestroyFromCallback",
                  "[wpilibc]") {
   Watchdog other{1_s, [] {}};
   other.Enable();
+  std::binary_semaphore stepReturned{0};
+  bool returnedEarly = false;
   auto destroyed = std::make_shared<std::binary_semaphore>(0);
   struct CallbackState {
     Watchdog& other;
+    std::binary_semaphore& stepReturned;
+    bool& returnedEarly;
     std::shared_ptr<std::binary_semaphore> destroyed;
     ~CallbackState() {
       other.Disable();
+      // StepTiming must wait for the callback's captures to be released.
+      returnedEarly =
+          stepReturned.try_acquire_for(std::chrono::milliseconds{50});
       destroyed->release();
     }
   };
   std::unique_ptr<Watchdog> watchdog;
-  auto state = std::make_shared<CallbackState>(other, destroyed);
+  auto state = std::make_shared<CallbackState>(other, stepReturned,
+                                               returnedEarly, destroyed);
   std::weak_ptr<CallbackState> lifetime = state;
   bool aliveDuringCallback = false;
   watchdog = std::make_unique<Watchdog>(
@@ -269,8 +278,10 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest DestroyFromCallback",
   watchdog->SuppressTimeoutMessage(true);
   watchdog->Enable();
   sim::StepTiming(0.4_s);
+  stepReturned.release();
   destroyed->acquire();
 
+  CHECK_FALSE(returnedEarly);
   CHECK_FALSE(watchdog);
   CHECK(aliveDuringCallback);
   CHECK(lifetime.expired());
