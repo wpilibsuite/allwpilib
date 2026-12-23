@@ -164,12 +164,18 @@ Watchdog::Watchdog(Watchdog&& rhs) {
 }
 
 Watchdog& Watchdog::operator=(Watchdog&& rhs) {
+  if (this == &rhs) {
+    return *this;
+  }
+
   m_impl = rhs.m_impl;
+  // Declare before the lock so capture destructors can reenter Watchdog.
+  decltype(m_callback) oldCallback;
   std::scoped_lock lock(m_impl->m_mutex);
   m_startTime = rhs.m_startTime;
   m_timeout = rhs.m_timeout;
   m_expirationTime = rhs.m_expirationTime;
-  m_callback = std::move(rhs.m_callback);
+  oldCallback = std::exchange(m_callback, std::move(rhs.m_callback));
   m_lastTimeoutPrintTime = rhs.m_lastTimeoutPrintTime;
   m_suppressTimeoutMessage = rhs.m_suppressTimeoutMessage;
   m_tracer = std::move(rhs.m_tracer);

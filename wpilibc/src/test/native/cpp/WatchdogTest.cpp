@@ -287,6 +287,26 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest DestroyFromCallback",
   CHECK(lifetime.expired());
 }
 
+TEST_CASE_METHOD(WatchdogTest, "WatchdogTest MoveAssignmentReleasesCallback",
+                 "[wpilibc]") {
+  bool called = false;
+  auto other = std::make_shared<Watchdog>(1_s, [] {});
+  other->Enable();
+  std::weak_ptr<Watchdog> lifetime = other;
+  Watchdog destination{1_s, [other = std::move(other)] { other->Disable(); }};
+  Watchdog source{0.4_s, [&] { called = true; }};
+  source.SuppressTimeoutMessage(true);
+  source.Enable();
+
+  // Destroying the old callback destroys its captured watchdog, which takes
+  // the same mutex in Disable().
+  destination = std::move(source);
+  CHECK(lifetime.expired());
+  sim::StepTiming(0.4_s);
+  CHECK(destination.IsExpired());
+  CHECK(called);
+}
+
 TEST_CASE_METHOD(WatchdogTest, "WatchdogTest MutableCallbackState",
                  "[wpilibc]") {
   int observed = 0;
