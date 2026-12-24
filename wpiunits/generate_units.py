@@ -181,6 +181,9 @@ UNIT_CONFIGURATIONS = {
             "LinearVelocity": "LinearAcceleration",
             "Angle": "AngularVelocity",
             "AngularVelocity": "AngularAcceleration",
+            "AngularMomentum": "Torque",
+            "Energy": "Power",
+            "LinearMomentum": "Force",
         },
         "divide": {},
         "extra": inspect.cleandoc("""
