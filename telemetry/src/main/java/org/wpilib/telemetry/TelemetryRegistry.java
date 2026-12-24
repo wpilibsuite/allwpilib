@@ -140,9 +140,7 @@ public final class TelemetryRegistry {
    * @param msg warning message
    */
   public static void reportWarning(String path, String msg) {
-    synchronized (TelemetryRegistry.class) {
-      s_reportWarning.accept(path, msg);
-    }
+    getReportWarning().accept(path, msg);
   }
 
   /**
