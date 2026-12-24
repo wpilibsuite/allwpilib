@@ -285,6 +285,7 @@ class LinearFilter {
   constexpr void Reset() {
     std::fill(m_inputs.begin(), m_inputs.end(), T{0.0});
     std::fill(m_outputs.begin(), m_outputs.end(), T{0.0});
+    m_lastOutput = T{0.0};
   }
 
   /**

@@ -297,3 +297,12 @@ TEST_CASE("LinearFilterOutputTest BackwardFiniteDifference", "[wpimath]") {
       },
       h, 1.0, 20.0);
 }
+
+TEST_CASE("LinearFilterOutputTest ResetClearsLastValue", "[wpimath]") {
+  auto filter = wpi::math::LinearFilter<double>::MovingAverage(2);
+  filter.Calculate(10.0);
+
+  filter.Reset();
+
+  CHECK(filter.LastValue() == 0.0);
+}
