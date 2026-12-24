@@ -39,7 +39,9 @@ public final class ForceUnit extends MultUnit<MassUnit, LinearAccelerationUnit> 
             : combine(linearMomentum, time),
         new MassUnit(
             BaseUnits.MassUnit, linearMomentum.toBaseUnits(1) / time.toBaseUnits(1), "", ""),
-        Units.MetersPerSecondPerSecond);
+        Units.MetersPerSecondPerSecond,
+        linearMomentum.name() + " per " + time.name(),
+        linearMomentum.symbol() + "/" + time.symbol());
   }
 
   /**

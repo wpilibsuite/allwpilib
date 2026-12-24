@@ -39,7 +39,9 @@ public final class TorqueUnit extends MultUnit<DistanceUnit, ForceUnit> {
             : combine(angularMomentum, time),
         new DistanceUnit(
             BaseUnits.DistanceUnit, angularMomentum.toBaseUnits(1) / time.toBaseUnits(1), "", ""),
-        Units.Newtons);
+        Units.Newtons,
+        angularMomentum.name() + " per " + time.name(),
+        angularMomentum.symbol() + "/" + time.symbol());
   }
 
   /**
