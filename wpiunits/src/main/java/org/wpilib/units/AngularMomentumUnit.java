@@ -69,8 +69,8 @@ public final class AngularMomentumUnit extends MultUnit<LinearMomentumUnit, Dist
   }
 
   @Override
-  public VelocityUnit<AngularMomentumUnit> per(TimeUnit time) {
-    return VelocityUnit.combine(this, time);
+  public TorqueUnit per(TimeUnit time) {
+    return TorqueUnit.combine(this, time);
   }
 
   /**

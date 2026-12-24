@@ -58,6 +58,16 @@ public final class FrequencyUnit extends PerUnit<DimensionlessUnit, TimeUnit> {
     return combine(Value, time);
   }
 
+  /**
+   * Inverts this unit of time to get its corresponding period (as if this unit of time is the
+   * frequency of the period).
+   *
+   * @return the period associated with this frequency
+   */
+  public TimeUnit asPeriod() {
+    return TimeUnit.combine(Value, this);
+  }
+
   @Override
   public Frequency of(double magnitude) {
     return new Frequency(magnitude, toBaseUnits(magnitude), this);

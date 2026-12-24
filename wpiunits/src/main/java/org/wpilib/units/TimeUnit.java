@@ -4,6 +4,8 @@
 
 package org.wpilib.units;
 
+import static org.wpilib.units.Units.Value;
+
 import org.wpilib.units.measure.Time;
 
 /**
@@ -16,6 +18,9 @@ import org.wpilib.units.measure.Time;
  * the {@link Units} class.
  */
 public final class TimeUnit extends Unit {
+  private static final CombinatoryUnitCache<DimensionlessUnit, FrequencyUnit, TimeUnit> dfCache =
+      new CombinatoryUnitCache<>(TimeUnit::new);
+
   TimeUnit(TimeUnit baseUnit, double baseUnitEquivalent, String name, String symbol) {
     super(baseUnit, baseUnitEquivalent, name, symbol);
   }
@@ -27,6 +32,16 @@ public final class TimeUnit extends Unit {
       String name,
       String symbol) {
     super(baseUnit, toBaseConverter, fromBaseConverter, name, symbol);
+  }
+
+  TimeUnit(DimensionlessUnit dimensionless, FrequencyUnit frequency) {
+    super(
+        dimensionless.isBaseUnit() && frequency.isBaseUnit()
+            ? Units.Seconds
+            : combine(dimensionless.getBaseUnit(), frequency.getBaseUnit()),
+        dimensionless.toBaseUnits(1) / frequency.toBaseUnits(1),
+        dimensionless.name() + "-" + frequency.reciprocal().name(),
+        dimensionless.symbol() + frequency.reciprocal().symbol());
   }
 
   @Override
@@ -60,6 +75,24 @@ public final class TimeUnit extends Unit {
    */
   public <U extends Unit> PerUnit<TimeUnit, U> per(U other) {
     return PerUnit.combine(this, other);
+  }
+
+  /**
+   * Inverts this unit of time to get its corresponding frequency (as if this unit of time is the
+   * period of the frequency).
+   *
+   * @return the frequency associated with this period
+   */
+  public FrequencyUnit asFrequency() {
+    return FrequencyUnit.inverse(this);
+  }
+
+  public static TimeUnit combine(DimensionlessUnit dimensionless, FrequencyUnit frequency) {
+    return dfCache.combine(dimensionless, frequency);
+  }
+
+  public static TimeUnit inverse(FrequencyUnit frequency) {
+    return combine(Value, frequency);
   }
 
   /**

@@ -66,8 +66,8 @@ public final class LinearMomentumUnit extends MultUnit<MassUnit, LinearVelocityU
   }
 
   @Override
-  public VelocityUnit<LinearMomentumUnit> per(TimeUnit time) {
-    return VelocityUnit.combine(this, time);
+  public ForceUnit per(TimeUnit time) {
+    return ForceUnit.combine(this, time);
   }
 
   /**

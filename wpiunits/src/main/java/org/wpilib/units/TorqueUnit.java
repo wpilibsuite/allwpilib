@@ -11,6 +11,9 @@ public final class TorqueUnit extends MultUnit<DistanceUnit, ForceUnit> {
   private static final CombinatoryUnitCache<DistanceUnit, ForceUnit, TorqueUnit> cache =
       new CombinatoryUnitCache<>(TorqueUnit::new);
 
+  private static final CombinatoryUnitCache<AngularMomentumUnit, TimeUnit, TorqueUnit> mtCache =
+      new CombinatoryUnitCache<>(TorqueUnit::new);
+
   TorqueUnit(DistanceUnit distanceUnit, ForceUnit forceUnit) {
     super(
         distanceUnit.isBaseUnit() && forceUnit.isBaseUnit()
@@ -29,6 +32,16 @@ public final class TorqueUnit extends MultUnit<DistanceUnit, ForceUnit> {
     super(baseUnit, toBaseConverter, fromBaseConverter, name, symbol);
   }
 
+  TorqueUnit(AngularMomentumUnit angularMomentum, TimeUnit time) {
+    super(
+        angularMomentum.isBaseUnit() && time.isBaseUnit()
+            ? Units.NewtonMeters // base unit of torque
+            : combine(angularMomentum, time),
+        new DistanceUnit(
+            BaseUnits.DistanceUnit, angularMomentum.toBaseUnits(1) / time.toBaseUnits(1), "", ""),
+        Units.Newtons);
+  }
+
   /**
    * Combines a unit of distance and force to create a unit of torque.
    *
@@ -38,6 +51,28 @@ public final class TorqueUnit extends MultUnit<DistanceUnit, ForceUnit> {
    */
   public static TorqueUnit combine(DistanceUnit distance, ForceUnit force) {
     return cache.combine(distance, force);
+  }
+
+  /**
+   * Combines angular momentum and time into torque.
+   *
+   * @param angularMomentum the unit of angular momentum
+   * @param time the unit of time
+   * @return the combined unit of torque
+   */
+  public static TorqueUnit combine(AngularMomentumUnit angularMomentum, TimeUnit time) {
+    return mtCache.combine(angularMomentum, time);
+  }
+
+  /**
+   * Combines angular momentum and time into torque.
+   *
+   * @param time the unit of time
+   * @param angularMomentum the unit of angular momentum
+   * @return the combined unit of torque
+   */
+  public static TorqueUnit combine(TimeUnit time, AngularMomentumUnit angularMomentum) {
+    return combine(angularMomentum, time);
   }
 
   @Override
