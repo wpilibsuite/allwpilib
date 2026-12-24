@@ -7,6 +7,8 @@
 // clang-format on
 
 #include <atomic>
+#include <chrono>
+#include <future>
 #include <memory>
 #include <thread>
 #include <utility>
@@ -74,6 +76,40 @@ TEST_CASE("UvAsyncFunctionTest Basic", "[uv][async-function]") {
   }
   REQUIRE(call0_check);
   REQUIRE(call1_check);
+}
+
+TEST_CASE("UvAsyncFunctionTest QueueDuringCallback", "[uv][async-function]") {
+  auto loop = Loop::Create();
+  auto async = AsyncFunction<int(int)>::Create(loop);
+  std::promise<void> started;
+  std::promise<void> queued;
+  auto queuedFuture = queued.get_future();
+  bool queuedDuringCallback = false;
+  async->wakeup = [&](wpi::util::promise<int> out, int value) {
+    if (value == 1) {
+      started.set_value();
+      queuedDuringCallback = queuedFuture.wait_for(std::chrono::seconds{2}) ==
+                             std::future_status::ready;
+    } else {
+      async->Close();
+    }
+    out.set_value(value);
+  };
+
+  auto first = async->Call(1);
+  int second = 0;
+  std::thread producer{[&] {
+    started.get_future().wait();
+    auto result = async->Call(2);
+    queued.set_value();
+    second = result.get();
+  }};
+  loop->Run();
+  producer.join();
+
+  CHECK(queuedDuringCallback);
+  CHECK(first.get() == 1);
+  CHECK(second == 2);
 }
 
 TEST_CASE("UvAsyncFunctionTest QueuedClose", "[uv][async-function]") {
