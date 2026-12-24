@@ -8,6 +8,7 @@
 #include <string_view>
 #include <utility>
 
+#include "wpi/util/Logger.hpp"
 #include "wpi/util/fs.hpp"
 #include "wpi/util/print.hpp"
 
@@ -39,7 +40,7 @@ Instance::Instance()
     : telemetry(notifier),
       networkListener(logger, notifier),
       usbCameraListener(logger, notifier) {
-  SetDefaultLogger();
+  SetDefaultLogger(wpi::util::WPI_LOG_INFO);
 }
 
 Instance::~Instance() = default;
@@ -59,8 +60,8 @@ void Instance::Shutdown() {
   notifier.Stop();
 }
 
-void Instance::SetDefaultLogger() {
-  logger.SetLogger(def_log_func);
+void Instance::SetDefaultLogger(unsigned int min_level) {
+  logger = wpi::util::Logger{def_log_func, min_level};
 }
 
 std::pair<CS_Source, std::shared_ptr<SourceData>> Instance::FindSource(
