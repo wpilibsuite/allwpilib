@@ -582,6 +582,10 @@ public final class Scheduler implements ProtobufSerializable {
 
   // Package-private for use by Trigger
   ScheduleResult schedule(Binding binding) {
+    // Cancel stale bindings before checking conflicts or duplicate runs so a command scheduled
+    // during an enabled opmode transition is not rejected by the outgoing opmode's commands.
+    cancelStaleBindings();
+
     var command = binding.command();
 
     var result = isSchedulable(binding);
@@ -861,13 +865,18 @@ public final class Scheduler implements ProtobufSerializable {
   }
 
   private void cancelStaleBindings() {
+    List<Command> commandsToCancel = new ArrayList<>();
     for (var iterator = m_activeBindings.iterator(); iterator.hasNext(); ) {
       var binding = iterator.next();
       if (binding.scope().active()) {
         continue;
       }
-      cancel(binding.command());
+      commandsToCancel.add(binding.command());
       iterator.remove();
+    }
+
+    for (var command : commandsToCancel) {
+      cancel(command);
     }
   }
 

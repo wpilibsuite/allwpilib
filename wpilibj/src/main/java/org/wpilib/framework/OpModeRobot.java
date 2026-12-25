@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
@@ -123,6 +124,8 @@ public abstract class OpModeRobot extends RobotBase {
   private final LinkedHashMap<Integer, OpModeEventHandler> m_startListeners = new LinkedHashMap<>();
   private final LinkedHashMap<Integer, OpModeEventHandler> m_stopListeners = new LinkedHashMap<>();
   private final LinkedHashMap<Integer, OpModeEventHandler> m_closeListeners = new LinkedHashMap<>();
+
+  private static final AtomicLong s_opModeGeneration = new AtomicLong();
 
   private static void reportAddOpModeError(Class<?> cls, String message) {
     DriverStationErrors.reportError(
@@ -695,10 +698,27 @@ public abstract class OpModeRobot extends RobotBase {
     m_closeListeners.remove(id);
   }
 
+  // package-private for testing
+  boolean hasCloseListeners() {
+    return !m_closeListeners.isEmpty();
+  }
+
   private int addListener(Map<Integer, OpModeEventHandler> listeners, OpModeEventHandler handler) {
     int id = m_nextListenerId++;
     listeners.put(id, handler);
     return id;
+  }
+
+  /**
+   * Gets the current opmode generation counter. Incremented each time an opmode instance is closed
+   * (after close listeners run and before {@link OpMode#close()} runs), allowing frameworks such as
+   * Commands v3 to distinguish separate runs of the same opmode ID without coupling core WPILib to
+   * them.
+   *
+   * @return The current opmode generation.
+   */
+  public static long getOpModeGeneration() {
+    return s_opModeGeneration.get();
   }
 
   /**
@@ -955,6 +975,8 @@ public abstract class OpModeRobot extends RobotBase {
 
     List.copyOf(m_closeListeners.sequencedValues().reversed())
         .forEach(handler -> handler.accept(m_currentOpModeName, m_currentOpMode));
+
+    s_opModeGeneration.incrementAndGet();
 
     // regardless of whether opmode was started, close it and set to null
     System.out.println("********** Closing OpMode " + m_currentOpModeName + " **********");

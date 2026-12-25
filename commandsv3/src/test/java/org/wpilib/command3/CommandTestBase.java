@@ -21,6 +21,7 @@ public class CommandTestBase {
   protected List<SchedulerEvent> m_events;
   protected long m_opModeId = 0;
   protected String m_opModeName = "";
+  protected long m_opModeGeneration = 0;
   protected RobotMode m_robotMode = RobotMode.UNKNOWN;
   protected boolean m_enabled = true;
 
@@ -44,6 +45,11 @@ public class CommandTestBase {
           @Override
           String getOpModeName() {
             return m_opModeName;
+          }
+
+          @Override
+          long getOpModeGeneration() {
+            return m_opModeGeneration;
           }
 
           @Override
@@ -76,6 +82,7 @@ public class CommandTestBase {
   void resetRobotState() {
     m_opModeId = 0;
     m_opModeName = "";
+    m_opModeGeneration = 0;
     m_robotMode = RobotMode.UNKNOWN;
     m_enabled = true;
   }
