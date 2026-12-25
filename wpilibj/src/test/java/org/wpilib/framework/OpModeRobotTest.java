@@ -694,4 +694,74 @@ class OpModeRobotTest {
     robotThread.join();
     robot.close();
   }
+
+  @Test
+  void selectListenerNotifyImmediately() throws InterruptedException {
+    List<String> log = new CopyOnWriteArrayList<>();
+    MockRobot robot = new MockRobot();
+    robot.addOpMode(RobotMode.TELEOPERATED, "TestOpMode", MockOpMode::new);
+    robot.publishOpModes();
+
+    // Nothing selected yet: no immediate call, but later selections are still delivered
+    robot.addOpModeSelectListener((name, opMode) -> log.add("early:" + name), true);
+    assertEquals(List.of(), log);
+
+    DriverStationSim.setDsAttached(true);
+    Thread robotThread = new Thread(robot::startCompetition);
+    robotThread.start();
+    SimHooks.waitForProgramStart();
+
+    selectTeleop("TestOpMode", false);
+    SimHooks.stepTiming(PERIOD);
+    assertEquals(List.of("early:TestOpMode"), log);
+
+    // Already selected: notifyImmediately fires during registration; the default does not
+    log.clear();
+    robot.addOpModeSelectListener((name, opMode) -> log.add("immediate:" + name), true);
+    robot.addOpModeSelectListener((name, opMode) -> log.add("deferred:" + name), false);
+    robot.addOpModeSelectListener((name, opMode) -> log.add("default:" + name));
+    assertEquals(List.of("immediate:TestOpMode"), log);
+
+    // The same selection is not delivered again on later loops
+    SimHooks.stepTiming(PERIOD);
+    assertEquals(List.of("immediate:TestOpMode"), log);
+
+    robot.endCompetition();
+    robotThread.join();
+    robot.close();
+  }
+
+  @Test
+  void startListenerNotifyImmediately() throws InterruptedException {
+    MockRobot robot = new MockRobot();
+    robot.addOpMode(RobotMode.TELEOPERATED, "TestOpMode", MockOpMode::new);
+    robot.publishOpModes();
+
+    DriverStationSim.setDsAttached(true);
+    Thread robotThread = new Thread(robot::startCompetition);
+    robotThread.start();
+    SimHooks.waitForProgramStart();
+
+    List<String> log = new CopyOnWriteArrayList<>();
+
+    // Selected but not started: no immediate call; delivered once the opmode starts
+    selectTeleop("TestOpMode", false);
+    SimHooks.stepTiming(PERIOD);
+    robot.addOpModeStartListener((name, opMode) -> log.add("selected:" + name), true);
+    assertEquals(List.of(), log);
+
+    selectTeleop("TestOpMode", true);
+    SimHooks.stepTiming(PERIOD);
+    assertEquals(List.of("selected:TestOpMode"), log);
+
+    // Already started: notifyImmediately fires during registration; the default does not
+    log.clear();
+    robot.addOpModeStartListener((name, opMode) -> log.add("immediate:" + name), true);
+    robot.addOpModeStartListener((name, opMode) -> log.add("default:" + name));
+    assertEquals(List.of("immediate:TestOpMode"), log);
+
+    robot.endCompetition();
+    robotThread.join();
+    robot.close();
+  }
 }

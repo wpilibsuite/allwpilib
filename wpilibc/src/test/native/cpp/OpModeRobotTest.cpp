@@ -471,6 +471,83 @@ TEST_CASE_METHOD(OpModeRobotTest, "OpModeRobotTest RemoveListener",
   robotThread.join();
 }
 
+TEST_CASE_METHOD(OpModeRobotTest,
+                 "OpModeRobotTest SelectListenerNotifyImmediately",
+                 "[wpilibc]") {
+  using Events = std::vector<std::string>;
+  EventLog log;
+  SingleOpModeRobot robot;
+  auto logger = [&log](std::string tag) {
+    return [tag, &log](std::string_view name, wpi::OpMode&) {
+      log.Add(std::format("{}:{}", tag, name));
+    };
+  };
+
+  // Nothing selected yet: no immediate call, but later selections are still
+  // delivered
+  robot.AddOpModeSelectListener(logger("early"), true);
+  CHECK(log.Get().empty());
+
+  std::thread robotThread{[&] { robot.StartCompetition(); }};
+  wpi::sim::WaitForProgramStart();
+
+  SelectTeleop(false);
+  wpi::sim::StepTiming(PERIOD);
+  CHECK(log.Get() == Events{"early:MockOpMode"});
+
+  // Already selected: notifyImmediately fires during registration; the default
+  // does not
+  log.Clear();
+  robot.AddOpModeSelectListener(logger("immediate"), true);
+  robot.AddOpModeSelectListener(logger("deferred"), false);
+  robot.AddOpModeSelectListener(logger("default"));
+  CHECK(log.Get() == Events{"immediate:MockOpMode"});
+
+  // The same selection is not delivered again on later loops
+  wpi::sim::StepTiming(PERIOD);
+  CHECK(log.Get() == Events{"immediate:MockOpMode"});
+
+  robot.EndCompetition();
+  robotThread.join();
+}
+
+TEST_CASE_METHOD(OpModeRobotTest,
+                 "OpModeRobotTest StartListenerNotifyImmediately",
+                 "[wpilibc]") {
+  using Events = std::vector<std::string>;
+  EventLog log;
+  SingleOpModeRobot robot;
+  auto logger = [&log](std::string tag) {
+    return [tag, &log](std::string_view name, wpi::OpMode&) {
+      log.Add(std::format("{}:{}", tag, name));
+    };
+  };
+
+  std::thread robotThread{[&] { robot.StartCompetition(); }};
+  wpi::sim::WaitForProgramStart();
+
+  // Selected but not started: no immediate call; delivered once the opmode
+  // starts
+  SelectTeleop(false);
+  wpi::sim::StepTiming(PERIOD);
+  robot.AddOpModeStartListener(logger("selected"), true);
+  CHECK(log.Get().empty());
+
+  SelectTeleop(true);
+  wpi::sim::StepTiming(PERIOD);
+  CHECK(log.Get() == Events{"selected:MockOpMode"});
+
+  // Already started: notifyImmediately fires during registration; the default
+  // does not
+  log.Clear();
+  robot.AddOpModeStartListener(logger("immediate"), true);
+  robot.AddOpModeStartListener(logger("default"));
+  CHECK(log.Get() == Events{"immediate:MockOpMode"});
+
+  robot.EndCompetition();
+  robotThread.join();
+}
+
 TEST_CASE_METHOD(OpModeRobotTest, "OpModeRobotTest OpModeCreatedWhileEnabled",
                  "[wpilibc]") {
   class OrderedRobot : public SingleOpModeRobot {
