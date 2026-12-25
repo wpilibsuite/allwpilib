@@ -5,6 +5,7 @@
 #pragma once
 
 #include "wpi/math/geometry/Quaternion.hpp"
+#include "wpi/units/acceleration.hpp"
 #include "wpi/units/angle.hpp"
 #include "wpi/units/angular_velocity.hpp"
 
@@ -35,11 +36,11 @@ struct IMUData {
   /** Gyro angular velocity about Z in degrees per second */
   wpi::units::degrees_per_second_t gyroZ{0.0};
   /** Accelerometer X (forward) axis */
-  double accelX = 0;
+  wpi::units::meters_per_second_squared_t accelX{0.0};
   /** Accelerometer Y (left) axis */
-  double accelY = 0;
+  wpi::units::meters_per_second_squared_t accelY{0.0};
   /** Accelerometer Z (up) axis */
-  double accelZ = 0;
+  wpi::units::meters_per_second_squared_t accelZ{0.0};
 };
 
 }  // namespace wpi::limelight

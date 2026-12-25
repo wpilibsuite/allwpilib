@@ -548,9 +548,9 @@ void DecodeIMU(mpack::mpack_node_t map, IMUData& imu) {
         imu.gyroX = wpi::units::degrees_per_second_t{d[4]};
         imu.gyroY = wpi::units::degrees_per_second_t{d[5]};
         imu.gyroZ = wpi::units::degrees_per_second_t{d[6]};
-        imu.accelX = d[7];
-        imu.accelY = d[8];
-        imu.accelZ = d[9];
+        imu.accelX = wpi::units::meters_per_second_squared_t{d[7]};
+        imu.accelY = wpi::units::meters_per_second_squared_t{d[8]};
+        imu.accelZ = wpi::units::meters_per_second_squared_t{d[9]};
       }
     }
   }
