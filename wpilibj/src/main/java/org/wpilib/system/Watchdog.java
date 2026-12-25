@@ -44,6 +44,7 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
   private static final PriorityQueue<Watchdog> m_watchdogs = new PriorityQueue<>();
   private static ReentrantLock m_queueMutex = new ReentrantLock();
   private static int m_notifier;
+  private static boolean m_inCallback;
 
   static {
     m_notifier = NotifierJNI.createNotifier();
@@ -228,6 +229,12 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
 
   @SuppressWarnings("resource")
   private static void updateAlarm() {
+    // Updating the shared alarm also acknowledges it. Let the scheduler apply any queue
+    // changes once the callback has finished.
+    if (m_inCallback) {
+      return;
+    }
+
     if (m_watchdogs.isEmpty()) {
       NotifierJNI.cancelNotifierAlarm(m_notifier, true);
     } else {
@@ -242,6 +249,7 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
     return inst;
   }
 
+  @SuppressWarnings("PMD.UnusedAssignment") // updateAlarm reads m_inCallback during dispatch.
   private static void schedulerFunc() {
     while (!Thread.currentThread().isInterrupted()) {
       try {
@@ -275,14 +283,15 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
         // Disable()) isn't clobbered.
         watchdog.m_isExpired = true;
 
+        m_inCallback = true;
         m_queueMutex.unlock();
         try {
           watchdog.m_callback.run();
         } finally {
           m_queueMutex.lock();
+          m_inCallback = false;
+          updateAlarm();
         }
-
-        updateAlarm();
       } finally {
         m_queueMutex.unlock();
       }

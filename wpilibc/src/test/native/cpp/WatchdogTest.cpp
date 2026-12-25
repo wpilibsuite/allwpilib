@@ -7,6 +7,10 @@
 #include <stdint.h>
 
 #include <algorithm>
+#include <chrono>
+#include <memory>
+#include <semaphore>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -202,4 +206,117 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest MultiWatchdog", "[wpilibc]") {
   CHECK(1u == watchdogCounter1);
   UNSCOPED_INFO("Watchdog triggered early");
   CHECK(0u == watchdogCounter2);
+}
+
+TEST_CASE_METHOD(WatchdogTest, "WatchdogTest DestroyDuringCallback",
+                 "[wpilibc]") {
+  std::binary_semaphore started{0};
+  std::binary_semaphore resume{0};
+  auto destroyed = std::make_shared<std::binary_semaphore>(0);
+  struct CallbackState {
+    std::shared_ptr<std::binary_semaphore> destroyed;
+    ~CallbackState() { destroyed->release(); }
+  };
+  auto state = std::make_shared<CallbackState>(destroyed);
+  std::weak_ptr<CallbackState> lifetime = state;
+  auto watchdog = std::make_unique<Watchdog>(
+      0.4_s, [state = std::move(state), &started, &resume] {
+        // Keep the gate on the stack so destroying the callable while it is
+        // blocked does not invalidate the gate.
+        auto* gate = &resume;
+        started.release();
+        gate->acquire();
+      });
+  watchdog->SuppressTimeoutMessage(true);
+  watchdog->Enable();
+  sim::StepTimingAsync(0.4_s);
+  started.acquire();
+
+  watchdog.reset();
+  bool aliveDuringCallback = !lifetime.expired();
+
+  resume.release();
+  destroyed->acquire();
+  CHECK(aliveDuringCallback);
+  CHECK(lifetime.expired());
+}
+
+TEST_CASE_METHOD(WatchdogTest, "WatchdogTest DestroyFromCallback",
+                 "[wpilibc]") {
+  Watchdog other{1_s, [] {}};
+  other.Enable();
+  std::binary_semaphore stepReturned{0};
+  bool returnedEarly = false;
+  auto destroyed = std::make_shared<std::binary_semaphore>(0);
+  struct CallbackState {
+    Watchdog& other;
+    std::binary_semaphore& stepReturned;
+    bool& returnedEarly;
+    std::shared_ptr<std::binary_semaphore> destroyed;
+    ~CallbackState() {
+      other.Disable();
+      // StepTiming must wait for the callback's captures to be released.
+      returnedEarly =
+          stepReturned.try_acquire_for(std::chrono::milliseconds{50});
+      destroyed->release();
+    }
+  };
+  std::unique_ptr<Watchdog> watchdog;
+  auto state = std::make_shared<CallbackState>(other, stepReturned,
+                                               returnedEarly, destroyed);
+  std::weak_ptr<CallbackState> lifetime = state;
+  bool aliveDuringCallback = false;
+  watchdog = std::make_unique<Watchdog>(
+      0.4_s,
+      [state = std::move(state), &watchdog, &lifetime, &aliveDuringCallback] {
+        auto& owner = watchdog;
+        auto& observedLifetime = lifetime;
+        auto& observedAlive = aliveDuringCallback;
+        owner.reset();
+        observedAlive = !observedLifetime.expired();
+      });
+  watchdog->SuppressTimeoutMessage(true);
+  watchdog->Enable();
+  sim::StepTiming(0.4_s);
+  stepReturned.release();
+  destroyed->acquire();
+
+  CHECK_FALSE(returnedEarly);
+  CHECK_FALSE(watchdog);
+  CHECK(aliveDuringCallback);
+  CHECK(lifetime.expired());
+}
+
+TEST_CASE_METHOD(WatchdogTest, "WatchdogTest MoveAssignmentReleasesCallback",
+                 "[wpilibc]") {
+  bool called = false;
+  auto other = std::make_shared<Watchdog>(1_s, [] {});
+  other->Enable();
+  std::weak_ptr<Watchdog> lifetime = other;
+  Watchdog destination{1_s, [other = std::move(other)] { other->Disable(); }};
+  Watchdog source{0.4_s, [&] { called = true; }};
+  source.SuppressTimeoutMessage(true);
+  source.Enable();
+
+  // Destroying the old callback destroys its captured watchdog, which takes
+  // the same mutex in Disable().
+  destination = std::move(source);
+  CHECK(lifetime.expired());
+  sim::StepTiming(0.4_s);
+  CHECK(destination.IsExpired());
+  CHECK(called);
+}
+
+TEST_CASE_METHOD(WatchdogTest, "WatchdogTest MutableCallbackState",
+                 "[wpilibc]") {
+  int observed = 0;
+  Watchdog watchdog{0.4_s,
+                    [count = 0, &observed]() mutable { observed = ++count; }};
+  watchdog.SuppressTimeoutMessage(true);
+
+  for (int i = 1; i <= 3; ++i) {
+    watchdog.Enable();
+    sim::StepTiming(0.4_s);
+    CHECK(observed == i);
+  }
 }

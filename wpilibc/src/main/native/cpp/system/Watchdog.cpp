@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <memory>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -51,6 +52,7 @@ class Watchdog::Impl {
  private:
   void Main();
 
+  bool m_inCallback = false;
   std::thread m_thread;
 };
 
@@ -75,6 +77,12 @@ Watchdog::Impl::~Impl() {
 }
 
 void Watchdog::Impl::UpdateAlarm() {
+  // Updating the shared alarm also acknowledges it. Let Main apply any queue
+  // changes once the callback and its capture destructors have finished.
+  if (m_inCallback) {
+    return;
+  }
+
   int32_t status = 0;
   // Return if we are being destructed, or were not created successfully
   auto notifier = m_notifier.load();
@@ -124,16 +132,24 @@ void Watchdog::Impl::Main() {
     // clobbered.
     watchdog->m_isExpired = true;
 
+    // Retain the callable so destroying the watchdog after unlocking is safe.
+    auto callback = watchdog->m_callback;
+    m_inCallback = true;
     lock.unlock();
-    watchdog->m_callback();
+    (*callback)();
+    // Destroy captures outside the lock so they can also access watchdogs.
+    callback.reset();
     lock.lock();
+    m_inCallback = false;
 
     UpdateAlarm();
   }
 }
 
 Watchdog::Watchdog(wpi::units::second_t timeout, std::function<void()> callback)
-    : m_timeout(timeout), m_callback(std::move(callback)), m_impl(GetImpl()) {}
+    : m_timeout(timeout),
+      m_callback(std::make_shared<std::function<void()>>(std::move(callback))),
+      m_impl(GetImpl()) {}
 
 Watchdog::~Watchdog() {
   try {
@@ -148,12 +164,18 @@ Watchdog::Watchdog(Watchdog&& rhs) {
 }
 
 Watchdog& Watchdog::operator=(Watchdog&& rhs) {
+  if (this == &rhs) {
+    return *this;
+  }
+
   m_impl = rhs.m_impl;
+  // Declare before the lock so capture destructors can reenter Watchdog.
+  decltype(m_callback) oldCallback;
   std::scoped_lock lock(m_impl->m_mutex);
   m_startTime = rhs.m_startTime;
   m_timeout = rhs.m_timeout;
   m_expirationTime = rhs.m_expirationTime;
-  m_callback = std::move(rhs.m_callback);
+  oldCallback = std::exchange(m_callback, std::move(rhs.m_callback));
   m_lastTimeoutPrintTime = rhs.m_lastTimeoutPrintTime;
   m_suppressTimeoutMessage = rhs.m_suppressTimeoutMessage;
   m_tracer = std::move(rhs.m_tracer);
