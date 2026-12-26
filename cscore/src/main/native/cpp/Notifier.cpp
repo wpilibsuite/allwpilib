@@ -23,7 +23,7 @@ void Notifier::Start() {
 
 unsigned int Notifier::Add(std::function<void(const RawEvent& event)> callback,
                            int eventMask) {
-  return DoAdd(callback, eventMask);
+  return DoAdd(std::move(callback), eventMask);
 }
 
 unsigned int Notifier::AddPolled(unsigned int pollerUid, int eventMask) {

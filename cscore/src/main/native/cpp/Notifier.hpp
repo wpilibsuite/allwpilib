@@ -45,7 +45,7 @@ class NotifierThread
     data->listener = Handle(listener_uid, Handle::LISTENER);
   }
 
-  void DoCallback(std::function<void(const RawEvent& event)> callback,
+  void DoCallback(const std::function<void(const RawEvent& event)>& callback,
                   const RawEvent& data) {
     callback(data);
   }

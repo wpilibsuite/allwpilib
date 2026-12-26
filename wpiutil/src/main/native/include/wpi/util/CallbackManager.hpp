@@ -24,14 +24,17 @@ template <typename Callback>
 class CallbackListenerData {
  public:
   CallbackListenerData() = default;
-  explicit CallbackListenerData(Callback callback_)
-      : callback(std::move(callback_)) {}
+  explicit CallbackListenerData(Callback callback_) {
+    if (callback_) {
+      callback = std::make_shared<Callback>(std::move(callback_));
+    }
+  }
   explicit CallbackListenerData(unsigned int poller_uid_)
       : poller_uid(poller_uid_) {}
 
   explicit operator bool() const { return callback || poller_uid != UINT_MAX; }
 
-  Callback callback;
+  std::shared_ptr<Callback> callback;
   unsigned int poller_uid = UINT_MAX;
 };
 
@@ -42,7 +45,7 @@ class CallbackListenerData {
 // Derived must define the following functions:
 //   bool Matches(const ListenerData& listener, const NotifierData& data);
 //   void SetListener(NotifierData* data, unsigned int listener_uid);
-//   void DoCallback(Callback callback, const NotifierData& data);
+//   void DoCallback(const Callback& callback, const NotifierData& data);
 template <typename Derived, typename TUserInfo,
           typename TListenerData =
               CallbackListenerData<std::function<void(const TUserInfo& info)>>,
@@ -117,6 +120,25 @@ void CallbackThread<Derived, TUserInfo, TListenerData, TNotifierData>::Main() {
   }
 
   std::unique_lock lock(m_mutex);
+  auto dispatch = [this, &lock](unsigned int uid, auto&& data) {
+    auto* derived = static_cast<Derived*>(this);
+    auto& listener = m_listeners[uid];
+    if (!listener || !derived->Matches(listener, data)) {
+      return;
+    }
+    derived->SetListener(&data, uid);
+    // The listener may be removed or relocated while the mutex is unlocked.
+    if (auto callback = listener.callback) {
+      lock.unlock();
+      derived->DoCallback(*callback, data);
+      // A captured object's destructor may reenter the manager.
+      callback.reset();
+      lock.lock();
+    } else if (listener.poller_uid != UINT_MAX) {
+      SendPoller(listener.poller_uid, std::forward<decltype(data)>(data));
+    }
+  };
+
   while (m_active) {
     while (m_queue.empty()) {
       m_cond.wait(lock);
@@ -133,41 +155,12 @@ void CallbackThread<Derived, TUserInfo, TListenerData, TNotifierData>::Main() {
 
       if (item.first != UINT_MAX) {
         if (item.first < m_listeners.size()) {
-          auto& listener = m_listeners[item.first];
-          if (listener &&
-              static_cast<Derived*>(this)->Matches(listener, item.second)) {
-            static_cast<Derived*>(this)->SetListener(&item.second, item.first);
-            if (listener.callback) {
-              lock.unlock();
-              static_cast<Derived*>(this)->DoCallback(listener.callback,
-                                                      item.second);
-              lock.lock();
-            } else if (listener.poller_uid != UINT_MAX) {
-              SendPoller(listener.poller_uid, std::move(item.second));
-            }
-          }
+          dispatch(item.first, std::move(item.second));
         }
       } else {
         // Use index because iterator might get invalidated.
         for (size_t i = 0; i < m_listeners.size(); ++i) {
-          auto& listener = m_listeners[i];
-          if (!listener) {
-            continue;
-          }
-
-          if (!static_cast<Derived*>(this)->Matches(listener, item.second)) {
-            continue;
-          }
-          static_cast<Derived*>(this)->SetListener(&item.second,
-                                                   static_cast<unsigned>(i));
-          if (listener.callback) {
-            lock.unlock();
-            static_cast<Derived*>(this)->DoCallback(listener.callback,
-                                                    item.second);
-            lock.lock();
-          } else if (listener.poller_uid != UINT_MAX) {
-            SendPoller(listener.poller_uid, item.second);
-          }
+          dispatch(static_cast<unsigned int>(i), item.second);
         }
       }
       m_queue.pop();
@@ -208,7 +201,11 @@ class CallbackManager {
     if (!thr) {
       return;
     }
-    thr->m_listeners.erase(listener_uid);
+    // Release the callback after unlocking so its captures can remove
+    // listeners.
+    [[maybe_unused]]
+    auto removed = thr->m_listeners.erase(listener_uid);
+    thr.GetLock().unlock();
   }
 
   unsigned int CreatePoller() {
@@ -220,7 +217,7 @@ class CallbackManager {
 
   void RemovePoller(unsigned int poller_uid) {
     auto thr = m_owner.GetThread();
-    if (!thr) {
+    if (!thr || poller_uid >= thr->m_pollers.size()) {
       return;
     }
 
@@ -232,9 +229,6 @@ class CallbackManager {
     }
 
     // Wake up any blocked pollers
-    if (poller_uid >= thr->m_pollers.size()) {
-      return;
-    }
     auto poller = thr->m_pollers[poller_uid];
     if (!poller) {
       return;
@@ -362,9 +356,10 @@ class CallbackManager {
 
   template <typename... Args>
   unsigned int DoAdd(Args&&... args) {
+    typename Thread::ListenerData listener(std::forward<Args>(args)...);
     static_cast<Derived*>(this)->Start();
     auto thr = m_owner.GetThread();
-    return thr->m_listeners.emplace_back(std::forward<Args>(args)...);
+    return thr->m_listeners.emplace_back(std::move(listener));
   }
 
   template <typename... Args>
