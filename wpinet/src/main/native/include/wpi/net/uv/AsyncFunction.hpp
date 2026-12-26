@@ -9,6 +9,7 @@
 #include <concepts>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <thread>
 #include <tuple>
 #include <utility>
@@ -84,25 +85,22 @@ class AsyncFunction<R(T...)> final
     int err =
         uv_async_init(loop->GetRaw(), h->GetRaw(), [](uv_async_t* handle) {
           auto& h = *static_cast<AsyncFunction*>(handle->data);
-          std::unique_lock lock(h.m_mutex);
-
-          if (!h.m_params.empty()) {
-            // for each set of parameters in the input queue, call the wakeup
-            // function and put the result in the output queue if the caller is
-            // waiting for it
-            for (auto&& v : h.m_params) {
-              auto p = h.m_promises.CreatePromise(v.first);
-              if (h.wakeup) {
-                std::apply(h.wakeup,
-                           std::tuple_cat(std::make_tuple(std::move(p)),
-                                          std::move(v.second)));
-              }
+          {
+            std::scoped_lock lock{h.m_mutex};
+            if (h.m_params.empty()) {
+              return;
             }
-            h.m_params.clear();
-            // wake up any threads that might be waiting for the result
-            lock.unlock();
-            h.m_promises.Notify();
+            h.m_batch.swap(h.m_params);
           }
+          for (auto& [id, params] : h.m_batch) {
+            auto p = h.m_promises.CreatePromise(id);
+            if (h.wakeup) {
+              std::apply(h.wakeup, std::tuple_cat(std::make_tuple(std::move(p)),
+                                                  std::move(params)));
+            }
+          }
+          h.m_batch.clear();
+          h.m_promises.Notify();
         });
     if (err < 0) {
       loop->ReportError(err);
@@ -171,7 +169,10 @@ class AsyncFunction<R(T...)> final
 
  private:
   wpi::util::mutex m_mutex;
-  std::vector<std::pair<uint64_t, std::tuple<T...>>> m_params;
+  using Request = std::pair<uint64_t, std::tuple<T...>>;
+  std::vector<Request> m_params;
+  // Only the loop thread accesses this batch, including during callbacks.
+  std::vector<Request> m_batch;
   wpi::util::PromiseFactory<R> m_promises;
   std::weak_ptr<Loop> m_loop;
 };
