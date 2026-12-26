@@ -2602,6 +2602,25 @@ def test_selectable_listener_is_not_called_for_unknown_selection(
     tunables.remove("UnknownSelectionChooser")
 
 
+def test_selectable_listener_can_replace_itself(backend: tunables.MockTunableBackend):
+    chooser = tunables.Selectable()
+    chooser.add("one", 1)
+    chooser.add("two", 2)
+    calls = []
+
+    def first(key, val):
+        calls.append(val)
+        chooser.on_change(lambda key, val: calls.append(val * 10))
+
+    chooser.on_change(first)
+    tunables.publish("Chooser", chooser)
+    for selection in ("one", "two"):
+        backend.set_string("/Chooser/selected", selection)
+        tunables.TunableRegistry.update()
+    assert calls == [1, 20]
+    tunables.remove("Chooser")
+
+
 def test_selectable_listener_replacement_uses_latest_listener(
     backend: tunables.MockTunableBackend,
 ):
