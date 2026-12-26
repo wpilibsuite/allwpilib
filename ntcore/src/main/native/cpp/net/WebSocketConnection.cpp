@@ -125,11 +125,15 @@ WebSocketConnection::~WebSocketConnection() {
 
 void WebSocketConnection::SendPing(uint64_t time) {
   WPI_DEBUG4(m_logger, "conn: sending ping {}", time);
+  if (!ReserveOutgoing(ALLOC_SIZE + 1)) {
+    return;
+  }
   auto buf = AllocBuf();
   buf.len = 8;
   wpi::util::support::endian::write64<std::endian::native>(buf.base, time);
   m_ws.SendPing({buf}, [selfweak = weak_from_this()](auto bufs, auto err) {
     if (auto self = selfweak.lock()) {
+      self->ReleaseOutgoing(ALLOC_SIZE + 1);
       self->m_err = err;
       self->ReleaseBufs(bufs);
     } else {
@@ -249,6 +253,9 @@ int WebSocketConnection::Flush() {
 void WebSocketConnection::Send(
     uint8_t opcode,
     wpi::util::function_ref<void(wpi::util::raw_ostream& os)> writer) {
+  if (OutgoingOverflow()) {
+    return;
+  }
   wpi::util::SmallVector<wpi::net::uv::Buffer, 4> bufs;
   wpi::net::raw_uv_ostream os{bufs, [this] { return AllocBuf(); }};
   if (opcode == wpi::net::WebSocket::Frame::TEXT) {
@@ -258,17 +265,26 @@ void WebSocketConnection::Send(
   if (opcode == wpi::net::WebSocket::Frame::TEXT) {
     os << ']';
   }
+  // SendFrames queues even when the socket is busy. Charge whole buffers
+  // until completion, including the unused tail of small messages.
+  size_t bytes = bufs.size() * (ALLOC_SIZE + 1);
+  if (!ReserveOutgoing(bytes)) {
+    ReleaseBufs(bufs);
+    return;
+  }
   wpi::net::WebSocket::Frame frame{opcode, os.bufs()};
   WPI_DEBUG4(m_logger, "Send({})", static_cast<uint8_t>(opcode));
-  m_ws.SendFrames({{frame}}, [selfweak = weak_from_this()](auto bufs, auto) {
-    if (auto self = selfweak.lock()) {
-      self->ReleaseBufs(bufs);
-    } else {
-      for (auto&& buf : bufs) {
-        buf.Deallocate();
-      }
-    }
-  });
+  m_ws.SendFrames({{frame}},
+                  [selfweak = weak_from_this(), bytes](auto bufs, auto) {
+                    if (auto self = selfweak.lock()) {
+                      self->ReleaseOutgoing(bytes);
+                      self->ReleaseBufs(bufs);
+                    } else {
+                      for (auto&& buf : bufs) {
+                        buf.Deallocate();
+                      }
+                    }
+                  });
 }
 
 void WebSocketConnection::Disconnect(std::string_view reason) {

@@ -3,6 +3,7 @@
 // the WPILib BSD license file in the root directory of this project.
 
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -14,12 +15,57 @@ using namespace mpack;
 
 using namespace wpi::nt::meta;
 
+// MPack's discard recursively walks containers without a depth limit.
+// Only use it for leaf values. Each iteration must consume a tag or stop.
+static void SkipUnknown(mpack_reader_t& r, unsigned int depth = 0) {
+  auto tag = mpack_peek_tag(&r);
+  if (mpack_reader_error(&r) != mpack_ok) {
+    return;
+  }
+  auto type = mpack_tag_type(&tag);
+  if (type != mpack_type_array && type != mpack_type_map) {
+    mpack_discard(&r);
+    return;
+  }
+  if (depth >= 32) {
+    mpack_reader_flag_error(&r, mpack_error_too_big);
+    return;
+  }
+
+  if (type == mpack_type_array) {
+    auto count = mpack_expect_array(&r);
+    while (count-- && mpack_reader_error(&r) == mpack_ok) {
+      SkipUnknown(r, depth + 1);
+    }
+    mpack_done_array(&r);
+  } else {
+    auto count = mpack_expect_map(&r);
+    while (count-- && mpack_reader_error(&r) == mpack_ok) {
+      SkipUnknown(r, depth + 1);  // key
+      SkipUnknown(r, depth + 1);  // value
+    }
+    mpack_done_map(&r);
+  }
+}
+
+// Metadata records currently have at most four fields. Allow room for
+// extensions, but stop at the first invalid key or value.
+template <typename F>
+static void DecodeMap(mpack_reader_t& r, F&& decodeField) {
+  auto count = mpack_expect_map_max(&r, 64);
+  for (uint32_t i = 0; i < count && mpack_reader_error(&r) == mpack_ok; ++i) {
+    std::string key;
+    if (mpack_expect_str(&r, &key) != mpack_ok) {
+      break;
+    }
+    decodeField(key);
+  }
+  mpack_done_map(&r);
+}
+
 static SubscriberOptions DecodeSubscriberOptions(mpack_reader_t& r) {
   SubscriberOptions options;
-  uint32_t numMapElem = mpack_expect_map(&r);
-  for (uint32_t j = 0; j < numMapElem; ++j) {
-    std::string key;
-    mpack_expect_str(&r, &key);
+  DecodeMap(r, [&](std::string_view key) {
     if (key == "topicsonly") {
       options.topicsOnly = mpack_expect_bool(&r);
     } else if (key == "all") {
@@ -30,10 +76,9 @@ static SubscriberOptions DecodeSubscriberOptions(mpack_reader_t& r) {
       options.prefixMatch = mpack_expect_bool(&r);
     } else {
       // TODO: Save other options
-      mpack_discard(&r);
+      SkipUnknown(r);
     }
-  }
-  mpack_done_map(&r);
+  });
   return options;
 }
 
@@ -44,21 +89,17 @@ wpi::nt::meta::DecodeClientPublishers(std::span<const uint8_t> data) {
   uint32_t numPub = mpack_expect_array_max(&r, 10000);
   std::vector<ClientPublisher> publishers;
   publishers.reserve(numPub);
-  for (uint32_t i = 0; i < numPub; ++i) {
+  for (uint32_t i = 0; i < numPub && mpack_reader_error(&r) == mpack_ok; ++i) {
     ClientPublisher pub;
-    uint32_t numMapElem = mpack_expect_map(&r);
-    for (uint32_t j = 0; j < numMapElem; ++j) {
-      std::string key;
-      mpack_expect_str(&r, &key);
+    DecodeMap(r, [&](std::string_view key) {
       if (key == "uid") {
         pub.uid = mpack_expect_i64(&r);
       } else if (key == "topic") {
         mpack_expect_str(&r, &pub.topic);
       } else {
-        mpack_discard(&r);
+        SkipUnknown(r);
       }
-    }
-    mpack_done_map(&r);
+    });
     publishers.emplace_back(std::move(pub));
   }
   mpack_done_array(&r);
@@ -76,12 +117,9 @@ wpi::nt::meta::DecodeClientSubscribers(std::span<const uint8_t> data) {
   uint32_t numSub = mpack_expect_array_max(&r, 10000);
   std::vector<ClientSubscriber> subscribers;
   subscribers.reserve(numSub);
-  for (uint32_t i = 0; i < numSub; ++i) {
+  for (uint32_t i = 0; i < numSub && mpack_reader_error(&r) == mpack_ok; ++i) {
     ClientSubscriber sub;
-    uint32_t numMapElem = mpack_expect_map(&r);
-    for (uint32_t j = 0; j < numMapElem; ++j) {
-      std::string key;
-      mpack_expect_str(&r, &key);
+    DecodeMap(r, [&](std::string_view key) {
       if (key == "uid") {
         sub.uid = mpack_expect_i64(&r);
       } else if (key == "topics") {
@@ -89,18 +127,18 @@ wpi::nt::meta::DecodeClientSubscribers(std::span<const uint8_t> data) {
         sub.topics.reserve(numPrefix);
         for (uint32_t k = 0; k < numPrefix; ++k) {
           std::string val;
-          if (mpack_expect_str(&r, &val) == mpack_ok) {
-            sub.topics.emplace_back(std::move(val));
+          if (mpack_expect_str(&r, &val) != mpack_ok) {
+            break;
           }
+          sub.topics.emplace_back(std::move(val));
         }
         mpack_done_array(&r);
       } else if (key == "options") {
         sub.options = DecodeSubscriberOptions(r);
       } else {
-        mpack_discard(&r);
+        SkipUnknown(r);
       }
-    }
-    mpack_done_map(&r);
+    });
     subscribers.emplace_back(std::move(sub));
   }
   mpack_done_array(&r);
@@ -118,21 +156,17 @@ std::optional<std::vector<TopicPublisher>> wpi::nt::meta::DecodeTopicPublishers(
   uint32_t numPub = mpack_expect_array_max(&r, 1000);
   std::vector<TopicPublisher> publishers;
   publishers.reserve(numPub);
-  for (uint32_t i = 0; i < numPub; ++i) {
+  for (uint32_t i = 0; i < numPub && mpack_reader_error(&r) == mpack_ok; ++i) {
     TopicPublisher pub;
-    uint32_t numMapElem = mpack_expect_map(&r);
-    for (uint32_t j = 0; j < numMapElem; ++j) {
-      std::string key;
-      mpack_expect_str(&r, &key);
+    DecodeMap(r, [&](std::string_view key) {
       if (key == "pubuid") {
         pub.pubuid = mpack_expect_i64(&r);
       } else if (key == "client") {
         mpack_expect_str(&r, &pub.client);
       } else {
-        mpack_discard(&r);
+        SkipUnknown(r);
       }
-    }
-    mpack_done_map(&r);
+    });
     publishers.emplace_back(std::move(pub));
   }
   mpack_done_array(&r);
@@ -150,12 +184,9 @@ wpi::nt::meta::DecodeTopicSubscribers(std::span<const uint8_t> data) {
   uint32_t numSub = mpack_expect_array_max(&r, 1000);
   std::vector<TopicSubscriber> subscribers;
   subscribers.reserve(numSub);
-  for (uint32_t i = 0; i < numSub; ++i) {
+  for (uint32_t i = 0; i < numSub && mpack_reader_error(&r) == mpack_ok; ++i) {
     TopicSubscriber sub;
-    uint32_t numMapElem = mpack_expect_map(&r);
-    for (uint32_t j = 0; j < numMapElem; ++j) {
-      std::string key;
-      mpack_expect_str(&r, &key);
+    DecodeMap(r, [&](std::string_view key) {
       if (key == "subuid") {
         sub.subuid = mpack_expect_i64(&r);
       } else if (key == "client") {
@@ -163,10 +194,9 @@ wpi::nt::meta::DecodeTopicSubscribers(std::span<const uint8_t> data) {
       } else if (key == "options") {
         sub.options = DecodeSubscriberOptions(r);
       } else {
-        mpack_discard(&r);
+        SkipUnknown(r);
       }
-    }
-    mpack_done_map(&r);
+    });
     subscribers.emplace_back(std::move(sub));
   }
   mpack_done_array(&r);
@@ -184,12 +214,10 @@ std::optional<std::vector<Client>> wpi::nt::meta::DecodeClients(
   uint32_t numClients = mpack_expect_array_max(&r, 100);
   std::vector<Client> clients;
   clients.reserve(numClients);
-  for (uint32_t i = 0; i < numClients; ++i) {
+  for (uint32_t i = 0; i < numClients && mpack_reader_error(&r) == mpack_ok;
+       ++i) {
     Client client;
-    uint32_t numMapElem = mpack_expect_map(&r);
-    for (uint32_t j = 0; j < numMapElem; ++j) {
-      std::string key;
-      mpack_expect_str(&r, &key);
+    DecodeMap(r, [&](std::string_view key) {
       if (key == "id") {
         mpack_expect_str(&r, &client.id);
       } else if (key == "conn") {
@@ -197,10 +225,9 @@ std::optional<std::vector<Client>> wpi::nt::meta::DecodeClients(
       } else if (key == "ver") {
         client.version = mpack_expect_u16(&r);
       } else {
-        mpack_discard(&r);
+        SkipUnknown(r);
       }
-    }
-    mpack_done_map(&r);
+    });
     clients.emplace_back(std::move(client));
   }
   mpack_done_array(&r);
