@@ -14,6 +14,7 @@
 #include "wpi/hal/Notifier.hpp"
 #include "wpi/system/Errors.hpp"
 #include "wpi/util/Synchronization.h"
+#include "wpi/util/condition_variable.hpp"
 #include "wpi/util/mutex.hpp"
 #include "wpi/util/priority_queue.hpp"
 
@@ -46,7 +47,18 @@ class Watchdog::Impl {
                             DerefGreater<Watchdog*>>
       m_watchdogs;
 
+  // The watchdog whose callback is running outside of m_mutex. This may dangle
+  // if the callback destroys it, so it must not be dereferenced.
+  Watchdog* m_running = nullptr;
+  wpi::util::condition_variable m_callbackDone;
+
+  void Shutdown();
+
   void UpdateAlarm();
+
+  bool RunningOnCallbackThread() const {
+    return std::this_thread::get_id() == m_thread.get_id();
+  }
 
  private:
   void Main();
@@ -64,6 +76,10 @@ Watchdog::Impl::Impl() {
 }
 
 Watchdog::Impl::~Impl() {
+  Shutdown();
+}
+
+void Watchdog::Impl::Shutdown() {
   // atomically set handle to 0, then clean
   HAL_NotifierHandle handle = m_notifier.exchange(0);
   HAL_DestroyNotifier(handle);
@@ -103,7 +119,11 @@ void Watchdog::Impl::Main() {
 
     std::unique_lock lock(m_mutex);
 
-    if (m_watchdogs.empty()) {
+    // The watchdog that triggered the alarm may have been removed or fed while
+    // this thread was waiting for the mutex. Simulated time can also move
+    // backward, so rearm the alarm.
+    if (m_watchdogs.empty() || m_watchdogs.top()->m_expirationTime > curTime) {
+      UpdateAlarm();
       continue;
     }
 
@@ -124,20 +144,31 @@ void Watchdog::Impl::Main() {
     // clobbered.
     watchdog->m_isExpired = true;
 
+    m_running = watchdog;
     lock.unlock();
     watchdog->m_callback();
     lock.lock();
+    m_running = nullptr;
+    m_callbackDone.notify_all();
 
     UpdateAlarm();
   }
 }
 
 Watchdog::Watchdog(wpi::units::second_t timeout, std::function<void()> callback)
-    : m_timeout(timeout), m_callback(std::move(callback)), m_impl(GetImpl()) {}
+    : m_timeout(timeout), m_callback(std::move(callback)) {}
 
 Watchdog::~Watchdog() {
   try {
-    Disable();
+    std::unique_lock lock(m_impl->m_mutex);
+    // Wait for the callback to finish, unless called from within a callback
+    if (!m_impl->RunningOnCallbackThread()) {
+      m_impl->m_callbackDone.wait(lock,
+                                  [&] { return m_impl->m_running != this; });
+    }
+    if (m_impl->m_watchdogs.remove(this)) {
+      m_impl->UpdateAlarm();
+    }
   } catch (const RuntimeError& e) {
     e.Report();
   }
@@ -148,8 +179,19 @@ Watchdog::Watchdog(Watchdog&& rhs) {
 }
 
 Watchdog& Watchdog::operator=(Watchdog&& rhs) {
-  m_impl = rhs.m_impl;
-  std::scoped_lock lock(m_impl->m_mutex);
+  if (this == &rhs) {
+    return *this;
+  }
+  std::unique_lock lock(m_impl->m_mutex);
+  // Wait for both callbacks to finish, unless called from within a callback.
+  if (!m_impl->RunningOnCallbackThread()) {
+    m_impl->m_callbackDone.wait(lock, [&] {
+      return m_impl->m_running != this && m_impl->m_running != &rhs;
+    });
+  }
+  if (m_impl->m_watchdogs.remove(this)) {
+    m_impl->UpdateAlarm();
+  }
   m_startTime = rhs.m_startTime;
   m_timeout = rhs.m_timeout;
   m_expirationTime = rhs.m_expirationTime;
@@ -158,8 +200,7 @@ Watchdog& Watchdog::operator=(Watchdog&& rhs) {
   m_suppressTimeoutMessage = rhs.m_suppressTimeoutMessage;
   m_tracer = std::move(rhs.m_tracer);
   m_isExpired = rhs.m_isExpired;
-  if (m_expirationTime != std::chrono::nanoseconds::zero()) {
-    m_impl->m_watchdogs.remove(&rhs);
+  if (m_impl->m_watchdogs.remove(&rhs)) {
     m_impl->m_watchdogs.emplace(this);
   }
   return *this;
@@ -221,9 +262,7 @@ void Watchdog::Enable() {
 void Watchdog::Disable() {
   std::scoped_lock lock(m_impl->m_mutex);
 
-  if (m_expirationTime != std::chrono::nanoseconds::zero()) {
-    m_impl->m_watchdogs.remove(this);
-    m_expirationTime = std::chrono::nanoseconds::zero();
+  if (m_impl->m_watchdogs.remove(this)) {
     m_impl->UpdateAlarm();
   }
 }
@@ -239,4 +278,8 @@ bool Watchdog::operator>(const Watchdog& rhs) const {
 Watchdog::Impl* Watchdog::GetImpl() {
   static Impl inst;
   return &inst;
+}
+
+void wpi::impl::ShutdownWatchdogs() {
+  Watchdog::GetImpl()->Shutdown();
 }

@@ -7,7 +7,11 @@ package org.wpilib.system;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -248,5 +252,35 @@ class WatchdogTest {
           1, watchdogCounter1.get(), "Watchdog either didn't trigger or triggered more than once");
       assertEquals(0, watchdogCounter2.get(), "Watchdog triggered early");
     }
+  }
+
+  @Test
+  @ResourceLock("timing")
+  void closeWaitsForRunningCallbackTest() throws InterruptedException {
+    final CountDownLatch started = new CountDownLatch(1);
+    final AtomicBoolean finished = new AtomicBoolean();
+
+    try (Watchdog watchdog =
+        new Watchdog(
+            0.4,
+            () -> {
+              started.countDown();
+              Timer.delay(0.1);
+              finished.set(true);
+            })) {
+      watchdog.enable();
+      SimHooks.stepTimingAsync(0.4);
+      assertTrue(started.await(5, TimeUnit.SECONDS), "Watchdog didn't trigger");
+    }
+
+    assertTrue(finished.get(), "close() returned while the callback was running");
+  }
+
+  @Test
+  void closeSkipsPendingCallbackTest() {
+    // The scheduler thread may have already dequeued the watchdog when close() is called
+    Watchdog watchdog = new Watchdog(0.4, () -> fail("Callback ran after close()"));
+    watchdog.close();
+    watchdog.runCallback();
   }
 }

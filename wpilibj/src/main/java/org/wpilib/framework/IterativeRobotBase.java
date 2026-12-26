@@ -411,6 +411,7 @@ public abstract class IterativeRobotBase extends RobotBase {
 
   @Override
   public void close() {
+    m_watchdog.close();
     m_loopOverrunAlert.close();
     super.close();
   }
