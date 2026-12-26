@@ -759,7 +759,7 @@ class JCallbackThread : public SafeThread {
 
   std::queue<T> m_queue;
   jobject m_func = nullptr;
-  jmethodID m_mid;
+  jmethodID m_mid = nullptr;
 };
 
 template <typename T>
@@ -823,10 +823,13 @@ void JCallbackThread<T>::Main() {
       }
       auto item = std::move(m_queue.front());
       m_queue.pop();
-      auto func = m_func;
+      // SetFunc() can delete the global reference as soon as we unlock.
+      JLocal<jobject> func{env, env->NewLocalRef(m_func)};
       auto mid = m_mid;
       lock.unlock();  // don't hold mutex during callback execution
-      item.CallJava(env, func, mid);
+      if (func.obj()) {
+        item.CallJava(env, func.obj(), mid);
+      }
       if (env->ExceptionCheck()) {
         env->ExceptionDescribe();
         env->ExceptionClear();
