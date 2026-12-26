@@ -236,6 +236,7 @@ class Frame {
              wpi::util::PixelFormat pixelFormat);
 
  private:
+  Image* DecodeJpeg(Image* image, wpi::util::PixelFormat format);
   Image* ConvertImpl(Image* image, wpi::util::PixelFormat pixelFormat,
                      int requiredJpegQuality, int defaultJpegQuality);
   Image* GetImageImpl(int width, int height, wpi::util::PixelFormat pixelFormat,

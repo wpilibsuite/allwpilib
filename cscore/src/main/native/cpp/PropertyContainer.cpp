@@ -14,6 +14,20 @@
 
 using namespace wpi::cs;
 
+int PropertyContainer::FindPropertyIndex(std::string_view name) const {
+  CS_Status status = CS_OK;
+  if (!m_properties_cached && !CacheProperties(&status)) {
+    return 0;
+  }
+  std::scoped_lock lock(m_mutex);
+  auto it = m_properties.find(name);
+  if (it == m_properties.end()) {
+    return 0;
+  }
+  auto prop = GetProperty(it->second);
+  return prop && prop->propKind != CS_PROP_NONE ? it->second : 0;
+}
+
 int PropertyContainer::GetPropertyIndex(std::string_view name) const {
   // We can't fail, so instead we create a new index if caching fails.
   CS_Status status = 0;

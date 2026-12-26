@@ -76,19 +76,49 @@ class Image {
     return cv::Mat{height, width, type, m_data.data()};
   }
 
+  // Keep 4K frames usable while bounding raw storage to 64 MiB at 4 B/px.
+  static constexpr size_t MAX_DIMENSION = 8192;
+  static constexpr size_t MAX_PIXELS = 4096 * 4096;
+
+  /** Returns whether a frame fits the dimension and storage limits. */
+  static constexpr bool IsValidSize(size_t width, size_t height) {
+    return width > 0 && width <= MAX_DIMENSION && height > 0 &&
+           height <= MAX_DIMENSION && width <= MAX_PIXELS / height;
+  }
+
+  /** Returns the number of pixels in a validated image. */
+  size_t PixelCount() const { return static_cast<size_t>(width) * height; }
+
+  /** Checks the dimensions and available storage before creating a Mat. */
+  bool IsValid() const {
+    if (!IsValidSize(width, height)) {
+      return false;
+    }
+    if (pixelFormat == wpi::util::PixelFormat::MJPEG) {
+      return size() != 0;
+    }
+    int bpp = BytesPerPixel();
+    return bpp != 0 && size() >= PixelCount() * bpp;
+  }
+
   int GetStride() const {
+    return IsValidSize(width, height) ? width * BytesPerPixel() : 0;
+  }
+
+  /** Returns the byte width of an uncompressed pixel, or zero otherwise. */
+  int BytesPerPixel() const {
     switch (pixelFormat) {
       case wpi::util::PixelFormat::YUYV:
       case wpi::util::PixelFormat::RGB565:
       case wpi::util::PixelFormat::Y16:
       case wpi::util::PixelFormat::UYVY:
-        return 2 * width;
+        return 2;
       case wpi::util::PixelFormat::BGR:
-        return 3 * width;
+        return 3;
       case wpi::util::PixelFormat::BGRA:
-        return 4 * width;
+        return 4;
       case wpi::util::PixelFormat::GRAY:
-        return width;
+        return 1;
       case wpi::util::PixelFormat::MJPEG:
       default:
         return 0;

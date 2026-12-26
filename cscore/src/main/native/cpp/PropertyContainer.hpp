@@ -28,6 +28,13 @@ class PropertyContainer {
  public:
   virtual ~PropertyContainer() = default;
 
+  /**
+   * Looks up a discovered property without creating a placeholder.
+   *
+   * @param name Property name.
+   * @return The property index, or zero if the property is unavailable.
+   */
+  int FindPropertyIndex(std::string_view name) const;
   int GetPropertyIndex(std::string_view name) const;
   std::vector<int> EnumerateProperties(CS_Status* status) const;
   CS_PropertyKind GetPropertyKind(int property) const;

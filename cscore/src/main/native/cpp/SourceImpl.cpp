@@ -461,6 +461,11 @@ void SourceImpl::PutFrame(wpi::util::PixelFormat pixelFormat, int width,
                           int height, std::string_view data, Frame::Time time,
                           WPI_TimestampSource timeSrc) {
   if (pixelFormat == wpi::util::PixelFormat::BGRA) {
+    if (!Image::IsValidSize(width, height) ||
+        data.size() < static_cast<size_t>(width) * height * 4) {
+      PutError("Invalid BGRA frame", time);
+      return;
+    }
     // Write BGRA as BGR to save a copy
     auto image =
         CreateImageFromBGRA(this, width, height, width * 4,
@@ -482,6 +487,10 @@ void SourceImpl::PutFrame(wpi::util::PixelFormat pixelFormat, int width,
 
 void SourceImpl::PutFrame(std::unique_ptr<Image> image, Frame::Time time,
                           WPI_TimestampSource timeSrc) {
+  if (!image) {
+    PutError("Invalid frame", time);
+    return;
+  }
   // Update telemetry
   m_telemetry.RecordSourceFrames(*this, 1);
   m_telemetry.RecordSourceBytes(*this, static_cast<int>(image->size()));

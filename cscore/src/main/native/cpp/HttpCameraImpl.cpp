@@ -4,6 +4,8 @@
 
 #include "HttpCameraImpl.hpp"
 
+#include <cstdlib>
+#include <exception>
 #include <format>
 #include <memory>
 #include <string>
@@ -124,24 +126,21 @@ void HttpCameraImpl::StreamThreadMain() {
       }
     }
 
-    // connect
-    wpi::util::SmallString<64> boundary;
-    wpi::net::HttpConnection* conn = DeviceStreamConnect(boundary);
-
-    if (!m_active) {
-      break;
+    try {
+      wpi::util::SmallString<64> boundary;
+      auto conn = DeviceStreamConnect(boundary);
+      if (!m_active) {
+        break;
+      }
+      if (!conn) {
+        continue;
+      }
+      SetConnected(true);
+      DeviceStream(conn->is, boundary.str());
+    } catch (const std::exception& e) {
+      SWARNING("HTTP camera stream failed: {}", e.what());
+      PutError("HTTP camera stream failed", wpi::util::Now());
     }
-
-    // keep retrying
-    if (!conn) {
-      continue;
-    }
-
-    // update connected since we're actually connected
-    SetConnected(true);
-
-    // stream
-    DeviceStream(conn->is, boundary.str());
     {
       std::unique_lock lock(m_mutex);
       m_streamConn = nullptr;
@@ -238,10 +237,22 @@ wpi::net::HttpConnection* HttpCameraImpl::DeviceStreamConnect(
   return conn;
 }
 
+// Keep the limit local to the host so HTTP commands cannot raise it.
+static size_t MaxFrameBytes() {
+  if (auto str = std::getenv("CSCORE_HTTP_CAMERA_MAX_FRAME_BYTES")) {
+    auto limit = wpi::util::parse_integer<size_t>(str, 10);
+    if (limit && *limit > 0 && *limit <= 64 * 1024 * 1024) {
+      return *limit;
+    }
+  }
+  return 16 * 1024 * 1024;
+}
+
 void HttpCameraImpl::DeviceStream(wpi::util::raw_istream& is,
                                   std::string_view boundary) {
   // Stored here so we reuse it from frame to frame
   std::string imageBuf;
+  const size_t maxBytes = MaxFrameBytes();
 
   // keep track of number of bad images received; if we receive 3 bad images
   // in a row, we reconnect
@@ -272,7 +283,7 @@ void HttpCameraImpl::DeviceStream(wpi::util::raw_istream& is,
       }
     }
 
-    if (!DeviceStreamFrame(is, imageBuf)) {
+    if (!DeviceStreamFrame(is, imageBuf, maxBytes)) {
       ++numErrors;
     } else {
       numErrors = 0;
@@ -281,13 +292,13 @@ void HttpCameraImpl::DeviceStream(wpi::util::raw_istream& is,
 }
 
 bool HttpCameraImpl::DeviceStreamFrame(wpi::util::raw_istream& is,
-                                       std::string& imageBuf) {
+                                       std::string& imageBuf, size_t maxBytes) {
   // Read the headers
   wpi::util::SmallString<64> contentTypeBuf;
   wpi::util::SmallString<64> contentLengthBuf;
   if (!wpi::net::ParseHttpHeaders(is, &contentTypeBuf, &contentLengthBuf)) {
-    SWARNING("disconnected during headers");
-    PutError("disconnected during headers", wpi::util::Now());
+    SWARNING("invalid or incomplete frame headers");
+    PutError("invalid or incomplete frame headers", wpi::util::Now());
     return false;
   }
 
@@ -302,10 +313,15 @@ bool HttpCameraImpl::DeviceStreamFrame(wpi::util::raw_istream& is,
   }
 
   int width, height;
-  if (auto v = wpi::util::parse_integer<unsigned int>(contentLengthBuf, 10)) {
+  if (!contentLengthBuf.empty()) {
+    auto length = wpi::util::parse_integer<size_t>(contentLengthBuf, 10);
+    if (!length || *length == 0 || *length > maxBytes) {
+      PutError("Invalid JPEG Content-Length", wpi::util::Now());
+      return false;
+    }
     // We know how big it is!  Just get a frame of the right size and read
     // the data directly into it.
-    unsigned int contentLength = v.value();
+    size_t contentLength = *length;
     auto image = AllocImage(wpi::util::PixelFormat::MJPEG, 0, 0, contentLength);
     is.read(image->data(), contentLength);
     if (!m_active || is.has_error()) {
@@ -321,7 +337,7 @@ bool HttpCameraImpl::DeviceStreamFrame(wpi::util::raw_istream& is,
     PutFrame(std::move(image), wpi::util::Now());
   } else {
     // Ugh, no Content-Length?  Read the blocks of the JPEG file.
-    if (!ReadJpeg(is, imageBuf, &width, &height)) {
+    if (!ReadJpeg(is, imageBuf, &width, &height, maxBytes)) {
       SWARNING("did not receive a JPEG image");
       PutError("did not receive a JPEG image", wpi::util::Now());
       return false;
