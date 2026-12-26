@@ -40,6 +40,7 @@ packages = ["wpilib_drivers"]
 update_init = [
     "wpilib_drivers wpilib_drivers._drivers",
     "wpilib_drivers.limelight wpilib_drivers._drivers.limelight",
+    "wpilib_drivers.limelight.sim wpilib_drivers._drivers.limelight_sim",
 ]
 
 [tool.semiwrap.name_transform]
@@ -79,6 +80,8 @@ LimelightRewindData = "wpi/drivers/vision/limelight/RewindData.hpp"
 LimelightRobotOrientationData = "wpi/drivers/vision/limelight/RobotOrientationData.hpp"
 LimelightSharedMapState = "wpi/drivers/vision/limelight/SharedMapState.hpp"
 LimelightStatus = "wpi/drivers/vision/limelight/Status.hpp"
+LimelightHardware = "wpi/drivers/vision/limelight/sim/LimelightHardware.hpp"
+LimelightSim = "wpi/drivers/vision/limelight/sim/LimelightSim.hpp"
 GoBildaPinpoint = "wpi/drivers/odometry/GoBildaPinpoint.hpp"
 Koors40 = "wpi/drivers/motor/Koors40.hpp"
 PWMSparkFlex = "wpi/drivers/motor/PWMSparkFlex.hpp"
