@@ -6,10 +6,13 @@ package org.wpilib.javacplugin;
 
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.AssignmentTree;
+import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LiteralTree;
 import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.NewClassTree;
+import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.Tree.Kind;
 import com.sun.source.tree.UnaryTree;
 import com.sun.source.util.JavacTask;
@@ -25,6 +28,14 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import org.wpilib.annotation.MaxLength;
 
+/**
+ * Implements a detector that checks for violations of the {@link MaxLength} annotation and
+ * validates the annotation configuration is correct (ie, that the value is a positive integer).
+ *
+ * <p>This class handles string values that are guaranteed to be constant at compile time, including
+ * string literals, references to constant `String` fields or variables, and concatenation of those
+ * with each other or other literals like ints and booleans.
+ */
 public class MaxLengthDetector implements TaskListener {
   private final JavacTask m_task;
   private final Set<CompilationUnitTree> m_visitedCUs = new HashSet<>();
@@ -54,22 +65,31 @@ public class MaxLengthDetector implements TaskListener {
       // Find the invoked method to determine parameter annotations
       TreePath selectPath = m_trees.getPath(m_root, node.getMethodSelect());
       Element element = selectPath != null ? m_trees.getElement(selectPath) : null;
-      List<? extends ExpressionTree> args = node.getArguments();
-
-      if (!(element instanceof ExecutableElement method)) {
-        return super.visitMethodInvocation(node, unused);
+      if (element instanceof ExecutableElement method) {
+        checkArguments(node.getArguments(), method);
       }
 
+      return super.visitMethodInvocation(node, unused);
+    }
+
+    @Override
+    public Void visitNewClass(NewClassTree node, Void unused) {
+      TreePath path = m_trees.getPath(m_root, node);
+      Element element = path != null ? m_trees.getElement(path) : null;
+      if (element instanceof ExecutableElement method) {
+        checkArguments(node.getArguments(), method);
+      }
+
+      return super.visitNewClass(node, unused);
+    }
+
+    private void checkArguments(List<? extends ExpressionTree> args, ExecutableElement method) {
       List<? extends VariableElement> params = method.getParameters();
 
       for (int i = 0; i < args.size(); i++) {
         ExpressionTree argument = args.get(i);
-
-        if (!(argument instanceof LiteralTree literal)) {
-          continue;
-        }
-
-        if (!(literal.getValue() instanceof String string)) {
+        String string = getStringConstant(argument);
+        if (string == null) {
           continue;
         }
 
@@ -90,16 +110,105 @@ public class MaxLengthDetector implements TaskListener {
         }
 
         printError(
-            ("String literal exceeds maximum length: \"%s\""
+            ("String exceeds maximum length: \"%s\""
                     + " (%d characters) is longer than %d character%s.")
                 .formatted(
                     string, string.length(), maxLength.value(), maxLength.value() == 1 ? "" : "s"),
-            literal,
+            argument,
             null // not suppressible
             );
       }
+    }
 
-      return super.visitMethodInvocation(node, unused);
+    /**
+     * Returns the string constant value of the given expression, or null if it is not a string
+     * value that is known at compile time. String and primitive literals, references to
+     * compile-time constant variables, numeric additions, and string concatenation are supported.
+     *
+     * @param expression The expression to evaluate
+     * @return The string constant value of the expression, or null if it is not a string
+     */
+    private String getStringConstant(ExpressionTree expression) {
+      Object value = getConstantValue(expression);
+      return value instanceof String string ? string : null;
+    }
+
+    private Object getConstantValue(ExpressionTree expression) {
+      while (expression instanceof ParenthesizedTree parenthesized) {
+        expression = parenthesized.getExpression();
+      }
+
+      if (expression instanceof LiteralTree literal) {
+        return literal.getValue();
+      }
+
+      if (expression instanceof BinaryTree binary && binary.getKind() == Kind.PLUS) {
+        Object left = getConstantValue(binary.getLeftOperand());
+        Object right = getConstantValue(binary.getRightOperand());
+        if (left == null || right == null) {
+          return null;
+        }
+
+        if (left instanceof String || right instanceof String) {
+          return String.valueOf(left) + right;
+        }
+
+        return addNumericConstants(left, right);
+      }
+
+      if (expression instanceof UnaryTree unary
+          && (unary.getKind() == Kind.UNARY_PLUS || unary.getKind() == Kind.UNARY_MINUS)) {
+        Object value = getConstantValue(unary.getExpression());
+        return value != null ? applyNumericSign(value, unary.getKind() == Kind.UNARY_MINUS) : null;
+      }
+
+      TreePath path = m_trees.getPath(m_root, expression);
+      if (path == null || !(m_trees.getElement(path) instanceof VariableElement variable)) {
+        return null;
+      }
+
+      return variable.getConstantValue();
+    }
+
+    private static Object addNumericConstants(Object left, Object right) {
+      if (!isNumericConstant(left) || !isNumericConstant(right)) {
+        return null;
+      }
+
+      Number a = toNumber(left);
+      Number b = toNumber(right);
+      if (a instanceof Double || b instanceof Double) {
+        return a.doubleValue() + b.doubleValue();
+      }
+      if (a instanceof Float || b instanceof Float) {
+        return a.floatValue() + b.floatValue();
+      }
+      if (a instanceof Long || b instanceof Long) {
+        return a.longValue() + b.longValue();
+      }
+      return a.intValue() + b.intValue();
+    }
+
+    private static Object applyNumericSign(Object value, boolean negative) {
+      if (!isNumericConstant(value)) {
+        return null;
+      }
+
+      return switch (toNumber(value)) {
+        case Double d -> negative ? -d : d;
+        case Float f -> negative ? -f : f;
+        case Long l -> negative ? -l : l;
+        case Number n -> negative ? -n.intValue() : n.intValue();
+      };
+    }
+
+    private static boolean isNumericConstant(Object value) {
+      return value instanceof Number || value instanceof Character;
+    }
+
+    // Widens chars to int, matching Java's numeric promotion for arithmetic
+    private static Number toNumber(Object value) {
+      return value instanceof Character character ? Integer.valueOf(character) : (Number) value;
     }
 
     // Checks for @MaxLength annotations with invalid configurations (zero or negative lengths)
@@ -114,62 +223,27 @@ public class MaxLengthDetector implements TaskListener {
         return super.visitAnnotation(node, unused);
       }
 
-      // Extract the annotation's single parameter "value"
+      // Extract the annotation's value, either `value = ...` or the single unnamed argument
       ExpressionTree valueExpr = null;
-      List<? extends ExpressionTree> args = node.getArguments();
-      if (args != null && !args.isEmpty()) {
-        for (ExpressionTree arg : args) {
-          if (arg instanceof AssignmentTree assign) {
-            if ("value".equals(assign.getVariable().toString())) {
-              valueExpr = assign.getExpression();
-              break;
-            }
-          } else {
-            // Single unnamed argument form: @MaxLength(5)
-            valueExpr = arg;
-            break;
-          }
+      for (ExpressionTree arg : node.getArguments()) {
+        if (!(arg instanceof AssignmentTree assign)) {
+          valueExpr = arg;
+          break;
+        }
+        if ("value".contentEquals(assign.getVariable().toString())) {
+          valueExpr = assign.getExpression();
+          break;
         }
       }
 
-      Integer constValue = evaluateIntConstant(valueExpr);
-      if (constValue != null && constValue < 1) {
+      if (valueExpr != null
+          && getConstantValue(valueExpr) instanceof Integer constValue
+          && constValue < 1) {
         // not suppressible
         printError("@MaxLength value must be >= 1 (was " + constValue + ").", valueExpr, null);
       }
 
       return super.visitAnnotation(node, unused);
-    }
-
-    private Integer evaluateIntConstant(ExpressionTree expr) {
-      return switch (expr) {
-        case null -> null;
-
-        // Literal like 0, 1, etc.
-        case LiteralTree lit when lit.getValue() instanceof Integer i -> {
-          yield i;
-        }
-
-        // Handle unary minus of an int literal, e.g., -1
-        case UnaryTree unary
-            when unary.getKind() == Kind.UNARY_MINUS
-                && unary.getExpression() instanceof LiteralTree literal
-                && literal.getValue() instanceof Integer i -> {
-          yield -i;
-        }
-
-        default -> {
-          // Handle references to compile-time constants (static final int)
-          TreePath path = m_trees.getPath(m_root, expr);
-          if (path != null
-              && m_trees.getElement(path) instanceof VariableElement var
-              && var.getConstantValue() instanceof Integer i) {
-            yield i;
-          }
-
-          yield null;
-        }
-      };
     }
   }
 }
