@@ -41,7 +41,25 @@ public class MultUnit<A extends Unit, B extends Unit> extends Unit {
   }
 
   /**
-   * Creates a new product unit. Subclasses of {@code MultUnit} should use this constructor.
+   * Creates a new product unit. Subclasses of {@code MultUnit} may use this constructor.
+   *
+   * @param baseUnit the base unit. Set this to null if the unit being constructed is its own base
+   *     unit
+   * @param a the first unit of the product
+   * @param b the second unit of the product
+   */
+  protected MultUnit(MultUnit<A, B> baseUnit, A a, B b, String name, String symbol) {
+    super(
+        baseUnit,
+        a.toBaseUnits(1) * b.toBaseUnits(1),
+        name != null ? name : (a.name() + "-" + b.name()),
+        symbol != null ? symbol : (a.symbol() + "*" + b.symbol()));
+    m_unitA = a;
+    m_unitB = b;
+  }
+
+  /**
+   * Creates a new product unit. Subclasses of {@code MultUnit} may use this constructor.
    *
    * @param baseUnit the base unit. Set this to null if the unit being constructed is its own base
    *     unit
@@ -49,13 +67,7 @@ public class MultUnit<A extends Unit, B extends Unit> extends Unit {
    * @param b the second unit of the product
    */
   protected MultUnit(MultUnit<A, B> baseUnit, A a, B b) {
-    super(
-        baseUnit,
-        a.toBaseUnits(1) * b.toBaseUnits(1),
-        a.name() + "-" + b.name(),
-        a.symbol() + "*" + b.symbol());
-    m_unitA = a;
-    m_unitB = b;
+    this(baseUnit, a, b, null, null);
   }
 
   MultUnit(

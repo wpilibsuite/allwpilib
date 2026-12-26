@@ -4,7 +4,6 @@
 
 package org.wpilib.units;
 
-import static org.wpilib.units.Units.Joules;
 import static org.wpilib.units.Units.Seconds;
 
 import org.wpilib.units.measure.Power;
@@ -22,6 +21,12 @@ public final class PowerUnit extends PerUnit<EnergyUnit, TimeUnit> {
   private static final CombinatoryUnitCache<EnergyUnit, TimeUnit, PowerUnit> cache =
       new CombinatoryUnitCache<>(PowerUnit::new);
 
+  private static final CombinatoryUnitCache<VoltageUnit, CurrentUnit, PowerUnit> vcCache =
+      new CombinatoryUnitCache<>(PowerUnit::new);
+
+  private static final CombinatoryUnitCache<AngularVelocityUnit, TorqueUnit, PowerUnit> vtCache =
+      new CombinatoryUnitCache<>(PowerUnit::new);
+
   PowerUnit(EnergyUnit energy, TimeUnit time) {
     super(
         energy.isBaseUnit() && time.isBaseUnit()
@@ -29,6 +34,30 @@ public final class PowerUnit extends PerUnit<EnergyUnit, TimeUnit> {
             : combine(energy.getBaseUnit(), time.getBaseUnit()),
         energy,
         time);
+  }
+
+  PowerUnit(VoltageUnit voltage, CurrentUnit current) {
+    super(
+        voltage.isBaseUnit() && current.isBaseUnit()
+            ? Units.Watts // base unit of power
+            : combine(voltage.getBaseUnit(), current.getBaseUnit()),
+        new EnergyUnit(
+            BaseUnits.EnergyUnit, voltage.toBaseUnits(1) * current.toBaseUnits(1), "", ""),
+        Seconds,
+        voltage.name() + "-" + current.name(),
+        voltage.symbol() + "*" + current.symbol());
+  }
+
+  PowerUnit(AngularVelocityUnit angularVelocity, TorqueUnit torque) {
+    super(
+        angularVelocity.isBaseUnit() && torque.isBaseUnit()
+            ? Units.Watts // base unit of power
+            : combine(angularVelocity.getBaseUnit(), torque.getBaseUnit()),
+        new EnergyUnit(
+            BaseUnits.EnergyUnit, angularVelocity.toBaseUnits(1) * torque.toBaseUnits(1), "", ""),
+        Seconds,
+        angularVelocity.name() + "-" + torque.name(),
+        angularVelocity.symbol() + "*" + torque.symbol());
   }
 
   PowerUnit(
@@ -59,13 +88,7 @@ public final class PowerUnit extends PerUnit<EnergyUnit, TimeUnit> {
    * @return the combined unit of power
    */
   public static PowerUnit combine(VoltageUnit voltage, CurrentUnit current) {
-    return combine(
-        new EnergyUnit(
-            Joules,
-            voltage.toBaseUnits(1) * current.toBaseUnits(1),
-            voltage.name() + "-" + current.name(),
-            voltage.symbol() + "*" + current.symbol()),
-        Seconds);
+    return vcCache.combine(voltage, current);
   }
 
   /**
@@ -87,9 +110,7 @@ public final class PowerUnit extends PerUnit<EnergyUnit, TimeUnit> {
    * @return the combined unit of power
    */
   public static PowerUnit combine(AngularVelocityUnit angularVelocity, TorqueUnit torque) {
-    return combine(
-        new EnergyUnit(Joules, angularVelocity.toBaseUnits(1) * torque.toBaseUnits(1), "", ""),
-        Seconds);
+    return vtCache.combine(angularVelocity, torque);
   }
 
   /**

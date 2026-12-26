@@ -11,6 +11,9 @@ public final class ForceUnit extends MultUnit<MassUnit, LinearAccelerationUnit> 
   private static final CombinatoryUnitCache<MassUnit, LinearAccelerationUnit, ForceUnit> cache =
       new CombinatoryUnitCache<>(ForceUnit::new);
 
+  private static final CombinatoryUnitCache<LinearMomentumUnit, TimeUnit, ForceUnit> mtCache =
+      new CombinatoryUnitCache<>(ForceUnit::new);
+
   ForceUnit(MassUnit mass, LinearAccelerationUnit acceleration) {
     super(
         mass.isBaseUnit() && acceleration.isBaseUnit()
@@ -29,6 +32,18 @@ public final class ForceUnit extends MultUnit<MassUnit, LinearAccelerationUnit> 
     super(baseUnit, toBaseConverter, fromBaseConverter, name, symbol);
   }
 
+  ForceUnit(LinearMomentumUnit linearMomentum, TimeUnit time) {
+    super(
+        linearMomentum.isBaseUnit() && time.isBaseUnit()
+            ? Units.Newtons // base unit of power
+            : combine(linearMomentum, time),
+        new MassUnit(
+            BaseUnits.MassUnit, linearMomentum.toBaseUnits(1) / time.toBaseUnits(1), "", ""),
+        Units.MetersPerSecondPerSecond,
+        linearMomentum.name() + " per " + time.name(),
+        linearMomentum.symbol() + "/" + time.symbol());
+  }
+
   /**
    * Combines a mass and (linear) acceleration to form a unit of force.
    *
@@ -38,6 +53,28 @@ public final class ForceUnit extends MultUnit<MassUnit, LinearAccelerationUnit> 
    */
   public static ForceUnit combine(MassUnit mass, LinearAccelerationUnit acceleration) {
     return cache.combine(mass, acceleration);
+  }
+
+  /**
+   * Combines linear momentum and time into torque.
+   *
+   * @param linearMomentum the unit of linear momentum
+   * @param time the unit of time
+   * @return the combined unit of torque
+   */
+  public static ForceUnit combine(LinearMomentumUnit linearMomentum, TimeUnit time) {
+    return mtCache.combine(linearMomentum, time);
+  }
+
+  /**
+   * Combines linear momentum and time into torque.
+   *
+   * @param time the unit of time
+   * @param linearMomentum the unit of linear momentum
+   * @return the combined unit of torque
+   */
+  public static ForceUnit combine(TimeUnit time, LinearMomentumUnit linearMomentum) {
+    return combine(linearMomentum, time);
   }
 
   @Override
