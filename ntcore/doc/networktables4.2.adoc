@@ -1,0 +1,84 @@
+= Network Tables Protocol Specification, Changes in Version 4.2
+WPILib Developers <wpilib@wpi.edu>
+Protocol Revision 4.2 (draft)
+:toc:
+:toc-placement: preamble
+:sectanchors:
+
+This document describes the changes from NetworkTables 4.1 to 4.2.
+The link:networktables4.adoc[NetworkTables 4 specification] defines the complete protocol, including the behavior carried forward from earlier versions.
+
+[[motivation4.2]]
+== Motivation for Version 4.2
+
+Version 4.1 encodes value timestamps in microseconds. Clock measurements on the primary WebSocket can wait behind topic traffic. Version 4.2 makes two independent changes.
+
+* Every 4.2 connection uses nanosecond timestamps to preserve sub-microsecond precision.
+* Peers can negotiate the optional Time Synchronization Protocol (TSP) v2 to measure clock offset over UDP.
+
+[[websockets-config]]
+== WebSockets Protocol Configuration
+
+Version 4.2 adds two primary subprotocols, in order of preference.
+
+* `v4.2.tsp2.networktables.first.wpi.edu` supports TSP v2 and WebSocket round-trip time (RTT) measurements. A primary client that requires UDP offers only this subprotocol.
+* `v4.2.networktables.first.wpi.edu` uses WebSocket RTT. A server supporting TSP must also support this baseline so that clients without UDP can use 4.2.
+
+Peers without UDP omit the TSP subprotocol. Clients can still offer 4.1 and 4.0 for compatibility with older servers. See the link:networktables4.adoc#websockets-config[complete negotiation order and handshake rules].
+
+The selected subprotocol fixes the timestamp unit in both directions for the life of the connection. Each new connection negotiates independently. The resource name, WebSocket ports and JSON control messages are unchanged.
+
+Both primary 4.2 variants report protocol version `0x0402` in ntcore. To identify the active clock source, check the link:time-sync-protocol.adoc#ntcore-quality[synchronization state].
+
+[[binary-frames]]
+== Binary Data Frames
+
+The link:networktables4.adoc#binary-frames[MessagePack array] still contains four elements. Only the unit of the second element changes. For example, an integer value of 7 published with ID 5 exactly two minutes into the server's time base has the following representations.
+
+[cols="1,3,3",options="header"]
+|===
+| Version | Decoded MessagePack array | Timestamp field in hexadecimal
+
+| 4.1 | `[5, 120000000, 2, 7]` | `D2 07 27 0E 00`
+| 4.2 | `[5, 120000000000, 2, 7]` | `D3 00 00 00 1B F0 8E B0 00`
+|===
+
+Implementations should preserve integer precision through encoding and decoding. The timestamp may exceed the range of integers exactly representable by a double. Topic values, including any application-defined timestamps inside them, retain their original type and units.
+
+[[relay]]
+=== Relaying Between Versions
+
+A server shall encode each outgoing timestamp in the receiving connection's units. The timestamp stays in the server's time base.
+
+* From microseconds to nanoseconds, multiply by 1,000. Check for integer overflow before using the result.
+* From nanoseconds to microseconds, divide by 1,000 and truncate toward zero. If a nonzero timestamp would become zero, use +1 or -1 microsecond to preserve its sign.
+* Preserve zero in both directions. It retains its link:networktables4.adoc#reconnection[set-default semantics].
+
+For example, a 4.2 publisher sends a timestamp of 123,456,789 ns. A 4.2 subscriber receives 123,456,789 ns and a 4.1 subscriber receives 123,456 µs. A 4.1 publisher sending 123,456 µs produces 123,456,000 ns for a 4.2 subscriber.
+
+[[timestamps]]
+== Time Synchronization
+
+=== WebSocket RTT
+
+Servers must support the link:networktables4.adoc#websocket-time-sync[MessagePack ID `-1` exchange] on all 4.2 subprotocols. A 4.2 client using WebSocket time may use a single initial exchange. The 4.1 specification calls for periodic exchanges.
+
+On a 4.2 connection the server's reply carries a nanosecond timestamp. The echoed value still uses the client's original type and units.
+
+The separate link:networktables4.adoc#rtt-subprotocol[RTT-only subprotocol] continues to use microsecond timestamps even when the primary connection uses 4.2.
+
+=== Optional UDP Time Synchronization
+
+The TSP subprotocol adds a separate link:time-sync-protocol.adoc#tsp-exchange[UDP clock exchange]. Topic updates and control messages continue over WebSockets.
+
+A client using UDP shall keep WebSocket RTT measurements out of its UDP clock estimate. If initial UDP synchronization fails, a client that permits fallback can use ID `-1` on the existing WebSocket. The negotiated subprotocol and nanosecond timestamp unit remain unchanged.
+
+=== Time Synchronization Without Topics
+
+Version 4.2 adds `tsp2.networktables.first.wpi.edu` for clients that need the server clock without a primary NetworkTables connection. See the link:networktables4.adoc#tsp-only-subprotocol[time-sync-only handshake and fallback rules].
+
+=== Startup and Connection Aliveness
+
+The link:networktables4.adoc#client[client publication rules] still apply. Except for offline values with timestamp zero, the client waits for synchronization before sending published values. The 4.1 link:networktables4.adoc#aliveness[WebSocket PING/PONG behavior] continues during UDP acquisition and tracking. UDP replies alone do not establish WebSocket liveness.
+
+See link:time-sync-protocol.adoc#ntcore-policy[ntcore synchronization policies] for client and server options, initial fallback and recovery after a UDP outage.

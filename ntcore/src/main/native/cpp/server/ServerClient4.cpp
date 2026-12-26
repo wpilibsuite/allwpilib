@@ -7,6 +7,7 @@
 #include <string>
 
 #include "Log.hpp"
+#include "ProtocolVersions.hpp"
 #include "net/WireDecoder.hpp"
 #include "server/ServerStorage.hpp"
 #include "server/ServerTopic.hpp"
@@ -26,7 +27,7 @@ ServerClient4::ServerClient4(std::string_view name, std::string_view connInfo,
       m_incoming{logger},
       m_outgoing{wire, local} {
   // Publish replies and NT 4.1 pings don't require a subscription.
-  if (!m_local || m_wire.GetVersion() >= 0x0401) {
+  if (!m_local || m_wire.GetVersion() >= NT_4_1) {
     m_setPeriodic(m_periodMs);
   }
 
@@ -62,7 +63,8 @@ bool ServerClient4::ProcessIncomingBinary(std::span<const uint8_t> data) {
     int pubuid;
     Value value;
     std::string error;
-    if (!net::WireDecodeBinary(&data, &pubuid, &value, &error, 0)) {
+    if (!net::WireDecodeBinary(&data, &pubuid, &value, &error, 0,
+                               m_wire.GetVersion())) {
       m_wire.Disconnect(std::format("binary decode error: {}", error));
       break;
     }
@@ -71,8 +73,9 @@ bool ServerClient4::ProcessIncomingBinary(std::span<const uint8_t> data) {
     if (pubuid == -1) {
       auto now = wpi::util::Now();
       DEBUG4("RTT ping from {}, responding with time={}", m_id, now);
-      m_wire.SendBinary(
-          [&](auto& os) { net::WireEncodeBinary(os, -1, now, value); });
+      m_wire.SendBinary([&](auto& os) {
+        net::WireEncodeBinary(os, -1, now, value, m_wire.GetVersion());
+      });
       continue;
     }
 
@@ -173,7 +176,7 @@ void ServerClient4::SendPropertiesUpdate(ServerTopic* topic,
 }
 
 void ServerClient4::SendOutgoing(uint64_t curTimeMs, bool flush) {
-  if (m_wire.GetVersion() >= 0x0401) {
+  if (m_wire.GetVersion() >= NT_4_1) {
     if (!m_ping.Send(curTimeMs) || m_disconnected) {
       return;
     }

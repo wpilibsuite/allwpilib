@@ -26,6 +26,7 @@ import org.wpilib.networktables.MultiSubscriber;
 import org.wpilib.networktables.NetworkTableEvent;
 import org.wpilib.networktables.NetworkTableInstance;
 import org.wpilib.networktables.PubSubOption;
+import org.wpilib.networktables.ServerOptions;
 import org.wpilib.networktables.StringPublisher;
 import org.wpilib.system.RuntimeType;
 import org.wpilib.system.Timer;
@@ -243,11 +244,12 @@ public abstract class RobotBase implements AutoCloseable {
     setupMathShared();
     // subscribe to "" to force persistent values to propagate to local
     m_suball = new MultiSubscriber(inst, new String[] {""}, PubSubOption.DISABLE_SIGNAL);
+    var serverOptions = new ServerOptions();
+    serverOptions.mdnsService = "robot";
     if (!isSimulation()) {
-      inst.startServer("/home/systemcore/networktables.json", "", "robot");
-    } else {
-      inst.startServer("networktables.json", "", "robot");
+      serverOptions.persistFilename = "/home/systemcore/networktables.json";
     }
+    inst.startServer(serverOptions);
 
     // set up telemetry
     TelemetryRegistry.setReportWarning(m_telemetryWarningReporter);

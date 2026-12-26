@@ -17,6 +17,8 @@
 #include "IConnectionList.hpp"
 #include "InstanceImpl.hpp"
 #include "Log.hpp"
+#include "ProtocolVersions.hpp"
+#include "net/NetworkPing.hpp"
 #include "net/WebSocketConnection.hpp"
 #include "net/WireDecoder.hpp"
 #include "net/WireEncoder.hpp"
@@ -76,14 +78,20 @@ class NetworkServer::ServerConnection4 final
                     wpi::util::Logger& logger)
       : ServerConnection{server, addr, port, logger},
         HttpWebSocketServerConnection(
-            stream,
-            {"v4.1.networktables.first.wpi.edu", "networktables.first.wpi.edu",
-             "rtt.networktables.first.wpi.edu"},
+            stream, GetServerProtocols(server.m_tspServer.has_value()),
             HANDSHAKE_TIMEOUT) {
-    m_info.protocol_version = 0x0400;
+    m_info.protocol_version = NT_4_0;
   }
 
  private:
+  bool IsValidWsUpgrade(std::string_view protocol) final {
+    if (protocol.empty()) {
+      SendError(400, "No supported NetworkTables subprotocol");
+      return false;
+    }
+    return true;
+  }
+
   void ProcessRequest() final;
   void ProcessWsUpgrade() final;
 
@@ -180,20 +188,33 @@ void NetworkServer::ServerConnection4::ProcessWsUpgrade() {
 
   m_websocket->open.connect([this, name = std::string{name}](
                                 std::string_view protocol) {
-    m_info.protocol_version =
-        protocol == "v4.1.networktables.first.wpi.edu" ? 0x0401 : 0x0400;
+    m_info.protocol_version = ProtocolStringToVersion(protocol);
     m_wire = std::make_shared<net::WebSocketConnection>(
         *m_websocket, m_info.protocol_version, m_logger);
 
-    if (protocol == "rtt.networktables.first.wpi.edu") {
-      INFO("CONNECTED RTT client (from {})", m_connInfo);
+    if (IsTimeSyncOnlyProtocol(protocol)) {
+      // The UDP responder is shared. Keep only the WebSocket for liveness
+      // and RTT exchanges, without registering an NT client or any topics.
+      auto timer = uv::Timer::Create(m_server.m_loop);
+      if (!timer) {
+        m_wire->Disconnect("could not start time sync keepalive");
+        return;
+      }
+      timer->timeout.connect(
+          [this, ping = net::NetworkPing{*m_wire}]() mutable {
+            ping.Send(m_server.m_loop.Now().count());
+          });
+      constexpr uv::Timer::Time PERIOD{net::NetworkPing::PING_INTERVAL_MS};
+      timer->Start(PERIOD, PERIOD);
+      INFO("CONNECTED time sync client (from {})", m_connInfo);
       m_websocket->binary.connect([this](std::span<const uint8_t> data, bool) {
         while (!data.empty()) {
           // decode message
           int pubuid;
           Value value;
           std::string error;
-          if (!net::WireDecodeBinary(&data, &pubuid, &value, &error, 0)) {
+          if (!net::WireDecodeBinary(&data, &pubuid, &value, &error, 0,
+                                     m_wire->GetVersion())) {
             m_wire->Disconnect(std::format("binary decode error: {}", error));
             break;
           }
@@ -201,16 +222,19 @@ void NetworkServer::ServerConnection4::ProcessWsUpgrade() {
           // respond to RTT ping
           if (pubuid == -1) {
             m_wire->SendBinary([&](auto& os) {
-              net::WireEncodeBinary(os, -1, wpi::util::Now(), value);
+              net::WireEncodeBinary(os, -1, wpi::util::Now(), value,
+                                    m_wire->GetVersion());
             });
           }
         }
       });
-      m_websocket->closed.connect([this](uint16_t, std::string_view reason) {
-        auto realReason = m_wire->GetDisconnectReason();
-        INFO("DISCONNECTED RTT client (from {}): {}", m_connInfo,
-             realReason.empty() ? reason : realReason);
-      });
+      m_websocket->closed.connect(
+          [this, timer](uint16_t, std::string_view reason) {
+            timer->Close();
+            auto realReason = m_wire->GetDisconnectReason();
+            INFO("DISCONNECTED time sync client (from {}): {}", m_connInfo,
+                 realReason.empty() ? reason : realReason);
+          });
       return;
     }
 
@@ -245,9 +269,7 @@ void NetworkServer::ServerConnection4::ProcessWsUpgrade() {
   });
 }
 
-NetworkServer::NetworkServer(std::string_view persistentFilename,
-                             std::string_view listenAddress,
-                             std::string_view mdnsService, unsigned int port,
+NetworkServer::NetworkServer(const ServerOptions& options,
                              net::ILocalStorage& localStorage,
                              IConnectionList& connList,
                              wpi::util::Logger& logger,
@@ -256,13 +278,21 @@ NetworkServer::NetworkServer(std::string_view persistentFilename,
       m_connList{connList},
       m_logger{logger},
       m_initDone{std::move(initDone)},
-      m_persistentFilename{persistentFilename},
-      m_listenAddress{wpi::util::trim(listenAddress)},
-      m_mdnsService{wpi::util::trim(mdnsService)},
-      m_port{port},
+      m_persistentFilename{options.persistFilename},
+      m_listenAddress{wpi::util::trim(options.listenAddress)},
+      m_mdnsService{wpi::util::trim(options.mdnsService)},
+      m_port{options.port},
       m_serverImpl{logger},
       m_localQueue{logger},
       m_loop(*m_loopRunner.GetLoop()) {
+  if (m_port != 0 && !options.disableUdpTimeSync) {
+    m_tspServer.emplace(logger, m_listenAddress, m_port);
+    if (!m_tspServer->IsListening()) {
+      WARN("UDP time sync unavailable on port {}, using WebSocket time sync",
+           m_port);
+      m_tspServer.reset();
+    }
+  }
   m_loopRunner.ExecAsync([=, this](uv::Loop& loop) {
     // connect local storage to server
     m_serverImpl.SetLocal(&m_localStorage, &m_localQueue);

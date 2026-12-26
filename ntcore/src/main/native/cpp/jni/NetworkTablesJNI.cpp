@@ -30,6 +30,7 @@ void JNI_UnloadTypes(JNIEnv* env);
 
 // Used for callback.
 static JClass booleanCls;
+static JClass clientOptionsCls;
 static JClass connectionInfoCls;
 static JClass doubleCls;
 static JClass eventCls;
@@ -38,7 +39,9 @@ static JClass logMessageCls;
 static JClass longCls;
 static JClass optionalLongCls;
 static JClass pubSubOptionsCls;
+static JClass serverOptionsCls;
 static JClass timeSyncEventDataCls;
+static JClass timeSyncModeCls;
 static JClass topicInfoCls;
 static JClass valueCls;
 static JClass valueEventDataCls;
@@ -48,6 +51,7 @@ static JException nullPointerEx;
 
 static const JClassInit classes[] = {
     {"java/lang/Boolean", &booleanCls},
+    {"org/wpilib/networktables/ClientOptions", &clientOptionsCls},
     {"org/wpilib/networktables/ConnectionInfo", &connectionInfoCls},
     {"java/lang/Double", &doubleCls},
     {"org/wpilib/networktables/NetworkTableEvent", &eventCls},
@@ -56,7 +60,9 @@ static const JClassInit classes[] = {
     {"java/lang/Long", &longCls},
     {"java/util/OptionalLong", &optionalLongCls},
     {"org/wpilib/networktables/PubSubOptions", &pubSubOptionsCls},
+    {"org/wpilib/networktables/ServerOptions", &serverOptionsCls},
     {"org/wpilib/networktables/TimeSyncEventData", &timeSyncEventDataCls},
+    {"org/wpilib/networktables/TimeSyncMode", &timeSyncModeCls},
     {"org/wpilib/networktables/TopicInfo", &topicInfoCls},
     {"org/wpilib/networktables/NetworkTableValue", &valueCls},
     {"org/wpilib/networktables/ValueEventData", &valueEventDataCls}};
@@ -302,11 +308,13 @@ static jobject MakeJObject(JNIEnv* env, jobject inst,
 static jobject MakeJObject(JNIEnv* env,
                            const wpi::nt::TimeSyncEventData& data) {
   static jmethodID constructor =
-      env->GetMethodID(timeSyncEventDataCls, "<init>", "(JJZ)V");
-  return env->NewObject(timeSyncEventDataCls, constructor,
-                        static_cast<jlong>(data.serverTimeOffset),
-                        static_cast<jlong>(data.rtt2),
-                        static_cast<jboolean>(data.valid));
+      env->GetMethodID(timeSyncEventDataCls, "<init>", "(JJZIJDJ)V");
+  return env->NewObject(
+      timeSyncEventDataCls, constructor,
+      static_cast<jlong>(data.serverTimeOffset), static_cast<jlong>(data.rtt2),
+      static_cast<jboolean>(data.valid), static_cast<jint>(data.state),
+      static_cast<jlong>(data.sampleAge), static_cast<jdouble>(data.driftPpm),
+      static_cast<jlong>(data.uncertainty));
 }
 
 static jobject MakeJObject(JNIEnv* env, jobject inst,
@@ -1173,13 +1181,33 @@ Java_org_wpilib_networktables_NetworkTablesJNI_stopLocal
 /*
  * Class:     org_wpilib_networktables_NetworkTablesJNI
  * Method:    startServer
- * Signature: (ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V
+ * Signature: (ILjava/lang/Object;)V
  */
 JNIEXPORT void JNICALL
 Java_org_wpilib_networktables_NetworkTablesJNI_startServer
-  (JNIEnv* env, jclass, jint inst, jstring persistFilename,
-   jstring listenAddress, jstring mdnsService, jint port)
+  (JNIEnv* env, jclass, jint inst, jobject options)
 {
+  if (!options) {
+    nullPointerEx.Throw(env, "options cannot be null");
+    return;
+  }
+
+  static jfieldID persistFilenameField = env->GetFieldID(
+      serverOptionsCls, "persistFilename", "Ljava/lang/String;");
+  static jfieldID listenAddressField =
+      env->GetFieldID(serverOptionsCls, "listenAddress", "Ljava/lang/String;");
+  static jfieldID mdnsServiceField =
+      env->GetFieldID(serverOptionsCls, "mdnsService", "Ljava/lang/String;");
+  static jfieldID portField = env->GetFieldID(serverOptionsCls, "port", "I");
+  static jfieldID disableUdpTimeSyncField =
+      env->GetFieldID(serverOptionsCls, "disableUdpTimeSync", "Z");
+
+  auto persistFilename =
+      static_cast<jstring>(env->GetObjectField(options, persistFilenameField));
+  auto listenAddress =
+      static_cast<jstring>(env->GetObjectField(options, listenAddressField));
+  auto mdnsService =
+      static_cast<jstring>(env->GetObjectField(options, mdnsServiceField));
   if (!persistFilename) {
     nullPointerEx.Throw(env, "persistFilename cannot be null");
     return;
@@ -1192,9 +1220,14 @@ Java_org_wpilib_networktables_NetworkTablesJNI_startServer
     nullPointerEx.Throw(env, "mdnsService cannot be null");
     return;
   }
-  wpi::nt::StartServer(inst, JStringRef{env, persistFilename}.str(),
-                       JStringRef{env, listenAddress}.c_str(),
-                       JStringRef{env, mdnsService}.c_str(), port);
+  wpi::nt::ServerOptions opts;
+  opts.persistFilename = JStringRef{env, persistFilename}.str();
+  opts.listenAddress = JStringRef{env, listenAddress}.str();
+  opts.mdnsService = JStringRef{env, mdnsService}.str();
+  opts.port = env->GetIntField(options, portField);
+  opts.disableUdpTimeSync =
+      env->GetBooleanField(options, disableUdpTimeSyncField);
+  wpi::nt::StartServer(inst, opts);
 }
 
 /*
@@ -1212,17 +1245,40 @@ Java_org_wpilib_networktables_NetworkTablesJNI_stopServer
 /*
  * Class:     org_wpilib_networktables_NetworkTablesJNI
  * Method:    startClient
- * Signature: (ILjava/lang/String;)V
+ * Signature: (ILjava/lang/String;Ljava/lang/Object;)V
  */
 JNIEXPORT void JNICALL
 Java_org_wpilib_networktables_NetworkTablesJNI_startClient
-  (JNIEnv* env, jclass, jint inst, jstring identity)
+  (JNIEnv* env, jclass, jint inst, jstring identity, jobject options)
 {
   if (!identity) {
     nullPointerEx.Throw(env, "identity cannot be null");
     return;
   }
-  wpi::nt::StartClient(inst, JStringRef{env, identity}.str());
+  if (!options) {
+    nullPointerEx.Throw(env, "options cannot be null");
+    return;
+  }
+  static jfieldID modeField =
+      env->GetFieldID(clientOptionsCls, "timeSyncMode",
+                      "Lorg/wpilib/networktables/TimeSyncMode;");
+  static jfieldID timeSyncOnlyField =
+      env->GetFieldID(clientOptionsCls, "timeSyncOnly", "Z");
+  static jmethodID ordinal =
+      env->GetMethodID(timeSyncModeCls, "ordinal", "()I");
+  auto mode = env->GetObjectField(options, modeField);
+  if (!mode) {
+    nullPointerEx.Throw(env, "timeSyncMode cannot be null");
+    return;
+  }
+  auto value = env->CallIntMethod(mode, ordinal);
+  if (env->ExceptionCheck()) {
+    return;
+  }
+  wpi::nt::StartClient(
+      inst, JStringRef{env, identity}.str(),
+      {.timeSyncMode = static_cast<wpi::nt::TimeSyncMode>(value),
+       .timeSyncOnly = env->GetBooleanField(options, timeSyncOnlyField) != 0});
 }
 
 /*
@@ -1564,6 +1620,18 @@ Java_org_wpilib_networktables_NetworkTablesJNI_isConnected
   (JNIEnv*, jclass, jint inst)
 {
   return wpi::nt::IsConnected(inst);
+}
+
+/*
+ * Class:     org_wpilib_networktables_NetworkTablesJNI
+ * Method:    getTimeSyncStatus
+ * Signature: (I)Ljava/lang/Object;
+ */
+JNIEXPORT jobject JNICALL
+Java_org_wpilib_networktables_NetworkTablesJNI_getTimeSyncStatus
+  (JNIEnv* env, jclass, jint inst)
+{
+  return MakeJObject(env, wpi::nt::GetTimeSyncStatus(inst));
 }
 
 /*

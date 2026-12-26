@@ -381,6 +381,8 @@ def ntcore_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], includ
                 ("wpi::nt::LogMessage", "wpi__nt__LogMessage.hpp"),
                 ("wpi::nt::TimeSyncEventData", "wpi__nt__TimeSyncEventData.hpp"),
                 ("wpi::nt::Event", "wpi__nt__Event.hpp"),
+                ("wpi::nt::ClientOptions", "wpi__nt__ClientOptions.hpp"),
+                ("wpi::nt::ServerOptions", "wpi__nt__ServerOptions.hpp"),
                 ("wpi::nt::PubSubOptions", "wpi__nt__PubSubOptions.hpp"),
                 ("wpi::nt::meta::SubscriberOptions", "wpi__nt__meta__SubscriberOptions.hpp"),
                 ("wpi::nt::meta::TopicPublisher", "wpi__nt__meta__TopicPublisher.hpp"),

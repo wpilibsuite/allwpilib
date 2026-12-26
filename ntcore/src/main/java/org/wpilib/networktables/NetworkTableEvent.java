@@ -52,7 +52,7 @@ public final class NetworkTableEvent {
     /** Log message. */
     LOG_MESSAGE(0x0100),
 
-    /** Time synchronized with server. */
+    /** Clock estimate updated or synchronization state changed. */
     TIME_SYNC(0x0200);
 
     private final int value;
@@ -109,7 +109,7 @@ public final class NetworkTableEvent {
   /** Log message (for log message events). */
   public final LogMessage logMessage;
 
-  /** Log message (for log message events). */
+  /** Clock estimate and synchronization quality for {@link Kind#TIME_SYNC} events. */
   public final TimeSyncEventData timeSyncData;
 
   /**

@@ -53,19 +53,19 @@ class TopicListenerTest {
 };
 
 void TopicListenerTest::Connect(unsigned int port) {
-  wpi::nt::StartServer(m_serverInst, "topiclistenertest.json", "127.0.0.1", "",
-                       port);
-  wpi::nt::StartClient(m_clientInst, "client");
-  wpi::nt::SetServer(m_clientInst, "127.0.0.1", port);
-
-  // Use connection listener to ensure we've connected
+  // WebSocket connection precedes clock acquisition. Register before starting
+  // the client so the test cannot miss the initial synchronization event.
   NT_ListenerPoller poller = wpi::nt::CreateListenerPoller(m_clientInst);
   wpi::nt::AddPolledListener(poller, m_clientInst,
-                             wpi::nt::EventFlags::CONNECTED);
-  bool timedOut = false;
-  if (!wpi::util::WaitForObject(poller, 1.0, &timedOut)) {
-    FAIL("client didn't connect to server");
-  }
+                             wpi::nt::EventFlags::TIME_SYNC);
+  wpi::nt::StartServer(
+      m_serverInst,
+      {.persistFilename = "", .listenAddress = "127.0.0.1", .port = port});
+  wpi::nt::SetServer(m_clientInst, "127.0.0.1", port);
+  wpi::nt::StartClient(m_clientInst, "client");
+  REQUIRE(wpi::util::WaitForObject(poller, 5.0, nullptr));
+  REQUIRE(wpi::nt::GetServerTimeOffset(m_clientInst));
+  wpi::nt::DestroyListenerPoller(poller);
 }
 
 void TopicListenerTest::PublishTopics(NT_Inst inst) {

@@ -6,6 +6,9 @@ extra_includes:
 - pybind11/stl.h
 - wpi/nt/Topic.hpp
 
+enums:
+  TimeSyncMode:
+
 functions:
   RemoveListener:
     internal: true
@@ -116,10 +119,16 @@ classes:
           unsigned int, std::string_view, unsigned int, std::string_view:
             ignore: true
   wpi::nt::TimeSyncEventData:
+    enums:
+      State:
     attributes:
       serverTimeOffset:
       rtt2:
       valid:
+      state:
+      sampleAge:
+      driftPpm:
+      uncertainty:
     methods:
       TimeSyncEventData:
         overloads:
@@ -148,6 +157,8 @@ classes:
           NT_Listener, unsigned int, NT_Topic, NT_Handle, Value:
             ignore: true
           NT_Listener, unsigned int, unsigned int, std::string_view, unsigned int, std::string_view:
+            ignore: true
+          NT_Listener, unsigned int, TimeSyncEventData:
             ignore: true
           NT_Listener, unsigned int, int64_t, int64_t, bool:
             ignore: true
@@ -191,6 +202,41 @@ classes:
         return py::str("<Event listener={} flags={} data={}>")
           .format(self.listener, self.flags, self.data);
       })
+  wpi::nt::ClientOptions:
+    force_no_default_constructor: true
+    attributes:
+      timeSyncMode:
+      timeSyncOnly:
+    inline_code: |
+      .def(py::init([](wpi::nt::TimeSyncMode timeSyncMode, bool timeSyncOnly) {
+        return wpi::nt::ClientOptions{.timeSyncMode = timeSyncMode, .timeSyncOnly = timeSyncOnly};
+      }), py::kw_only(), py::arg("time_sync_mode") = wpi::nt::TimeSyncMode::AUTO,
+          py::arg("time_sync_only") = false)
+  wpi::nt::ServerOptions:
+    force_no_default_constructor: true
+    attributes:
+      persistFilename:
+      listenAddress:
+      mdnsService:
+      port:
+      disableUdpTimeSync:
+    inline_code: |
+      .def(py::init([](std::string persistFilename, std::string listenAddress,
+                       std::string mdnsService, unsigned int port, bool disableUdpTimeSync) {
+        return wpi::nt::ServerOptions{
+          .persistFilename = std::move(persistFilename),
+          .listenAddress = std::move(listenAddress),
+          .mdnsService = std::move(mdnsService),
+          .port = port,
+          .disableUdpTimeSync = disableUdpTimeSync
+        };
+      }),
+        py::kw_only(),
+        py::arg("persist_filename") = wpi::nt::ServerOptions{}.persistFilename,
+        py::arg("listen_address") = "",
+        py::arg("mdns_service") = "",
+        py::arg("port") = NT_DEFAULT_PORT,
+        py::arg("disable_udp_time_sync") = false)
   wpi::nt::PubSubOptions:
     # Used as a default argument; field reprs are not valid stub expressions.
     auto_repr: false
