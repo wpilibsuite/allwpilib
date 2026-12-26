@@ -5,6 +5,7 @@
 package org.wpilib.fields;
 
 import io.avaje.jsonb.Json;
+import java.util.Map;
 import java.util.Objects;
 import org.wpilib.fields.proto.FieldTagProto;
 import org.wpilib.fields.struct.FieldTagStruct;
@@ -14,7 +15,7 @@ import org.wpilib.util.struct.StructSerializable;
 
 /** Represents a field tag's metadata. */
 @Json
-public final class FieldTag implements StructSerializable, ProtobufSerializable {
+public final class FieldTag implements FieldTarget, StructSerializable, ProtobufSerializable {
   @Json.Property("ID")
   private final int m_id;
 
@@ -48,8 +49,19 @@ public final class FieldTag implements StructSerializable, ProtobufSerializable 
    *
    * @return The tag's pose.
    */
+  @Override
   public Pose3d getPose() {
     return m_pose;
+  }
+
+  @Override
+  public boolean containsTag(int id) {
+    return m_id == id;
+  }
+
+  @Override
+  public Map<Integer, Pose3d> getTagPoses() {
+    return Map.of(m_id, m_pose);
   }
 
   @Override

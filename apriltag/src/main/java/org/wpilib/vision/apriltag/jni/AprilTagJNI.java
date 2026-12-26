@@ -202,6 +202,36 @@ public class AprilTagJNI {
       double cy);
 
   /**
+   * Estimates the pose of a cluster of tags' coordinate frame relative to the camera, using a
+   * single PnP solve over the corners of every tag with a known pose. This returns one or two
+   * possible poses, along with the reprojection error of each.
+   *
+   * @param ids Detected tag IDs
+   * @param corners Corner points of each detected tag, 8 values (X and Y for each corner in order)
+   *     per entry in ids
+   * @param tagIds IDs of tags with known poses
+   * @param tagPoses Known tag poses, 7 values (X, Y, Z, then quaternion W, X, Y, Z) per entry in
+   *     tagIds
+   * @param tagSize The tag size, in meters
+   * @param fx The camera horizontal focal length, in pixels
+   * @param fy The camera vertical focal length, in pixels
+   * @param cx The camera horizontal focal center, in pixels
+   * @param cy The camera vertical focal center, in pixels
+   * @return Initial and (possibly) second pose estimates, or an estimate with infinite error if no
+   *     detected tag has a known pose or the solve fails
+   */
+  public static native AprilTagPoseEstimate estimateClusterPose(
+      int[] ids,
+      double[] corners,
+      int[] tagIds,
+      double[] tagPoses,
+      double tagSize,
+      double fx,
+      double fy,
+      double cx,
+      double cy);
+
+  /**
    * Generates a RawFrame containing the apriltag with the id with family 16h5 passed in.
    *
    * @param frameObj generated frame (output parameter).

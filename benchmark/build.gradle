@@ -213,6 +213,7 @@ model {
                     deploy.targets.systemcore.artifacts.benchmarkCppJava.binary = binary
                 }
                 lib project: ':apriltag', library: 'apriltag', linkage: 'shared'
+                lib project: ':apriltag', library: 'apriltagJNIShared', linkage: 'shared'
                 lib project: ':cameraserver', library: 'cameraserver', linkage: 'shared'
                 lib project: ':cscore', library: 'cscore', linkage: 'shared'
                 lib project: ':cscore', library: 'cscoreJNIShared', linkage: 'shared'

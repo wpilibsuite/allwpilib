@@ -1,0 +1,24 @@
+extra_includes:
+- pybind11/stl.h
+- wpi/apriltag/AprilTagDetection.hpp
+
+classes:
+  wpi::apriltag::AprilTagClusterPoseEstimator:
+    force_no_trampoline: true
+    methods:
+      AprilTagClusterPoseEstimator:
+      Estimate:
+        overloads:
+          std::span<const int>, std::span<const std::array<double, 8>>, const std::map<int, wpi::math::Pose3d>& [const]:
+          std::span<const AprilTagDetection * const>, const std::map<int, wpi::math::Pose3d>& [const]:
+    inline_code: |
+      // pybind11 hides inherited overloads of a redefined method, so re-expose
+      // the single-tag AprilTagPoseEstimator::Estimate overloads here.
+      .def("estimate", [](const AprilTagClusterPoseEstimator& self, const AprilTagDetection& detection) {
+        return self.Estimate(detection);
+      }, py::arg("detection"), release_gil(),
+        py::doc("Estimates tag pose. See AprilTagPoseEstimator.estimate."))
+      .def("estimate", [](const AprilTagClusterPoseEstimator& self, std::span<const double, 9> homography, std::span<const double, 8> corners) {
+        return self.Estimate(homography, corners);
+      }, py::arg("homography"), py::arg("corners"), release_gil(),
+        py::doc("Estimates tag pose. See AprilTagPoseEstimator.estimate."))
