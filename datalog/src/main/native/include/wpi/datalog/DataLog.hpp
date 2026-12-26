@@ -501,11 +501,19 @@ class DataLog {
    */
   virtual bool BufferFull() = 0;
 
+  wpi::util::Logger& m_msglog;
+
  private:
+  // The background writer drains a stream and starts the next one under
+  // the same lock so entry definitions match the records in each stream.
+  friend class DataLogBackgroundWriter;
+
   static constexpr size_t MAX_BUFFER_COUNT = 1024 * 1024 / BLOCK_SIZE;
   static constexpr size_t MAX_FREE_COUNT = 256 * 1024 / BLOCK_SIZE;
 
   // must be called with m_mutex held
+  void StartNewFileLocked();
+  void FlushBufsLocked(std::vector<Buffer>* writeBufs);
   int StartImpl(std::string_view name, std::string_view type,
                 std::string_view metadata, int64_t timestamp);
   uint8_t* StartRecord(uint32_t entry, int64_t timestamp, uint32_t payloadSize,
@@ -517,12 +525,8 @@ class DataLog {
                          std::string_view metadata, int64_t timestamp);
   void DoReleaseBufs(std::vector<Buffer>* bufs);
 
- protected:
-  wpi::util::Logger& m_msglog;
-
- private:
   mutable wpi::util::mutex m_mutex;
-  bool m_active = false;
+  bool m_active = false;  // Emit control records for the current stream.
   bool m_paused = false;
   bool m_bufferFull = false;
   bool m_blocked = false;
@@ -531,19 +535,20 @@ class DataLog {
   std::vector<Buffer> m_outgoing;
   struct EntryInfo {
     std::string type;
-    int id{0};
+    std::string metadata;
+    unsigned int count = 0;
   };
-  wpi::util::StringMap<EntryInfo> m_entries;
+  // Names retain their IDs after Finish(). Only open entries have definitions.
+  wpi::util::StringMap<int> m_entryIds;
+  wpi::util::DenseMap<int, EntryInfo> m_entries;
+  // File rotation can prepend a header to pending records. Save the definition
+  // before the first buffered change to each entry (count 0 means absent).
+  std::optional<wpi::util::DenseMap<int, EntryInfo>> m_beforeChanges;
   struct SchemaInfo {
     std::vector<uint8_t> data;
     int id{0};
   };
   wpi::util::StringMap<SchemaInfo> m_schemas;
-  struct EntryInfo2 {
-    std::string metadata;
-    unsigned int count;
-  };
-  wpi::util::DenseMap<int, EntryInfo2> m_entryIds;
   int m_lastId = 0;
 };
 
