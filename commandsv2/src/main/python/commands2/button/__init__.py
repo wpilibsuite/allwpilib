@@ -15,6 +15,7 @@ from .commandxboxcontroller import CommandXboxController
 from .joystickbutton import JoystickButton
 from .networkbutton import NetworkButton
 from .povbutton import POVButton
+from .robotmodetriggers import RobotModeTriggers
 from .trigger import Trigger
 from .tunabletriggers import TunableTriggers
 
@@ -38,4 +39,5 @@ __all__ = [
     "JoystickButton",
     "NetworkButton",
     "POVButton",
+    "RobotModeTriggers",
 ]
