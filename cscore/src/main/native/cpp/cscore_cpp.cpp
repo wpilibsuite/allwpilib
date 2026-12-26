@@ -6,6 +6,7 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Handle.hpp"
@@ -17,6 +18,7 @@
 #include "SourceImpl.hpp"
 #include "Telemetry.hpp"
 #include "wpi/net/hostname.hpp"
+#include "wpi/util/Logger.hpp"
 #include "wpi/util/PixelFormat.hpp"
 #include "wpi/util/json.hpp"
 
@@ -775,15 +777,12 @@ double GetTelemetryAverageValue(CS_Handle handle, CS_TelemetryKind kind,
 // Logging Functions
 //
 void SetLogger(LogFunc func, unsigned int min_level) {
-  auto& logger = Instance::GetInstance().logger;
-  logger.SetLogger(func);
-  logger.set_min_level(min_level);
+  Instance::GetInstance().logger =
+      wpi::util::Logger{std::move(func), min_level};
 }
 
 void SetDefaultLogger(unsigned int min_level) {
-  auto& inst = Instance::GetInstance();
-  inst.SetDefaultLogger();
-  inst.logger.set_min_level(min_level);
+  Instance::GetInstance().SetDefaultLogger(min_level);
 }
 
 //
