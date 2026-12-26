@@ -107,6 +107,7 @@ class Drivetrain(commands2.Subsystem):
     def log_to(self, table: telemetry.TelemetryTable) -> None:
         super().log_to(table)
         table.log("drive", self.drive)
+        table.log("gyro", self.imu)
         table.log("gyro angle x", self.get_gyro_angle_x())
         table.log("gyro angle y", self.get_gyro_angle_y())
         table.log("gyro angle z", self.get_gyro_angle_z())

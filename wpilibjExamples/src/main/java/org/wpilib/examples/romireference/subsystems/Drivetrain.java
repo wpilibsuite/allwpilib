@@ -115,6 +115,7 @@ public class Drivetrain extends SubsystemBase {
   public void logTo(TelemetryTable table) {
     super.logTo(table);
     table.log("drive", diffDrive);
+    table.log("gyro", imu);
     table.log("gyro angle x", getGyroAngleX());
     table.log("gyro angle y", getGyroAngleY());
     table.log("gyro angle z", getGyroAngleZ());
