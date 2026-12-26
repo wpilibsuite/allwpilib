@@ -16,11 +16,11 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <ranges>
 #include <set>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -29,21 +29,19 @@
 #include <imgui_stdlib.h>
 
 #include "App.hpp"
-#include "CsvTable.hpp"
+#include "CsvExport.hpp"
 #include "wpi/datalog/DataLogReaderThread.hpp"
 #include "wpi/glass/Storage.hpp"
 #include "wpi/gui/portable-file-dialogs.h"
 #include "wpi/util/MemoryBuffer.hpp"
 #include "wpi/util/StringExtras.hpp"
-#include "wpi/util/fmt/raw_ostream.hpp"
 #include "wpi/util/fs.hpp"
 #include "wpi/util/mutex.hpp"
-#include "wpi/util/print.hpp"
 #include "wpi/util/raw_ostream.hpp"
 
 namespace {
 struct InputFile {
-  explicit InputFile(std::unique_ptr<wpi::log::DataLogReaderThread> datalog);
+  explicit InputFile(wpi::log::DataLogReader reader);
 
   InputFile(std::string_view filename, std::string_view status)
       : filename{filename},
@@ -54,9 +52,39 @@ struct InputFile {
 
   std::string filename;
   std::string stem;
-  std::unique_ptr<wpi::log::DataLogReaderThread> datalog;
+  std::shared_ptr<wpi::log::DataLogReaderThread> datalog;
+  std::future<dlt::CsvFieldMap> discovery;
+  std::optional<dlt::CsvFieldMap> fields;
   std::string status;
   bool highlight = false;
+};
+
+struct ExportFile {
+  std::string stem;
+  std::shared_ptr<wpi::log::DataLogReaderThread> datalog;
+  std::vector<std::string_view> names;
+  dlt::CsvFieldMap fields;
+};
+
+struct Selection {
+  bool any = false;
+  bool all = true;
+
+  void Include(Selection other) {
+    any |= other.any;
+    all &= other.all;
+  }
+};
+
+struct Entry;
+
+struct EntryTreeNode {
+  explicit EntryTreeNode(std::string_view name) : name{name} {}
+  std::string name;
+  Entry* entry = nullptr;
+  bool* field = nullptr;
+  std::vector<EntryTreeNode> children;
+  Selection selection;
 };
 
 struct Entry {
@@ -70,30 +98,25 @@ struct Entry {
   bool typeConflict = false;
   bool metadataConflict = false;
   bool selected = true;
+  std::map<dlt::CsvFieldPath, bool> fieldSelection;
+  std::vector<EntryTreeNode> fields;
+  Selection selection;
 
-  // used only during export
-  int column = -1;
-};
-
-struct EntryTreeNode {
-  explicit EntryTreeNode(std::string_view name) : name{name} {}
-  std::string name;  // name of just this node
-  std::string path;  // full path if entry is nullptr
-  Entry* entry = nullptr;
-  std::vector<EntryTreeNode> children;  // children, sorted by name
-  int selected = 1;
+  void RebuildFields();
 };
 }  // namespace
 
-static std::map<std::string, std::unique_ptr<InputFile>, std::less<>>
-    gInputFiles;
+static bool gExpandFields = false;
+static bool gSelectionChanged = true;
 static wpi::util::mutex gEntriesMutex;
 static std::map<std::string, std::unique_ptr<Entry>, std::less<>> gEntries;
 static std::vector<EntryTreeNode> gEntryTree;
-std::atomic_int gExportCount{0};
+static std::map<std::string, std::unique_ptr<InputFile>, std::less<>>
+    gInputFiles;
 
 // must be called with gEntriesMutex held
 static void RebuildEntryTree() {
+  gSelectionChanged = true;
   gEntryTree.clear();
   std::vector<std::string_view> parts;
   for (auto& kv : gEntries) {
@@ -124,11 +147,6 @@ static void RebuildEntryTree() {
                        [&](const auto& node) { return node.name == part; });
       if (it == nodes->end()) {
         nodes->emplace_back(part);
-        // path is from the beginning of the string to the end of the current
-        // part; this works because part is a reference to the internals of
-        // kv.first
-        nodes->back().path.assign(kv.first.data(),
-                                  part.data() + part.size() - kv.first.data());
         it = nodes->end() - 1;
       }
       nodes = &it->children;
@@ -139,18 +157,74 @@ static void RebuildEntryTree() {
     });
     if (it == nodes->end()) {
       nodes->emplace_back(parts.back());
-      // no need to set path, as it's identical to kv.first
       it = nodes->end() - 1;
     }
     it->entry = kv.second.get();
   }
 }
 
-InputFile::InputFile(std::unique_ptr<wpi::log::DataLogReaderThread> datalog_)
-    : filename{datalog_->GetBufferIdentifier()},
-      stem{fs::path{filename}.stem().string()},
-      datalog{std::move(datalog_)} {
-  datalog->sigEntryAdded.connect([this](const wpi::log::StartRecordData& srd) {
+// Each input has its own schemas and array lengths. Show the union of its
+// fields with the other inputs, preserving choices for paths still present.
+void Entry::RebuildFields() {
+  fields.clear();
+  auto previous = std::exchange(fieldSelection, {});
+  for (auto* file : inputFiles) {
+    if (!file->fields) {
+      continue;
+    }
+    auto it = file->fields->find(name);
+    if (it == file->fields->end()) {
+      continue;
+    }
+    for (const auto& path : it->second) {
+      auto old = previous.find(path);
+      fieldSelection.emplace(path,
+                             old == previous.end() ? selected : old->second);
+    }
+  }
+
+  // Paths are sorted, so a common prefix is always the last child.
+  for (auto& [path, checked] : fieldSelection) {
+    auto* nodes = &fields;
+    EntryTreeNode* leaf = nullptr;
+    for (const auto& part : path) {
+      auto label = dlt::CsvFieldLabel(part);
+      if (nodes->empty() || nodes->back().name != label) {
+        nodes->emplace_back(label);
+      }
+      leaf = &nodes->back();
+      nodes = &leaf->children;
+    }
+    leaf->field = &checked;
+  }
+  gSelectionChanged = true;
+}
+
+static void UpdateFields() {
+  for (auto& [stem, file] : gInputFiles) {
+    if (!file->datalog || !file->datalog->IsDone() || file->fields) {
+      continue;
+    }
+    if (!file->discovery.valid()) {
+      file->discovery = std::async(std::launch::async, [log = file->datalog] {
+        return dlt::DiscoverCsvFields(*log);
+      });
+    }
+    if (file->discovery.wait_for(std::chrono::seconds{0}) ==
+        std::future_status::ready) {
+      std::scoped_lock lock{gEntriesMutex};
+      file->fields = file->discovery.get();
+      for (auto& [name, paths] : *file->fields) {
+        gEntries.find(name)->second->RebuildFields();
+      }
+    }
+  }
+}
+
+InputFile::InputFile(wpi::log::DataLogReader reader)
+    : filename{reader.GetBufferIdentifier()},
+      stem{fs::path{filename}.stem().string()} {
+  auto addEntry = [this](auto&, const wpi::log::StartRecordData& srd) {
     std::scoped_lock lock{gEntriesMutex};
     auto it = gEntries.find(srd.name);
     if (it == gEntries.end()) {
@@ -165,21 +239,28 @@ InputFile::InputFile(std::unique_ptr<wpi::log::DataLogReaderThread> datalog_)
       }
     }
     it->second->inputFiles.emplace(this);
-  });
+  };
+  datalog = std::make_shared<wpi::log::DataLogReaderThread>(std::move(reader),
+                                                            addEntry);
 }
 
 InputFile::~InputFile() {
   if (gShutdown || !datalog) {
     return;
   }
+  // Stop a reader that's still adding entries before removing them.
+  datalog.reset();
   std::scoped_lock lock{gEntriesMutex};
   bool changed = false;
   for (auto it = gEntries.begin(); it != gEntries.end();) {
-    it->second->inputFiles.erase(this);
+    bool removed = it->second->inputFiles.erase(this) != 0;
     if (it->second->inputFiles.empty()) {
       it = gEntries.erase(it);
       changed = true;
     } else {
+      if (removed && !it->second->fields.empty()) {
+        it->second->RebuildFields();
+      }
       ++it;
     }
   }
@@ -201,8 +282,7 @@ static std::unique_ptr<InputFile> LoadDataLog(std::string_view filename) {
     return std::make_unique<InputFile>(filename, "Not a valid datalog file");
   }
 
-  return std::make_unique<InputFile>(
-      std::make_unique<wpi::log::DataLogReaderThread>(std::move(reader)));
+  return std::make_unique<InputFile>(std::move(reader));
 }
 
 void AddInputFile(std::string_view filename) {
@@ -210,12 +290,15 @@ void AddInputFile(std::string_view filename) {
   std::string stem = fs::path{filename}.stem().string();
   if (gInputFiles.find(stem) == gInputFiles.end()) {
     gInputFiles.emplace(std::move(stem), LoadDataLog(filename));
-    gExportCount = 0;
   }
 }
 
 void DisplayInputFiles() {
   static std::unique_ptr<pfd::open_file> dataFileSelector;
+
+  if (gExpandFields) {
+    UpdateFields();
+  }
 
   SetNextWindowPos(ImVec2{0, 20}, ImGuiCond_FirstUseEver);
   SetNextWindowSize(ImVec2{375, 230}, ImGuiCond_FirstUseEver);
@@ -250,10 +333,12 @@ void DisplayInputFiles() {
 
       ImGui::TableNextColumn();
       if (it->second->datalog) {
-        ImGui::Text("%u records, %u entries%s",
-                    it->second->datalog->GetNumRecords(),
-                    it->second->datalog->GetNumEntries(),
-                    it->second->datalog->IsDone() ? "" : " (working)");
+        ImGui::Text(
+            "%u records, %u entries%s", it->second->datalog->GetNumRecords(),
+            it->second->datalog->GetNumEntries(),
+            !it->second->datalog->IsDone()         ? " (working)"
+            : gExpandFields && !it->second->fields ? " (scanning fields)"
+                                                   : "");
       } else {
         ImGui::TextUnformatted(it->second->status.c_str());
       }
@@ -262,7 +347,6 @@ void DisplayInputFiles() {
       ImGui::PushID(it->first.c_str());
       if (ImGui::SmallButton("X")) {
         it = gInputFiles.erase(it);
-        gExportCount = 0;
       } else {
         ++it;
       }
@@ -282,9 +366,64 @@ void DisplayInputFiles() {
   }
 }
 
-static bool EmitEntry(const std::string& name, Entry& entry) {
+// A group is checked when all descendants are selected and mixed when
+// only some are. A whole-entry toggle also applies to hidden fields.
+static Selection RefreshSelection(std::vector<EntryTreeNode>& tree,
+                                  std::optional<bool> select = {}) {
+  Selection result;
+  for (auto& node : tree) {
+    if (node.field) {
+      if (select) {
+        *node.field = *select;
+      }
+      result.Include({*node.field, *node.field});
+    }
+    if (node.entry) {
+      auto& entry = *node.entry;
+      if (select) {
+        entry.selected = *select;
+      }
+      if (!entry.fields.empty()) {
+        entry.selection = RefreshSelection(entry.fields, select);
+        entry.selected = entry.selection.any;
+      }
+      result.Include(gExpandFields && !entry.fields.empty()
+                         ? entry.selection
+                         : Selection{entry.selected, entry.selected});
+    }
+    if (!node.children.empty()) {
+      node.selection = RefreshSelection(node.children, select);
+      result.Include(node.selection);
+    }
+  }
+  return result;
+}
+
+static bool EmitGroup(const std::string& name, Selection selection,
+                      std::vector<EntryTreeNode>& children) {
+  auto label = std::format("##check_{}", name);
+  bool checked = selection.all;
+  ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, selection.any && !checked);
+  if (ImGui::Checkbox(label.c_str(), &checked)) {
+    RefreshSelection(children, checked);
+    gSelectionChanged = true;
+  }
+  ImGui::PopItemFlag();
+  ImGui::SameLine();
+  return ImGui::TreeNodeEx(name.c_str(), ImGuiTreeNodeFlags_SpanFullWidth);
+}
+
+static void EmitEntryTree(std::vector<EntryTreeNode>& tree);
+
+static void EmitEntry(const std::string& name, Entry& entry) {
   ImGui::TableNextColumn();
-  bool rv = ImGui::Checkbox(name.c_str(), &entry.selected);
+  bool open = false;
+  if (gExpandFields && !entry.fields.empty()) {
+    open = EmitGroup(name, entry.selection, entry.fields);
+  } else if (ImGui::Checkbox(name.c_str(), &entry.selected)) {
+    RefreshSelection(entry.fields, entry.selected);
+    gSelectionChanged = true;
+  }
   if (ImGui::IsItemHovered() && gInputFiles.size() > 1) {
     for (auto inputFile : entry.inputFiles) {
       inputFile->highlight = true;
@@ -324,92 +463,49 @@ static bool EmitEntry(const std::string& name, Entry& entry) {
   } else {
     ImGui::TextUnformatted(entry.metadata.c_str());
   }
-  return rv;
+  if (open) {
+    EmitEntryTree(entry.fields);
+    ImGui::TreePop();
+  }
 }
 
-static bool EmitEntryTree(std::vector<EntryTreeNode>& tree) {
-  bool rv = false;
-  for (auto&& node : tree) {
+static void EmitEntryTree(std::vector<EntryTreeNode>& tree) {
+  for (auto& node : tree) {
     if (node.entry) {
-      if (EmitEntry(node.name, *node.entry)) {
-        rv = true;
-      }
+      EmitEntry(node.name, *node.entry);
     }
-
-    if (!node.children.empty()) {
+    if (node.field) {
       ImGui::TableNextColumn();
-      auto label = std::format("##check_{}", node.name);
-      if (node.selected == -1) {
-        ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, true);
-        bool b = false;
-        if (ImGui::Checkbox(label.c_str(), &b)) {
-          node.selected = 3;  // 3 = enable group
-          rv = true;
-        }
-        ImGui::PopItemFlag();
-      } else {
-        bool b = node.selected == 1 || node.selected == 3;
-        if (ImGui::Checkbox(label.c_str(), &b)) {
-          node.selected = b ? 3 : 2;  // 2 = disable group
-          rv = true;
-        }
+      if (ImGui::Checkbox(node.name.c_str(), node.field)) {
+        gSelectionChanged = true;
       }
-      ImGui::SameLine();
-      bool open = ImGui::TreeNodeEx(node.name.c_str(),
-                                    ImGuiTreeNodeFlags_SpanFullWidth);
+      ImGui::TableNextColumn();
+      ImGui::TableNextColumn();
+    }
+    if (!node.children.empty()) {
+      // A log entry and a group of other entries may share a name.
+      if (node.entry || node.field) {
+        ImGui::PushID("children");
+      }
+      ImGui::TableNextColumn();
+      bool open = EmitGroup(node.name, node.selection, node.children);
       ImGui::TableNextColumn();
       ImGui::TableNextColumn();
       if (open) {
-        if (EmitEntryTree(node.children)) {
-          rv = true;
-        }
+        EmitEntryTree(node.children);
         ImGui::TreePop();
+      }
+      if (node.entry || node.field) {
+        ImGui::PopID();
       }
     }
   }
-  return rv;
 }
 
-static void RefreshTreeCheckboxes(std::vector<EntryTreeNode>& tree,
-                                  int* selected) {
-  bool first = true;
-  for (auto&& node : tree) {
-    if (node.entry) {
-      if (first && *selected == -1) {
-        *selected = node.entry->selected ? 1 : 0;
-      }
-      if ((*selected == 0 && node.entry->selected) ||
-          (*selected == 1 && !node.entry->selected)) {
-        *selected = -1;             // inconsistent
-      } else if (*selected == 2) {  // disable group
-        node.entry->selected = false;
-      } else if (*selected == 3) {  // enable group
-        node.entry->selected = true;
-      }
-    }
-
-    if (!node.children.empty()) {
-      if (*selected == 2) {  // disable group
-        node.selected = 2;
-      } else if (*selected == 3) {  // enable group
-        node.selected = 3;
-      }
-      RefreshTreeCheckboxes(node.children, &node.selected);
-      if (node.selected == 2) {
-        node.selected = 0;
-      } else if (node.selected == 3) {
-        node.selected = 1;
-      }
-      if (first && *selected == -1) {
-        *selected = node.selected;
-      } else if (node.selected == -1 ||
-                 (*selected == 0 && node.selected == 1) ||
-                 (*selected == 1 && node.selected == 0)) {
-        *selected = -1;  // inconsistent
-      }
-    }
-
-    first = false;
+static void RefreshIfChanged() {
+  if (gSelectionChanged) {
+    RefreshSelection(gEntryTree);
+    gSelectionChanged = false;
   }
 }
 
@@ -430,16 +526,15 @@ void DisplayEntries() {
     ImGui::TableSetupColumn("Type");
     ImGui::TableSetupColumn("Metadata");
     ImGui::TableHeadersRow();
+    RefreshIfChanged();
     if (treeView) {
-      if (EmitEntryTree(gEntryTree)) {
-        int selected = -1;
-        RefreshTreeCheckboxes(gEntryTree, &selected);
-      }
+      EmitEntryTree(gEntryTree);
     } else {
       for (auto&& kv : gEntries) {
         EmitEntry(kv.first, *kv.second);
       }
     }
+    RefreshIfChanged();
     ImGui::EndTable();
   }
   ImGui::End();
@@ -447,185 +542,58 @@ void DisplayEntries() {
 
 static wpi::util::mutex gExportMutex;
 static std::vector<std::string> gExportErrors;
+static std::atomic_int gExportCount{0};
 
-static void PrintEscapedCsvString(wpi::util::raw_ostream& os,
-                                  std::string_view str) {
-  auto s = str;
-  while (!s.empty()) {
-    std::string_view fragment;
-    std::tie(fragment, s) = wpi::util::split(s, '"');
-    os << fragment;
-    if (!s.empty()) {
-      os << '"' << '"';
+// Snapshot the selection and keep the log buffers alive for the worker.
+static std::vector<ExportFile> GetExportFiles() {
+  std::vector<ExportFile> files;
+  for (auto& [stem, input] : gInputFiles) {
+    auto& file = files.emplace_back(stem, input->datalog);
+    if (!file.datalog) {
+      continue;
     }
-  }
-  if (str.ends_with('"')) {
-    os << '"' << '"';
-  }
-}
-
-static void ValueToCsv(wpi::util::raw_ostream& os, const Entry& entry,
-                       const wpi::log::DataLogRecord& record) {
-  // handle systemTime specially
-  if (entry.name == "systemTime" && entry.type == "int64") {
-    int64_t val;
-    if (record.GetInteger(&val)) {
-      auto timeval =
-          std::chrono::system_clock::time_point(std::chrono::microseconds(val));
-      wpi::util::print(os, "{:%Y-%m-%d %H:%M:%OS}.{:06}", timeval,
-                       val % 1000000);
-      return;
-    }
-  } else if (entry.type == "double") {
-    double val;
-    if (record.GetDouble(&val)) {
-      wpi::util::print(os, "{}", val);
-      return;
-    }
-  } else if (entry.type == "int64" || entry.type == "int") {
-    // support "int" for compatibility with old NT4 datalogs
-    int64_t val;
-    if (record.GetInteger(&val)) {
-      wpi::util::print(os, "{}", val);
-      return;
-    }
-  } else if (entry.type == "string" || entry.type == "json") {
-    std::string_view val;
-    record.GetString(&val);
-    os << '"';
-    PrintEscapedCsvString(os, val);
-    os << '"';
-    return;
-  } else if (entry.type == "boolean") {
-    bool val;
-    if (record.GetBoolean(&val)) {
-      wpi::util::print(os, "{}", val);
-      return;
-    }
-  } else if (entry.type == "boolean[]") {
-    std::vector<int> val;
-    if (record.GetBooleanArray(&val)) {
-      wpi::util::print(os, "{}", wpi::util::join(val, ";"));
-      return;
-    }
-  } else if (entry.type == "double[]") {
-    std::vector<double> val;
-    if (record.GetDoubleArray(&val)) {
-      wpi::util::print(os, "{}", wpi::util::join(val, ";"));
-      return;
-    }
-  } else if (entry.type == "float[]") {
-    std::vector<float> val;
-    if (record.GetFloatArray(&val)) {
-      wpi::util::print(os, "{}", wpi::util::join(val, ";"));
-      return;
-    }
-  } else if (entry.type == "int64[]") {
-    std::vector<int64_t> val;
-    if (record.GetIntegerArray(&val)) {
-      wpi::util::print(os, "{}", wpi::util::join(val, ";"));
-      return;
-    }
-  } else if (entry.type == "string[]") {
-    std::vector<std::string_view> val;
-    if (record.GetStringArray(&val)) {
-      os << '"';
-      bool first = true;
-      for (auto&& v : val) {
-        if (!first) {
-          os << ';';
-        }
-        first = false;
-        PrintEscapedCsvString(os, v);
+    file.datalog->ForEachEntryName([&](const auto& entry) {
+      auto it = gEntries.find(entry.name);
+      if (it == gEntries.end() || !it->second->selected) {
+        return;
       }
-      os << '"';
-      return;
-    }
-  }
-  wpi::util::print(os, "<invalid>");
-}
-
-static void ExportCsvFile(InputFile& f, wpi::util::raw_ostream& os, int style,
-                          int64_t timestampFuzziness) {
-  int columnNum = 0;
-  // header
-  if (style == 0) {
-    os << "Timestamp,Name,Value\n";
-  } else if (style == 1) {
-    // scan for exported fields for this file to print header and assign columns
-    os << "Timestamp";
-    for (auto&& entry : gEntries) {
-      if (entry.second->selected &&
-          entry.second->inputFiles.find(&f) != entry.second->inputFiles.end()) {
-        os << ',' << '"';
-        PrintEscapedCsvString(os, entry.first);
-        os << '"';
-        entry.second->column = columnNum++;
-      } else {
-        entry.second->column = -1;
+      file.names.emplace_back(entry.name);
+      if (!gExpandFields) {
+        return;
       }
-    }
-    os << '\n';
-  }
-
-  CsvTable table{os, static_cast<size_t>(columnNum), timestampFuzziness};
-  std::unordered_map<int, Entry*> nameMap;
-  for (auto&& record : f.datalog->GetReader()) {
-    if (record.IsStart()) {
-      wpi::log::StartRecordData data;
-      if (record.GetStartData(&data)) {
-        auto it = gEntries.find(data.name);
-        if (it != gEntries.end() && it->second->selected) {
-          nameMap[data.entry] = it->second.get();
+      auto found = input->fields->find(entry.name);
+      if (found != input->fields->end()) {
+        auto& selected = file.fields[entry.name];
+        for (const auto& path : found->second) {
+          if (it->second->fieldSelection.at(path)) {
+            selected.emplace(path);
+          }
         }
       }
-    } else if (record.IsFinish()) {
-      int entry;
-      if (record.GetFinishEntry(&entry)) {
-        nameMap.erase(entry);
-      }
-    } else if (!record.IsControl()) {
-      auto entryIt = nameMap.find(record.GetEntry());
-      if (entryIt == nameMap.end()) {
-        continue;
-      }
-      Entry* entry = entryIt->second;
-
-      if (style == 0) {
-        wpi::util::print(os, "{},\"", record.GetTimestamp() / 1'000'000'000.0);
-        PrintEscapedCsvString(os, entry->name);
-        os << '"' << ',';
-        ValueToCsv(os, *entry, record);
-        os << '\n';
-      } else if (style == 1 && entry->column != -1) {
-        std::string value;
-        wpi::util::raw_string_ostream valueStream{value};
-        ValueToCsv(valueStream, *entry, record);
-        table.Add(record.GetTimestamp(), entry->column, value);
-      }
-    }
+    });
   }
-  table.Flush();
+  return files;
 }
 
-static void ExportCsv(std::string_view outputFolder, int style,
+static void ExportCsv(std::vector<ExportFile> files,
+                      std::string_view outputFolder, int style,
                       int64_t timestampFuzziness) {
   fs::path outPath{outputFolder};
-  for (auto&& f : gInputFiles) {
-    if (f.second->datalog) {
+  for (auto&& f : files) {
+    if (f.datalog) {
       std::error_code ec;
       auto of = fs::OpenFileForWrite(
-          outPath / fs::path{f.first}.replace_extension("csv"), ec,
+          outPath / fs::path{f.stem}.replace_extension("csv"), ec,
           fs::CD_CreateNew, fs::OF_Text);
       if (ec) {
         std::scoped_lock lock{gExportMutex};
-        gExportErrors.emplace_back(
-            std::format("{}: {}", f.first, ec.message()));
+        gExportErrors.emplace_back(std::format("{}: {}", f.stem, ec.message()));
         ++gExportCount;
         continue;
       }
       wpi::util::raw_fd_ostream os{fs::FileToFd(of, ec, fs::OF_Text), true};
-      ExportCsvFile(*f.second, os, style, timestampFuzziness);
+      dlt::ExportCsvFile(*f.datalog, os, f.names, style == 1,
+                         timestampFuzziness, std::move(f.fields));
     }
     ++gExportCount;
   }
@@ -635,6 +603,7 @@ void DisplayOutput(wpi::glass::Storage& storage) {
   static std::string& outputFolder = storage.GetString("outputFolder");
   static double& timestampFuzzinessMs =
       storage.GetDouble("timestampFuzzinessMs");
+  static bool& expandFields = storage.GetBool("expandFields");
   static std::unique_ptr<pfd::select_folder> outputFolderSelector;
 
   SetNextWindowPos(ImVec2{380, 390}, ImGuiCond_FirstUseEver);
@@ -663,6 +632,16 @@ void DisplayOutput(wpi::glass::Storage& storage) {
           "Each row uses the earliest timestamp and the last value for each "
           "field.\n"
           "Zero merges only identical timestamps.");
+      ImGui::Checkbox("Expand struct and protobuf fields", &expandFields);
+      ImGui::SetItemTooltip(
+          "Choose fields in Entries to write one column per field.\n"
+          "Arrays and repeated fields use zero-based indices.\n"
+          "Missing fields leave blank cells.");
+    }
+    if (gExpandFields != (style == 1 && expandFields)) {
+      std::scoped_lock lock{gEntriesMutex};
+      gExpandFields = style == 1 && expandFields;
+      gSelectionChanged = true;
     }
     // Truncate to whole milliseconds so conversion back to nanoseconds stays
     // within int64_t range, even after floating-point rounding.
@@ -676,20 +655,30 @@ void DisplayOutput(wpi::glass::Storage& storage) {
                    static_cast<double>(MAX_TIMESTAMP_FUZZINESS_MS));
 
     static std::future<void> exporter;
-    if (!gInputFiles.empty() && !outputFolder.empty() &&
-        ImGui::Button("Export CSV") &&
-        (gExportCount == 0 ||
-         gExportCount == static_cast<int>(gInputFiles.size()))) {
+    static int exportTotal = 0;
+    // The reader builds the schema databases after scanning the entire log.
+    bool ready = std::ranges::all_of(gInputFiles, [](const auto& file) {
+      return !file.second->datalog ||
+             (file.second->datalog->IsDone() &&
+              (!gExpandFields || file.second->fields.has_value()));
+    });
+    bool showExport = !gInputFiles.empty() && !outputFolder.empty();
+    if (style == 1 && showExport) {
+      ImGui::SameLine();
+    }
+    ImGui::BeginDisabled(!ready || gExportCount != exportTotal);
+    if (showExport && ImGui::Button("Export CSV")) {
+      exportTotal = static_cast<int>(gInputFiles.size());
       gExportCount = 0;
       gExportErrors.clear();
       exporter = std::async(
-          std::launch::async, ExportCsv, outputFolder, style,
+          std::launch::async, ExportCsv, GetExportFiles(), outputFolder, style,
           static_cast<int64_t>(std::round(timestampFuzzinessMs * 1'000'000.0)));
     }
+    ImGui::EndDisabled();
     if (exporter.valid()) {
       ImGui::SameLine();
-      ImGui::Text("Exported %d/%d", gExportCount.load(),
-                  static_cast<int>(gInputFiles.size()));
+      ImGui::Text("Exported %d/%d", gExportCount.load(), exportTotal);
     }
     {
       std::scoped_lock lock{gExportMutex};

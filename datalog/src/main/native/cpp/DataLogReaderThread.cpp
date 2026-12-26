@@ -4,8 +4,10 @@
 
 #include "wpi/datalog/DataLogReaderThread.hpp"
 
+#include <span>
 #include <string>
-#include <utility>
+#include <string_view>
+#include <vector>
 
 #include "wpi/util/StringExtras.hpp"
 #include "wpi/util/print.hpp"
@@ -20,9 +22,13 @@ DataLogReaderThread::~DataLogReaderThread() {
 }
 
 void DataLogReaderThread::ReadMain() {
-  wpi::util::SmallDenseMap<
-      int, std::pair<DataLogReaderEntry*, std::span<const uint8_t>>, 8>
-      schemaEntries;
+  struct Schema {
+    std::string_view name;
+    std::span<const uint8_t> data;
+  };
+  // Preserve registration order even if an entry ID is later reused.
+  std::vector<Schema> schemas;
+  wpi::util::SmallDenseMap<int, size_t, 8> schemaEntries;
 
   for (auto recordIt = m_reader.begin(), recordEnd = m_reader.end();
        recordIt != recordEnd; ++recordIt) {
@@ -47,8 +53,8 @@ void DataLogReaderThread::ReadMain() {
           entryPtr = &it->second;
           if (data.type == "structschema" ||
               data.type == "proto:FileDescriptorProto") {
-            schemaEntries.try_emplace(data.entry, entryPtr,
-                                      std::span<const uint8_t>{});
+            schemaEntries[data.entry] = schemas.size();
+            schemas.push_back({data.name, {}});
           }
         }
         sigEntryAdded(data);
@@ -58,6 +64,7 @@ void DataLogReaderThread::ReadMain() {
     } else if (record.IsFinish()) {
       int entry;
       if (record.GetFinishEntry(&entry)) {
+        schemaEntries.erase(entry);
         std::scoped_lock lock{m_mutex};
         auto it = m_entriesById.find(entry);
         if (it == m_entriesById.end()) {
@@ -87,16 +94,16 @@ void DataLogReaderThread::ReadMain() {
     } else {
       auto it = schemaEntries.find(record.GetEntry());
       if (it != schemaEntries.end()) {
-        it->second.second = record.GetRaw();
+        schemas[it->second].data = record.GetRaw();
       }
     }
   }
 
   // build schema databases
-  for (auto&& schemaPair : schemaEntries) {
-    auto name = schemaPair.second.first->name;
-    auto data = schemaPair.second.second;
-    if (data.empty()) {
+  std::vector<Schema> protos;
+  for (auto [name, data] : schemas) {
+    // A zero-length struct schema is valid. Skip only entries with no sample.
+    if (!data.data()) {
       continue;
     }
     if (auto strippedName = wpi::util::remove_prefix(name, "NT:")) {
@@ -111,14 +118,21 @@ void DataLogReaderThread::ReadMain() {
         wpi::util::print("could not decode struct '{}' schema '{}': {}\n", name,
                          schema, err);
       }
-    } else if (auto filename =
-                   wpi::util::remove_prefix(name, "/.schema/proto:")) {
-      // protobuf descriptor handling
-      if (!m_protoDb.Add(data)) {
-        wpi::util::print("could not decode protobuf '{}' filename '{}'\n", name,
-                         *filename);
-      }
+    } else if (name.starts_with("/.schema/proto:")) {
+      protos.push_back({name, data});
     }
+  }
+
+  // upb requires imports to be loaded first, even for out-of-order logs.
+  while (!protos.empty()) {
+    if (std::erase_if(protos, [this](const Schema& proto) {
+          return m_protoDb.Add(proto.data);
+        }) == 0) {
+      break;
+    }
+  }
+  for (const auto& proto : protos) {
+    wpi::util::print("could not decode protobuf '{}'\n", proto.name);
   }
 
   sigDone();

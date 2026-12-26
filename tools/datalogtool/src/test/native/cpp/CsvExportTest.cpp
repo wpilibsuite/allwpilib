@@ -1,0 +1,315 @@
+// Copyright (c) FIRST and other WPILib contributors.
+// Open Source Software; you can modify and/or share it under the terms of
+// the WPILib BSD license file in the root directory of this project.
+
+#include "CsvExport.hpp"
+
+#include <stdint.h>
+
+#include <chrono>
+#include <functional>
+#include <initializer_list>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "wpi/datalog/DataLogReaderThread.hpp"
+#include "wpi/datalog/DataLogWriter.hpp"
+#include "wpi/util/Base64.hpp"
+#include "wpi/util/MemoryBuffer.hpp"
+#include "wpi/util/json.hpp"
+#include "wpi/util/raw_ostream.hpp"
+
+namespace {
+using wpi::util::json;
+
+class CsvExportTest {
+ protected:
+  std::vector<uint8_t> bytes;
+  wpi::log::DataLogWriter writer{
+      std::make_unique<wpi::util::raw_uvector_ostream>(bytes)};
+
+  void AddDescriptor(std::string_view name, std::string_view base64) {
+    std::vector<uint8_t> data;
+    wpi::util::Base64Decode(base64, &data);
+    writer.AddSchema(name, "proto:FileDescriptorProto", data, 1);
+  }
+
+  std::string Export(std::initializer_list<std::string_view> names,
+                     bool table = false, bool expandFields = false,
+                     int64_t timestampFuzziness = 0,
+                     std::function<void(dlt::CsvFieldMap&)> select = {}) {
+    writer.Flush();
+    wpi::log::DataLogReaderThread reader{wpi::log::DataLogReader{
+        wpi::util::MemoryBuffer::GetMemBufferCopy(bytes, "test")}};
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{2};
+    while (!reader.IsDone() && std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    REQUIRE(reader.IsDone());
+    std::string csv;
+    wpi::util::raw_string_ostream os{csv};
+    dlt::CsvFieldMap fields;
+    if (expandFields) {
+      fields = dlt::DiscoverCsvFields(reader);
+      if (select) {
+        select(fields);
+      }
+    }
+    dlt::ExportCsvFile(reader, os, names, table, timestampFuzziness,
+                       std::move(fields));
+    return csv;
+  }
+};
+
+// Parse a quoted cell without relying on JSON object key order.
+json ReadJson(std::string_view cell) {
+  REQUIRE(cell.starts_with('"'));
+  cell.remove_prefix(1);
+  std::string text;
+  while (!cell.empty()) {
+    char c = cell.front();
+    cell.remove_prefix(1);
+    if (c == '"') {
+      if (cell == "\n") {
+        return json::parse_or_throw(text);
+      }
+      REQUIRE(cell.starts_with('"'));
+      cell.remove_prefix(1);
+    }
+    text += c;
+  }
+  FAIL("Unterminated CSV cell");
+}
+}  // namespace
+
+TEST_CASE_METHOD(CsvExportTest,
+                 "CSV exports nested structures in a single cell",
+                 "[datalogtool]") {
+  int entry = writer.Start("sensor", "struct:Sensor", {}, 1);
+  const uint8_t data[] = {0x0f, 0x02, 1, 2, 'a', ',', '"', '\n', 0, 1};
+  writer.AppendRaw(entry, data, 1'000'000'000);
+  // Schemas may arrive after the data, and need not be selected for export.
+  writer.AddSchema("struct:Sensor", "structschema",
+                   "Reading samples[2]; uint8 ids[2]; char name[5]; "
+                   "enum {Idle=0, Running=1} uint8 mode");
+  int schema = writer.Start("NT:/.schema/struct:Reading", "structschema");
+  writer.AppendString(schema, "int8 value:3; bool enabled:1", 1);
+
+  auto csv = Export({"sensor"});
+  constexpr std::string_view PREFIX = "Timestamp,Name,Value\n1,\"sensor\",";
+  REQUIRE(csv.starts_with(PREFIX));
+  CHECK(ReadJson(std::string_view{csv}.substr(PREFIX.size())) ==
+        json::parse_or_throw(R"({
+          "samples":[{"value":-1,"enabled":true},{"value":2,"enabled":false}],
+          "ids":[1,2],"name":"a,\"\n","mode":"Running"
+        })"));
+  CHECK(Export({"sensor"}, false, true) == csv);
+  CHECK(Export({"sensor"}, true, true) ==
+        "Timestamp,\"sensor.ids[0]\",\"sensor.ids[1]\",\"sensor.mode\","
+        "\"sensor.name\",\"sensor.samples[0].enabled\",\"sensor.samples[0]."
+        "value\","
+        "\"sensor.samples[1].enabled\",\"sensor.samples[1].value\"\n"
+        "1,1,2,\"Running\",\"a,\"\"\n\",true,-1,false,2\n");
+}
+
+TEST_CASE_METHOD(CsvExportTest,
+                 "CSV table preserves struct arrays and empty arrays",
+                 "[datalogtool]") {
+  writer.AddSchema("struct:Reading", "structschema", "int16 value");
+  int entry = writer.Start("samples", "struct:Reading[]");
+  int count = writer.Start("count", "int64");
+  const uint8_t data[] = {0xff, 0xff, 2, 0};
+  writer.AppendRaw(entry, data, 1'000'000'000);
+  writer.AppendInteger(count, 2, 1'000'000'000);
+  writer.AppendRaw(entry, std::span<const uint8_t>{}, 2'000'000'000);
+  CHECK(Export({"count", "samples"}, true) ==
+        "Timestamp,\"count\",\"samples\"\n"
+        "1,2,\"[{\"\"value\"\":-1},{\"\"value\"\":2}]\"\n"
+        "2,,\"[]\"\n");
+  CHECK(Export({"count", "samples"}, true, true) ==
+        "Timestamp,\"count\",\"samples[0].value\",\"samples[1].value\"\n"
+        "1,2,-1,2\n2,,,\n");
+}
+
+TEST_CASE_METHOD(CsvExportTest, "Expanded tables export only selected fields",
+                 "[datalogtool]") {
+  writer.AddSchema("struct:Point", "structschema", "uint8 x; uint8 y");
+  int points = writer.Start("points", "struct:Point[]");
+  int count = writer.Start("count", "int64");
+  const uint8_t samples[] = {1, 2, 3, 4};
+  writer.AppendRaw(points, samples, 1'000'000'000);
+  writer.AppendInteger(count, 2, 2'000'000'000);
+  CHECK(
+      Export({"points", "count"}, true, true, 0, [](dlt::CsvFieldMap& fields) {
+        auto& paths = fields.at("points");
+        REQUIRE(paths.size() == 4);
+        std::erase_if(paths, [](const auto& path) {
+          return path != dlt::CsvFieldPath{size_t{1}, "y"};
+        });
+      }) == "Timestamp,\"points[1].y\",\"count\"\n1,4,\n2,,2\n");
+  CHECK(Export({"points", "count"}, true, true, 0,
+               [](dlt::CsvFieldMap& fields) { fields.at("points").clear(); }) ==
+        "Timestamp,\"count\"\n2,2\n");
+}
+
+TEST_CASE_METHOD(CsvExportTest,
+                 "Expanded tables use the last complete sample within a row",
+                 "[datalogtool]") {
+  writer.AddSchema("struct:Reading", "structschema", "uint8 value");
+  int samples = writer.Start("samples", "struct:Reading[]");
+  int count = writer.Start("count", "int64");
+  const uint8_t one[] = {1};
+  const uint8_t two[] = {2, 3};
+  writer.AppendRaw(samples, one, 1'000'000'000);
+  writer.AppendRaw(samples, two, 2'000'000'000);
+  writer.AppendInteger(count, 1, 2'000'100'000);
+  writer.AppendRaw(samples, one, 2'000'200'000);
+  writer.AppendRaw(samples, two, 3'000'000'000);
+  CHECK(Export({"samples", "count"}, true, true, 200'000) ==
+        "Timestamp,\"samples[0].value\",\"samples[1].value\",\"count\"\n"
+        "1,1,,\n2,1,,1\n3,2,3,\n");
+}
+
+TEST_CASE_METHOD(CsvExportTest,
+                 "Expanded tables keep entries without any decodable fields",
+                 "[datalogtool]") {
+  writer.AddSchema("struct:Reading", "structschema", "int16 value");
+  int samples = writer.Start("samples", "struct:Reading[]");
+  int unknown = writer.Start("unknown", "proto:Missing");
+  writer.AppendRaw(samples, std::span<const uint8_t>{}, 1'000'000'000);
+  writer.AppendRaw(unknown, std::span<const uint8_t>{}, 1'000'000'000);
+  CHECK(Export({"samples", "unknown"}, true, true) ==
+        "Timestamp,\"samples\",\"unknown\"\n1,\"[]\",<invalid>\n");
+}
+
+TEST_CASE_METHOD(CsvExportTest,
+                 "Expanded fields are distinct from selected entry names",
+                 "[datalogtool]") {
+  writer.AddSchema("struct:Point", "structschema", "uint8 x");
+  int point = writer.Start("point", "struct:Point");
+  int x = writer.Start("point.x", "int64");
+  const uint8_t data[] = {9};
+  writer.AppendRaw(point, data, 1'000'000'000);
+  writer.AppendInteger(x, 3, 1'000'000'000);
+  CHECK(Export({"point", "point.x"}, true, true) ==
+        "Timestamp,\"point.x (2)\",\"point.x\"\n1,9,3\n");
+  CHECK(Export({"point"}, true, true) == "Timestamp,\"point.x\"\n1,9\n");
+}
+
+TEST_CASE_METHOD(CsvExportTest, "CSV decodes repeated Scheduler commands",
+                 "[datalogtool]") {
+  // Minimal FileDescriptorProtos for the fields used in this example.
+  // ProtobufScheduler imports ProtobufCommand and has a repeated
+  // ProtobufCommand running_commands = 2.
+  AddDescriptor("proto:scheduler.proto",
+                "Cg9zY2hlZHVsZXIucHJvdG8SCXdwaS5wcm90bxoNY29tbWFuZC5wcm90byJJ"
+                "ChFQcm90b2J1ZlNjaGVkdWxlchI0ChBydW5uaW5nX2NvbW1hbmRzGAIgAygL"
+                "Mhoud3BpLnByb3RvLlByb3RvYnVmQ29tbWFuZGIGcHJvdG8z");
+  // ProtobufCommand has optional uint32 parent_id = 2 and string name = 3.
+  AddDescriptor("proto:command.proto",
+                "Cg1jb21tYW5kLnByb3RvEgl3cGkucHJvdG8iMgoPUHJvdG9idWZDb21tYW5k"
+                "EgwKBG5hbWUYAyABKAkSEQoJcGFyZW50X2lkGAIgASgNYgZwcm90bzI=");
+  int entry = writer.Start("Scheduler", "proto:wpi.proto.ProtobufScheduler");
+  const uint8_t commands[] = {0x12, 7,    0x1a, 5,    'D', 'r', 'i', 'v',
+                              'e',  0x12, 5,    0x1a, 3,   'A', 'i', 'm'};
+  writer.AppendRaw(entry, commands, 1'000'000'000);
+  const uint8_t bad[] = {0x12, 5};
+  writer.AppendRaw(entry, bad, 2'000'000'000);
+  writer.AppendRaw(entry, std::span<const uint8_t>{}, 3'000'000'000);
+
+  const std::string VALUE =
+      R"("{""running_commands"":[{""name"":""Drive""},{""name"":""Aim""}]}")";
+  CHECK(Export({"Scheduler"}) ==
+        "Timestamp,Name,Value\n1,\"Scheduler\"," + VALUE +
+            "\n2,\"Scheduler\",<invalid>\n3,\"Scheduler\","
+            "\"{\"\"running_commands\"\":[]}\"\n");
+  CHECK(Export({"Scheduler"}, true) ==
+        "Timestamp,\"Scheduler\"\n1," + VALUE +
+            "\n2,<invalid>\n3,\"{\"\"running_commands\"\":[]}\"\n");
+
+  // The parent ID first appears in the last sample. An explicitly empty
+  // string must remain distinguishable from an absent field.
+  const uint8_t child[] = {0x12, 4, 0x10, 7, 0x1a, 0};
+  writer.AppendRaw(entry, child, 4'000'000'000);
+  CHECK(Export({"Scheduler"}, true, true) ==
+        "Timestamp,\"Scheduler.running_commands[0].name\","
+        "\"Scheduler.running_commands[0].parent_id\","
+        "\"Scheduler.running_commands[1].name\"\n"
+        "1,\"Drive\",,\"Aim\"\n2,<invalid>,<invalid>,<invalid>\n"
+        "3,,,\n4,\"\",7,\n");
+  CHECK(Export({"Scheduler"}, true, true, 0,
+               [](dlt::CsvFieldMap& fields) {
+                 std::erase_if(fields.at("Scheduler"), [](const auto& path) {
+                   return path != dlt::CsvFieldPath{"running_commands",
+                                                    size_t{0}, "parent_id"};
+                 });
+               }) ==
+        "Timestamp,\"Scheduler.running_commands[0].parent_id\"\n"
+        "1,\n2,<invalid>\n3,\n4,7\n");
+}
+
+TEST_CASE_METHOD(CsvExportTest, "CSV decodes protobuf maps, bytes and enums",
+                 "[datalogtool]") {
+  // Test contains map<string, bytes> data = 1 and repeated Status status = 2.
+  AddDescriptor("proto:test.proto",
+                "Cgp0ZXN0LnByb3RvImsKBFRlc3QSHQoEZGF0YRgBIAMoCzIPLlRlc3QuRGF0"
+                "YUVudHJ5EhcKBnN0YXR1cxgCIAMoDjIHLlN0YXR1cxorCglEYXRhRW50cnkS"
+                "CwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgMOgI4ASoZCgZTdGF0dXMSBwoD"
+                "T2ZmEAASBgoCT24QAWIGcHJvdG8z");
+  int entry = writer.Start("test", "proto:Test");
+  const uint8_t data[] = {0x0a, 6,    0x0a, 1, 'k', 0x12, 1,
+                          0x01, 0x12, 3,    0, 1,   42};
+  writer.AppendRaw(entry, data, 1'000'000'000);
+  auto csv = Export({"test"}, true);
+  constexpr std::string_view PREFIX = "Timestamp,\"test\"\n1,";
+  REQUIRE(csv.starts_with(PREFIX));
+  CHECK(ReadJson(std::string_view{csv}.substr(PREFIX.size())) ==
+        json::parse_or_throw(
+            R"({"data":{"k":"AQ=="},"status":["Off","On",42]})"));
+  CHECK(Export({"test"}, true, true) ==
+        "Timestamp,\"test.data.k\",\"test.status[0]\",\"test.status[1]\","
+        "\"test.status[2]\"\n1,\"AQ==\",\"Off\",\"On\",42\n");
+}
+
+TEST_CASE_METHOD(CsvExportTest,
+                 "CSV preserves selected schema records and empty structs",
+                 "[datalogtool]") {
+  writer.AddSchema("struct:Empty", "structschema", "", 1);
+  AddDescriptor("proto:x", "CgF4");  // FileDescriptorProto with name "x".
+  int entry = writer.Start("empty", "struct:Empty");
+  writer.AppendRaw(entry, std::span<const uint8_t>{}, 1'000'000'000);
+  CHECK(Export({"/.schema/struct:Empty", "/.schema/proto:x", "empty"}) ==
+        "Timestamp,Name,Value\n"
+        "0,\"/.schema/struct:Empty\",\"\"\n"
+        "0,\"/.schema/proto:x\",\"CgF4\"\n"
+        "1,\"empty\",\"{}\"\n");
+}
+
+TEST_CASE_METHOD(CsvExportTest,
+                 "CSV rejects malformed or unresolved structures",
+                 "[datalogtool]") {
+  writer.AddSchema("struct:Point", "structschema", "double x");
+  writer.AddSchema("struct:Unresolved", "structschema", "Missing m");
+  writer.AddSchema("struct:Empty", "structschema", "");
+  const uint8_t data[] = {1};
+  for (auto type : {"struct:Point", "struct:Point[]", "struct:Unresolved",
+                    "struct:Missing", "proto:Missing", "struct:Empty[]"}) {
+    int entry = writer.Start("entry", type);
+    writer.AppendRaw(entry, data, 1'000'000'000);
+    writer.Finish(entry);
+  }
+  int entry = writer.Start("entry", "struct:Point");
+  writer.AppendDouble(entry, 1.25, 2'000'000'000);
+  CHECK(Export({"entry"}) ==
+        "Timestamp,Name,Value\n"
+        "1,\"entry\",<invalid>\n1,\"entry\",<invalid>\n1,\"entry\",<invalid>\n"
+        "1,\"entry\",<invalid>\n1,\"entry\",<invalid>\n1,\"entry\",<invalid>\n"
+        "2,\"entry\",\"{\"\"x\"\":1.25}\"\n");
+}

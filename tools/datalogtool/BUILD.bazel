@@ -70,9 +70,14 @@ cc_binary(
 cc_test(
     name = "datalogtool-test",
     size = "small",
-    srcs = glob(["src/test/native/cpp/*.cpp"]) + ["src/main/native/cpp/CsvTable.hpp"],
+    srcs = glob(["src/test/native/cpp/*.cpp"]) + [
+        "src/main/native/cpp/CsvExport.cpp",
+        "src/main/native/cpp/CsvExport.hpp",
+        "src/main/native/cpp/CsvTable.hpp",
+    ],
     includes = ["src/main/native/cpp"],
     deps = [
+        "//datalog",
         "//thirdparty/catch2",
         "//wpiutil",
     ],

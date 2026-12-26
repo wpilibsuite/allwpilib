@@ -36,9 +36,9 @@ elseif(APPLE)
 endif()
 
 if(WPILIB_WITH_TESTS)
-    wpilib_add_test(datalogtool src/test/native/cpp)
+    wpilib_add_test(datalogtool src/test/native/cpp src/main/native/cpp/CsvExport.cpp)
     target_include_directories(datalogtool_test PRIVATE src/main/native/cpp)
-    target_link_libraries(datalogtool_test wpiutil)
+    target_link_libraries(datalogtool_test datalog wpiutil)
 endif()
 
 if(WPILIB_WITH_IMGUI_TESTS)

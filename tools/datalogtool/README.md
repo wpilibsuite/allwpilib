@@ -17,3 +17,28 @@ datalogtool --save-dir "C:\DataLog Settings" "C:\Robot Logs\first.wpilog"
 
 The settings directory was previously a positional argument; it now requires
 `--save-dir`. Use `--` to stop option parsing if a filename matches an option.
+
+## Structured values in CSV exports
+
+By default, both List and Table exports write each struct or protobuf sample
+as JSON in one CSV cell. Struct arrays and repeated protobuf fields become
+JSON arrays.
+
+In **Table** mode, check **Expand struct and protobuf fields** to give each
+field its own column. Open an entry in **Entries** to select individual
+fields or array elements. Checking a parent selects all its descendants.
+A partially filled checkbox means only some descendants are selected.
+Field choices are retained when you switch modes.
+
+The tool scans each open log for fields, including those that only appear in
+later samples. The tree shows fields from all open logs. Each CSV includes
+only the selected fields found in that log. Nested field names use dots and
+array indices start at zero, as in `pose.translation.x` and
+`Scheduler.running_commands[0].name`. Missing values leave blank cells.
+When timestamp fuzziness groups several samples of an entry, the last sample
+supplies all its fields.
+
+DataLog Tool uses the schemas embedded in each log, even when you deselect
+the `.schema` entries. If you export the schemas themselves, struct schemas
+appear as text and binary protobuf descriptors as Base64. Values that cannot
+be decoded, including those with missing schemas, appear as `<invalid>`.

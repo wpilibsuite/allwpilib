@@ -69,6 +69,27 @@ TEST_CASE("DataLogReaderThreadTest MalformedProtobufDescriptor",
   CHECK(thread.GetProtobufDatabase().Find("x") == nullptr);
 }
 
+TEST_CASE("DataLogReaderThreadTest SchemaSurvivesEntryIdReuse",
+          "[datalog][reader-thread]") {
+  std::vector<uint8_t> output;
+  {
+    wpi::log::DataLogWriter writer{
+        std::make_unique<wpi::util::raw_uvector_ostream>(output)};
+    int id = writer.Start("/.schema/struct:Point", "structschema");
+    writer.AppendString(id, "double x", 1);
+    writer.Finish(id);
+    REQUIRE(writer.Start("/.schema/struct:Point", "string") == id);
+    writer.AppendString(id, "other data", 2);
+    writer.Flush();
+  }
+  wpi::log::DataLogReaderThread thread{wpi::log::DataLogReader{
+      wpi::util::MemoryBuffer::GetMemBufferCopy(output, "reused-id")}};
+  REQUIRE(WaitForDone(thread, std::chrono::seconds{2}));
+  auto* desc = thread.GetStructDatabase().Find("Point");
+  REQUIRE(desc);
+  CHECK(desc->GetSchema() == "double x");
+}
+
 TEST_CASE("DataLogReaderThreadTest EntryCallbackCanQueryEntries",
           "[datalog][reader-thread]") {
   auto output = MakeEntryLog();

@@ -2,12 +2,16 @@
 // Open Source Software; you can modify and/or share it under the terms of
 // the WPILib BSD license file in the root directory of this project.
 
+#include <stdint.h>
+
 #include <array>
 #include <filesystem>
+#include <fstream>
 #include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 #include <imgui_test_engine/imgui_te_context.h>
 
@@ -15,6 +19,7 @@
 #include "wpi/glass/Context.hpp"
 #include "wpi/glass/Storage.hpp"
 #include "wpi/gui/test/GuiTestEngineRunner.hpp"
+#include "wpi/util/Base64.hpp"
 
 void Application(std::string_view saveDir,
                  std::span<const std::string_view> filenames);
@@ -37,11 +42,118 @@ void RegisterDatalogToolGuiTests(ImGuiTestEngine* engine) {
     IM_CHECK(ctx->ItemExists("startup second/X"));
     IM_CHECK(ctx->ItemExists("startup missing/X"));
 
+    // Both files use the same entry and type names but different schemas.
+    auto dir = std::filesystem::path{wpi::glass::GetStorageDir()};
+    auto& storage = wpi::glass::GetStorageRoot().GetChild("output");
+    storage.GetString("outputFolder") = dir.string();
+    ctx->SetRef("Output");
+    ctx->Yield();
+    ctx->ItemClick("Export CSV");
+    auto waitForRow = [&](const char* file, std::string_view expected) {
+      for (int i = 0; i < 100; ++i) {
+        std::ifstream input{dir / file};
+        std::string line;
+        while (std::getline(input, line)) {
+          if (line == expected) {
+            return true;
+          }
+        }
+        ctx->Yield();
+      }
+      return false;
+    };
+    IM_CHECK(waitForRow("startup first.csv", R"(1,"sample","{""x"":-1}")"));
+    IM_CHECK(waitForRow("startup second.csv", R"(1,"sample","{""y"":255}")"));
+
+    constexpr const char* EXPAND = "Expand struct and protobuf fields";
+    IM_CHECK(!ctx->ItemExists(EXPAND));
+    ctx->ComboClick("Style/Table");
+    IM_CHECK(!storage.GetBool("expandFields"));
+    ctx->ItemCheck(EXPAND);
+    IM_CHECK(storage.GetBool("expandFields"));
+    ctx->ComboClick("Style/List");
+    ctx->Yield(2);
+    IM_CHECK(!ctx->ItemExists(EXPAND));
+    ctx->ComboClick("Style/Table");
+    ctx->Yield();
+    IM_CHECK(ctx->ItemIsChecked(EXPAND));
+
+    dir /= "expanded";
+    std::filesystem::create_directory(dir);
+    storage.GetString("outputFolder") = dir.string();
+    ctx->Yield();
+    ctx->ItemClick("Export CSV");
+    IM_CHECK(waitForRow("startup first.csv",
+                        R"(Timestamp,"/.schema/struct:Sample","sample.x")"));
+    IM_CHECK(waitForRow("startup first.csv", "1,,-1"));
+    IM_CHECK(waitForRow(
+        "startup second.csv",
+        R"(Timestamp,"/.schema/proto:test.proto","/.schema/struct:Sample","robot/events.values[0]","robot/events.values[1]","sample.y")"));
+    IM_CHECK(waitForRow("startup second.csv", "1,,,3,4,255"));
+
+    ctx->SetRef("Entries/Entries");
+    ctx->ItemOpen("sample");
+    ctx->ItemUncheck("sample/x");
+    IM_CHECK(ctx->ItemIsChecked("sample/y"));
+    ctx->ItemOpen("robot");
+    ctx->ItemOpen("robot/events");
+    ctx->ItemOpen("robot/events/values");
+    ctx->ItemUncheck("robot/events/##check_values");
+    IM_CHECK(!ctx->ItemIsChecked("robot/events/values/[0]"));
+    IM_CHECK(!ctx->ItemIsChecked("robot/events/values/[1]"));
+    ctx->ItemCheck("robot/events/values/[1]");
+
+    // Leaving expanded mode hides the fields but preserves the selection.
+    ctx->SetRef("Output");
+    ctx->ItemUncheck(EXPAND);
+    ctx->Yield(2);
+    ctx->SetRef("Entries/Entries");
+    IM_CHECK(!ctx->ItemExists("sample/x"));
+    IM_CHECK(ctx->ItemIsChecked("sample"));
+    ctx->SetRef("Output");
+    ctx->ItemCheck(EXPAND);
+    dir /= "filtered";
+    std::filesystem::create_directory(dir);
+    storage.GetString("outputFolder") = dir.string();
+    ctx->Yield(2);
+    ctx->ItemClick("Export CSV");
+    IM_CHECK(waitForRow("startup first.csv",
+                        R"(Timestamp,"/.schema/struct:Sample")"));
+    IM_CHECK(waitForRow(
+        "startup second.csv",
+        R"(Timestamp,"/.schema/proto:test.proto","/.schema/struct:Sample","robot/events.values[1]","sample.y")"));
+    IM_CHECK(waitForRow("startup second.csv", "1,,,4,255"));
+    ctx->SetRef("Entries/Entries");
+    // Selecting the containing folder also checks all nested fields.
+    ctx->ItemCheck("##check_robot");
+    IM_CHECK(ctx->ItemIsChecked("robot/events/values/[0]"));
+    IM_CHECK(ctx->ItemIsChecked("robot/events/values/[1]"));
+    ctx->ItemUncheck("##check_robot");
+    IM_CHECK(!ctx->ItemIsChecked("robot/events/values/[0]"));
+    IM_CHECK(!ctx->ItemIsChecked("robot/events/values/[1]"));
+    ctx->ItemCheck("##check_sample");
+    IM_CHECK(ctx->ItemIsChecked("sample/x"));
+    IM_CHECK(ctx->ItemIsChecked("sample/y"));
+    ctx->SetRef("Output");
+    ctx->ItemUncheck(EXPAND);
+    ctx->ComboClick("Style/List");
+
     // The repeated startup filename should only create one row.
+    ctx->SetRef("Input Files/Input Files");
     ctx->ItemClick("startup first/X");
     ctx->Yield(3);
     IM_CHECK(!ctx->ItemExists("startup first/X"));
     IM_CHECK(ctx->ItemExists("startup second/X"));
+    ctx->SetRef("Output");
+    ctx->ComboClick("Style/Table");
+    ctx->ItemCheck(EXPAND);
+    ctx->Yield(2);
+    ctx->SetRef("Entries/Entries");
+    IM_CHECK(!ctx->ItemExists("sample/x"));
+    IM_CHECK(ctx->ItemIsChecked("sample/y"));
+    ctx->SetRef("Output");
+    ctx->ItemUncheck(EXPAND);
+    ctx->ComboClick("Style/List");
   };
 
   test = IM_REGISTER_TEST(engine, "datalogtool", "timestamp_fuzziness");
@@ -76,6 +188,23 @@ void RunApplicationWithFiles(std::string_view saveDir) {
     if (ec) {
       throw std::system_error{ec};
     }
+    writer.AddSchema("struct:Sample", "structschema",
+                     filename == first ? "int8 x" : "uint8 y");
+    if (filename == second) {
+      // message Test { repeated uint32 values = 1; }
+      std::vector<uint8_t> descriptor;
+      wpi::util::Base64Decode(
+          "Cgp0ZXN0LnByb3RvIhYKBFRlc3QSDgoGdmFsdWVzGAEgAygNYgZwcm90bzM=",
+          &descriptor);
+      writer.AddSchema("proto:test.proto", "proto:FileDescriptorProto",
+                       descriptor);
+      int events = writer.Start("robot/events", "proto:Test");
+      const uint8_t values[] = {0x0a, 2, 3, 4};
+      writer.AppendRaw(events, values, 1'000'000'000);
+    }
+    int entry = writer.Start("sample", "struct:Sample");
+    const uint8_t sample[] = {0xff};
+    writer.AppendRaw(entry, sample, 1'000'000'000);
     writer.Flush();
   }
 
