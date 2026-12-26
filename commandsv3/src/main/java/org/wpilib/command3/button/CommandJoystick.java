@@ -6,6 +6,7 @@ package org.wpilib.command3.button;
 
 import org.wpilib.command3.Scheduler;
 import org.wpilib.command3.Trigger;
+import org.wpilib.command3.internal.Commandsv3UsageReporting;
 import org.wpilib.driverstation.DriverStation;
 import org.wpilib.driverstation.Joystick;
 import org.wpilib.event.EventLoop;
@@ -39,6 +40,8 @@ public class CommandJoystick {
   public CommandJoystick(Scheduler scheduler, int port) {
     m_hid = CommandGenericHID.getCommandGenericHID(scheduler, port);
     m_joystick = new Joystick(DriverStation.getGenericHID(port));
+
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_JOYSTICK);
   }
 
   /**

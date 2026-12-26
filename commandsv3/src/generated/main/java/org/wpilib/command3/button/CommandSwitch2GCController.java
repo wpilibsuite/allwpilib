@@ -6,6 +6,9 @@
 
 package org.wpilib.command3.button;
 
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.COMMAND_SWITCH2GC_CONTROLLER;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.reportCountable;
+
 import java.util.Objects;
 import org.wpilib.command3.Scheduler;
 import org.wpilib.command3.Trigger;
@@ -52,6 +55,8 @@ public class CommandSwitch2GCController {
   public CommandSwitch2GCController(Scheduler scheduler, int port) {
     m_hid = CommandGenericHID.getCommandGenericHID(scheduler, port);
     m_controller = new Switch2GCController(m_hid.getHID());
+
+    reportCountable(COMMAND_SWITCH2GC_CONTROLLER);
   }
 
   /**
@@ -65,6 +70,8 @@ public class CommandSwitch2GCController {
     m_controller =
         Objects.requireNonNull(controller, "Provided Switch2GCController cannot be null");
     m_hid = new CommandGenericHID(scheduler, m_controller.getHID());
+
+    reportCountable(COMMAND_SWITCH2GC_CONTROLLER);
   }
 
   /**

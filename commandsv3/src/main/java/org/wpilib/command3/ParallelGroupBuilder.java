@@ -117,7 +117,12 @@ public class ParallelGroupBuilder {
     // We have a custom end condition, so we need to wrap the group in a race
     var out =
         new ParallelGroupBuilder()
-            .optional(group, Command.waitUntil(m_endCondition).named("Until Condition"));
+            .optional(
+                group,
+                new StagedCommandBuilder()
+                    .noRequirements()
+                    .executing(coroutine -> coroutine.waitUntil(m_endCondition))
+                    .named("Until Condition"));
     return useAutomaticName ? out.withAutomaticName() : out.named(name);
   }
 

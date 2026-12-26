@@ -15,6 +15,7 @@ import org.wpilib.hardware.hal.RobotMode;
 import org.wpilib.math.util.MathShared;
 import org.wpilib.math.util.MathSharedStore;
 import org.wpilib.system.RobotController;
+import org.wpilib.util.UsageReporting;
 
 public class CommandTestBase {
   protected Scheduler m_scheduler;
@@ -27,6 +28,7 @@ public class CommandTestBase {
   @BeforeEach
   void initScheduler() {
     RobotController.setTimeSource(System::nanoTime);
+    UsageReporting.setReportUsageImpl(null);
     m_scheduler = Scheduler.createIndependentScheduler();
     m_events = new ArrayList<>();
     m_scheduler.addEventListener(m_events::add);

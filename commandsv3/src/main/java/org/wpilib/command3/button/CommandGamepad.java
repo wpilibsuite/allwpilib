@@ -7,6 +7,7 @@ package org.wpilib.command3.button;
 import java.util.Objects;
 import org.wpilib.command3.Scheduler;
 import org.wpilib.command3.Trigger;
+import org.wpilib.command3.internal.Commandsv3UsageReporting;
 import org.wpilib.driverstation.DriverStation;
 import org.wpilib.driverstation.Gamepad;
 import org.wpilib.event.EventLoop;
@@ -51,6 +52,8 @@ public class CommandGamepad {
   public CommandGamepad(Scheduler scheduler, int port) {
     m_hid = CommandGenericHID.getCommandGenericHID(scheduler, port);
     m_gamepad = DriverStation.getGamepad(port);
+
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_GAMEPAD);
   }
 
   /**

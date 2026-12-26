@@ -4,6 +4,12 @@
 
 package org.wpilib.command3;
 
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.MECHANISM_IDLE_FOR_DURATION;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.MECHANISM_IDLE_UNTIL;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.MECHANISM_RUN;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.MECHANISM_RUN_REPEATEDLY;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.reportUsage;
+
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -89,6 +95,9 @@ public interface Mechanism {
    * @return The command builder, for further configuration.
    */
   default NeedsNameBuilderStage run(Consumer<Coroutine> commandBody) {
+    reportUsage(MECHANISM_RUN);
+
+    // Bypasses `Command.requiring` so we don't incidentally report usage by an internal function
     return new StagedCommandBuilder().requiring(this).executing(commandBody);
   }
 
@@ -101,13 +110,18 @@ public interface Mechanism {
    * @return The command builder, for further configuration.
    */
   default NeedsNameBuilderStage runRepeatedly(Runnable loopBody) {
-    return run(
-        coroutine -> {
-          while (true) {
-            loopBody.run();
-            coroutine.yield();
-          }
-        });
+    reportUsage(MECHANISM_RUN_REPEATEDLY);
+
+    // Bypasses `Command.requiring` so we don't incidentally report usage by an internal function
+    return new StagedCommandBuilder()
+        .requiring(this)
+        .executing(
+            coroutine -> {
+              while (true) {
+                loopBody.run();
+                coroutine.yield();
+              }
+            });
   }
 
   /**
@@ -131,6 +145,8 @@ public interface Mechanism {
    * @return A new idle command.
    */
   default Command idleFor(Time duration) {
+    reportUsage(MECHANISM_IDLE_FOR_DURATION);
+
     return idle().withTimeout(duration);
   }
 
@@ -141,6 +157,8 @@ public interface Mechanism {
    * @return A new idle command.
    */
   default Command idleUntil(BooleanSupplier condition) {
+    reportUsage(MECHANISM_IDLE_UNTIL);
+
     return idle().until(condition).withAutomaticName();
   }
 
