@@ -249,6 +249,7 @@ public class LinearFilter {
   public void reset() {
     m_inputs.clear();
     m_outputs.clear();
+    m_lastOutput = 0.0;
   }
 
   /**

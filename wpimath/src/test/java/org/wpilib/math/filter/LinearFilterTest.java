@@ -45,6 +45,16 @@ class LinearFilterTest {
     assertThrows(IllegalArgumentException.class, () -> LinearFilter.movingAverage(0));
   }
 
+  @Test
+  void resetClearsLastValueTest() {
+    var filter = LinearFilter.movingAverage(2);
+    filter.calculate(10.0);
+
+    filter.reset();
+
+    assertEquals(0.0, filter.lastValue());
+  }
+
   /** Test if the filter reduces the noise produced by a signal generator. */
   @ParameterizedTest
   @MethodSource("noiseFilterProvider")
