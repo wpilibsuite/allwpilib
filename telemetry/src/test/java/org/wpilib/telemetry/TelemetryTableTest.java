@@ -53,6 +53,18 @@ class TelemetryTableTest {
     TelemetryRegistry.reset();
   }
 
+  @Test
+  void warningHandlerCanReplaceItselfOutsideRegistryLock() {
+    TelemetryRegistry.setReportWarning(
+        (path, msg) -> {
+          assertFalse(Thread.holdsLock(TelemetryRegistry.class));
+          TelemetryRegistry.setReportWarning((p, m) -> m_warnings.add(m));
+        });
+    TelemetryRegistry.reportWarning("/path", "first");
+    TelemetryRegistry.reportWarning("/path", "second");
+    assertEquals(List.of("second"), m_warnings);
+  }
+
   record Thing(double x, double y) implements TelemetryLoggable {
     @Override
     public void logTo(TelemetryTable table) {

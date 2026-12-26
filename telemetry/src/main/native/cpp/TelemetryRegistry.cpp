@@ -25,6 +25,17 @@ using namespace wpi::telemetry;
 static void DefaultReportWarning(std::string_view path, std::string_view msg);
 
 namespace {
+using WarningCallback = std::function<void(std::string_view, std::string_view)>;
+
+// GetReportWarning() returns a callable that shares the registered state.
+struct WarningHandler {
+  std::shared_ptr<WarningCallback> callback;
+
+  void operator()(std::string_view path, std::string_view msg) const {
+    (*callback)(path, msg);
+  }
+};
+
 struct EntryMetadata {
   bool keepDuplicates = false;
   util::StringMap<std::string> properties;
@@ -47,8 +58,8 @@ struct Instance {
   util::StringMap<TelemetryTable> tables;
   util::StringMap<EntryMetadata> entryMetadata;
   util::mutex warningMutex;
-  std::function<void(std::string_view, std::string_view)> reportWarning{
-      DefaultReportWarning};
+  std::shared_ptr<WarningCallback> reportWarning =
+      std::make_shared<WarningCallback>(DefaultReportWarning);
 };
 }  // namespace
 
@@ -95,31 +106,34 @@ static void DefaultReportWarning(std::string_view path, std::string_view msg) {
 
 void TelemetryRegistry::SetReportWarning(
     std::function<void(std::string_view path, std::string_view msg)> func) {
+  if (!func) {
+    func = DefaultReportWarning;
+  }
+  // Restoring a saved handler should not add another layer of indirection.
+  auto* saved = func.target<WarningHandler>();
+  auto next = saved ? saved->callback
+                    : std::make_shared<WarningCallback>(std::move(func));
   Instance& inst = GetInstance();
   std::scoped_lock lock{inst.warningMutex};
-  if (func) {
-    inst.reportWarning = std::move(func);
-  } else {
-    inst.reportWarning = DefaultReportWarning;
-  }
+  inst.reportWarning.swap(next);
 }
 
 std::function<void(std::string_view path, std::string_view msg)>
 TelemetryRegistry::GetReportWarning() {
   Instance& inst = GetInstance();
   std::scoped_lock lock{inst.warningMutex};
-  return inst.reportWarning;
+  return WarningHandler{inst.reportWarning};
 }
 
 void TelemetryRegistry::ReportWarning(std::string_view path,
                                       std::string_view msg) {
   Instance& inst = GetInstance();
-  std::function<void(std::string_view, std::string_view)> reportWarning;
+  std::shared_ptr<WarningCallback> reportWarning;
   {
     std::scoped_lock lock{inst.warningMutex};
     reportWarning = inst.reportWarning;
   }
-  reportWarning(path, msg);
+  (*reportWarning)(path, msg);
 }
 
 void TelemetryRegistry::RegisterBackend(

@@ -33,6 +33,48 @@ TEST_CASE("TunableRegistryTest ReportWarning", "[tunable]") {
   wpi::tunables::TunableRegistry::SetReportWarning(nullptr);
 }
 
+TEST_CASE("TunableRegistryTest SavedWarningHandlerSharesState", "[tunable]") {
+  std::vector<int> calls;
+  TunableRegistry::SetReportWarning(
+      [count = 0, &calls](std::string_view) mutable {
+        calls.push_back(++count);
+      });
+  auto saved = TunableRegistry::GetReportWarning();
+  TunableRegistry::ReportWarning("first");
+  TunableRegistry::ReportWarning("second");
+  TunableRegistry::SetReportWarning(nullptr);
+  saved("third");
+  TunableRegistry::SetReportWarning(saved);
+  TunableRegistry::ReportWarning("fourth");
+  TunableRegistry::SetReportWarning(nullptr);
+  CHECK(calls == std::vector<int>{1, 2, 3, 4});
+}
+
+TEST_CASE("TunableRegistryTest MoveWarningAllowsLookup", "[tunable]") {
+  TunableDouble value{1.0};
+  bool missing = false;
+  TunableRegistry::SetReportWarning(
+      [&](std::string_view) { missing = !TunableRegistry::GetTunable(0); });
+  TunableRegistry::MoveTunable(0, &value);
+  TunableRegistry::SetReportWarning(nullptr);
+  CHECK(missing);
+}
+
+TEST_CASE("TunableRegistryTest PreUpdateCallbackSharesState", "[tunable]") {
+  std::vector<int> calls;
+  detail::SetTunableRegistryPreUpdateCallback([count = 0, &calls]() mutable {
+    calls.push_back(++count);
+    if (count == 2) {
+      detail::SetTunableRegistryPreUpdateCallback(nullptr);
+    }
+  });
+  TunableRegistry::Update();
+  TunableRegistry::Update();
+  TunableRegistry::Update();
+  detail::SetTunableRegistryPreUpdateCallback(nullptr);
+  CHECK(calls == std::vector<int>{1, 2});
+}
+
 TEST_CASE("TunableRegistryTest ReportWarningAllowsReentry", "[tunable]") {
   std::vector<std::string> warnings;
   bool nested = false;

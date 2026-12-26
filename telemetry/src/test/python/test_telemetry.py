@@ -1,6 +1,7 @@
 import array
 import dataclasses
 import json
+import weakref
 
 import pytest
 
@@ -719,6 +720,22 @@ def test_registry_add_struct_schema_adds_new_wpistruct_class():
         "schema_bytes": b"",
         "schema_string": "double speed",
     }
+
+
+def test_replaced_warning_handler_can_report_during_cleanup(backend):
+    warnings = []
+
+    def handler(path, msg):
+        warnings.append(("old", path, msg))
+
+    registry = telemetry.TelemetryRegistry
+    registry.set_report_warning(handler)
+    cleanup = weakref.finalize(handler, registry.report_warning, "/path", "cleanup")
+    del handler
+    registry.set_report_warning(lambda path, msg: warnings.append(("new", path, msg)))
+
+    assert not cleanup.alive
+    assert warnings == [("new", "/path", "cleanup")]
 
 
 def test_report_warning_allows_reentry(backend):
