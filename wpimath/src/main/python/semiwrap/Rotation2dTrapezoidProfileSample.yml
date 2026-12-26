@@ -1,0 +1,30 @@
+extra_includes:
+- format
+
+classes:
+  wpi::math::Rotation2dTrapezoidProfileSample:
+    force_no_trampoline: true
+    force_type_casters:
+    - wpi::units::second_t
+    - wpi::units::radians_per_second
+    - wpi::units::radians_per_second_squared
+    attributes:
+      time:
+      position:
+      velocity:
+      acceleration:
+    methods:
+      Rotation2dTrapezoidProfileSample:
+        overloads:
+          "":
+          wpi::units::second_t, const Rotation2d&, Velocity_t, Acceleration_t:
+      operator==:
+    inline_code: |
+      .def("__repr__", [](const wpi::math::Rotation2dTrapezoidProfileSample& self) {
+        return std::format(
+          "Rotation2dTrapezoidProfileSample(time={}, position=Rotation2d({}), velocity={}, acceleration={})",
+          self.time.value(),
+          self.position.Radians().value(),
+          self.velocity.value(),
+          self.acceleration.value());
+      })

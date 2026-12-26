@@ -197,6 +197,54 @@ class ExponentialProfileTest {
     assertEquals(state, goal);
   }
 
+  // Checks that a long trajectory starting faster than the max velocity, moving away from the goal,
+  // reverses and cruises toward the goal at the max velocity
+  @Test
+  void largeInitialVelocityAwayFromGoal() {
+    ExponentialProfile.State goal = new ExponentialProfile.State(40, 0);
+    ExponentialProfile.State state = new ExponentialProfile.State(0, -5);
+
+    ExponentialProfile.Constraints profileConstraints = constraints;
+    double predictedTimeLeft =
+        ExponentialProfile.generate(profileConstraints, state, goal).duration();
+    assertTrue(predictedTimeLeft > 0.0);
+    boolean reachedGoal = false;
+    for (int i = 0; i < 1500; ++i) {
+      state = checkDynamics(profileConstraints, state, goal);
+
+      if (!reachedGoal && state.equals(goal)) {
+        assertNear(predictedTimeLeft, i / 100.0, 0.25);
+        reachedGoal = true;
+      }
+    }
+
+    assertEquals(state, goal);
+  }
+
+  // Checks that a long trajectory starting faster than the max velocity, moving away from the goal,
+  // reverses and cruises toward the goal at the max velocity
+  @Test
+  void largeNegativeInitialVelocityAwayFromGoal() {
+    ExponentialProfile.State goal = new ExponentialProfile.State(-40, 0);
+    ExponentialProfile.State state = new ExponentialProfile.State(0, 5);
+
+    ExponentialProfile.Constraints profileConstraints = constraints;
+    double predictedTimeLeft =
+        ExponentialProfile.generate(profileConstraints, state, goal).duration();
+    assertTrue(predictedTimeLeft > 0.0);
+    boolean reachedGoal = false;
+    for (int i = 0; i < 1500; ++i) {
+      state = checkDynamics(profileConstraints, state, goal);
+
+      if (!reachedGoal && state.equals(goal)) {
+        assertNear(predictedTimeLeft, i / 100.0, 0.25);
+        reachedGoal = true;
+      }
+    }
+
+    assertEquals(state, goal);
+  }
+
   @Test
   void samplesArePhaseTransitions() {
     var current = new ExponentialProfile.State(0, 0);

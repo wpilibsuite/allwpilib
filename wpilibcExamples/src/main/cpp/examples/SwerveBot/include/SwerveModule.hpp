@@ -9,10 +9,10 @@
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
 #include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/math/controller/PIDController.hpp"
-#include "wpi/math/controller/ProfiledPIDController.hpp"
 #include "wpi/math/controller/SimpleMotorFeedforward.hpp"
 #include "wpi/math/kinematics/SwerveModulePosition.hpp"
 #include "wpi/math/kinematics/SwerveModuleVelocity.hpp"
+#include "wpi/math/trajectory/Rotation2dTrapezoidProfile.hpp"
 #include "wpi/units/angular_velocity.hpp"
 #include "wpi/units/time.hpp"
 #include "wpi/units/velocity.hpp"
@@ -43,11 +43,16 @@ class SwerveModule {
   wpi::QuadratureEncoder turningEncoder;
 
   wpi::math::PIDController drivePIDController{1.0, 0, 0};
-  wpi::math::ProfiledPIDController<wpi::units::radians> turningPIDController{
-      1.0,
-      0.0,
-      0.0,
-      {MODULE_MAX_ANGULAR_VELOCITY, MODULE_MAX_ANGULAR_ACCELERATION}};
+  wpi::math::PIDController turningPIDController{1.0, 0.0, 0.0};
+
+  // Limits on how fast the module turns. The turning setpoint follows a motion
+  // profile within these limits instead of jumping straight to the desired
+  // angle.
+  wpi::math::Rotation2dTrapezoidProfile::Constraints turningConstraints{
+      MODULE_MAX_ANGULAR_VELOCITY, MODULE_MAX_ANGULAR_ACCELERATION};
+
+  // The turning motion profile's current setpoint
+  wpi::math::Rotation2dTrapezoidProfile::State turningSetpoint;
 
   wpi::math::SimpleMotorFeedforward<wpi::units::meters> driveFeedforward{
       1_V, 3_V / 1_mps};

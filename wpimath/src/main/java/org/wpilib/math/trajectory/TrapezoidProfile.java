@@ -43,6 +43,9 @@ import org.wpilib.util.struct.StructSerializable;
  * determine when the profile has completed by comparing against `duration()`.
  */
 public final class TrapezoidProfile extends Trajectory<TrapezoidProfileSample> {
+  // The derivation of this profile, including the numbered equations in comments below, is in
+  // wpimath/docs/TrapezoidProfile/TrapezoidProfile.md.
+
   /** Profile constraints. */
   public static class Constraints implements StructSerializable {
     /** The struct used to serialize this class. */

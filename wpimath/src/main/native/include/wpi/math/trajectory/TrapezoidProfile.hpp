@@ -60,6 +60,10 @@ class TrapezoidProfileConstraints {
 template <class Distance>
 class TrapezoidProfile : public Trajectory<TrapezoidProfileSample<Distance>> {
  public:
+  // The derivation of this profile, including the numbered equations in
+  // comments below, is in
+  // wpimath/docs/TrapezoidProfile/TrapezoidProfile.md.
+
   using Constraints = TrapezoidProfileConstraints<Distance>;
   using Sample = TrapezoidProfileSample<Distance>;
   using Distance_t = typename Sample::Distance_t;

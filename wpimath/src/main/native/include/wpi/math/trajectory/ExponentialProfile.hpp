@@ -17,6 +17,9 @@
 #include "wpi/util/UsageReporting.hpp"
 
 namespace wpi::math {
+
+class Rotation2dExponentialProfile;
+
 namespace detail {
 WPILIB_DLLEXPORT
 int IncrementAndGetExponentialProfileInstances();
@@ -58,6 +61,9 @@ template <class Distance, class Input>
 class ExponentialProfile
     : public Trajectory<ExponentialProfileSample<Distance, Input>> {
  public:
+  // The derivation of this profile's closed-form solution and input direction
+  // heuristic is in wpimath/docs/ExponentialProfile/ExponentialProfile.md.
+
   using Sample = ExponentialProfileSample<Distance, Input>;
   using Distance_t = wpi::units::unit_t<Distance>;
   using Velocity =
@@ -219,6 +225,10 @@ class ExponentialProfile
   }
 
  private:
+  // Rotation2dExponentialProfile follows this profile along the circle, so it
+  // uses the same closed-form solution
+  friend class Rotation2dExponentialProfile;
+
   /**
    * ExponentialProfile timings.
    */
@@ -331,8 +341,11 @@ class ExponentialProfile
         t_to_solvable_v = 0_s;
         x_at_solvable_v = current.position;
       } else {
-        if (wpi::units::math::abs(current.velocity) >
-            constraints.MaxVelocity()) {
+        // The current velocity approaches the inflection velocity from above
+        // only if it's past the max velocity in the direction of the input.
+        // Past the max velocity in the other direction, the input first slows
+        // it, then it approaches from below like any other current velocity.
+        if (u_dir * current.velocity > constraints.MaxVelocity()) {
           solvableV += u_dir * epsilon;
         } else {
           solvableV -= u_dir * epsilon;

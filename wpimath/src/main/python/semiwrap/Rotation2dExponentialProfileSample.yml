@@ -1,0 +1,33 @@
+extra_includes:
+- format
+
+classes:
+  wpi::math::Rotation2dExponentialProfileSample:
+    force_no_trampoline: true
+    force_type_casters:
+    - wpi::units::second_t
+    - wpi::units::radians_per_second
+    - wpi::units::radians_per_second_squared
+    - wpi::units::volt_t
+    attributes:
+      time:
+      position:
+      velocity:
+      acceleration:
+      input:
+    methods:
+      Rotation2dExponentialProfileSample:
+        overloads:
+          "":
+          wpi::units::second_t, const Rotation2d&, Velocity_t, Acceleration_t, Input_t:
+      operator==:
+    inline_code: |
+      .def("__repr__", [](const wpi::math::Rotation2dExponentialProfileSample& self) {
+        return std::format(
+          "Rotation2dExponentialProfileSample(time={}, position=Rotation2d({}), velocity={}, acceleration={}, input={})",
+          self.time.value(),
+          self.position.Radians().value(),
+          self.velocity.value(),
+          self.acceleration.value(),
+          self.input.value());
+      })
