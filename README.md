@@ -9,6 +9,7 @@ Welcome to the WPILib project. This repository contains the HAL, CameraServer, C
 
 - [WPILib Project](#wpilib-project)
   - [WPILib Mission](#wpilib-mission)
+  - [Project Governance](./Governance.md)
 - [Building WPILib](#building-wpilib)
   - [Requirements](#requirements)
   - [Setup](#setup)
