@@ -186,7 +186,7 @@ void DataLogBackgroundWriter::Resume() {
   // If the previous drain already finished, start the stream before any
   // new appends. Otherwise the worker will do it at the drain boundary.
   if (!m_active) {
-    StartNewFileLocked();
+    ResumeFileLocked();
   }
   m_requests.push({Request::OPEN, std::exchange(m_pending.filename, {})});
   m_cond.notify_one();
@@ -198,9 +198,14 @@ void DataLogBackgroundWriter::Stop() {
     return;
   }
   m_paused = true;
-  m_stopped = true;
-  m_requests.push({Request::CLOSE});
-  m_pending = {};
+  if (m_dir.empty()) {
+    // The callback has one continuous stream and gets EOF only at shutdown.
+    m_pending.flush = true;
+  } else {
+    m_stopped = true;
+    m_requests.push({Request::CLOSE});
+    m_pending = {};
+  }
   m_cond.notify_one();
 }
 
@@ -336,10 +341,17 @@ void DataLogBackgroundWriter::BufferHalfFull() {
 }
 
 bool DataLogBackgroundWriter::BufferFull() {
-  WPI_ERROR(m_msglog,
-            "outgoing buffers exceeded threshold, pausing logging--"
-            "consider flushing to disk more frequently (smaller period)");
+  // Report this on the worker after releasing the record lock.
   return true;
+}
+
+void DataLogBackgroundWriter::SuspendFileLocked() {
+  // Keep the buffered stream intact. While stopped only update the live
+  // definitions, so repeated control changes cannot grow the buffers.
+  *m_beforeChanges = m_entries;
+  m_active = false;
+  m_stopped = true;
+  m_blocked = true;
 }
 
 void DataLogBackgroundWriter::StartLogFile(WriterThreadState& state) {
@@ -360,11 +372,7 @@ void DataLogBackgroundWriter::StartLogFile(WriterThreadState& state) {
   } else {
     state.freeSpace = UINTMAX_MAX;
   }
-  if (state.freeSpace < MIN_FREE_SPACE) {
-    WPI_ERROR(m_msglog,
-              "Insufficient free space ({} available), no log being saved",
-              FormatBytesSize(state.freeSpace));
-  } else {
+  if (state.freeSpace >= MIN_FREE_SPACE) {
     // try preferred filename, or randomize it a few times, before giving up
     for (int i = 0; i < 5; ++i) {
       // open file for append
@@ -386,19 +394,26 @@ void DataLogBackgroundWriter::StartLogFile(WriterThreadState& state) {
       }
     }
 
-    if (state.f == WPI_INVALID_FILE) {
-      WPI_ERROR(m_msglog, "Could not open log file, no log being saved");
-    } else {
+    if (state.f != WPI_INVALID_FILE) {
       WPI_INFO(m_msglog, "Logging to '{}' ({} free space)", state.path.string(),
                FormatBytesSize(state.freeSpace));
+      return;
     }
   }
-  if (state.f == WPI_INVALID_FILE) {
+
+  // The logger may immediately request a retry.
+  {
     std::scoped_lock lock{m_mutex};
     if (m_requests.empty()) {
-      m_stopped = true;
-      m_blocked = true;
+      SuspendFileLocked();
     }
+  }
+  if (state.freeSpace < MIN_FREE_SPACE) {
+    WPI_ERROR(m_msglog,
+              "Insufficient free space ({} available), no log being saved",
+              FormatBytesSize(state.freeSpace));
+  } else {
+    WPI_ERROR(m_msglog, "Could not open log file, no log being saved");
   }
 }
 
@@ -533,12 +548,25 @@ void DataLogBackgroundWriter::WriterThreadMain(
     const std::function<void(std::span<const uint8_t>)>& write) {
   std::vector<Buffer> buffers;
   auto drain = [&](bool closing) {
-    // Leave pending buffers intact if this file never opened.
-    if (file && file->f == WPI_INVALID_FILE) {
-      return;
-    }
+    bool overflow;
     {
       std::scoped_lock lock{m_mutex};
+      if (file && file->f == WPI_INVALID_FILE) {
+        // A close queued during a failed open may be the last request.
+        if (closing && m_requests.empty()) {
+          SuspendFileLocked();
+        }
+        return;
+      }
+      if (file && file->blocked && !m_requests.empty()) {
+        // A restart can already be accepting data. Keep it for the next
+        // file, including changes to the definitions since the last drain.
+        if (closing) {
+          StartNewFileLocked();
+        }
+        return;
+      }
+      overflow = m_bufferFull;
       FlushBufsLocked(&buffers);
       if (closing) {
         // Snapshot definitions at the same boundary as the data. If there's
@@ -550,6 +578,11 @@ void DataLogBackgroundWriter::WriterThreadMain(
       }
     }
 
+    if (overflow) {
+      WPI_ERROR(m_msglog,
+                "outgoing buffers exceeded threshold, pausing logging--"
+                "consider flushing to disk more frequently (smaller period)");
+    }
     if (file) {
       WriteBuffers(*file, buffers);
     } else {
@@ -566,16 +599,12 @@ void DataLogBackgroundWriter::WriterThreadMain(
     auto request = WaitForRequest();
     switch (request.action) {
       case Request::OPEN:
-        if (file) {
-          file->SetFilename(request.filename);
-          StartLogFile(*file);
-        }
+        file->SetFilename(request.filename);
+        StartLogFile(*file);
         break;
       case Request::CLOSE:
         drain(true);
-        if (file) {
-          file->Close();
-        }
+        file->Close();
         break;
       case Request::UPDATE:
         if (file) {

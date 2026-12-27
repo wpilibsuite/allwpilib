@@ -68,6 +68,10 @@ static unsigned int WriteRecordHeader(uint8_t* buf, uint32_t entry,
 }
 
 void DataLog::StartFile() {
+  if (m_extraHeader.size() > UINT32_MAX) {
+    WPI_ERROR(m_msglog, "extra header is too large for the data log format");
+    return;
+  }
   std::scoped_lock lock{m_mutex};
   if (!m_active) {
     StartNewFileLocked();
@@ -77,7 +81,6 @@ void DataLog::StartFile() {
 void DataLog::StartNewFileLocked() {
   if (m_extraHeader.size() > UINT32_MAX) {
     m_active = false;
-    WPI_ERROR(m_msglog, "extra header is too large for the data log format");
     return;
   }
 
@@ -126,6 +129,43 @@ void DataLog::StartNewFileLocked() {
 
   m_active = true;
   m_blocked = false;
+}
+
+void DataLog::ResumeFileLocked() {
+  if (m_outgoing.empty()) {
+    StartNewFileLocked();
+    return;
+  }
+
+  // A failed open left a complete header and possibly data in the buffers.
+  // Reconcile its last definitions before accepting any more data.
+  for (const auto& [name, id] : m_entryIds) {
+    auto old = m_beforeChanges->find(id);
+    auto current = m_entries.find(id);
+    if (old != m_beforeChanges->end()) {
+      if (current != m_entries.end() &&
+          old->second.type == current->second.type) {
+        if (old->second.metadata != current->second.metadata) {
+          AppendMetadataRecord(id, current->second.metadata, 0);
+        }
+        continue;
+      }
+      AppendFinishRecord(id, 0);
+    }
+    if (current != m_entries.end()) {
+      AppendStartRecord(id, name, current->second.type,
+                        current->second.metadata, 0);
+    }
+  }
+  for (const auto& [name, schema] : m_schemas) {
+    if (m_entries.contains(schema.id) &&
+        !m_beforeChanges->contains(schema.id)) {
+      StartRecord(schema.id, 0, schema.data.size(), 0);
+      AppendImpl(schema.data);
+    }
+  }
+  m_beforeChanges->clear();
+  m_active = true;
 }
 
 void DataLog::FlushBufs(std::vector<Buffer>* writeBufs) {
@@ -187,7 +227,7 @@ bool DataLog::HasSchema(std::string_view name) const {
 
 void DataLog::AddSchema(std::string_view name, std::string_view type,
                         std::span<const uint8_t> schema, int64_t timestamp) {
-  std::scoped_lock lock{m_mutex};
+  std::unique_lock lock{m_mutex};
   auto& schemaInfo = m_schemas[name];
   if (schemaInfo.id != 0) {
     return;  // don't add duplicates
@@ -195,7 +235,7 @@ void DataLog::AddSchema(std::string_view name, std::string_view type,
   schemaInfo.data.assign(schema.begin(), schema.end());
   wpi::util::SmallString<128> fullName{"/.schema/"};
   fullName += name;
-  int entry = StartImpl(fullName, type, {}, timestamp);
+  int entry = StartImpl(lock, fullName, type, {}, timestamp);
 
   // inline AppendRaw() without releasing lock
   if (entry <= 0) {
@@ -216,11 +256,12 @@ void DataLog::AddSchema(std::string_view name, std::string_view type,
 
 int DataLog::Start(std::string_view name, std::string_view type,
                    std::string_view metadata, int64_t timestamp) {
-  std::scoped_lock lock{m_mutex};
-  return StartImpl(name, type, metadata, timestamp);
+  std::unique_lock lock{m_mutex};
+  return StartImpl(lock, name, type, metadata, timestamp);
 }
 
-int DataLog::StartImpl(std::string_view name, std::string_view type,
+int DataLog::StartImpl(std::unique_lock<wpi::util::mutex>& lock,
+                       std::string_view name, std::string_view type,
                        std::string_view metadata, int64_t timestamp) {
   auto& id = m_entryIds[name];
   if (id == 0) {
@@ -229,9 +270,11 @@ int DataLog::StartImpl(std::string_view name, std::string_view type,
   auto& entry = m_entries[id];
   if (entry.count != 0) {
     if (entry.type != type) {
+      auto previousType = entry.type;
+      lock.unlock();
       WPI_ERROR(m_msglog,
                 "type mismatch for '{}': was '{}', requested '{}'; ignoring",
-                name, entry.type, type);
+                name, previousType, type);
       return 0;
     }
     ++entry.count;
@@ -288,9 +331,12 @@ void DataLog::Finish(int entry, int64_t timestamp) {
     m_beforeChanges->try_emplace(entry, std::move(it->second));
   }
   m_entries.erase(it);
-  if (!m_active) {
-    [[unlikely]] return;
+  if (m_active) {
+    AppendFinishRecord(entry, timestamp);
   }
+}
+
+void DataLog::AppendFinishRecord(int entry, int64_t timestamp) {
   uint8_t* buf = StartRecord(0, timestamp, 5, 5);
   *buf++ = impl::CONTROL_FINISH;
   wpi::util::support::endian::write32le(buf, entry);
@@ -310,9 +356,13 @@ void DataLog::SetMetadata(int entry, std::string_view metadata,
     m_beforeChanges->try_emplace(entry, it->second);
   }
   it->second.metadata = metadata;
-  if (!m_active) {
-    [[unlikely]] return;
+  if (m_active) {
+    AppendMetadataRecord(entry, metadata, timestamp);
   }
+}
+
+void DataLog::AppendMetadataRecord(int entry, std::string_view metadata,
+                                   int64_t timestamp) {
   uint8_t* buf = StartRecord(0, timestamp, 5 + 4 + metadata.size(), 5);
   *buf++ = impl::CONTROL_SET_METADATA;
   wpi::util::support::endian::write32le(buf, entry);

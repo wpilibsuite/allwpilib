@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <concepts>
 #include <initializer_list>
+#include <mutex>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -513,9 +514,11 @@ class DataLog {
 
   // must be called with m_mutex held
   void StartNewFileLocked();
+  void ResumeFileLocked();
   void FlushBufsLocked(std::vector<Buffer>* writeBufs);
-  int StartImpl(std::string_view name, std::string_view type,
-                std::string_view metadata, int64_t timestamp);
+  int StartImpl(std::unique_lock<wpi::util::mutex>& lock, std::string_view name,
+                std::string_view type, std::string_view metadata,
+                int64_t timestamp);
   uint8_t* StartRecord(uint32_t entry, int64_t timestamp, uint32_t payloadSize,
                        size_t reserveSize);
   uint8_t* Reserve(size_t size);
@@ -523,6 +526,9 @@ class DataLog {
   void AppendStringImpl(std::string_view str);
   void AppendStartRecord(int id, std::string_view name, std::string_view type,
                          std::string_view metadata, int64_t timestamp);
+  void AppendFinishRecord(int entry, int64_t timestamp);
+  void AppendMetadataRecord(int entry, std::string_view metadata,
+                            int64_t timestamp);
   void DoReleaseBufs(std::vector<Buffer>* bufs);
 
   mutable wpi::util::mutex m_mutex;
@@ -543,6 +549,8 @@ class DataLog {
   wpi::util::DenseMap<int, EntryInfo> m_entries;
   // File rotation can prepend a header to pending records. Save the definition
   // before the first buffered change to each entry (count 0 means absent).
+  // After an open failure, instead remember the definitions at the end of the
+  // retained stream so a retry can append just the changes made while stopped.
   std::optional<wpi::util::DenseMap<int, EntryInfo>> m_beforeChanges;
   struct SchemaInfo {
     std::vector<uint8_t> data;

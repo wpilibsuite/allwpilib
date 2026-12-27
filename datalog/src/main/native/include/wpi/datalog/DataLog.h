@@ -123,16 +123,17 @@ void WPI_DataLog_Pause(struct WPI_DataLog* datalog);
  * closes the previous file before opening the next one. It chooses a random
  * name unless a filename was set after the stop. Each file starts with the
  * open entries and their schemas. Records appended after resuming may still
- * reach the previous file.
+ * reach the previous file. Callback writers continue the same stream.
  *
  * @param datalog data log
  */
 void WPI_DataLog_Resume(struct WPI_DataLog* datalog);
 
 /**
- * Stops accepting data records and requests a final drain and close.
- * Background writers return without waiting for I/O. WPI_DataLog_Release()
- * waits for pending writes to finish.
+ * Stops accepting data records and requests a drain. File writers close the
+ * file. Callback writers keep the stream open and continue to emit control
+ * records. Background writers return without waiting for I/O.
+ * WPI_DataLog_Release() waits for pending writes to finish.
  *
  * @param datalog data log
  */

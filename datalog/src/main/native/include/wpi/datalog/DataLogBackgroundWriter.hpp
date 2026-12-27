@@ -143,18 +143,20 @@ class DataLogBackgroundWriter final : public DataLog {
   void Flush() final;
 
   /**
-   * Resumes appending data records. After Stop(), requests a new file with
-   * the name set since Stop() or a random name. Each file starts with the
-   * open entries and their schemas. The worker drains and closes the previous
-   * file before opening the next one, so records appended after Resume() may
-   * still reach the previous file. Returns without waiting for I/O.
+   * Resumes appending data records. Callback writers continue the same stream.
+   * After Stop(), file writers use the name set since Stop() or a random
+   * name. Each file starts with the open entries and their schemas.
+   * The worker drains and closes the previous file before opening the next
+   * one, so records appended after Resume() may still reach the previous
+   * file. Returns without waiting for I/O.
    */
   void Resume() final;
 
   /**
-   * Stops accepting data records until Resume() and requests a final drain
-   * and close. Returns without waiting for I/O. Destruction joins the worker
-   * and waits for pending writes to finish.
+   * Stops accepting data records until Resume() and requests a drain. File
+   * writers close the file. Callback writers keep the stream open and continue
+   * to emit control records. Returns without waiting for I/O. Destruction joins
+   * the worker and waits for pending writes to finish.
    */
   void Stop() final;
 
@@ -173,6 +175,7 @@ class DataLogBackgroundWriter final : public DataLog {
   bool BufferFull() final;
 
   Request WaitForRequest();
+  void SuspendFileLocked();
   void StartLogFile(WriterThreadState& state);
   void UpdateLogFile(WriterThreadState& state, std::string_view filename);
   void TransferLogFile(WriterThreadState& state, std::string dir,

@@ -51,9 +51,6 @@ def test_background_overflow_reported_once_until_drain(tmp_path: Path, capfd):
         entry = log.start("raw", "raw", "", 1000)
         for i in range(1, 3):
             log.append_raw(entry, payload, i * 1000)
-            assert (
-                capfd.readouterr().err.count("outgoing buffers exceeded threshold") == 1
-            )
             log.flush()
 
             # Wait for output so the next append starts a new overflow episode.
@@ -61,6 +58,9 @@ def test_background_overflow_reported_once_until_drain(tmp_path: Path, capfd):
             while not path.exists() or path.stat().st_size < i * len(payload):
                 assert monotonic() < deadline, "background writer did not drain"
                 sleep(0.01)
+            assert (
+                capfd.readouterr().err.count("outgoing buffers exceeded threshold") == 1
+            )
     finally:
         del log
 
@@ -102,6 +102,34 @@ def test_background_queued_restarts_preserve_records(tmp_path: Path):
                 values.append(record.get_integer())
         assert starts == ([finished, entry] if i == 0 else [entry])
     assert values == [0, 1, 2]
+
+
+def test_background_retry_uses_latest_metadata_after_failed_open(tmp_path: Path):
+    directory = tmp_path / "missing"
+    log = wpilog.DataLogBackgroundWriter(str(directory), "first.wpilog", 30.0)
+    try:
+        deadline = monotonic() + 2
+        while log.get_buffer_free_space() != 0:
+            assert monotonic() < deadline, "background open did not fail"
+            sleep(0.01)
+        entry = log.start("value", "int64")
+        for _ in range(512):
+            log.set_metadata(entry, "x" * 4096)
+        log.set_metadata(entry, "latest")
+        log.append_integer(entry, -1, 1000)
+        directory.mkdir()
+        log.set_filename("retry.wpilog")
+        log.resume()
+        log.append_integer(entry, 42, 2000)
+    finally:
+        del log
+
+    reader = wpilog.DataLogReader(str(directory / "retry.wpilog"))
+    assert reader.is_valid()
+    records = iter(reader)
+    assert next(records).get_start_data().metadata == "latest"
+    assert next(records).get_integer() == 42
+    assert next(records, None) is None
 
 
 def test_background_transfer_preserves_records(tmp_path: Path):

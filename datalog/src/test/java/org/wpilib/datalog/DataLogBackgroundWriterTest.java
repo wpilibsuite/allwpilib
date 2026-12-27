@@ -95,6 +95,37 @@ class DataLogBackgroundWriterTest {
   }
 
   @Test
+  @Timeout(5)
+  void retryUsesLatestMetadataAfterFailedOpen(@TempDir Path root)
+      throws IOException, InterruptedException {
+    Path dir = root.resolve("missing");
+    try (var log = new DataLogBackgroundWriter(dir.toString(), "first.wpilog", 30.0)) {
+      while (log.getBufferFreeSpace() != 0) {
+        Thread.sleep(10);
+      }
+      int entry = log.start("value", "int64");
+      String metadata = "x".repeat(4096);
+      for (int i = 0; i < 512; ++i) {
+        log.setMetadata(entry, metadata);
+      }
+      log.setMetadata(entry, "latest");
+      log.appendInteger(entry, -1, 1000);
+      Files.createDirectory(dir);
+      log.setFilename("retry.wpilog");
+      log.resume();
+      log.appendInteger(entry, 42, 2000);
+    }
+    var reader =
+        new DataLogReader(ByteBuffer.wrap(Files.readAllBytes(dir.resolve("retry.wpilog"))));
+    assertTrue(reader.isValid());
+    var records = new ArrayList<DataLogRecord>();
+    reader.forEach(records::add);
+    assertEquals(2, records.size());
+    assertEquals("latest", records.get(0).getStartData().metadata);
+    assertEquals(42, records.get(1).getInteger());
+  }
+
+  @Test
   void transferSizeLimit(@TempDir Path root) throws IOException {
     Path dest = Files.createDirectory(root.resolve("dest"));
     try (var log = new DataLogBackgroundWriter(root.toString(), "test.wpilog", 30.0)) {
