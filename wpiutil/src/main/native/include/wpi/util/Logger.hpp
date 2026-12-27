@@ -26,6 +26,12 @@ enum LogLevel {
   WPI_LOG_DEBUG4 = 6
 };
 
+/**
+ * A logger with a replaceable callback and a minimum logging level.
+ *
+ * Copies share the installed callback and its captured state. Replacing the
+ * callback or changing the minimum level affects only that logger.
+ */
 class Logger {
  public:
   using LogFunc = std::function<void(unsigned int level, const char* file,
@@ -38,7 +44,7 @@ class Logger {
         m_min_level(min_level) {}
 
   /**
-   * Copies a logger, including its callback state.
+   * Copies the minimum level and shares the callback with another logger.
    *
    * @param other Logger to copy.
    */
@@ -52,7 +58,7 @@ class Logger {
   Logger(Logger&& other) noexcept;
 
   /**
-   * Copies the callback and minimum level from another logger.
+   * Copies the minimum level and shares the callback with another logger.
    *
    * @param other Logger to copy.
    * @return This logger.
@@ -69,7 +75,9 @@ class Logger {
 
   /**
    * Replaces the callback without interrupting calls already in progress.
-   * Multiple threads can invoke the same callback concurrently.
+   * Multiple threads, including calls through logger copies, can invoke the
+   * same callback concurrently. The callback must synchronize access to mutable
+   * state.
    *
    * @param func Callback to invoke, or null to disable logging.
    */

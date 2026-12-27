@@ -5,6 +5,7 @@
 #include "wpi/util/Logger.hpp"
 
 #include <memory>
+#include <mutex>
 #include <semaphore>
 #include <string>
 #include <thread>
@@ -61,19 +62,76 @@ TEST_CASE("Logger retains an active callback while clearing it", "[Logger]") {
   CHECK_FALSE(logger.HasLogger());
 }
 
-TEST_CASE("Logger copies preserve independent callback state and levels",
+TEST_CASE("Logger copies share callback state and keep independent levels",
           "[Logger]") {
   std::vector<int> calls;
   Logger logger{[&, count = 0](auto...) mutable { calls.push_back(++count); },
                 WPI_LOG_WARNING};
   WPI_WARNING(logger, "first");
   Logger copy = logger;
+  Logger assigned;
+  assigned = logger;
   logger.set_min_level(WPI_LOG_INFO);
   WPI_INFO(logger, "second");
   WPI_INFO(copy, "filtered");
+  WPI_INFO(assigned, "filtered");
   Logger moved;
   moved = std::move(copy);
   CHECK(moved.min_level() == WPI_LOG_WARNING);
-  WPI_WARNING(moved, "second on copy");
-  CHECK(calls == std::vector<int>{1, 2, 2});
+  CHECK_FALSE(copy.HasLogger());
+  CHECK(assigned.min_level() == WPI_LOG_WARNING);
+  WPI_WARNING(moved, "third");
+  WPI_WARNING(assigned, "fourth");
+  CHECK(calls == std::vector<int>{1, 2, 3, 4});
+}
+
+TEST_CASE("Logger copies keep independent callback replacements", "[Logger]") {
+  std::vector<int> calls;
+  auto token = std::make_shared<int>();
+  std::weak_ptr<int> lifetime = token;
+  Logger logger{[&, token = std::move(token), count = 0](auto...) mutable {
+    calls.push_back(++count);
+  }};
+  Logger copy = logger;
+  Logger assigned;
+  assigned = logger;
+  logger.SetLogger([&](auto...) { calls.push_back(100); });
+  CHECK_FALSE(lifetime.expired());
+  WPI_INFO(logger, "replacement");
+  WPI_INFO(copy, "original callback");
+  copy.SetLogger(nullptr);
+  WPI_INFO(copy, "disabled");
+  WPI_INFO(assigned, "original callback again");
+  WPI_INFO(logger, "replacement again");
+  CHECK(calls == std::vector<int>{100, 1, 2, 100});
+  CHECK_FALSE(lifetime.expired());
+  assigned.SetLogger(nullptr);
+  CHECK(lifetime.expired());
+}
+
+TEST_CASE("Logger copies share state during concurrent logging", "[Logger]") {
+  constexpr int NUM_MESSAGES = 1000;
+  std::binary_semaphore started{0};
+  std::mutex mutex;
+  int calls = 0;
+  Logger logger{[&, count = 0](auto...) mutable {
+    std::scoped_lock lock{mutex};
+    calls = ++count;
+  }};
+  std::thread worker{[&] {
+    started.release();
+    for (int i = 0; i < NUM_MESSAGES; ++i) {
+      logger.DoLog(WPI_LOG_INFO, __FILE__, __LINE__, "original");
+    }
+  }};
+  started.acquire();
+  for (int i = 0; i < NUM_MESSAGES; ++i) {
+    Logger copy = logger;
+    Logger assigned;
+    assigned = logger;
+    copy.DoLog(WPI_LOG_INFO, __FILE__, __LINE__, "copy constructed");
+    WPI_INFO(assigned, "copy assigned");
+  }
+  worker.join();
+  CHECK(calls == 3 * NUM_MESSAGES);
 }

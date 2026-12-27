@@ -14,16 +14,9 @@
 using namespace wpi::util;
 
 Logger::Logger(const Logger& other) {
-  std::shared_ptr<LogFunc> func;
-  {
-    std::scoped_lock lock{other.m_mutex};
-    func = other.m_func;
-    m_min_level = other.min_level();
-  }
-  // Copying a user-provided callable can itself log.
-  if (func) {
-    m_func = std::make_shared<LogFunc>(*func);
-  }
+  std::scoped_lock lock{other.m_mutex};
+  m_func = other.m_func;
+  m_min_level = other.min_level();
 }
 
 Logger::Logger(Logger&& other) noexcept {
