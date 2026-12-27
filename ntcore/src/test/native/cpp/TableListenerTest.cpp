@@ -111,44 +111,50 @@ TEST_CASE_METHOD(TableListenerTest, "TableListenerTest AddListener",
 
 TEST_CASE_METHOD(TableListenerTest, "TableListenerTest MutableCallbackState",
                  "[ntcore][table-listener]") {
-  std::vector<int> counts;
+  // Keep captured data alive if a timeout unwinds before fixture teardown.
+  auto counts = std::make_shared<std::vector<int>>();
   auto listener = m_inst.AddListener(
       {{"/"}}, NT_EVENT_PUBLISH,
-      [count = 0, &counts](const auto&) mutable { counts.push_back(++count); });
+      [count = 0, counts](const auto&) mutable { counts->push_back(++count); });
   PublishTopics();
   REQUIRE(m_inst.WaitForListenerQueue(2.0));
   m_inst.RemoveListener(listener);
-  CHECK(counts == std::vector<int>{1, 2, 3});
+  CHECK(*counts == std::vector<int>{1, 2, 3});
 }
 
 TEST_CASE_METHOD(TableListenerTest, "TableListenerTest RemoveDuringCallback",
                  "[ntcore][table-listener]") {
-  std::binary_semaphore started{0};
-  std::binary_semaphore resume{0};
-  int calls = 0;
+  struct CallbackState {
+    std::binary_semaphore started{0};
+    std::binary_semaphore resume{0};
+    int calls = 0;
+  };
+  auto callbackState = std::make_shared<CallbackState>();
   auto state = std::make_shared<int>(0);
   std::weak_ptr<int> lifetime = state;
   auto listener = m_inst.AddListener(
-      {{"/"}}, NT_EVENT_PUBLISH, [&, state = std::move(state)](const auto&) {
-        if (++calls == 1) {
-          started.release();
-          resume.acquire();
+      {{"/"}}, NT_EVENT_PUBLISH,
+      [callbackState, state = std::move(state)](const auto&) {
+        if (++callbackState->calls == 1) {
+          callbackState->started.release();
+          callbackState->resume.acquire();
         }
       });
 
   PublishTopics();
-  bool running = started.try_acquire_for(std::chrono::seconds{2});
+  bool running =
+      callbackState->started.try_acquire_for(std::chrono::seconds{2});
   auto owners = lifetime.use_count();
   m_inst.RemoveListener(listener);
   bool aliveDuringCallback = !lifetime.expired();
-  resume.release();
+  callbackState->resume.release();
 
   REQUIRE(running);
   REQUIRE(m_inst.WaitForListenerQueue(2.0));
   CHECK(owners == 1);
   CHECK(aliveDuringCallback);
   CHECK(lifetime.expired());
-  CHECK(calls == 1);
+  CHECK(callbackState->calls == 1);
 }
 
 TEST_CASE_METHOD(TableListenerTest,
@@ -156,11 +162,11 @@ TEST_CASE_METHOD(TableListenerTest,
                  "[ntcore][table-listener]") {
   // Destroying the captured NetworkTableListener removes a second listener.
   using wpi::nt::NetworkTableListener;
-  int calls = 0;
+  auto calls = std::make_shared<int>(0);
   auto other = std::make_shared<NetworkTableListener>(
       NetworkTableListener::CreateListener(m_inst, {{"/baz/"}},
                                            NT_EVENT_PUBLISH,
-                                           [&](const auto&) { ++calls; }));
+                                           [calls](const auto&) { ++*calls; }));
   auto listener =
       m_inst.AddListener({{"/foo/"}}, NT_EVENT_PUBLISH,
                          [other = std::move(other)](const auto& event) {
@@ -176,7 +182,7 @@ TEST_CASE_METHOD(TableListenerTest,
 
   m_bazvalue = m_inst.GetDoubleTopic("/baz/bazvalue").Publish();
   REQUIRE(m_inst.WaitForListenerQueue(2.0));
-  CHECK(calls == 0);
+  CHECK(*calls == 0);
 }
 
 TEST_CASE_METHOD(TableListenerTest, "TableListenerTest AddSubTableListener",
