@@ -70,6 +70,7 @@ public abstract class RobotBase implements AutoCloseable {
   private final String m_warningAlertIdPrefix =
       "warning" + s_nextWarningReporterId.getAndIncrement() + "_";
   private final AtomicInteger m_nextWarningAlertId = new AtomicInteger();
+  private volatile boolean m_warningAlertsClosed;
 
   private final int m_connListenerHandle;
 
@@ -103,6 +104,11 @@ public abstract class RobotBase implements AutoCloseable {
   private void reportWarningAlert(
       Map<String, Alert> alerts, String group, String key, String text) {
     synchronized (alerts) {
+      // A registry may have selected this handler before close() unregistered it.
+      if (m_warningAlertsClosed) {
+        return;
+      }
+
       Alert alert = alerts.get(key);
       if (alert == null) {
         alert =
@@ -321,6 +327,7 @@ public abstract class RobotBase implements AutoCloseable {
   @Override
   @SuppressWarnings("PMD.CompareObjectsWithEquals")
   public void close() {
+    m_warningAlertsClosed = true;
     if (TelemetryRegistry.getReportWarning() == m_telemetryWarningReporter) {
       TelemetryRegistry.setReportWarning(null);
     }

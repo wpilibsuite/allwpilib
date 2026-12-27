@@ -14,6 +14,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -397,6 +399,32 @@ class TimedRobotTest {
 
     assertEquals(0, AlertDataJNI.getAlerts().length);
     AlertDataJNI.resetData();
+  }
+
+  @Test
+  @ResourceLock("timing")
+  void inFlightWarningsCannotRecreateAlertsAfterClose() {
+    TelemetryRegistry.reset();
+    TunableRegistry.reset();
+    AlertDataJNI.resetData();
+
+    // Simulate dispatch pausing after each registry has selected its handler.
+    BiConsumer<String, String> telemetryWarning;
+    Consumer<String> tunableWarning;
+    try (var robot = new MockRobot()) {
+      telemetryWarning = TelemetryRegistry.getReportWarning();
+      tunableWarning = TunableRegistry.getReportWarning();
+    }
+
+    try {
+      telemetryWarning.accept("/bad", "late telemetry warning");
+      tunableWarning.accept("late tunable warning");
+      assertEquals(0, AlertDataJNI.getAlerts().length);
+    } finally {
+      AlertDataJNI.resetData();
+      TelemetryRegistry.reset();
+      TunableRegistry.reset();
+    }
   }
 
   @Test
