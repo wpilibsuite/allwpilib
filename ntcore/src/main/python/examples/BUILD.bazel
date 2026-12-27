@@ -1,0 +1,36 @@
+load("@rules_python//python:defs.bzl", "py_binary")
+
+py_binary(
+    name = "pubsub_client",
+    srcs = ["pubsub_client.py"],
+    tags = ["robotpy"],
+    deps = ["//ntcore/src/main/python"],
+)
+
+py_binary(
+    name = "pubsub_server",
+    srcs = ["pubsub_server.py"],
+    tags = ["robotpy"],
+    deps = ["//ntcore/src/main/python"],
+)
+
+py_binary(
+    name = "simple_client",
+    srcs = ["simple_client.py"],
+    tags = ["robotpy"],
+    deps = ["//ntcore/src/main/python"],
+)
+
+py_binary(
+    name = "simple_poller",
+    srcs = ["simple_poller.py"],
+    tags = ["robotpy"],
+    deps = ["//ntcore/src/main/python"],
+)
+
+py_binary(
+    name = "simple_robot",
+    srcs = ["simple_robot.py"],
+    tags = ["robotpy"],
+    deps = ["//ntcore/src/main/python"],
+)

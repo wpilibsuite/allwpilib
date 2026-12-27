@@ -1,0 +1,15 @@
+load("@rules_python//python:defs.bzl", "py_binary")
+
+py_binary(
+    name = "printlog",
+    srcs = ["printlog.py"],
+    tags = ["robotpy"],
+    deps = ["//datalog/src/main/python"],
+)
+
+py_binary(
+    name = "writelog",
+    srcs = ["writelog.py"],
+    tags = ["robotpy"],
+    deps = ["//datalog/src/main/python"],
+)
