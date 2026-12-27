@@ -47,6 +47,9 @@ public class MultUnit<A extends Unit, B extends Unit> extends Unit {
    *     unit
    * @param a the first unit of the product
    * @param b the second unit of the product
+   * @param name the name of this unit. Set this to null if the name should be auto-generated.
+   * @param symbol the symbol of this unit. Set this to null if the symbol should be auto-generated.
+   * @see #MultUnit(MultUnit, Unit, Unit)
    */
   protected MultUnit(MultUnit<A, B> baseUnit, A a, B b, String name, String symbol) {
     super(

@@ -87,10 +87,24 @@ public final class TimeUnit extends Unit {
     return FrequencyUnit.inverse(this);
   }
 
+  /**
+   * Combines a dimensionless unit and frequency to create a unit of time.
+   *
+   * @param dimensionless the dimensionless unit
+   * @param frequency the frequency unit
+   * @return the combined time unit
+   */
   public static TimeUnit combine(DimensionlessUnit dimensionless, FrequencyUnit frequency) {
     return dfCache.combine(dimensionless, frequency);
   }
 
+  /**
+   * Inverts a unit of frequency to get its corresponding time (as if the unit of time is the period
+   * of the frequency).
+   *
+   * @param frequency frequency of the associated period
+   * @return the period associated with the frequency
+   */
   public static TimeUnit inverse(FrequencyUnit frequency) {
     return combine(Value, frequency);
   }
