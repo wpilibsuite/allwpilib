@@ -7,6 +7,7 @@
 #include <limits>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <opencv2/imgcodecs/imgcodecs.hpp>
@@ -56,6 +57,37 @@ TEST_CASE_METHOD(FrameTest, "Frame rejects invalid source storage",
   CHECK_FALSE(frame.GetImageMJPEG(3, 2, -1));
   CHECK_FALSE(frame.ConvertBGRToBGRA(frame.GetExistingImage()));
   CHECK_FALSE(frame.GetExistingImage(1));
+}
+
+TEST_CASE_METHOD(FrameTest, "Encoded MJPEG frames use JPEG pixel dimensions",
+                 "[cscore][frame]") {
+  cv::Mat pixels(240, 320, CV_8UC3);
+  cv::RNG{42}.fill(pixels, cv::RNG::UNIFORM, 0, 256);
+  std::vector<unsigned char> jpeg;
+  REQUIRE(cv::imencode(".jpg", pixels, jpeg));
+  REQUIRE(jpeg.size() > Image::MAX_DIMENSION);
+
+  // CvSource passes the dimensions of the encoded byte matrix.
+  WPI_RawFrame input{};
+  input.pixelFormat = WPI_PIXFMT_MJPEG;
+  input.data = jpeg.data();
+  input.size = jpeg.size();
+  input.width = 1;
+  input.height = static_cast<int>(jpeg.size());
+  source.PutFrame(input);
+  auto frame = source.GetCurFrame();
+  REQUIRE(frame);
+  CHECK(frame.GetOriginalWidth() == pixels.cols);
+  CHECK(frame.GetOriginalHeight() == pixels.rows);
+  auto image = frame.GetImageMJPEG(pixels.cols, pixels.rows, -1);
+  REQUIRE(image);
+  CHECK(image == frame.GetExistingImage());
+  CHECK(image->vec() == jpeg);
+  CHECK(frame.GetImage(pixels.cols, pixels.rows, PixelFormat::BGR));
+
+  --input.size;  // missing end of image
+  source.PutFrame(input);
+  CHECK_FALSE(source.GetCurFrame());
 }
 
 TEST_CASE_METHOD(FrameTest, "JPEG readers validate the frame and scan headers",

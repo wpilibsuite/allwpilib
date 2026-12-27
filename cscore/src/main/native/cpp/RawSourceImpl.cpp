@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "Instance.hpp"
+#include "JpegUtil.hpp"
 #include "Notifier.hpp"
 #include "wpi/cs/cscore_raw.h"
 #include "wpi/util/string.hpp"
@@ -23,9 +24,17 @@ RawSourceImpl::~RawSourceImpl() = default;
 
 void RawSourceImpl::PutFrame(const WPI_RawFrame& image) {
   auto currentTime = wpi::util::Now();
-  std::string_view data_view{reinterpret_cast<char*>(image.data), image.size};
-  SourceImpl::PutFrame(static_cast<wpi::util::PixelFormat>(image.pixelFormat),
-                       image.width, image.height, data_view, currentTime);
+  std::string_view data{reinterpret_cast<const char*>(image.data), image.size};
+  auto format = static_cast<wpi::util::PixelFormat>(image.pixelFormat);
+  int width = image.width;
+  int height = image.height;
+  // CvSource supplies the shape of the encoded byte matrix for MJPEG.
+  if (format == wpi::util::PixelFormat::MJPEG &&
+      !GetJpegSize(data, &width, &height)) {
+    PutError("Invalid JPEG frame", currentTime);
+    return;
+  }
+  SourceImpl::PutFrame(format, width, height, data, currentTime);
 }
 
 namespace wpi::cs {
