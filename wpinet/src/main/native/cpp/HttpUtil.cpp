@@ -148,6 +148,7 @@ bool ParseHttpHeaders(wpi::util::raw_istream& is,
 
   bool inContentType = false;
   bool inContentLength = false;
+  bool sawContentLength = false;
   for (;;) {
     auto str = is.getline(1024);
     auto line = wpi::util::rtrim(str);
@@ -180,13 +181,16 @@ bool ParseHttpHeaders(wpi::util::raw_istream& is,
     // save field data
     if (inContentType && contentType) {
       contentType->append(line.begin(), line.end());
-    } else if (inContentLength && contentLength) {
+    } else if (inContentLength) {
       // An empty or repeated field must not look like an absent length
       // or concatenate into a different number.
-      if (line.empty() || !contentLength->empty()) {
+      if (line.empty() || sawContentLength) {
         return false;
       }
-      contentLength->append(line.begin(), line.end());
+      sawContentLength = true;
+      if (contentLength) {
+        contentLength->append(line.begin(), line.end());
+      }
     }
   }
 }

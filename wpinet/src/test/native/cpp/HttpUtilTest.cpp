@@ -6,7 +6,30 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "wpi/util/SmallString.hpp"
+#include "wpi/util/raw_istream.hpp"
+
 namespace wpi::net {
+
+TEST_CASE("ParseHttpHeaders validates Content-Length even when discarded",
+          "[http]") {
+  wpi::util::SmallString<16> length;
+  for (bool save : {false, true}) {
+    auto parse = [&](const char* headers) {
+      wpi::util::raw_mem_istream is{headers};
+      return ParseHttpHeaders(is, nullptr, save ? &length : nullptr);
+    };
+    CHECK(parse("\r\n"));
+    CHECK(parse("Content-Length: 12\r\n\r\n"));
+    if (save) {
+      CHECK(length.str() == "12");
+    }
+    CHECK_FALSE(parse("Content-Length: \r\n\r\n"));
+    CHECK_FALSE(
+        parse("Content-Length: 12\r\nX-Test: a\r\ncontent-length: 12\r\n\r\n"));
+    CHECK_FALSE(parse("Content-Length: 1\r\n 2\r\n\r\n"));
+  }
+}
 
 TEST_CASE("HttpMultipartScannerTest ExecuteExact", "[http][multipart]") {
   HttpMultipartScanner scanner("foo");
