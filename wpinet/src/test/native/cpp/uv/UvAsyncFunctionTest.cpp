@@ -14,6 +14,7 @@
 #include <utility>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "wpi/net/uv/Loop.hpp"
 #include "wpi/net/uv/Prepare.hpp"
@@ -79,6 +80,8 @@ TEST_CASE("UvAsyncFunctionTest Basic", "[uv][async-function]") {
 }
 
 TEST_CASE("UvAsyncFunctionTest QueueDuringCallback", "[uv][async-function]") {
+  const bool closeDuringCallback = GENERATE(false, true);
+  CAPTURE(closeDuringCallback);
   auto loop = Loop::Create();
   auto async = AsyncFunction<int(int)>::Create(loop);
   std::promise<void> started;
@@ -90,26 +93,44 @@ TEST_CASE("UvAsyncFunctionTest QueueDuringCallback", "[uv][async-function]") {
       started.set_value();
       queuedDuringCallback = queuedFuture.wait_for(std::chrono::seconds{2}) ==
                              std::future_status::ready;
-    } else {
+    }
+    if (closeDuringCallback || value == 2) {
       async->Close();
     }
     out.set_value(value);
   };
 
   auto first = async->Call(1);
-  int second = 0;
+  wpi::util::future<int> second;
   std::thread producer{[&] {
     started.get_future().wait();
-    auto result = async->Call(2);
+    second = async->Call(2);
     queued.set_value();
-    second = result.get();
   }};
   loop->Run();
   producer.join();
 
   CHECK(queuedDuringCallback);
+  REQUIRE(first.is_ready());
   CHECK(first.get() == 1);
-  CHECK(second == 2);
+  REQUIRE(second.is_ready());
+  CHECK(second.get() == (closeDuringCallback ? 0 : 2));
+}
+
+TEST_CASE("UvAsyncFunctionTest CloseThroughHandle", "[uv][async-function]") {
+  auto loop = Loop::Create();
+  auto async = AsyncFunction<void()>::Create(loop);
+  bool called = false;
+  async->wakeup = [&](wpi::util::promise<void>) { called = true; };
+  async->closed.connect([&] { CHECK(async->Call().is_ready()); });
+
+  auto pending = async->Call();
+  loop->Walk([](Handle& handle) { handle.Close(); });
+  CHECK(pending.is_ready());
+  CHECK(async->Call().is_ready());
+  loop->Run();
+
+  CHECK_FALSE(called);
 }
 
 TEST_CASE("UvAsyncFunctionTest QueuedClose", "[uv][async-function]") {

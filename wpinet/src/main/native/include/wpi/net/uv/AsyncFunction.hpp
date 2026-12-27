@@ -4,9 +4,6 @@
 
 #pragma once
 
-#include <stdint.h>
-
-#include <concepts>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -92,15 +89,12 @@ class AsyncFunction<R(T...)> final
             }
             h.m_batch.swap(h.m_params);
           }
-          for (auto& [id, params] : h.m_batch) {
-            auto p = h.m_promises.CreatePromise(id);
+          for (auto& request : h.m_batch) {
             if (h.wakeup) {
-              std::apply(h.wakeup, std::tuple_cat(std::make_tuple(std::move(p)),
-                                                  std::move(params)));
+              std::apply(h.wakeup, std::move(request));
             }
           }
           h.m_batch.clear();
-          h.m_promises.Notify();
         });
     if (err < 0) {
       loop->ReportError(err);
@@ -111,50 +105,57 @@ class AsyncFunction<R(T...)> final
   }
 
   /**
+   * Close the handle and complete queued calls with default results.
+   * The batch currently being dispatched continues to run.
+   */
+  void Close() noexcept override {
+    // Destroy pending promises and arguments outside the lock. Their
+    // continuations and destructors may call back into this handle.
+    std::vector<Request> pending;
+    {
+      std::scoped_lock lock{m_mutex};
+      m_accepting = false;
+      pending.swap(m_params);
+    }
+    Handle::Close();
+  }
+
+  /**
    * Wakeup the event loop, call the async function, and return a future for
    * the result.
    *
    * It’s safe to call this function from any thread including the loop thread.
    * The async function will be called on the loop thread.
    *
-   * The future will return a default-constructed result if this handle is
-   * destroyed while waiting for a result.
+   * Calls rejected during shutdown or still queued when the handle closes
+   * return a default-constructed result. Keep the handle alive until the
+   * returned future is destroyed.
    */
   template <typename... U>
   wpi::util::future<R> Call(U&&... u) {
-    // create the future
-    uint64_t req = m_promises.CreateRequest();
+    // An undelivered promise supplies the default result on destruction.
+    auto p = m_promises.CreatePromise(m_promises.CreateRequest());
+    auto result = p.get_future();
 
     auto loop = m_loop.lock();
-    if (loop->IsClosing()) {
-      if constexpr (std::same_as<R, void>) {
-        return m_promises.MakeReadyFuture();
-      } else {
-        return m_promises.MakeReadyFuture({});
-      }
+    if (!loop || loop->IsClosing()) {
+      return result;
     }
-    if (loop && loop->GetThreadId() == std::this_thread::get_id()) {
+    if (loop->GetThreadId() == std::this_thread::get_id()) {
       // called from within the loop, just call the function directly
-      wakeup(m_promises.CreatePromise(req), std::forward<U>(u)...);
-      return m_promises.CreateFuture(req);
-    }
-
-    // add the parameters to the input queue
-    {
-      std::scoped_lock lock(m_mutex);
-      m_params.emplace_back(std::piecewise_construct,
-                            std::forward_as_tuple(req),
-                            std::forward_as_tuple(std::forward<U>(u)...));
-
-      // Keep the queue locked until signaling finishes. An earlier wakeup
-      // could otherwise run this call and close the handle before we send.
-      if (loop) {
-        this->Invoke(&uv_async_send, this->GetRaw());
+      if (!this->IsClosing()) {
+        wakeup(std::move(p), std::forward<U>(u)...);
       }
+      return result;
     }
 
-    // return future
-    return m_promises.CreateFuture(req);
+    // Close() must wait for any in-flight send before closing the uv handle.
+    std::scoped_lock lock{m_mutex};
+    if (m_accepting) {
+      m_params.emplace_back(std::move(p), std::forward<U>(u)...);
+      this->Invoke(&uv_async_send, this->GetRaw());
+    }
+    return result;
   }
 
   template <typename... U>
@@ -169,11 +170,12 @@ class AsyncFunction<R(T...)> final
 
  private:
   wpi::util::mutex m_mutex;
-  using Request = std::pair<uint64_t, std::tuple<T...>>;
+  bool m_accepting = true;
+  wpi::util::PromiseFactory<R> m_promises;
+  using Request = std::tuple<wpi::util::promise<R>, T...>;
   std::vector<Request> m_params;
   // Only the loop thread accesses this batch, including during callbacks.
   std::vector<Request> m_batch;
-  wpi::util::PromiseFactory<R> m_promises;
   std::weak_ptr<Loop> m_loop;
 };
 

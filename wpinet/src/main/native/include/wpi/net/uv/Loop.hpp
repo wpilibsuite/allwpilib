@@ -258,7 +258,7 @@ class Loop final : public std::enable_shared_from_this<Loop> {
   uv_loop_t* m_loop;
   uv_loop_t m_loopStruct;
   std::atomic<std::thread::id> m_tid;
-  bool m_closing = false;
+  std::atomic_bool m_closing{false};
 };
 
 }  // namespace wpi::net::uv
