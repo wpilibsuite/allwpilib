@@ -5,10 +5,13 @@
 #include <jni.h>
 
 #include <array>
+#include <future>
+#include <mutex>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "wpi/util/jni_util.hpp"
+#include "wpi/util/mutex.hpp"
 
 namespace {
 
@@ -74,7 +77,7 @@ struct CallbackMessage {
   bool& called;
 };
 
-TEST_CASE("JCallbackThread retains a local reference during dispatch",
+TEST_CASE("JCallbackThread acquires a local reference before unlocking",
           "[JCallbackThread]") {
   using Message = CallbackMessage;
   static JNIInvokeInterface_ vmFunctions{};
@@ -85,9 +88,16 @@ TEST_CASE("JCallbackThread retains a local reference during dispatch",
   vmFunctions.DetachCurrentThread = [](JavaVM*) { return JNI_OK; };
   Message::vm.functions = &vmFunctions;
 
+  static wpi::util::mutex* callbackMutex;
   static JNINativeInterface_ functions{};
   functions.NewLocalRef = [](JNIEnv*, jobject obj) -> jobject {
     CHECK(obj == &Message::global);
+    // Only another thread can safely try to lock a mutex we already own.
+    auto acquired = std::async(std::launch::async, [] {
+      std::unique_lock lock{*callbackMutex, std::try_to_lock};
+      return lock.owns_lock();
+    });
+    CHECK_FALSE(acquired.get());
     ++Message::localRefs;
     return &Message::local;
   };
@@ -100,9 +110,11 @@ TEST_CASE("JCallbackThread retains a local reference during dispatch",
 
   wpi::util::java::JCallbackThread<Message> thread;
   bool called = false;
+  callbackMutex = &thread.m_mutex;
   thread.m_func = &Message::global;
   thread.m_queue.push({thread, called});
   thread.Main();
+  callbackMutex = nullptr;
   CHECK(called);
   CHECK(Message::localRefs == 0);
 }
