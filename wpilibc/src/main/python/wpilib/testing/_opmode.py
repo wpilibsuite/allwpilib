@@ -36,7 +36,7 @@ def _discover_opmodes(robot_class_data: bytes, robot_file: pathlib.Path, pipe):
         with control.run_robot():
             options = [
                 OpMode(
-                    hal.RobotMode(int(hal.opmode_get_robot_mode(option.id))),
+                    hal.RobotMode(hal.opmode_get_robot_mode(option.id).value),
                     option.name,
                 )
                 for option in DriverStationSim.get_opmode_options()
@@ -83,7 +83,7 @@ def discover_opmodes(
         # Native options come from a hash map; give pytest stable, readable IDs.
         return sorted(
             options,
-            key=lambda option: (int(option.mode), option.name),
+            key=lambda option: (option.mode.value, option.name),
         )
     finally:
         parent.close()

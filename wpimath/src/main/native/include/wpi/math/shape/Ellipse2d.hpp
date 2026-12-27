@@ -204,9 +204,9 @@ class WPILIB_DLLEXPORT Ellipse2d final {
     auto x = rotPoint.X() - m_center.X();
     auto y = rotPoint.Y() - m_center.Y();
 
-    // NOLINTNEXTLINE (bugprone-integer-division)
+    // NOLINTNEXTLINE(bugprone-integer-division)
     return (x * x) / (m_xSemiAxis * m_xSemiAxis) +
-           // NOLINTNEXTLINE (bugprone-integer-division)
+           // NOLINTNEXTLINE(bugprone-integer-division)
            (y * y) / (m_ySemiAxis * m_ySemiAxis);
   }
 };

@@ -5,12 +5,20 @@
 #pragma once
 
 #include <algorithm>
+#include <string>
 
 #include "wpi/math/util/MathShared.hpp"
 #include "wpi/units/base.hpp"
 #include "wpi/units/time.hpp"
+#include "wpi/util/SymbolExports.hpp"
+#include "wpi/util/UsageReporting.hpp"
 
 namespace wpi::math {
+namespace detail {
+WPILIB_DLLEXPORT
+int IncrementAndGetSlewRateLimiterInstances();
+}  // namespace detail
+
 /**
  * A class that limits the rate of change of an input value.  Useful for
  * implementing voltage, setpoint, and/or output ramps.  A slew-rate limit
@@ -45,7 +53,10 @@ class SlewRateLimiter {
       : m_positiveRateLimit{positiveRateLimit},
         m_negativeRateLimit{negativeRateLimit},
         m_prevVal{initialValue},
-        m_prevTime{wpi::math::MathSharedStore::GetTimestamp()} {}
+        m_prevTime{wpi::math::MathSharedStore::GetTimestamp()} {
+    int instances = detail::IncrementAndGetSlewRateLimiterInstances();
+    wpi::util::ReportUsage("SlewRateLimiter", std::to_string(instances));
+  }
 
   /**
    * Creates a new SlewRateLimiter with the given positive rate limit and

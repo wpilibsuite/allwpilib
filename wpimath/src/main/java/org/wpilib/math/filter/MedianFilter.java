@@ -7,6 +7,7 @@ package org.wpilib.math.filter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import org.wpilib.util.UsageReporting;
 import org.wpilib.util.container.DoubleCircularBuffer;
 
 /**
@@ -15,6 +16,8 @@ import org.wpilib.util.container.DoubleCircularBuffer;
  * processing, LIDAR, or ultrasonic sensors).
  */
 public class MedianFilter {
+  private static int instances;
+
   private final DoubleCircularBuffer m_valueBuffer;
   private final List<Double> m_orderedValues;
   private final int m_size;
@@ -31,6 +34,9 @@ public class MedianFilter {
     m_orderedValues = new ArrayList<>(size);
     // Size of rolling window
     m_size = size;
+
+    instances++;
+    UsageReporting.reportUsage("MedianFilter", String.valueOf(instances));
   }
 
   /**

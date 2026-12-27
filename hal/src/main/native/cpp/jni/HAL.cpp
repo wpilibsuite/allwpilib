@@ -165,15 +165,60 @@ Java_org_wpilib_hardware_hal_HAL_getCommsDisableCount
 
 /*
  * Class:     org_wpilib_hardware_hal_HAL
- * Method:    getRSLState
- * Signature: ()Z
+ * Method:    getBrownoutCount
+ * Signature: ()I
  */
-JNIEXPORT jboolean JNICALL
-Java_org_wpilib_hardware_hal_HAL_getRSLState
+JNIEXPORT jint JNICALL
+Java_org_wpilib_hardware_hal_HAL_getBrownoutCount
   (JNIEnv* env, jclass)
 {
   int32_t status = 0;
-  bool val = HAL_GetRSLState(&status);
+  int32_t val = HAL_GetBrownoutCount(&status);
+  CheckStatus(env, status);
+  return val;
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_HAL
+ * Method:    getCPUUtilization
+ * Signature: ()D
+ */
+JNIEXPORT jdouble JNICALL
+Java_org_wpilib_hardware_hal_HAL_getCPUUtilization
+  (JNIEnv* env, jclass)
+{
+  int32_t status = 0;
+  double val = HAL_GetCPUUtilization(&status);
+  CheckStatus(env, status);
+  return val;
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_HAL
+ * Method:    getRAMAvailable
+ * Signature: ()J
+ */
+JNIEXPORT jlong JNICALL
+Java_org_wpilib_hardware_hal_HAL_getRAMAvailable
+  (JNIEnv* env, jclass)
+{
+  int32_t status = 0;
+  int64_t val = HAL_GetRAMAvailable(&status);
+  CheckStatus(env, status);
+  return val;
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_HAL
+ * Method:    getStorageAvailable
+ * Signature: ()J
+ */
+JNIEXPORT jlong JNICALL
+Java_org_wpilib_hardware_hal_HAL_getStorageAvailable
+  (JNIEnv* env, jclass)
+{
+  int32_t status = 0;
+  int64_t val = HAL_GetStorageAvailable(&status);
   CheckStatus(env, status);
   return val;
 }

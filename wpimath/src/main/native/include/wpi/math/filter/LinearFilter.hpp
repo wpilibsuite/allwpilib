@@ -18,11 +18,16 @@
 #include "wpi/math/linalg/EigenCore.hpp"
 #include "wpi/math/util/MathShared.hpp"
 #include "wpi/units/time.hpp"
+#include "wpi/util/SymbolExports.hpp"
 #include "wpi/util/UsageReporting.hpp"
 #include "wpi/util/array.hpp"
 #include "wpi/util/circular_buffer.hpp"
 
 namespace wpi::math {
+namespace detail {
+WPILIB_DLLEXPORT
+int IncrementAndGetLinearFilterInstances();
+}  // namespace detail
 
 /**
  * This class implements a linear, digital filter. All types of FIR and IIR
@@ -102,7 +107,7 @@ class LinearFilter {
     }
 
     if !consteval {
-      ++instances;
+      int instances = detail::IncrementAndGetLinearFilterInstances();
       wpi::util::ReportUsage("LinearFilter", std::to_string(instances));
     }
   }
@@ -396,9 +401,6 @@ class LinearFilter {
   std::vector<double> m_inputGains;
   std::vector<double> m_outputGains;
   T m_lastOutput{0.0};
-
-  // Usage reporting instances
-  inline static int instances = 0;
 
   /**
    * Factorial of n.

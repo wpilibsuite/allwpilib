@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "wpi/hal/DashboardOpMode.hpp"
+#include "wpi/hal/UsageReporting.h"
 #include "wpi/hal/cpp/MrcLibDs.hpp"
 #include "wpi/hal/monotonic_clock.hpp"
 #include "wpi/util/Synchronization.hpp"
@@ -281,6 +282,26 @@ HAL_Bool HAL_GetSystemTimeValid(int32_t* status) {
 
 void HAL_WriteDisplayAnsi(const struct WPI_String* data) {
   mrcLibDs->writeDisplayAnsi(data);
+}
+
+void HAL_ReportUsage(const struct WPI_String* resource,
+                     const struct WPI_String* data) {
+  mrcLibDs->reportUsage(resource, data);
+}
+
+int32_t HAL_PublishCanVersion(uint8_t busId, uint32_t deviceId,
+                              const struct WPI_String* name,
+                              const struct WPI_String* version) {
+  return mrcLibDs->publishCanVersion(busId, deviceId, name, version);
+}
+
+int32_t HAL_PublishVersion(const struct WPI_String* name,
+                           const struct WPI_String* version) {
+  return mrcLibDs->publishVersion(name, version);
+}
+
+int32_t HAL_PublishWpilibVersion(const struct WPI_String* version) {
+  return mrcLibDs->publishWpilibVersion(version);
 }
 
 }  // extern "C"

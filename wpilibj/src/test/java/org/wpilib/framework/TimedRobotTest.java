@@ -22,8 +22,10 @@ import org.wpilib.hardware.hal.RobotMode;
 import org.wpilib.networktables.NetworkTableInstance;
 import org.wpilib.simulation.AlertSim;
 import org.wpilib.simulation.DriverStationSim;
+import org.wpilib.simulation.NotifierSim;
 import org.wpilib.simulation.SimHooks;
 import org.wpilib.system.WPILibVersion;
+import org.wpilib.system.Watchdog;
 import org.wpilib.telemetry.Telemetry;
 import org.wpilib.telemetry.TelemetryRegistry;
 import org.wpilib.tunable.Tunable;
@@ -147,6 +149,7 @@ class TimedRobotTest {
 
   @AfterEach
   void cleanup() {
+    Watchdog.disableAll();
     SimHooks.resumeTiming();
   }
 
@@ -1024,5 +1027,29 @@ class TimedRobotTest {
       Thread.currentThread().interrupt();
     }
     robot.close();
+  }
+
+  @Test
+  @ResourceLock("timing")
+  void closeAfterExceptionDisablesWatchdogTest() {
+    final long nextTimeout = NotifierSim.getNextTimeout();
+
+    class ThrowingRobot extends MockRobot {
+      @Override
+      public void robotPeriodic() {
+        throw new IllegalStateException();
+      }
+    }
+
+    try (ThrowingRobot robot = new ThrowingRobot()) {
+      // The exception skips the end of loopFunc(), where the watchdog is normally disabled
+      assertThrows(IllegalStateException.class, robot::loopFunc);
+
+      // Since we skipped the cleanup at the end of the loop, the watchdog is still enabled.
+      assertNotEquals(nextTimeout, NotifierSim.getNextTimeout());
+    }
+
+    // Closing the robot disabled the watchdog, restoring the previous notifier scheduler state.
+    assertEquals(nextTimeout, NotifierSim.getNextTimeout());
   }
 }

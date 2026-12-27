@@ -9,8 +9,10 @@
 
 using namespace wpi;
 
-RobotDriveBase::RobotDriveBase() {
-  SetSafetyEnabled(true);
+RobotDriveBase::RobotDriveBase() : RobotDriveBase{true} {}
+
+RobotDriveBase::RobotDriveBase(bool enableSafety) {
+  SetSafetyEnabled(enableSafety);
 }
 
 void RobotDriveBase::SetDeadband(double deadband) {

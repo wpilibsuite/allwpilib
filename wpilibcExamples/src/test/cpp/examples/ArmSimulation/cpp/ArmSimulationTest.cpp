@@ -26,8 +26,8 @@ class ArmSimulationTest {
 
  public:
   wpi::sim::PWMMotorControllerSim motorSim{MOTOR_PORT};
-  wpi::sim::EncoderSim encoderSim =
-      wpi::sim::EncoderSim::CreateForChannel(ENCODER_A_CHANNEL);
+  wpi::sim::QuadratureEncoderSim encoderSim =
+      wpi::sim::QuadratureEncoderSim::CreateForChannel(ENCODER_A_CHANNEL);
   wpi::sim::JoystickSim joystickSim{JOYSTICK_PORT};
 
   ArmSimulationTest() {

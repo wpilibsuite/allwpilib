@@ -18,12 +18,13 @@ wpilib_objc_library(
         "QuartzCore",
     ],
     visibility = ["//simulation/halsim_gui:__pkg__"],
-    deps = ["//shared/bazel/thirdparty/libsdlgpu"],
+    deps = ["@libsdlgpu_headers//:headers"],
 )
 
 wpilib_cc_library(
     name = "wpigui",
     srcs = glob(["src/main/native/cpp/*.cpp"]),
+    linkstatic = True,
     strip_include_prefix = "include",
     tags = [
         "wpi-cpp-gui",
@@ -35,12 +36,23 @@ wpilib_cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":headers",
-        "//shared/bazel/thirdparty/libsdlgpu",
         "//thirdparty/imgui_suite",
+        "@libsdlgpu_headers//:headers",
     ] + select({
         "@platforms//os:osx": [":wpigui-mac-metal"],
         "//conditions:default": [],
     }),
+)
+
+# GNU ld needs the SDL3 archive after wpigui and its ImGui backends.
+# The simulator GUI selects shared SDL3 separately.
+cc_library(
+    name = "with_static_sdl",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":wpigui",
+        "//shared/bazel/thirdparty/libsdlgpu",
+    ],
 )
 
 wpilib_cc_static_library(

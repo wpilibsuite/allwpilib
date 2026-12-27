@@ -12,6 +12,27 @@ import org.wpilib.hardware.motor.MockPWMMotorController;
 @SuppressWarnings("resource")
 class DifferentialDriveTest {
   @Test
+  void motorCallbacksReadyWhenSafetyEnabled() {
+    var left = new MockPWMMotorController();
+    var right = new MockPWMMotorController();
+    left.setThrottle(1.0);
+    right.setThrottle(1.0);
+    var drive =
+        new DifferentialDrive(left::setThrottle, right::setThrottle) {
+          @Override
+          public void setSafetyEnabled(boolean enabled) {
+            super.setSafetyEnabled(enabled);
+            if (enabled) {
+              stopMotor();
+            }
+          }
+        };
+    drive.setSafetyEnabled(false);
+    assertEquals(0.0, left.getThrottle());
+    assertEquals(0.0, right.getThrottle());
+  }
+
+  @Test
   void testArcadeDriveIK() {
     // Forward
     var velocities = DifferentialDrive.arcadeDriveIK(1.0, 0.0, false);

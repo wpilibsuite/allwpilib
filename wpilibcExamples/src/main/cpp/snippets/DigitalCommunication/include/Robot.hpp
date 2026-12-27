@@ -11,7 +11,8 @@
 
 /**
  * This is a sample program demonstrating how to communicate to a light
- * controller from the robot code using the roboRIO's DIO ports.
+ * controller from the robot code using the Systemcore's Smart I/O ports with
+ * Digital Output.
  */
 class Robot : public wpi::TimedRobot {
  public:

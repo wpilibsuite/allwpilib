@@ -83,8 +83,12 @@ def main():
                 if dep not in local_pc_names:
                     requires.add(dep)
 
-    maven_downloads = raw_config["tool"]["hatch"]["build"]["hooks"]["robotpy"][
-        "maven_lib_download"
+    robotpy_config = raw_config["tool"]["hatch"]["build"]["hooks"]["robotpy"]
+    libraries = [
+        lib
+        for kind in ("maven_lib_download", "download")
+        for download in robotpy_config.get(kind, [])
+        for lib in download.get("libs", [])
     ]
 
     # label=strip_prefix pairs for header trees that live in a Bazel module
@@ -124,7 +128,7 @@ def main():
                 raw_project_config=raw_config["project"],
                 nativelib_config=nativelib_config,
                 root_package=root_package,
-                maven_downloads=maven_downloads,
+                libraries=libraries,
                 third_party_dirs=args.third_party_dirs or [],
                 pc_files=pc_files,
                 requires=requires,
@@ -187,15 +191,13 @@ def define_native_wrapper(name, pyproject_toml = None):
         libinit_files = libinit_files,
         pc_files = [{% for pcfile in pc_files %}"{{pcfile.pcfile | strip_src_prefix}}"{% if not loop.last %}, {% endif %}{%- endfor %}],
     )
-    {%- for maven_info in maven_downloads %}
-    {%- for lib in maven_info["libs"] %}
+    {%- for lib in libraries %}
 
     copy_native_file(
         name = "{{lib}}",
         library = "shared/{{lib}}",
         base_path = "native/{{project_name}}/",
     )
-    {%- endfor %}
     {%- endfor %}
 
     robotpy_library(
@@ -204,10 +206,8 @@ def define_native_wrapper(name, pyproject_toml = None):
         srcs = libinit_files,
         data = [
             name + ".pc_wrapper",
-    {%- for maven_info in maven_downloads %}
-    {%- for lib in maven_info["libs"] %}
+    {%- for lib in libraries %}
             ":{{lib}}.copy_lib",
-    {%- endfor %}
     {%- endfor %}
             "{}.copy_headers".format(name),
         ],

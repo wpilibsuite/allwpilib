@@ -6,7 +6,7 @@ package org.wpilib.tunable;
 
 /** The base interface for complex (internally mutable) tunable objects. */
 @SuppressWarnings("PMD.ImplicitFunctionalInterface")
-public interface ComplexTunable {
+public interface ComplexTunable extends AutoCloseable {
   /**
    * Gets the tunable table type. Default is no specified table type (null).
    *
@@ -87,5 +87,10 @@ public interface ComplexTunable {
    */
   default void setChildTunableChanged(String name) {
     TunableRegistry.setChildChanged(this, name);
+  }
+
+  @Override
+  default void close() {
+    TunableRegistry.remove(this);
   }
 }

@@ -5,7 +5,7 @@
 #include "wpi/drivers/motor/Spark.hpp"
 #include "wpi/framework/TimedRobot.hpp"
 #include "wpi/hardware/discrete/DigitalInput.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 
 /**
  * Encoder mechanism homing snippets for wpilib-docs.
@@ -25,7 +25,7 @@ class Robot : public wpi::TimedRobot {
   }
 
  private:
-  wpi::Encoder encoder{0, 1};
+  wpi::QuadratureEncoder encoder{0, 1};
   wpi::Spark spark{0};
   // Limit switch on DIO 2
   wpi::DigitalInput limit{2};

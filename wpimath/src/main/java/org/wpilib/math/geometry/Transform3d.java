@@ -6,6 +6,7 @@ package org.wpilib.math.geometry;
 
 import static org.wpilib.units.Units.Meters;
 
+import io.avaje.jsonb.Json;
 import java.util.Objects;
 import org.wpilib.math.geometry.proto.Transform3dProto;
 import org.wpilib.math.geometry.struct.Transform3dStruct;
@@ -25,6 +26,7 @@ import org.wpilib.util.struct.StructSerializable;
  * <p>Transforms are applied intrinsically, i.e. relative to the pose's own frame rather than the
  * global frame. This is in contrast to the rotation classes, which apply rotations extrinsically.
  */
+@Json
 public final class Transform3d implements ProtobufSerializable, StructSerializable {
   /**
    * A preallocated Transform3d representing no transformation.
@@ -33,7 +35,10 @@ public final class Transform3d implements ProtobufSerializable, StructSerializab
    */
   public static final Transform3d ZERO = new Transform3d();
 
+  @Json.Property("translation")
   private final Translation3d m_translation;
+
+  @Json.Property("rotation")
   private final Rotation3d m_rotation;
 
   /**
@@ -59,6 +64,7 @@ public final class Transform3d implements ProtobufSerializable, StructSerializab
    * @param translation Translational component of the transform.
    * @param rotation Rotational component of the transform.
    */
+  @Json.Creator
   public Transform3d(Translation3d translation, Rotation3d rotation) {
     m_translation = translation;
     m_rotation = rotation;

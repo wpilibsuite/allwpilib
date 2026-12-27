@@ -4,6 +4,8 @@
 
 package org.wpilib.math.estimator;
 
+import org.wpilib.util.UsageReporting;
+
 /**
  * This class estimates the input bias required to make the expected motor velocity match the actual
  * velocity over one timestep.
@@ -21,6 +23,8 @@ package org.wpilib.math.estimator;
  * error, and a sign flip on direction reversal indicates kS error.
  */
 public class DCMotorBiasEstimator {
+  private static int instances;
+
   private final double m_ks;
   private final double m_kg;
 
@@ -156,6 +160,9 @@ public class DCMotorBiasEstimator {
     double p_v = Math.exp(-dt / (timeConstant / 5.0));
     m_l1 = 1.0 + m_A - p_v - p_d;
     m_l2 = (1.0 - p_v) * (1.0 - p_d) / m_B;
+
+    instances++;
+    UsageReporting.reportUsage("DCMotorBiasEstimator", String.valueOf(instances));
   }
 
   /**

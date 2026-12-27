@@ -101,7 +101,14 @@ bool HeaderDeleteButton(const char* label);
 bool HamburgerButton(const ImGuiID id, const ImVec2 position);
 
 /**
- * Edit a value with expression input. Similar to ImGui::InputScalar()
+ * Edits a numeric value using an expression.
+ *
+ * @param label Widget label.
+ * @param v Value updated as the expression is parsed.
+ * @param format Format used to display the value.
+ * @param flags ImGui input text flags.
+ * @return With ImGuiInputTextFlags_EnterReturnsTrue, true when Enter submits
+ * a valid expression. Otherwise, true when an edited field loses focus.
  */
 template <typename V>
 bool InputExpr(const char* label, V* v, const char* format,

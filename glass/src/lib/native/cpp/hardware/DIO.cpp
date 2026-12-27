@@ -7,7 +7,7 @@
 #include <imgui.h>
 
 #include "wpi/glass/DataSource.hpp"
-#include "wpi/glass/hardware/Encoder.hpp"
+#include "wpi/glass/hardware/QuadratureEncoder.hpp"
 #include "wpi/glass/support/NameSetting.hpp"
 
 using namespace wpi::glass;
@@ -21,7 +21,7 @@ static void LabelSimDevice(const char* name, const char* simDeviceName) {
 
 void DisplayDIOImpl(DIOModel* model, int index, bool outputsEnabled) {
   auto dutyCycle = model->GetDutyCycle();
-  auto encoder = model->GetEncoder();
+  auto encoder = model->GetQuadratureEncoder();
 
   auto dioData = model->GetValueData();
   auto dutyCycleData = dutyCycle ? dutyCycle->GetValueData() : nullptr;
@@ -36,8 +36,8 @@ void DisplayDIOImpl(DIOModel* model, int index, bool outputsEnabled) {
     } else {
       ImGui::PushStyleColor(ImGuiCol_Text,
                             ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-      ImGui::LabelText(label, "Encoder[%d,%d]", encoder->GetChannelA(),
-                       encoder->GetChannelB());
+      ImGui::LabelText(label, "QuadratureEncoder[%d,%d]",
+                       encoder->GetChannelA(), encoder->GetChannelB());
       ImGui::PopStyleColor();
     }
   } else if (exists && dutyCycleData) {

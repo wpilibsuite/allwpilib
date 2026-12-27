@@ -1,0 +1,148 @@
+= Bluetooth LE packet transport
+
+`BluetoothLEPacketClient` carries nonempty control values and occasional
+commands. A GATT value or an L2CAP SDU holds one packet. The API does not
+fragment values, forward empty notifications or acknowledge delivery.
+
+== Selecting a transport
+
+Windows and macOS use packet GATT. Linux uses nonblocking packet sockets
+and offers three configurations.
+
+* Set `preferL2CAP=false` for packet GATT only.
+* For a known numeric LE service, set `psm` and leave
+  `gattPsmCharacteristicUuid` empty. The caller is responsible for acquiring
+  any dynamic number on this connection. This mode preserves the original
+  L2CAP-first connection and optional GATT fallback.
+* For discovery, set `preferL2CAP=true`, leave `psm` zero and provide the
+  service, control, status and readable SPSM characteristic UUIDs. Rebuild
+  clients against the updated configuration structure.
+
+The discovery path opens ATT on fixed CID 4. A fresh read in the selected
+service must return exactly two little-endian bytes in 0x0080–0x00ff.
+Even numbers are valid. Linux binds the channel to the same adapter, uses
+the typed remote address and checks the live link handle before publishing
+readiness. The ATT socket remains open to handle indications. Packet status
+notifications are unnecessary for L2CAP. The default ATT MTU suffices for
+discovery, even when it takes several declaration pages.
+
+Missing, unreadable or ambiguous metadata, a bad value or channel refusal
+can fall back once to the same service on the live ATT socket. Security
+failures, changed identity or stale handles never authorize a guessed open.
+A lost active channel ends the session. The caller chooses when to reconnect
+and re-establish the subscription. Explicit shutdown cancels outstanding
+work and pending commands. Each new attempt starts with fresh discovery.
+
+== Following a GATT connection
+
+The client looks for Service Changed and subscribes to indications when
+available. Packet GATT requires Write Without Response for control and
+Notify for status in a single service. It enables the status Client
+Characteristic Configuration Descriptor (CCCD) before reporting readiness.
+The receive minimum is independent of the caller's send limit. The GATT
+value limit is `min(512, ATT_MTU - 3)`. On Linux the local offer is 517.
+For L2CAP the peer channel MTU and the application's receive buffer are
+separate constraints. A truncated SDU fails the connection. A zero-length
+socket read is treated as closure.
+
+Set `WPI_BLUETOOTH_DEBUG=1` before creating the client to trace this sequence
+on standard error. Follow `gen` to track one connection attempt across L2CAP
+fallback and GATT retries. The `ATT request` and `ATT response` lines identify
+the discovery step. After setup, `would_block` counts writes that encountered
+backpressure on the current socket and `pending_bytes` shows the size of the
+packet waiting for a writable event.
+
+== Retrying a failed LE connection
+
+In numeric mode, if both the L2CAP socket and its GATT fallback fail to connect with
+`ENOSYS` (38), the client waits 500 ms and tries the L2CAP-first sequence
+once more. The client stays in the connecting state during the delay.
+Disconnecting or selecting another target cancels the timer. The retry
+applies only to socket setup, before ATT discovery or application traffic.
+GATT-only requests and established connections do not use this retry.
+
+In discovery mode, a link in teardown can reset the next connection. The
+client retries transient setup errors after 100 ms and then 500 ms, within
+an eight-second budget. Each retry discards previously discovered handles.
+An immediate ATT `ENOMEM` has a separate one-shot 250 ms retry.
+
+== Direct ATT ownership
+
+Direct ATT lets `SendPdu()` observe Bluetooth socket backpressure without an
+additional daemon queue. `BEST_EFFORT` drops a write that would block; `QUEUED`
+retains one pending write and prevents newer writes from overtaking it. Kernel
+and controller buffering still exist, so successful socket writes do not prove
+peer receipt or bounded packet age.
+
+A fixed ATT channel cannot be shared with another local owner on the same
+connection. Linux's
+https://github.com/torvalds/linux/blob/v6.8/net/bluetooth/l2cap_core.c#L7644[`l2cap_chan_connect()`]
+returns `EBUSY` when that destination CID is already present. This can happen
+when BlueZ owns the channel after connecting or pairing. `EBUSY` alone does not
+identify which process owns it.
+
+Discovery mode reports an ownership conflict and leaves other profiles
+alone. In legacy numeric and GATT-only modes,
+`StartGattBlueZDisconnectRetryOnLoop()` can call BlueZ `Device1.Disconnect`
+once before retrying the direct socket. This is a device-wide takeover:
+https://github.com/bluez/bluez/blob/5.72/doc/org.bluez.Device.rst#L49[BlueZ documents]
+that the method disconnects every connected profile and terminates the ACL
+connection. It can disrupt other applications using that peripheral. The retry
+is therefore an exclusive-use assumption, not ordinary GATT error recovery.
+Realtime control alone does not imply exclusive ownership.
+
+== BlueZ acquired descriptors
+
+`GattCharacteristic1.AcquireWrite` and `AcquireNotify` are a plausible alternative
+to handwritten ATT. BlueZ would own connection setup, discovery, MTU negotiation,
+and subscription; the client would poll acquired descriptors for packet traffic.
+No D-Bus call is needed for each data packet. The
+https://github.com/bluez/bluez/blob/5.72/doc/org.bluez.GattCharacteristic.rst#L131[BlueZ API]
+requires checking these optional methods and the characteristic properties.
+Write acquisition requires write-without-response; notification acquisition can
+conflict with an existing notification subscriber. Descriptor HUP requires
+cleanup, and reconnect requires reacquisition and a new MTU check.
+
+The acquired write descriptor is not the Bluetooth socket itself. In
+https://github.com/bluez/bluez/blob/5.72/src/gatt-client.c#L1053[BlueZ 5.72],
+`create_sock()` creates a nonblocking Unix `SOCK_SEQPACKET` pair. `sock_read()`
+reads a value into a 512-byte buffer, submits it to the shared GATT client, and
+does not inspect the submission result. A replacement must limit payloads to
+`min(maxPacketSize, MTU - 3, 512)` and cannot interpret a successful descriptor
+write as successful ATT submission.
+
+The shared GATT client's
+https://github.com/bluez/bluez/blob/5.72/src/shared/gatt-client.c#L2880[`bt_gatt_client_write_without_response()`]
+encodes the handle and calls `bt_att_send()`. That function
+https://github.com/bluez/bluez/blob/5.72/src/shared/att.c#L1501[appends commands to an internal write queue]
+without a queue-length limit in this path. The same enqueue behavior is present
+in https://github.com/bluez/bluez/blob/master/src/shared/att.c[upstream ATT source]
+examined during this investigation.
+
+== Decision from the XRP Beta measurements
+
+Closing a packet channel ends the XRP control session. Current firmware
+allows 300 ms for a rapid restart on an otherwise idle physical link.
+An SPSM read or incoming channel can extend that window to at most 450 ms
+from close. The host does not sleep on shutdown or subscribe to keep the
+link alive. Each new channel still requires discovery and a fresh SPSM
+read. A restart during release may trigger the bounded retry.
+
+On Linux a declaration-only Generic Attribute service needs no characteristic
+search. For packet discovery a validated final characteristic value at the
+service end leaves no room for another declaration. Otherwise pagination
+continues to catch duplicates. On GATT, recheck notification capacity after
+the CCCD response because a peer MTU request can arrive during subscription.
+
+Retain direct ATT and direct L2CAP. A BlueZ-managed prototype successfully
+read the SPSM and opened a direct channel. Its acquired GATT fallback was
+slower to recover after sustained overload. With matching C++ producers on
+the original firmware, the last distinct applied-control echo arrived
+625–641 ms after stopping on acquired GATT and 448–462 ms on direct GATT.
+Both accepted the load locally. These are host observations. They cannot
+locate the backlog or establish one-way delivery time. Direct sockets
+still buffer in the kernel and controller.
+
+The link:bluetooth-le-validation.md[validation record] describes the runs,
+audit dispositions and remaining limitations. The prototype is excluded
+from the shipped transport.

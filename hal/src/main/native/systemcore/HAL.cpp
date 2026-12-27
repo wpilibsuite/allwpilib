@@ -8,9 +8,12 @@
 #include <signal.h>  // linux for kill
 #include <sys/prctl.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
+#include <string_view>
 
 #include "CANInternal.hpp"
 #include "HALInitializer.hpp"
@@ -20,6 +23,7 @@
 #include "mrclib/Systemcore.h"
 #include "wpi/hal/CAN.h"
 #include "wpi/hal/Errors.h"
+#include "wpi/util/MemoryBuffer.hpp"
 #include "wpi/util/StringExtras.hpp"
 #include "wpi/util/mutex.hpp"
 #include "wpi/util/timestamp.hpp"
@@ -47,7 +51,7 @@ void InitializeHAL() {
   InitializeCounter();
   InitializeDIO();
   InitializeDutyCycle();
-  InitializeEncoder();
+  InitializeQuadratureEncoder();
   InitializeI2C();
   InitializeIMU();
   InitializeMain();
@@ -68,6 +72,25 @@ int64_t GetDSInitializeTime() {
 }
 
 }  // namespace wpi::hal
+
+namespace {
+std::string ReadSerialNumber(void) {
+  constexpr std::string_view serialNumberPath =
+      "/sys/firmware/devicetree/base/serial-number";
+  constexpr size_t maxSerialNumberLength = 16;
+
+  auto fileBuffer = wpi::util::MemoryBuffer::GetFile(serialNumberPath);
+  if (!fileBuffer) {
+    return {};
+  }
+
+  const auto chars = (*fileBuffer)->GetCharBuffer();
+  std::string_view sv{chars.data(),
+                      std::min(chars.size(), maxSerialNumberLength)};
+  sv = sv.substr(0, sv.find('\0'));
+  return std::string{sv};
+}
+}  // namespace
 
 extern "C" {
 
@@ -135,13 +158,9 @@ HAL_RuntimeType HAL_GetRuntimeType(void) {
 }
 
 void HAL_GetSerialNumber(struct WPI_String* serialNumber) {
-  const char* serialNum = std::getenv("serialnum");
-  if (!serialNum) {
-    serialNum = "";
-  }
-  size_t len = std::strlen(serialNum);
-  auto write = WPI_AllocateString(serialNumber, len);
-  std::memcpy(write, serialNum, len);
+  static const std::string serialNumberCache = ReadSerialNumber();
+  auto write = WPI_AllocateString(serialNumber, serialNumberCache.length());
+  serialNumberCache.copy(write, serialNumberCache.length());
 }
 
 int32_t HAL_GetTeamNumber(void) {
@@ -172,8 +191,17 @@ int64_t HAL_GetMonotonicTime(void) {
 
 HAL_Bool HAL_GetSystemActive(int32_t* status) {
   wpi::hal::init::CheckInit();
-  *status = HAL_HANDLE_ERROR;
-  return false;
+  // The robot daemon clears the watchdog when the robot is disabled,
+  // e-stopped, browned out, or loses driver station comms. Before any control
+  // data arrives, the outputs are inactive.
+  MRC_Bool watchdogActive = false;
+  MRC_Status mrcStatus = MRC_Systemcore_GetWatchdogActive(&watchdogActive);
+  if (mrcStatus != MRC_STATUS_SUCCESS && mrcStatus != MRC_STATUS_NO_VALUE) {
+    *status = HAL_INCOMPATIBLE_STATE;
+    return false;
+  }
+  *status = HAL_SUCCESS;
+  return watchdogActive;
 }
 
 HAL_Bool HAL_GetBrownedOut(int32_t* status) {
@@ -190,14 +218,67 @@ HAL_Bool HAL_GetBrownedOut(int32_t* status) {
 
 int32_t HAL_GetCommsDisableCount(int32_t* status) {
   wpi::hal::init::CheckInit();
-  *status = HAL_HANDLE_ERROR;
-  return 0;
+  int32_t count = 0;
+  MRC_Status mrcStatus = MRC_Systemcore_GetCommsDisableCount(&count);
+  // Return without an error while waiting for the first reading.
+  if (mrcStatus != MRC_STATUS_SUCCESS && mrcStatus != MRC_STATUS_NO_VALUE) {
+    *status = HAL_INCOMPATIBLE_STATE;
+    return 0;
+  }
+  *status = HAL_SUCCESS;
+  return count;
 }
 
-HAL_Bool HAL_GetRSLState(int32_t* status) {
+int32_t HAL_GetBrownoutCount(int32_t* status) {
   wpi::hal::init::CheckInit();
-  *status = HAL_HANDLE_ERROR;
-  return false;
+  MRC_IOFaults faults{};
+  MRC_Status mrcStatus = MRC_Systemcore_GetIOFaults(&faults);
+  // Return without an error while waiting for the first reading.
+  if (mrcStatus != MRC_STATUS_SUCCESS && mrcStatus != MRC_STATUS_NO_VALUE) {
+    *status = HAL_INCOMPATIBLE_STATE;
+    return 0;
+  }
+  *status = HAL_SUCCESS;
+  return faults.brownoutCount;
+}
+
+double HAL_GetCPUUtilization(int32_t* status) {
+  wpi::hal::init::CheckInit();
+  double utilization = 0;
+  MRC_Status mrcStatus = MRC_Systemcore_GetCPUUtilization(&utilization);
+  // Return without an error while waiting for the first reading.
+  if (mrcStatus != MRC_STATUS_SUCCESS && mrcStatus != MRC_STATUS_NO_VALUE) {
+    *status = HAL_INCOMPATIBLE_STATE;
+    return 0;
+  }
+  *status = HAL_SUCCESS;
+  return utilization;
+}
+
+int64_t HAL_GetRAMAvailable(int32_t* status) {
+  wpi::hal::init::CheckInit();
+  int64_t bytes = 0;
+  MRC_Status mrcStatus = MRC_Systemcore_GetRAMAvailable(&bytes);
+  // Return without an error while waiting for the first reading.
+  if (mrcStatus != MRC_STATUS_SUCCESS && mrcStatus != MRC_STATUS_NO_VALUE) {
+    *status = HAL_INCOMPATIBLE_STATE;
+    return 0;
+  }
+  *status = HAL_SUCCESS;
+  return bytes;
+}
+
+int64_t HAL_GetStorageAvailable(int32_t* status) {
+  wpi::hal::init::CheckInit();
+  int64_t bytes = 0;
+  MRC_Status mrcStatus = MRC_Systemcore_GetStorageAvailable(&bytes);
+  // Return without an error while waiting for the first reading.
+  if (mrcStatus != MRC_STATUS_SUCCESS && mrcStatus != MRC_STATUS_NO_VALUE) {
+    *status = HAL_INCOMPATIBLE_STATE;
+    return 0;
+  }
+  *status = HAL_SUCCESS;
+  return bytes;
 }
 
 HAL_Bool HAL_Initialize(void) {

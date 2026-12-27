@@ -10,7 +10,7 @@
 #include "wpi/commands2/SubsystemBase.hpp"
 #include "wpi/commands2/sysid/SysIdRoutine.hpp"
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/math/controller/PIDController.hpp"
 #include "wpi/math/controller/SimpleMotorFeedforward.hpp"
 #include "wpi/system/RobotController.hpp"
@@ -28,9 +28,9 @@ class Shooter : public wpi::cmd::SubsystemBase {
   wpi::PWMSparkMax shooterMotor{constants::shooter::SHOOTER_MOTOR_PORT};
   wpi::PWMSparkMax feederMotor{constants::shooter::FEEDER_MOTOR_PORT};
 
-  wpi::Encoder shooterEncoder{constants::shooter::ENCODER_PORTS[0],
-                              constants::shooter::ENCODER_PORTS[1],
-                              constants::shooter::ENCODER_REVERSED};
+  wpi::QuadratureEncoder shooterEncoder{constants::shooter::ENCODER_PORTS[0],
+                                        constants::shooter::ENCODER_PORTS[1],
+                                        constants::shooter::ENCODER_REVERSED};
 
   wpi::cmd::sysid::SysIdRoutine sysIdRoutine{
       wpi::cmd::sysid::Config{std::nullopt, std::nullopt, std::nullopt,

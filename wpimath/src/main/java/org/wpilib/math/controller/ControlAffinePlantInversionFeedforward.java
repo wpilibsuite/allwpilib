@@ -13,6 +13,7 @@ import org.wpilib.math.numbers.N1;
 import org.wpilib.math.system.NumericalJacobian;
 import org.wpilib.math.util.Nat;
 import org.wpilib.math.util.Num;
+import org.wpilib.util.UsageReporting;
 
 /**
  * Constructs a control-affine plant inversion model-based feedforward from given model dynamics.
@@ -34,6 +35,8 @@ import org.wpilib.math.util.Num;
  * @param <Inputs> Number of inputs.
  */
 public class ControlAffinePlantInversionFeedforward<States extends Num, Inputs extends Num> {
+  private static int instances;
+
   /** The current reference state. */
   private Matrix<States, N1> m_r;
 
@@ -80,6 +83,9 @@ public class ControlAffinePlantInversionFeedforward<States extends Num, Inputs e
     m_uff = new Matrix<>(inputs, Nat.N1());
 
     reset();
+
+    instances++;
+    UsageReporting.reportUsage("ControlAffinePlantInversionFeedforward", String.valueOf(instances));
   }
 
   /**
@@ -114,6 +120,9 @@ public class ControlAffinePlantInversionFeedforward<States extends Num, Inputs e
     m_uff = new Matrix<>(inputs, Nat.N1());
 
     reset();
+
+    instances++;
+    UsageReporting.reportUsage("ControlAffinePlantInversionFeedforward", String.valueOf(instances));
   }
 
   /**

@@ -24,12 +24,13 @@
       "name": "/bridge",
       "type": "aos.examples.Ping",
       "frequency": 200,
-      "tags": ["nt:publish"]
+      "tags": ["nt:publish", "nt:detail=Ping value and send time."]
     },
     {
       "name": "/untagged",
       "type": "aos.examples.Ping",
-      "frequency": 200
+      "frequency": 200,
+      "tags": ["nt:detail=Private ping."]
     },
     {
       "name": "/types/boolean",
@@ -49,7 +50,13 @@
     {
       "name": "/types/double",
       "type": "wpi.aosnt.Double",
-      "tags": ["nt:publish"]
+      "tags": [
+        "nt:publish",
+        "nt:detail=Battery voltage at t=0.",
+        "nt:unit=volts",
+        "nt:unrelated=ignored",
+        "unit=ignored"
+      ]
     },
     {
       "name": "/types/string",

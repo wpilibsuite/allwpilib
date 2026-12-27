@@ -20,7 +20,7 @@ class MyRobot(wpilib.TimedRobot):
         super().__init__()
 
         self.shooter = wpilib_drivers.PWMSparkMax(0)
-        self.shooter_encoder = wpilib.Encoder(0, 1)
+        self.shooter_encoder = wpilib.QuadratureEncoder(0, 1)
         self.controller = wpimath.PIDController(0.3, 0, 0)
         self.feedforward = wpimath.SimpleMotorFeedforwardMeters(0.1, 0.065)
 

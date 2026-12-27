@@ -98,6 +98,12 @@ MotorSafety::MotorSafety() {
 }
 
 MotorSafety::~MotorSafety() {
+  UnregisterMotorSafety();
+}
+
+void MotorSafety::UnregisterMotorSafety() {
+  // CheckMotors() holds this lock through both virtual calls. Waiting here
+  // in the derived destructor keeps its callbacks alive until the check ends.
   auto& manager = GetManager();
   std::scoped_lock lock(manager.listMutex);
   manager.instanceList.erase(this);

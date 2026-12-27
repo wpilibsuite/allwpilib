@@ -1,0 +1,5 @@
+defaults:
+  subpackage: limelight
+
+enums:
+  SharedMapState:

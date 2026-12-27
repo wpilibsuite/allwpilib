@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 
+#include <memory>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -50,7 +51,6 @@ class DriverStationData {
 
  public:
   DriverStationData();
-  ~DriverStationData();
   DriverStationData(const DriverStationData&) = delete;
   DriverStationData& operator=(const DriverStationData&) = delete;
   void ResetData();
@@ -230,7 +230,11 @@ class DriverStationData {
   HAL_GameData m_gameData;
 
   wpi::util::spinlock m_opModeMutex;
-  std::vector<HAL_OpModeOption> m_opModeOptions;
+  struct OpModeOptions {
+    ~OpModeOptions();
+    std::vector<HAL_OpModeOption> values;
+  };
+  std::shared_ptr<const OpModeOptions> m_opModeOptions;
 };
 extern DriverStationData* SimDriverStationData;
 }  // namespace wpi::hal

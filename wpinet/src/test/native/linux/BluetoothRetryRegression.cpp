@@ -9,9 +9,7 @@
 
 #include <cerrno>
 #include <chrono>
-#include <cinttypes>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <string>
@@ -21,16 +19,18 @@
 #include "wpi/net/uv/Loop.hpp"
 #include "wpi/net/uv/Poll.hpp"
 #include "wpi/net/uv/Timer.hpp"
+#include "wpi/util/print.hpp"
 
-// Inject GATT connect errors and redirect subsequent Bluetooth connects to
-// refused loopback TCP sockets. Exercise real client retries without a radio.
+// Use loopback TCP sockets to inject immediate connect errors and asynchronous
+// SO_ERROR failures without a Bluetooth radio.
 static sockaddr_in refusedAddress;
+static int reserved;
 static int attempts;
-static bool clearError;
 static std::string scenario;
 static int gattAttempts;
 static std::chrono::steady_clock::time_point firstGatt;
 static int64_t retryMs = -1;
+static std::string transports;
 struct BluetoothAddress {
   sa_family_t family;
   uint16_t psm;
@@ -43,8 +43,14 @@ extern "C" int getsockopt(int fd, int level, int opt, void* value,
   auto real = reinterpret_cast<int (*)(int, int, int, void*, socklen_t*)>(
       dlsym(RTLD_NEXT, "getsockopt"));
   int result = real(fd, level, opt, value, size);
-  if (clearError && result == 0 && level == SOL_SOCKET && opt == SO_ERROR) {
-    *static_cast<int*>(value) = 0;
+  if (result == 0 && level == SOL_SOCKET && opt == SO_ERROR &&
+      (*static_cast<int*>(value) == ECONNREFUSED ||
+       (scenario == "link-discovery" &&
+        *static_cast<int*>(value) == ECONNRESET)) &&
+      scenario.starts_with("link-") &&
+      !(scenario == "link-first-only" && attempts == 2) &&
+      !(scenario == "link-second-only" && attempts == 1)) {
+    *static_cast<int*>(value) = ENOSYS;
   }
   return result;
 }
@@ -64,7 +70,27 @@ extern "C" int connect(int fd, const sockaddr* addr, socklen_t size) {
       dlsym(RTLD_NEXT, "connect"));
   if (addr->sa_family == AF_BLUETOOTH) {
     ++attempts;
-    if (reinterpret_cast<const BluetoothAddress*>(addr)->cid == 4) {
+    bool gatt = reinterpret_cast<const BluetoothAddress*>(addr)->cid == 4;
+    transports += gatt ? 'G' : 'L';
+    if (scenario.starts_with("link-")) {
+      if (attempts == 2) {
+        firstGatt = std::chrono::steady_clock::now();
+        if (scenario == "link-discovery") {
+          listen(reserved, 1);
+        }
+      } else if (attempts == 3) {
+        retryMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                      std::chrono::steady_clock::now() - firstGatt)
+                      .count();
+        if (scenario == "link-recover") {
+          listen(reserved, 1);
+        }
+      }
+      if (scenario == "link-immediate") {
+        errno = ENOSYS;
+        return -1;
+      }
+    } else if (gatt) {
       ++gattAttempts;
       if (gattAttempts == 1) {
         firstGatt = std::chrono::steady_clock::now();
@@ -96,10 +122,10 @@ extern "C" int setsockopt(int fd, int level, int opt, const void* value,
 int main(int argc, char** argv) {
   std::string mode = argc > 1 ? argv[1] : "fallback";
   scenario = mode;
-  clearError = false;
+  bool link = mode.starts_with("link-");
   bool established = mode == "established";
   // Reserve an unused port without listening, guaranteeing ECONNREFUSED.
-  int reserved = socket(AF_INET, SOCK_STREAM, 0);
+  reserved = socket(AF_INET, SOCK_STREAM, 0);
   refusedAddress.sin_family = AF_INET;
   refusedAddress.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   if (bind(reserved, reinterpret_cast<sockaddr*>(&refusedAddress),
@@ -119,19 +145,34 @@ int main(int argc, char** argv) {
   std::vector<std::string> errors;
   bool connectedSeen = false;
   bool retrySeen = false;
+  bool discoverySeen = false;
   bool replaced = false;
   bool staleSafe = true;
   std::shared_ptr<wpi::net::uv::Poll> oldPoll;
   std::shared_ptr<wpi::net::BluetoothLEPacketClient> client;
+  auto resetPeer = [] {
+    int peer = accept(reserved, nullptr, nullptr);
+    linger reset{1, 0};
+    setsockopt(peer, SOL_SOCKET, SO_LINGER, &reset, sizeof(reset));
+    close(peer);
+  };
   client = wpi::net::BluetoothLEPacketClient::Create(
       *loop, [](auto) {},
       [&](const auto& status) {
-        if (status.status == "Retrying Bluetooth GATT connection") {
+        if (status.status == (link ? "Retrying Bluetooth connection"
+                                   : "Retrying Bluetooth GATT connection")) {
+          staleSafe &= status.connecting && !status.connected &&
+                       status.error.empty() && !retrySeen;
           retrySeen = true;
           if (mode == "cancel") {
             client->Disconnect("Cancelled during retry");
           }
-          if (mode == "replace" && !replaced) {
+          if (mode == "link-cancel") {
+            wpi::net::uv::Timer::SingleShot(
+                loop, wpi::net::uv::Timer::Time{10},
+                [&] { client->Disconnect("Cancelled during retry"); });
+          }
+          if (mode.ends_with("replace") && !replaced) {
             replaced = true;
             wpi::net::BluetoothLEPacketClientConfig next;
             next.address = "AA:BB:CC:DD:EE:00";
@@ -157,27 +198,35 @@ int main(int argc, char** argv) {
           oldPoll->pollEvent(UV_READABLE | UV_WRITABLE | UV_DISCONNECT);
           staleSafe &= client->GetStatus().connecting;
         }
+        if (mode == "link-discovery" &&
+            status.status == "Negotiating Bluetooth GATT MTU") {
+          // Let the ATT request go out before injecting a second ENOSYS.
+          discoverySeen = true;
+          wpi::net::uv::Timer::SingleShot(loop, wpi::net::uv::Timer::Time{10},
+                                          resetPeer);
+        }
         if (status.connected) {
           connectedSeen = true;
+          if (mode == "link-recover") {
+            loop->Stop();
+          }
           if (established) {
-            int peer = accept(reserved, nullptr, nullptr);
-            linger reset{1, 0};
-            setsockopt(peer, SOL_SOCKET, SO_LINGER, &reset, sizeof(reset));
-            close(peer);
+            resetPeer();
           }
         }
         if (!status.error.empty()) {
           errors.push_back(status.error);
         }
-        if (mode != "cancel" && mode != "replace" && attempts &&
-            !status.connecting && !status.connected && !status.error.empty()) {
+        if (!mode.ends_with("cancel") && !mode.ends_with("replace") &&
+            attempts && !status.connecting && !status.connected &&
+            !status.error.empty()) {
           loop->Stop();
         }
       });
   wpi::net::BluetoothLEPacketClientConfig config;
   config.address = "AA:BB:CC:DD:EE:FF";
   config.psm = 0x81;
-  config.preferL2CAP = mode == "fallback";
+  config.preferL2CAP = mode == "fallback" || (link && mode != "link-direct");
   config.gattServiceUuid = "00000000-0000-0000-0000-000000000001";
   config.gattControlCharacteristicUuid = "00000000-0000-0000-0000-000000000002";
   config.gattStatusCharacteristicUuid = "00000000-0000-0000-0000-000000000003";
@@ -190,18 +239,42 @@ int main(int argc, char** argv) {
   timer->Start(wpi::net::uv::Timer::Time{2000});
   loop->Run();
   auto status = client->GetStatus();
-  std::printf("attempts=%d deadline=%d connecting=%d connected=%d error=%s\n",
-              attempts, deadline, status.connecting, status.connected,
-              status.error.c_str());
+  wpi::util::println(
+      "attempts={} deadline={:d} connecting={:d} connected={:d} error={}",
+      attempts, deadline, status.connecting, status.connected, status.error);
   bool passed =
       !status.connecting && !status.connected && staleSafe && !connectedSeen;
-  if (mode == "cancel") {
-    passed &= deadline && attempts == 1 && retrySeen &&
+  if (mode.ends_with("cancel")) {
+    passed &= deadline && transports == (link ? "LG" : "G") && retrySeen &&
               status.status == "Cancelled during retry";
-  } else if (mode == "replace") {
-    passed &= deadline && attempts == 2 && retrySeen &&
-              status.targetAddress == "AA:BB:CC:DD:EE:00" &&
-              status.error.find("Connection refused") != std::string::npos;
+  } else if (mode.ends_with("replace")) {
+    passed &=
+        deadline && transports == (link ? "LGG" : "GG") && retrySeen &&
+        status.targetAddress == "AA:BB:CC:DD:EE:00" &&
+        status.error.find(link ? "Function not implemented"
+                               : "Connection refused") != std::string::npos;
+  } else if (mode == "link-discovery") {
+    passed &=
+        !deadline && discoverySeen && !retrySeen && transports == "LG" &&
+        status.error.find("Function not implemented") != std::string::npos;
+  } else if (mode == "link-direct" || mode == "link-first-only" ||
+             mode == "link-second-only") {
+    passed &= !deadline && !retrySeen &&
+              transports == (mode == "link-direct" ? "G" : "LG") &&
+              status.error.find(mode == "link-first-only"
+                                    ? "Connection refused"
+                                    : "Function not implemented") !=
+                  std::string::npos;
+  } else if (link) {
+    if (mode == "link-recover") {
+      passed = staleSafe && !status.connecting && connectedSeen &&
+               status.connected && status.error.empty() && transports == "LGL";
+    } else {
+      passed &=
+          transports == "LGLG" &&
+          status.error.find("Function not implemented") != std::string::npos;
+    }
+    passed &= !deadline && retrySeen && retryMs >= 450 && retryMs < 1800;
   } else {
     std::string expected = mode == "persistent" ? "Cannot allocate memory"
                            : mode == "fatal"    ? "Permission denied"
@@ -216,11 +289,11 @@ int main(int argc, char** argv) {
       passed &= retryMs >= 200 && retryMs < 1800;
     }
   }
-  std::printf("mode=%s gatt_attempts=%d retry_ms=%" PRId64
-              " retry_seen=%d stale_safe=%d "
-              "passed=%d\n",
-              mode.c_str(), gattAttempts, retryMs, retrySeen, staleSafe,
-              passed);
+  wpi::util::println(
+      "mode={} transports={} retry_ms={} "
+      "retry_seen={:d} stale_safe={:d} "
+      "passed={:d}",
+      mode, transports, retryMs, retrySeen, staleSafe, passed);
   oldPoll.reset();
   client.reset();
   loop->Run(wpi::net::uv::Loop::Mode::NO_WAIT);

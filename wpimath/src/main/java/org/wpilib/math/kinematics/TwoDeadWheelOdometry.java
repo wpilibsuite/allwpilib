@@ -64,7 +64,7 @@ public class TwoDeadWheelOdometry {
     m_previousYWheelPos = yWheelPos;
     m_pose = initialPose;
 
-    UsageReporting.reportUsage("TwoDeadWheelOdometry", "");
+    UsageReporting.reportUsage("Odometry", "TwoDeadWheelOdometry");
   }
 
   /**

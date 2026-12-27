@@ -13,32 +13,19 @@ public class SerialPortJNI extends JNIWrapper {
   /**
    * Initializes a serial port.
    *
-   * <p>The channels are either the onboard RS232, the MXP UART, or 2 USB ports. The top port is
-   * USB1, the bottom port is USB2.
+   * <p>The port name is platform-specific. For example, it may be "COM3" on Windows or
+   * "/dev/ttyUSB0" on Linux.
    *
-   * @param port the serial port to initialize
+   * @param portName the operating system port name
    * @return Serial Port Handle
    * @see "HAL_InitializeSerialPort"
    */
-  public static native int serialInitializePort(byte port);
-
-  /**
-   * Initializes a serial port with a direct name.
-   *
-   * <p>This name is the /dev name for a specific port. Note these are not always consistent between
-   * Systemcore reboots.
-   *
-   * @param port the serial port to initialize
-   * @param portName the dev port name
-   * @return Serial Port Handle
-   * @see "HAL_InitializeSerialPortDirect"
-   */
-  public static native int serialInitializePortDirect(byte port, String portName);
+  public static native int serialInitializePort(String portName);
 
   /**
    * Sets the baud rate of a serial port.
    *
-   * <p>Any value between 0 and 0xFFFFFFFF may be used. Default is 9600.
+   * <p>The default is 9600. Supported rates depend on the platform and device.
    *
    * @param handle the serial port handle
    * @param baud the baud rate to set
@@ -49,7 +36,8 @@ public class SerialPortJNI extends JNIWrapper {
   /**
    * Sets the number of data bits on a serial port.
    *
-   * <p>Defaults to 8.
+   * <p>Defaults to 8. Set one stop bit before switching between 5 data bits and 6-8 data bits to
+   * avoid changing the stop bit count.
    *
    * @param handle the serial port handle
    * @param bits the number of data bits (5-8)
@@ -72,7 +60,8 @@ public class SerialPortJNI extends JNIWrapper {
   /**
    * Sets the number of stop bits on a serial port.
    *
-   * <p>Valid values are: 10: One stop bit (default) 15: One and a half stop bits 20: Two stop bits
+   * <p>Use 10 for one stop bit (default), 15 for one and a half stop bits (5 data bits only), or 20
+   * for two stop bits (6-8 data bits only).
    *
    * @param handle the serial port handle
    * @param stopBits the stop bit value (see remarks for valid values)
@@ -83,7 +72,7 @@ public class SerialPortJNI extends JNIWrapper {
   /**
    * Sets the write mode on a serial port.
    *
-   * <p>Valid values are: 1: Flush on access 2: Flush when full (default)
+   * <p>Use 1 to flush on access (default) or 2 to flush when full.
    *
    * @param handle the serial port handle
    * @param mode the mode to set (see remarks for valid values)
@@ -94,7 +83,7 @@ public class SerialPortJNI extends JNIWrapper {
   /**
    * Sets the flow control mode of a serial port.
    *
-   * <p>Valid values are: 0: None (default) 1: XON-XOFF 2: RTS-CTS 3: DTR-DSR
+   * <p>Use 0 for no flow control (default), 1 for XON/XOFF, or 2 for RTS/CTS.
    *
    * @param handle the serial port handle
    * @param flow the mode to set (see remarks for valid values)
@@ -103,10 +92,10 @@ public class SerialPortJNI extends JNIWrapper {
   public static native void serialSetFlowControl(int handle, byte flow);
 
   /**
-   * Sets the minimum serial read timeout of a port.
+   * Sets the timeout for serial I/O transactions.
    *
    * @param handle the serial port handle
-   * @param timeout the timeout in milliseconds
+   * @param timeout the timeout in seconds
    * @see "HAL_SetSerialTimeout"
    */
   public static native void serialSetTimeout(int handle, double timeout);
@@ -160,8 +149,9 @@ public class SerialPortJNI extends JNIWrapper {
   /**
    * Reads data from the serial port.
    *
-   * <p>Will wait for either timeout (if set), the termination char (if set), or the count to be
-   * full. Whichever one comes first.
+   * <p>Returns when the timeout expires, the termination character is read, or the requested count
+   * is reached. With termination disabled, the configured read buffer size can cause an earlier
+   * return.
    *
    * @param handle the serial port handle
    * @param buffer the buffer in which to store bytes read
@@ -177,7 +167,7 @@ public class SerialPortJNI extends JNIWrapper {
    * @param handle the serial port handle
    * @param buffer the buffer to write
    * @param count the number of bytes to write from the buffer
-   * @return the number of bytes actually written
+   * @return the number of bytes accepted for transmission
    * @see "HAL_WriteSerial"
    */
   public static native int serialWrite(int handle, byte[] buffer, int count);
@@ -191,7 +181,7 @@ public class SerialPortJNI extends JNIWrapper {
   public static native void serialFlush(int handle);
 
   /**
-   * Clears the receive buffer of the serial port.
+   * Clears the receive and transmit buffers of the serial port.
    *
    * @param handle the serial port handle
    * @see "HAL_ClearSerial"

@@ -11,7 +11,7 @@
 
 /**
  * This is a sample program demonstrating how to communicate to a light
- * controller from the robot code using the roboRIO's I2C port.
+ * controller from the robot code using the Systemcore's I2C port.
  */
 class Robot : public wpi::TimedRobot {
  public:

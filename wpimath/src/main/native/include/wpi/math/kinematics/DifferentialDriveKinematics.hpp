@@ -44,7 +44,7 @@ class WPILIB_DLLEXPORT DifferentialDriveKinematics
   constexpr explicit DifferentialDriveKinematics(wpi::units::meter_t trackwidth)
       : trackwidth(trackwidth) {
     if !consteval {
-      wpi::util::ReportUsage("DifferentialDriveKinematics", "");
+      wpi::util::ReportUsage("Kinematics", "DifferentialDriveKinematics");
     }
   }
 

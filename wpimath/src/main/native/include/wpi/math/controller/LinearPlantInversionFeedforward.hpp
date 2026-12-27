@@ -4,14 +4,22 @@
 
 #pragma once
 
+#include <string>
+
 #include <Eigen/QR>
 
 #include "wpi/math/linalg/EigenCore.hpp"
 #include "wpi/math/system/Discretization.hpp"
 #include "wpi/math/system/LinearSystem.hpp"
 #include "wpi/units/time.hpp"
+#include "wpi/util/SymbolExports.hpp"
+#include "wpi/util/UsageReporting.hpp"
 
 namespace wpi::math {
+namespace detail {
+WPILIB_DLLEXPORT
+int IncrementAndGetLinearPlantInversionFeedforwardInstances();
+}  // namespace detail
 
 /**
  * Constructs a plant inversion model-based feedforward from a LinearSystem.
@@ -58,6 +66,11 @@ class LinearPlantInversionFeedforward {
       : m_dt(dt) {
     DiscretizeAB<States, Inputs>(A, B, dt, &m_A, &m_B);
     Reset();
+
+    int instances =
+        detail::IncrementAndGetLinearPlantInversionFeedforwardInstances();
+    wpi::util::ReportUsage("LinearPlantInversionFeedforward",
+                           std::to_string(instances));
   }
 
   /**

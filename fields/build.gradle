@@ -5,13 +5,10 @@ apply plugin: 'java'
 apply plugin: 'visual-studio'
 apply plugin: 'org.wpilib.NativeUtils'
 
-if (OperatingSystem.current().isWindows()) {
-    apply plugin: 'windows-resources'
-}
-
 dependencies {
     annotationProcessor libs.avaje.jsonb.generator
     implementation libs.avaje.jsonb
+    implementation libs.quickbuf.runtime
     implementation project(':wpimath')
     implementation project(':wpiutil')
 }
@@ -21,6 +18,19 @@ ext {
     baseId = nativeName
     groupId = 'org.wpilib.fields'
     devMain = "org.wpilib.fields.DevMain"
+
+    splitSetup = {
+        it.soruces {
+            nanopbCpp(CppSourceSet) {
+                source {
+                    srcDirs 'src/generated/main/native/cpp'
+                }
+                exportedHeaders {
+                    srcDirs 'src/generated/main/native/include'
+                }
+            }
+        }
+    }
 }
 
 apply from: "${rootDir}/shared/resources.gradle"
@@ -28,8 +38,6 @@ apply from: "${rootDir}/shared/config.gradle"
 apply from: "${rootDir}/shared/java/javacommon.gradle"
 
 evaluationDependsOn(':wpimath')
-
-sourceSets.main.java.srcDir "${projectDir}/src/generated/main/java"
 
 def generateTask = createGenerateResourcesTask(
         'main',
@@ -63,9 +71,14 @@ nativeUtils.exportsConfigs {
     }
 }
 
-sourceSets.main.resources {
-    srcDirs 'src/main/native/resources'
-    include '**/*.json'
+sourceSets.main {
+    java {
+        srcDir "${projectDir}/src/generated/main/java"
+    }
+    resources {
+        srcDirs 'src/main/native/resources', 'src/main/proto'
+        include '**/*.json', "**/*.proto"
+    }
 }
 
 def fieldImagesJavaBaseName = makeZipBaseName(project.groupId, "field-images-java")
@@ -105,19 +118,21 @@ model {
                 cpp {
                     source {
                         srcDirs 'src/generated/main/native/cpp/fields',
+                                'src/generated/main/native/cpp/wpi/fields',
                                 'src/main/native/cpp',
                                 "$buildDir/generated/main/cpp"
-                        include 'fields.cpp', 'FieldTag.cpp', 'FieldImage.cpp', 'Field.cpp', '*.json.cpp'
+                        include 'fields.cpp',
+                                'FieldTag.cpp',
+                                'FieldImage.cpp',
+                                'Field.cpp',
+                                '*.json.cpp',
+                                'proto/*.cpp',
+                                'struct/*.cpp',
+                                'protobuf/fields.npb.cpp'
                     }
                     exportedHeaders {
                         srcDirs 'src/main/native/include',
                                 'src/generated/main/native/include'
-                    }
-                }
-                if (OperatingSystem.current().isWindows()) {
-                    rc.source {
-                        srcDirs 'src/main/native/win'
-                        include '*.rc'
                     }
                 }
             }
@@ -137,8 +152,7 @@ model {
                     }
                     exportedHeaders {
                         srcDirs 'src/main/native/include',
-                                'src/generated/main/native/include',
-                                project(':wpiutil').file('src/main/native/include')
+                                'src/generated/main/native/include'
                     }
                 }
             }
@@ -148,6 +162,7 @@ model {
                     it.buildable = false
                     return
                 }
+                lib project: ':wpiutil', library: 'wpiutil', linkage: 'shared'
             }
             appendDebugPathToBinaries(binaries)
         }

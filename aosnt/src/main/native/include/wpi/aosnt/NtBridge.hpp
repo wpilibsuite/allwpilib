@@ -55,19 +55,26 @@ inline constexpr std::string_view PUBLISH_TAG = "nt:publish";
  * same name, once. Channels whose schemas define a message differently are
  * refused when the bridge is constructed.
  *
- * Channels are selected by tag. An untagged channel is not bridged. Each
- * channel is published under its own name, so two tagged channels may not
- * share one.
+ * The nt:publish tag selects channels to bridge. Each channel is published
+ * under its own name, so two selected channels may not share one. Optional
+ * nt:detail= and nt:unit= tags set the topic's string properties "detail"
+ * and "unit". The value is everything after the first equals sign. Empty
+ * values are ignored. Use a unit only if it describes the entire topic.
  *
  *     { "name": "/Netcomm/Control/ControlData",
- *       "type": "mrc.proto.ProtobufControlData", "tags": ["nt:publish"] }
+ *       "type": "mrc.control.ProtobufControlData", "tags": ["nt:publish"] }
  *
- * publishes a `proto:mrc.proto.ProtobufControlData` topic, and
+ * publishes a `proto:mrc.control.ProtobufControlData` topic, and
  *
  *     { "name": "/Netcomm/Control/WatchdogActive",
- *       "type": "wpi.aosnt.Boolean", "tags": ["nt:publish"] }
+ *       "type": "wpi.aosnt.Boolean",
+ *       "tags": ["nt:publish", "nt:detail=Whether the watchdog is active."] }
  *
- * publishes a `boolean` topic.
+ * publishes a `boolean` topic with a description. A measurement can specify
+ * both properties.
+ *
+ *     { "name": "/Battery", "type": "wpi.aosnt.Double",
+ *       "tags": ["nt:publish", "nt:detail=Battery voltage.", "nt:unit=volts"] }
  *
  * NetworkTables to AOS is not implemented.
  *
@@ -84,7 +91,8 @@ class NtBridge {
    *                  event loop can still run.
    * @param instance The NetworkTables instance to publish to. Must outlive
    *                 this.
-   * @throws std::invalid_argument if a tagged channel has no schema, its schema
+   * @throws std::invalid_argument if a published channel has conflicting unit
+   *         or detail tags, a tagged channel has no schema, its schema
    *         has no protobuf equivalent, two tagged channels share a name, two
    *         tagged channels' schemas describe the same message differently, or
    *         their descriptors cannot be loaded together, such as enums in one

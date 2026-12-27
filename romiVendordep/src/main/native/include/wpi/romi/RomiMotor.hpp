@@ -33,6 +33,10 @@ class RomiMotor : public wpi::MotorController, public wpi::MotorSafety {
    *                0 is left, 1 is right
    */
   explicit RomiMotor(int channel);
+  ~RomiMotor() override;
+
+  RomiMotor(RomiMotor&&) = default;
+  RomiMotor& operator=(RomiMotor&&) = default;
 
   void SetThrottle(double throttle) override;
   double GetThrottle() const override;

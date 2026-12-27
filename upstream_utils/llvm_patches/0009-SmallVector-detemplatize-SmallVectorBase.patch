@@ -9,7 +9,7 @@ Subject: [PATCH 09/32] SmallVector: detemplatize SmallVectorBase
  2 files changed, 17 insertions(+), 52 deletions(-)
 
 diff --git a/llvm/include/llvm/ADT/SmallVector.h b/llvm/include/llvm/ADT/SmallVector.h
-index 9b11e0b40832247b857bc883bce97b8371770c4d..74012c1df6e653986408cfa154ab19b21ddbc927 100644
+index 6de933c149f0f74f834307016f43fe1e1afc6f15..f283840a27a32bb83ff04a7177f3bc7a846ad39b 100644
 --- a/llvm/include/llvm/ADT/SmallVector.h
 +++ b/llvm/include/llvm/ADT/SmallVector.h
 @@ -62,19 +62,19 @@ using EnableIfConvertibleToInputIterator =
@@ -80,7 +80,7 @@ index 9b11e0b40832247b857bc883bce97b8371770c4d..74012c1df6e653986408cfa154ab19b2
  
  protected:
    /// Find the address of the first element.  For this pointer math to be valid
-@@ -459,7 +454,7 @@ template <typename T, bool TriviallyCopyable>
+@@ -461,7 +456,7 @@ template <typename T, bool TriviallyCopyable>
  T *SmallVectorTemplateBase<T, TriviallyCopyable>::mallocForGrow(
      size_t MinSize, size_t &NewCapacity) {
    return static_cast<T *>(
@@ -89,7 +89,7 @@ index 9b11e0b40832247b857bc883bce97b8371770c4d..74012c1df6e653986408cfa154ab19b2
            this->getFirstEl(), MinSize, sizeof(T), NewCapacity));
  }
  
-@@ -1360,12 +1355,6 @@ template <typename Out, typename R> SmallVector<Out> to_vector_of(R &&Range) {
+@@ -1362,12 +1357,6 @@ template <typename Out, typename R> SmallVector<Out> to_vector_of(R &&Range) {
    return SmallVector<Out>(adl_begin(Range), adl_end(Range));
  }
  

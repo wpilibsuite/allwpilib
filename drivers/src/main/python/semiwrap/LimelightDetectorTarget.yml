@@ -1,0 +1,11 @@
+defaults:
+  subpackage: limelight
+
+classes:
+  wpi::limelight::DetectorTarget:
+    force_no_trampoline: true
+    attributes:
+      classId:
+      className:
+      confidence:
+      trackId:

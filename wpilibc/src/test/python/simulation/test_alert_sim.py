@@ -5,8 +5,6 @@ import pytest
 from wpiutil import Alert
 from wpilib.simulation import AlertSim
 
-Level = Alert.Level
-
 
 @pytest.fixture(scope="function")
 def group_name(request):
@@ -39,6 +37,11 @@ def assert_state(
 def test_no_alerts_initially(group_name):
     assert AlertSim.get_count() == 0
     assert not AlertSim.get_all()
+
+
+def test_unknown_alert_level_is_rejected():
+    with pytest.raises(ValueError):
+        Alert.Level(255)
 
 
 def test_no_alerts_after_reset(group_name):

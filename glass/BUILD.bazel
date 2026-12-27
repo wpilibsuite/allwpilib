@@ -121,6 +121,7 @@ cc_binary(
     ],
     deps = [
         ":glassnt",
+        "//shared/bazel/thirdparty/libsdlgpu",
     ],
 )
 

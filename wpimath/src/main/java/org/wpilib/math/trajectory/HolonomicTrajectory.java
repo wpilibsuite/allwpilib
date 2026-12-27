@@ -16,10 +16,13 @@ import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Transform2d;
 import org.wpilib.math.trajectory.proto.HolonomicTrajectoryProto;
+import org.wpilib.util.UsageReporting;
 
 /** A base trajectory class for general-purpose trajectory following. */
 @Json
 public class HolonomicTrajectory extends Trajectory<HolonomicSample> {
+  private static int instances;
+
   /** Base proto for serialization. */
   public static final HolonomicTrajectoryProto proto = new HolonomicTrajectoryProto();
 
@@ -32,6 +35,9 @@ public class HolonomicTrajectory extends Trajectory<HolonomicSample> {
   @Json.Creator
   public HolonomicTrajectory(List<HolonomicSample> samples) {
     super(samples);
+
+    instances++;
+    UsageReporting.reportUsage("HolonomicTrajectory", String.valueOf(instances));
   }
 
   /**
@@ -42,6 +48,9 @@ public class HolonomicTrajectory extends Trajectory<HolonomicSample> {
    */
   public HolonomicTrajectory(HolonomicSample[] samples) {
     super(samples);
+
+    instances++;
+    UsageReporting.reportUsage("HolonomicTrajectory", String.valueOf(instances));
   }
 
   /**

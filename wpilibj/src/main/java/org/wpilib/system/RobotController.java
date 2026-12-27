@@ -10,6 +10,7 @@ import static org.wpilib.units.Units.Nanoseconds;
 import static org.wpilib.units.Units.Volts;
 
 import java.util.function.LongSupplier;
+import org.wpilib.hardware.bus.CANBusMode;
 import org.wpilib.hardware.bus.CANPort;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.hardware.hal.HALUtil;
@@ -135,6 +136,15 @@ public final class RobotController {
   }
 
   /**
+   * Gets the number of times the system has entered a brownout.
+   *
+   * @return the number of brownouts
+   */
+  public static int getBrownoutCount() {
+    return HAL.getBrownoutCount();
+  }
+
+  /**
    * Gets the number of times the system has been disabled due to communication errors with the
    * Driver Station.
    *
@@ -145,57 +155,12 @@ public final class RobotController {
   }
 
   /**
-   * Gets the current state of the Robot Signal Light (RSL).
-   *
-   * @return The current state of the RSL- true if on, false if off
-   */
-  public static boolean getRSLState() {
-    return HAL.getRSLState();
-  }
-
-  /**
    * Gets if the system time is valid.
    *
    * @return True if the system time is valid, false otherwise
    */
   public static boolean isSystemTimeValid() {
     return HAL.getSystemTimeValid();
-  }
-
-  /**
-   * Get the input voltage to the robot controller.
-   *
-   * @return The controller input voltage value in Volts
-   */
-  public static double getInputVoltage() {
-    return PowerJNI.getVinVoltage();
-  }
-
-  /**
-   * Get the input voltage to the robot controller in a measure.
-   *
-   * @return The controller input voltage value in a measure.
-   */
-  public static Voltage getMeasureInputVoltage() {
-    return Volts.of(PowerJNI.getVinVoltage());
-  }
-
-  /**
-   * Get the voltage of the 3.3V rail.
-   *
-   * @return The controller 3.3V rail voltage value in Volts
-   */
-  public static double getVoltage3V3() {
-    return PowerJNI.getUserVoltage3V3();
-  }
-
-  /**
-   * Get the voltage in a measure of the 3.3V rail.
-   *
-   * @return The controller 3.3V rail voltage value in a measure.
-   */
-  public static Voltage getMeasureVoltage3V3() {
-    return Volts.of(PowerJNI.getUserVoltage3V3());
   }
 
   /**
@@ -217,15 +182,6 @@ public final class RobotController {
   }
 
   /**
-   * Enables or disables the 3.3V rail.
-   *
-   * @param enabled whether to enable the 3.3V rail.
-   */
-  public static void setEnabled3V3(boolean enabled) {
-    PowerJNI.setUserEnabled3V3(enabled);
-  }
-
-  /**
    * Get the enabled state of the 3.3V rail. The rail may be disabled due to a controller brownout,
    * a short circuit on the rail, or controller over-voltage.
    *
@@ -236,17 +192,13 @@ public final class RobotController {
   }
 
   /**
-   * Get the count of the total current faults on the 3.3V rail since the code started.
+   * Get the count of the total current faults on the 3.3V rail, as counted by the system server.
+   * This can include faults from before the robot program started.
    *
    * @return The number of faults
    */
   public static int getFaultCount3V3() {
     return PowerJNI.getUserCurrentFaults3V3();
-  }
-
-  /** Reset the overcurrent fault counters for all user rails to 0. */
-  public static void resetRailFaultCounts() {
-    PowerJNI.resetUserCurrentFaults();
   }
 
   /**
@@ -295,6 +247,33 @@ public final class RobotController {
   }
 
   /**
+   * Get the current CPU utilization.
+   *
+   * @return current CPU utilization as a percentage (0-100)
+   */
+  public static double getCPUUtilization() {
+    return HAL.getCPUUtilization();
+  }
+
+  /**
+   * Get the amount of RAM currently available.
+   *
+   * @return available RAM in bytes
+   */
+  public static long getRAMAvailable() {
+    return HAL.getRAMAvailable();
+  }
+
+  /**
+   * Get the amount of storage currently available.
+   *
+   * @return available storage in bytes
+   */
+  public static long getStorageAvailable() {
+    return HAL.getStorageAvailable();
+  }
+
+  /**
    * Get the current status of the CAN bus.
    *
    * @param busId The bus ID
@@ -304,5 +283,28 @@ public final class RobotController {
     CANStatus status = new CANStatus();
     CANJNI.getCANStatus(busId.value, status);
     return status;
+  }
+
+  /**
+   * Set the mode of a Systemcore CAN bus and wait for the bus to come back up.
+   *
+   * <p>Call this at startup, before using devices on the bus. Buses start on classic CAN every
+   * boot. Throws if the bus is owned by a device or a vendor library.
+   *
+   * @param busId The bus ID (CAN_S0 to CAN_S4)
+   * @param mode {@link CANBusMode#CLASSIC} or {@link CANBusMode#FD_5M}
+   */
+  public static void setCANBusMode(CANPort busId, CANBusMode mode) {
+    CANJNI.setCANBusMode(busId.value, mode.value);
+  }
+
+  /**
+   * Get the mode of a Systemcore CAN bus.
+   *
+   * @param busId The bus ID (CAN_S0 to CAN_S4)
+   * @return The mode of the CAN bus
+   */
+  public static CANBusMode getCANBusMode(CANPort busId) {
+    return CANBusMode.fromValue(CANJNI.getCANBusMode(busId.value));
   }
 }

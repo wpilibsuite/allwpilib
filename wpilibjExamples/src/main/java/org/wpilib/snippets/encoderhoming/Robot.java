@@ -7,14 +7,14 @@ package org.wpilib.snippets.encoderhoming;
 import org.wpilib.drivers.motor.Spark;
 import org.wpilib.framework.TimedRobot;
 import org.wpilib.hardware.discrete.DigitalInput;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 
 /**
  * Encoder mechanism homing snippets for wpilib-docs.
  * https://docs.wpilib.org/en/stable/docs/software/hardware-apis/sensors/encoders-software.html
  */
 public class Robot extends TimedRobot {
-  Encoder encoder = new Encoder(0, 1);
+  QuadratureEncoder encoder = new QuadratureEncoder(0, 1);
   Spark spark = new Spark(0);
   // Limit switch on DIO 2
   DigitalInput limit = new DigitalInput(2);

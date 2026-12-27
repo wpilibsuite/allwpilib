@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Peter Johnson <johnson.peter@gmail.com>
+Date: Sun, 13 Dec 2026 22:41:36 -0800
+Subject: [PATCH 9/9] Keep fatal projection checks active with NDEBUG
+
+With assertions disabled, an invalid spline order leaves the spline
+index and interpolation data uninitialized. The error paths in lens
+metadata lookup and CAHVORE projection also fall off the end of
+non-void functions. Abort after the existing diagnostics, as in spline
+precomputation.
+---
+ cahvore.cc | 4 ++--
+ mrcal.cpp  | 4 ++--
+ 2 files changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/cahvore.cc b/cahvore.cc
+index 686d05630f39e447a995690f850be858a976933a..f2aa6285b7160614b7e5155ea668aeebeed1f6c1 100644
+--- a/cahvore.cc
++++ b/cahvore.cc
+@@ -7,7 +7,7 @@
+ //     http://www.apache.org/licenses/LICENSE-2.0
+ 
+ #include <stdio.h>
+-#include <assert.h>
++#include <stdlib.h>
+ 
+ #include "_autodiff.hh"
+ #include "_attribute.h"
+@@ -329,5 +329,5 @@ bool project_cahvore_internals( // outputs
+     }
+ 
+     fprintf(stderr, "Getting here is a bug. Please report\n");
+-    assert(0);
++    abort();
+ }
+diff --git a/mrcal.cpp b/mrcal.cpp
+index c64425786a2cfe9d59a4baf6985b3a5033e9064e..a1e4763d068272f8dc49dd7d19d778142874baa6 100644
+--- a/mrcal.cpp
++++ b/mrcal.cpp
+@@ -285,7 +285,7 @@ mrcal_lensmodel_metadata_t mrcal_lensmodel_metadata( const mrcal_lensmodel_t* le
+     default: ;
+     }
+     MSG("Unknown lens model %d. Barfing out", lensmodel->type);
+-    assert(0);
++    abort();
+ }
+ 
+ static
+@@ -2225,7 +2225,7 @@ void _project_point_splined( // outputs
+     {
+         MSG("I only support spline order==2 or 3. Somehow got %d. This is a bug. Barfing",
+             spline_order);
+-        assert(0);
++        abort();
+     }
+ 
+     // u = stereographic(p)

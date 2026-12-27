@@ -25,6 +25,18 @@ public class CANJNI extends JNIWrapper {
   /** Mask for "is frame 11 bits" in message ID. */
   public static final int CAN_IS_FRAME_11BIT = 0x80000000;
 
+  /** CAN bus mode not reported yet. */
+  public static final int CAN_BUS_MODE_UNKNOWN = 0;
+
+  /** Classic CAN at 1 Mbit/s. */
+  public static final int CAN_BUS_MODE_CLASSIC = 1;
+
+  /** CAN FD at 1 Mbit/s with a 5 Mbit/s data phase. */
+  public static final int CAN_BUS_MODE_FD_5M = 2;
+
+  /** CAN bus mode set outside of the HAL. */
+  public static final int CAN_BUS_MODE_OTHER = 3;
+
   /** Default constructor. */
   public CANJNI() {}
 
@@ -60,6 +72,24 @@ public class CANJNI extends JNIWrapper {
    * @param status The CANStatus object to hold the retrieved status.
    */
   public static native void getCANStatus(int busId, CANStatus status);
+
+  /**
+   * Sets the mode of a Systemcore CAN bus.
+   *
+   * @param busId The bus ID.
+   * @param mode The bus mode.
+   * @see "HAL_CAN_SetBusMode"
+   */
+  public static native void setCANBusMode(int busId, int mode);
+
+  /**
+   * Gets the mode of a Systemcore CAN bus.
+   *
+   * @param busId The bus ID.
+   * @return The bus mode.
+   * @see "HAL_CAN_GetBusMode"
+   */
+  public static native int getCANBusMode(int busId);
 
   /**
    * Opens a new CAN stream session for receiving CAN messages with specified filters.

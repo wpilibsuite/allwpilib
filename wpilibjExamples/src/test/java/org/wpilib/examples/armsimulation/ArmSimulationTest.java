@@ -15,13 +15,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.hardware.hal.RobotMode;
+import org.wpilib.networktables.NetworkTableInstance;
 import org.wpilib.preferences.Preferences;
 import org.wpilib.simulation.DriverStationSim;
-import org.wpilib.simulation.EncoderSim;
 import org.wpilib.simulation.JoystickSim;
 import org.wpilib.simulation.PWMMotorControllerSim;
-import org.wpilib.simulation.RoboRioSim;
+import org.wpilib.simulation.QuadratureEncoderSim;
 import org.wpilib.simulation.SimHooks;
+import org.wpilib.simulation.SystemcoreSim;
 
 @ResourceLock("timing")
 class ArmSimulationTest {
@@ -29,18 +30,19 @@ class ArmSimulationTest {
   private Thread thread;
 
   private PWMMotorControllerSim motorSim;
-  private EncoderSim encoderSim;
+  private QuadratureEncoderSim encoderSim;
   private JoystickSim joystickSim;
 
   @BeforeEach
   void startThread() {
+    NetworkTableInstance.getDefault().startLocal();
     HAL.initialize();
     SimHooks.pauseTiming();
     SimHooks.setProgramStarted(false);
     DriverStationSim.resetData();
     robot = new Robot();
     thread = new Thread(robot::startCompetition);
-    encoderSim = EncoderSim.createForChannel(Constants.ENCODER_A_CHANNEL);
+    encoderSim = QuadratureEncoderSim.createForChannel(Constants.ENCODER_A_CHANNEL);
     motorSim = new PWMMotorControllerSim(Constants.MOTOR_PORT);
     joystickSim = new JoystickSim(Constants.JOYSTICK_PORT);
 
@@ -62,7 +64,7 @@ class ArmSimulationTest {
     Preferences.remove(Constants.ARM_P_KEY);
     Preferences.remove(Constants.ARM_POSITION_KEY);
     Preferences.removeAll();
-    RoboRioSim.resetData();
+    SystemcoreSim.resetData();
     DriverStationSim.resetData();
     DriverStationSim.notifyNewData();
   }

@@ -113,12 +113,16 @@ public class DifferentialDrive extends RobotDriveBase implements TelemetryLoggab
    * @param leftMotor Left motor setter.
    * @param rightMotor Right motor setter.
    */
+  @SuppressWarnings("this-escape")
   public DifferentialDrive(DoubleConsumer leftMotor, DoubleConsumer rightMotor) {
+    super(false);
     requireNonNullParam(leftMotor, "leftMotor", "DifferentialDrive");
     requireNonNullParam(rightMotor, "rightMotor", "DifferentialDrive");
 
     m_leftMotor = leftMotor;
     m_rightMotor = rightMotor;
+
+    setSafetyEnabled(true);
   }
 
   /**

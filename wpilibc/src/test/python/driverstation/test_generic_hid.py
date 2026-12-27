@@ -1,6 +1,6 @@
 import pytest
 
-from wpilib import DriverStation, DriverStationBackend, GenericHID
+from wpilib import DriverStation, DriverStationBackend, GenericHID, XboxController
 from wpilib.simulation import DriverStationSim, GenericHIDSim
 
 RumbleType = GenericHID.RumbleType
@@ -18,6 +18,11 @@ def reset_driver_station_sim():
     yield
     DriverStationBackend.reset_cached_hid_data()
     DriverStationSim.reset_data()
+
+
+def test_combined_supported_outputs() -> None:
+    outputs = GenericHID.SupportedOutputs
+    assert XboxController.SUPPORTED_OUTPUTS == outputs.RUMBLE | outputs.TRIGGER_RUMBLE
 
 
 def test_rumble_range() -> None:

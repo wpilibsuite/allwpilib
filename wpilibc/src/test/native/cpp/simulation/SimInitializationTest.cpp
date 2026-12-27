@@ -14,10 +14,10 @@
 #include "wpi/simulation/DIOSim.hpp"
 #include "wpi/simulation/DriverStationSim.hpp"
 #include "wpi/simulation/DutyCycleSim.hpp"
-#include "wpi/simulation/EncoderSim.hpp"
 #include "wpi/simulation/PWMSim.hpp"
 #include "wpi/simulation/PowerDistributionSim.hpp"
-#include "wpi/simulation/RoboRioSim.hpp"
+#include "wpi/simulation/QuadratureEncoderSim.hpp"
+#include "wpi/simulation/SystemcoreSim.hpp"
 
 using namespace wpi::sim;
 
@@ -27,12 +27,12 @@ TEST_CASE("SimInitializationTest AllInitialize", "[wpilibc][simulation]") {
   DIOSim diosim{0};
   DriverStationSim dssim;
   (void)dssim;
-  EncoderSim esim = EncoderSim::CreateForIndex(0);
+  QuadratureEncoderSim esim = QuadratureEncoderSim::CreateForIndex(0);
   (void)esim;
   CTREPCMSim pcmsim{0};
   PowerDistributionSim pdpsim{0};
   PWMSim pwmsim{0};
-  RoboRioSim rrsim;
+  SystemcoreSim rrsim;
   (void)rrsim;
   DutyCycleSim dcsim = DutyCycleSim::CreateForChannel(0);
   (void)dcsim;

@@ -6,8 +6,9 @@
 
 #include <cmath>
 #include <mutex>
+#include <utility>
 
-#include "mockdata/RoboRioDataInternal.hpp"
+#include "mockdata/SystemcoreDataInternal.hpp"
 #if __has_include("mrclib/Systemcore.h")
 #include "mrclib/Systemcore.h"
 #define WPI_HAL_SIM_HAS_MRCLIB_SYSTEMCORE_H
@@ -23,23 +24,20 @@ void InitializePower() {}
 // TODO: Fix the naming in here
 extern "C" {
 double HAL_GetVinVoltage(int32_t* status) {
-  return SimRoboRioData->vInVoltage;
-}
-double HAL_GetUserVoltage3V3(int32_t* status) {
-  return SimRoboRioData->userVoltage3V3;
+  *status = HAL_SUCCESS;
+  return SimSystemcoreData->vInVoltage;
 }
 double HAL_GetUserCurrent3V3(int32_t* status) {
-  return SimRoboRioData->userCurrent3V3;
+  *status = HAL_SUCCESS;
+  return SimSystemcoreData->userCurrent3V3;
 }
 HAL_Bool HAL_GetUserActive3V3(int32_t* status) {
-  return SimRoboRioData->userActive3V3;
+  *status = HAL_SUCCESS;
+  return SimSystemcoreData->userActive3V3;
 }
 int32_t HAL_GetUserCurrentFaults3V3(int32_t* status) {
-  return SimRoboRioData->userFaults3V3;
-}
-void HAL_SetUserRailEnabled3V3(HAL_Bool enabled, int32_t* status) {}
-void HAL_ResetUserCurrentFaults(int32_t* status) {
-  SimRoboRioData->userFaults3V3 = 0;
+  *status = HAL_SUCCESS;
+  return SimSystemcoreData->userFaults3V3;
 }
 void HAL_SetBrownoutVoltages(double brownoutVoltage, double recoveryVoltage,
                              int32_t* status) {
@@ -81,22 +79,21 @@ void HAL_SetBrownoutVoltages(double brownoutVoltage, double recoveryVoltage,
     return;
   }
 
-  auto& brownoutValue = SimRoboRioData->brownoutVoltage;
-  auto& recoveryValue = SimRoboRioData->brownoutRecoveryVoltage;
-  std::scoped_lock lock{brownoutValue.GetMutex(), recoveryValue.GetMutex()};
-  bool brownoutChanged =
-      brownoutValue.SetNoNotify(brownoutMillivolts / MILLIVOLTS_PER_VOLT);
-  bool recoveryChanged =
-      recoveryValue.SetNoNotify(recoveryMillivolts / MILLIVOLTS_PER_VOLT);
-  if (brownoutChanged) {
-    brownoutValue.Notify();
-  }
-  if (recoveryChanged) {
-    recoveryValue.Notify();
-  }
+  auto& brownoutValue = SimSystemcoreData->brownoutVoltage;
+  auto& recoveryValue = SimSystemcoreData->brownoutRecoveryVoltage;
+  // Commit both thresholds together and release both locks before notifying.
+  auto [notifyBrownout, notifyRecovery] = [&] {
+    std::scoped_lock lock{brownoutValue.GetMutex(), recoveryValue.GetMutex()};
+    return std::pair{
+        brownoutValue.SetDeferred(brownoutMillivolts / MILLIVOLTS_PER_VOLT),
+        recoveryValue.SetDeferred(recoveryMillivolts / MILLIVOLTS_PER_VOLT)};
+  }();
+  notifyBrownout();
+  notifyRecovery();
   *status = HAL_SUCCESS;
 }
 double HAL_GetCPUTemp(int32_t* status) {
-  return SimRoboRioData->cpuTemp;
+  *status = HAL_SUCCESS;
+  return SimSystemcoreData->cpuTemp;
 }
 }  // extern "C"

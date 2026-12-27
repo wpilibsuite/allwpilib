@@ -8,10 +8,10 @@ Subject: [PATCH 28/32] SmallVector: add erase_if()
  1 file changed, 8 insertions(+)
 
 diff --git a/llvm/include/llvm/ADT/SmallVector.h b/llvm/include/llvm/ADT/SmallVector.h
-index 74012c1df6e653986408cfa154ab19b21ddbc927..8c40be4537192a6bfe96572d8bf32fb3b5bcbabf 100644
+index f283840a27a32bb83ff04a7177f3bc7a846ad39b..3ecdeb3b0572860a2390a13b64dfaa90495a5824 100644
 --- a/llvm/include/llvm/ADT/SmallVector.h
 +++ b/llvm/include/llvm/ADT/SmallVector.h
-@@ -1367,6 +1367,14 @@ template <typename T, unsigned N> struct DenseMapInfo<llvm::SmallVector<T, N>> {
+@@ -1369,6 +1369,14 @@ template <typename T, unsigned N> struct DenseMapInfo<llvm::SmallVector<T, N>> {
    }
  };
  

@@ -11,13 +11,13 @@
 #include "wpi/halsim/ws_core/WSProvider_Analog.hpp"
 #include "wpi/halsim/ws_core/WSProvider_DIO.hpp"
 #include "wpi/halsim/ws_core/WSProvider_DriverStation.hpp"
-#include "wpi/halsim/ws_core/WSProvider_Encoder.hpp"
 #include "wpi/halsim/ws_core/WSProvider_Joystick.hpp"
 #include "wpi/halsim/ws_core/WSProvider_PCM.hpp"
 #include "wpi/halsim/ws_core/WSProvider_PWM.hpp"
-#include "wpi/halsim/ws_core/WSProvider_RoboRIO.hpp"
+#include "wpi/halsim/ws_core/WSProvider_QuadratureEncoder.hpp"
 #include "wpi/halsim/ws_core/WSProvider_SimDevice.hpp"
 #include "wpi/halsim/ws_core/WSProvider_Solenoid.hpp"
+#include "wpi/halsim/ws_core/WSProvider_Systemcore.hpp"
 #include "wpi/net/EventLoopRunner.hpp"
 
 using namespace wpilibws;
@@ -40,11 +40,11 @@ bool HALSimWSClient::Initialize() {
     HALSimWSProviderAnalogIn::Initialize(registerFunc);
     HALSimWSProviderDIO::Initialize(registerFunc);
     HALSimWSProviderDriverStation::Initialize(registerFunc);
-    HALSimWSProviderEncoder::Initialize(registerFunc);
+    HALSimWSProviderQuadratureEncoder::Initialize(registerFunc);
     HALSimWSProviderJoystick::Initialize(registerFunc);
     HALSimWSProviderPCM::Initialize(registerFunc);
     HALSimWSProviderPWM::Initialize(registerFunc);
-    HALSimWSProviderRoboRIO::Initialize(registerFunc);
+    HALSimWSProviderSystemcore::Initialize(registerFunc);
     HALSimWSProviderSolenoid::Initialize(registerFunc);
 
     simDevices.Initialize(loop);

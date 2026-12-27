@@ -12,6 +12,7 @@ import org.wpilib.math.linalg.Matrix;
 import org.wpilib.math.linalg.VecBuilder;
 import org.wpilib.math.numbers.N1;
 import org.wpilib.math.numbers.N3;
+import org.wpilib.util.UsageReporting;
 
 /**
  * This class wraps {@link DifferentialDriveOdometry Differential Drive Odometry} to fuse
@@ -78,6 +79,8 @@ public class DifferentialDrivePoseEstimator extends PoseEstimator<DifferentialDr
         new DifferentialDriveOdometry(gyroAngle, leftDistance, rightDistance, initialPose),
         stateStdDevs,
         visionMeasurementStdDevs);
+
+    UsageReporting.reportUsage("PoseEstimator", "DifferentialDrivePoseEstimator");
   }
 
   /**

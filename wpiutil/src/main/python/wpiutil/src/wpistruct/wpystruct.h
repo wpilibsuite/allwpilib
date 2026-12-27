@@ -6,8 +6,10 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <type_traits>
 
 #include <pybind11/functional.h>
+#include <pybind11/native_enum.h>
 #include <pybind11/typing.h>
 #include <semiwrap.h>
 
@@ -114,8 +116,9 @@ struct WPyStructCppConverter : WPyStructConverter {
 
   void Pack(std::span<uint8_t> data, const WPyStruct& value) const override {
     py::gil_scoped_acquire gil;
-    const T& v = value.py.cast<const T&>();
-    wpi::util::Struct<T>::Pack(data, v);
+    // Native enum casters produce a temporary, not a reference.
+    using CastType = std::conditional_t<std::is_enum_v<T>, T, const T&>;
+    wpi::util::Struct<T>::Pack(data, value.py.cast<CastType>());
   }
 
   WPyStruct Unpack(std::span<const uint8_t> data) const override {
@@ -140,7 +143,7 @@ struct WPyStructCppConverter : WPyStructConverter {
 };
 
 template <typename T>
-void SetupWPyStruct(auto pycls) {
+void SetupWPyStruct(auto& pycls) {
   auto* sptr =
       new std::shared_ptr<WPyStructConverter>(new WPyStructCppConverter<T>());
 
@@ -148,8 +151,18 @@ void SetupWPyStruct(auto pycls) {
     delete (std::shared_ptr<WPyStructConverter>*)ptr;
   });
 
-  pycls.def_property_readonly_static("WPIStruct",
-                                     [c](py::object pycls) { return c; });
+  if constexpr (std::is_same_v<decltype(pycls), py::native_enum<T>&>) {
+    // native_enum is a builder; finalize() registers the actual Python type.
+    auto enumType =
+        py::detail::global_internals_native_enum_type_map_get_item(typeid(T));
+    if (!enumType) {
+      throw py::type_error("Call finalize() before SetupWPyStruct");
+    }
+    enumType.attr("WPIStruct") = c;
+  } else {
+    pycls.def_property_readonly_static("WPIStruct",
+                                       [c](py::object pycls) { return c; });
+  }
 }
 
 // dynamic python converter

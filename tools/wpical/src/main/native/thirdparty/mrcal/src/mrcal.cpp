@@ -285,7 +285,7 @@ mrcal_lensmodel_metadata_t mrcal_lensmodel_metadata( const mrcal_lensmodel_t* le
     default: ;
     }
     MSG("Unknown lens model %d. Barfing out", lensmodel->type);
-    assert(0);
+    abort();
 }
 
 static
@@ -1944,7 +1944,7 @@ static void _mrcal_precompute_lensmodel_data_MRCAL_LENSMODEL_SPLINED_STEREOGRAPH
     else
     {
         MSG("I only support spline order 2 and 3");
-        assert(0);
+        abort();
     }
 
     double th_edge_x = (double)config->fov_x_deg/2. * M_PI / 180.;
@@ -2225,7 +2225,7 @@ void _project_point_splined( // outputs
     {
         MSG("I only support spline order==2 or 3. Somehow got %d. This is a bug. Barfing",
             spline_order);
-        assert(0);
+        abort();
     }
 
     // u = stereographic(p)

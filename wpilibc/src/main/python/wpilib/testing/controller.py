@@ -160,9 +160,10 @@ class RobotTestController:
 
         if opmode is not None:
             for option in DriverStationSim.get_opmode_options():
-                if option.name == opmode.name and int(
-                    opmode_get_robot_mode(option.id)
-                ) == int(opmode.mode):
+                if (
+                    option.name == opmode.name
+                    and opmode_get_robot_mode(option.id).value == opmode.mode.value
+                ):
                     opmode_id = option.id
                     break
             else:

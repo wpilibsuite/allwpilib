@@ -22,24 +22,26 @@ void ServerClient4Base::ClientPublish(int pubuid, std::string_view name,
                                       const wpi::util::json& properties,
                                       const PubSubOptionsImpl& options) {
   DEBUG3("ClientPublish({}, {}, {}, {})", m_id, name, pubuid, typeStr);
-  if (m_id != 0 && !name.empty() && name.front() == '$') {
+  if (name.starts_with('$')) {
     WARN("client {} publish of reserved topic '{}' ignored", m_id, name);
     return;
   }
-  auto topic = m_storage.CreateTopic(this, name, typeStr, properties);
-
-  // create publisher
-  auto [publisherIt, isNew] = m_publishers.try_emplace(
-      pubuid, std::make_unique<ServerPublisher>(GetName(), topic, pubuid));
-  if (!isNew) {
+  // CreateTopic announces new topics, so check the pubuid first.
+  auto publisherIt = m_publishers.find(pubuid);
+  if (publisherIt != m_publishers.end()) {
     WARN("client {} duplicate publish of pubuid {}", m_id, pubuid);
-  } else {
-    // add publisher to topic
-    topic->AddPublisher(this, publisherIt->getSecond().get());
-
-    // update meta data
-    m_storage.UpdateMetaTopicPub(topic);
+    auto topic = publisherIt->getSecond()->GetTopic();
+    if (topic->name == name) {
+      SendAnnounce(topic, pubuid);
+    }
+    return;
   }
+
+  auto topic = m_storage.CreateTopic(this, name, typeStr, properties);
+  auto& publisher = m_publishers[pubuid];
+  publisher = std::make_unique<ServerPublisher>(GetName(), topic, pubuid);
+  topic->AddPublisher(this, publisher.get());
+  m_storage.UpdateMetaTopicPub(topic);
 
   // respond with announce with pubuid to client
   DEBUG4("client {}: announce {} pubuid {} properties {}", m_id, topic->name,
@@ -87,7 +89,7 @@ void ServerClient4Base::ClientSetProperties(std::string_view name,
          update.to_string(), m_id, name);
     return;  // nothing to do
   }
-  m_storage.SetProperties(nullptr, topic, update);
+  m_storage.SetProperties(this, topic, update);
 }
 
 // FIXME: Remove when GCC 15 is available and pass span directly with no
@@ -203,8 +205,11 @@ void ServerClient4Base::ClientUnsubscribe(int subuid) {
 
   // loop over all subscribers to update period
   if (!m_local) {
-    m_periodMs = net::CalculatePeriod(
-        m_subscribers, [](auto& x) { return x.getSecond()->GetPeriodMs(); });
+    m_periodMs = net::NetworkPing::PING_INTERVAL_MS;
+    for (auto&& entry : m_subscribers) {
+      m_periodMs =
+          net::UpdatePeriodCalc(m_periodMs, entry.getSecond()->GetPeriodMs());
+    }
     m_setPeriodic(m_periodMs);
   }
 }
@@ -231,6 +236,9 @@ bool ServerClient4Base::DoProcessIncomingMessages(
   bool updatepub = false;
   bool updatesub = false;
   for (const auto& elem : msgs) {  // NOLINT
+    if (m_disconnected) {
+      return false;
+    }
     // common case is value, so check that first
     if (auto msg = std::get_if<net::ClientValueMsg>(&elem.contents)) {
       ClientSetValue(msg->pubuid, msg->value);
@@ -251,10 +259,10 @@ bool ServerClient4Base::DoProcessIncomingMessages(
       updatesub = true;
     }
   }
-  if (updatepub) {
+  if (updatepub && !m_disconnected) {
     UpdateMetaClientPub();
   }
-  if (updatesub) {
+  if (updatesub && !m_disconnected) {
     UpdateMetaClientSub();
   }
 

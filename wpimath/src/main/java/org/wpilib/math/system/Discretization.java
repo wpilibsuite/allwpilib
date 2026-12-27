@@ -81,6 +81,12 @@ public final class Discretization {
     // Make continuous Q symmetric if it isn't already
     Matrix<States, States> Q = contQ.plus(contQ.transpose()).div(2.0);
 
+    // ϕ₁₂ below contains A_d⁻¹, which grows exponentially with |A|T. If the system's poles are
+    // much faster than the timestep, rounding error in ϕ₁₂ overwhelms Q_d. To avoid that,
+    // discretize over h = T/2ⁿ such that |A|h < 1, then double the timestep n times.
+    final int n = Math.max(Math.getExponent(contA.normIndP1() * dt) + 1, 0);
+    final double h = Math.scalb(dt, -n);
+
     // M = [−A  Q ]
     //     [ 0  Aᵀ]
     final var M = new Matrix<>(new SimpleMatrix(2 * states, 2 * states));
@@ -89,9 +95,9 @@ public final class Discretization {
     M.assignBlock(states, 0, new Matrix<>(new SimpleMatrix(states, states)));
     M.assignBlock(states, states, contA.transpose());
 
-    // ϕ = eᴹᵀ = [−A_d  A_d⁻¹Q_d]
-    //           [ 0      A_dᵀ  ]
-    final var phi = M.times(dt).exp();
+    // ϕ = eᴹʰ = [A_d⁻¹  A_d⁻¹Q_d]
+    //           [  0      A_dᵀ  ]
+    final var phi = M.times(h).exp();
 
     // ϕ₁₂ = A_d⁻¹Q_d
     final Matrix<States, States> phi12 = phi.block(states, states, 0, states);
@@ -99,9 +105,30 @@ public final class Discretization {
     // ϕ₂₂ = A_dᵀ
     final Matrix<States, States> phi22 = phi.block(states, states, states, states);
 
-    final var discA = phi22.transpose();
+    var discA = phi22.transpose();
 
     Q = discA.times(phi12);
+
+    // Double the timestep n times. Q_d is the covariance after propagating P₀ = 0
+    // over one timestep, so propagating over two gives A_d and Q_d for twice the
+    // timestep.
+    //
+    //   xₖ₊₁ = A_d xₖ
+    //   Pₖ₊₁ = A_d Pₖ A_dᵀ + Q_d
+    //
+    //   x₁ = A_d x₀
+    //   P₁ = A_d P₀ A_dᵀ + Q_d = Q_d
+    //
+    //   x₂ = A_d x₁ = A_d²x₀
+    //   P₂ = A_d P₁ A_dᵀ + Q_d = A_d Q_d A_dᵀ + Q_d
+    //
+    // Therefore, doubling the timestep replaces A_d with A_d² and Q_d with
+    // A_d Q_d A_dᵀ + Q_d. This only adds positive semidefinite terms, so there's no
+    // cancellation.
+    for (int i = 0; i < n; ++i) {
+      Q = Q.plus(discA.times(Q).times(discA.transpose()));
+      discA = discA.times(discA);
+    }
 
     // Make discrete Q symmetric if it isn't already
     final var discQ = Q.plus(Q.transpose()).div(2.0);

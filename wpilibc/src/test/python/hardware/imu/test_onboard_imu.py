@@ -1,3 +1,7 @@
+import math
+
+import pytest
+import telemetry
 from wpilib import OnboardIMU
 from wpilib.simulation import OnboardIMUSim
 
@@ -40,3 +44,29 @@ def test_sim_device() -> None:
     assert -1.0 == imu.get_accel_x()
     assert -2.0 == imu.get_accel_y()
     assert -3.0 == imu.get_accel_z()
+
+    sim.set_yaw_trim(0.0)
+    imu.set_yaw_trim(0.05)
+    assert 0.05 == sim.get_yaw_trim()
+
+
+def test_telemetry() -> None:
+    telemetry.TelemetryRegistry.reset()
+    backend = telemetry.MockTelemetryBackend()
+    telemetry.TelemetryRegistry.register_backend("", backend)
+
+    imu = OnboardIMU(OnboardIMU.MountOrientation.FLAT)
+    sim = OnboardIMUSim()
+
+    try:
+        sim.set_yaw(0.5)
+        imu.reset_yaw()
+        sim.set_yaw(0.5 + math.pi / 2)
+
+        telemetry.log("imu", imu)
+
+        assert backend.get_last_value("/imu/.type") == "Gyro"
+        assert backend.get_last_value("/imu/Value") == pytest.approx(90.0)
+    finally:
+        sim.set_yaw(0.0)
+        telemetry.TelemetryRegistry.reset()

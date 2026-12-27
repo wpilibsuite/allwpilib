@@ -123,6 +123,35 @@ Java_org_wpilib_hardware_hal_can_CANJNI_getCANStatus
 
 /*
  * Class:     org_wpilib_hardware_hal_can_CANJNI
+ * Method:    setCANBusMode
+ * Signature: (II)V
+ */
+JNIEXPORT void JNICALL
+Java_org_wpilib_hardware_hal_can_CANJNI_setCANBusMode
+  (JNIEnv* env, jclass, jint busId, jint mode)
+{
+  int32_t status = 0;
+  HAL_CAN_SetBusMode(busId, static_cast<HAL_CANBusMode>(mode), &status);
+  CheckStatus(env, status);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_can_CANJNI
+ * Method:    getCANBusMode
+ * Signature: (I)I
+ */
+JNIEXPORT jint JNICALL
+Java_org_wpilib_hardware_hal_can_CANJNI_getCANBusMode
+  (JNIEnv* env, jclass, jint busId)
+{
+  int32_t status = 0;
+  auto mode = HAL_CAN_GetBusMode(busId, &status);
+  CheckStatus(env, status);
+  return static_cast<jint>(mode);
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_can_CANJNI
  * Method:    openCANStreamSession
  * Signature: (IIII)I
  */

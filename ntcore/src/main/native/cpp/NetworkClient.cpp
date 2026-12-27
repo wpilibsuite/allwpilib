@@ -387,31 +387,20 @@ void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
 
   ConnectionInfo connInfo;
   uv::AddrToName(tcp.GetPeer(), &connInfo.remote_ip, &connInfo.remote_port);
+  uv::AddrToName(tcp.GetSock(), &connInfo.local_ip, &connInfo.local_port);
   connInfo.protocol_version =
       protocol == "v4.1.networktables.first.wpi.edu" ? 0x0401 : 0x0400;
 
-  INFO("CONNECTED NT4 to {} port {}", connInfo.remote_ip, connInfo.remote_port);
+  INFO("CONNECTED NT4 from {} port {} to {} port {}", connInfo.local_ip,
+       connInfo.local_port, connInfo.remote_ip, connInfo.remote_port);
   m_connHandle = m_connList.AddConnection(connInfo);
 
   bool local = wpi::util::starts_with(connInfo.remote_ip, "127.");
 
   m_wire = std::make_shared<net::WebSocketConnection>(
       ws, connInfo.protocol_version, m_logger);
-  m_clientImpl = std::make_unique<net::ClientImpl>(
-      m_loop.Now().count(), *m_wire, local, m_logger, m_timeSyncUpdated,
-      [this](uint32_t repeatMs) {
-        DEBUG4("Setting periodic timer to {}", repeatMs);
-        if (m_sendOutgoingTimer &&
-            (!m_sendOutgoingTimer->IsActive() ||
-             uv::Timer::Time{repeatMs} != m_sendOutgoingTimer->GetRepeat())) {
-          m_sendOutgoingTimer->Start(uv::Timer::Time{repeatMs},
-                                     uv::Timer::Time{repeatMs});
-        }
-      });
-  m_clientImpl->SetLocal(&m_localStorage);
-  m_localStorage.StartNetwork(&m_localQueue);
-  HandleLocal();
-  m_clientImpl->SendInitial();
+  // ClientImpl sends an RTT ping in its constructor. Install the close
+  // handler before that write can synchronously fail.
   ws.closed.connect([this, &ws](uint16_t, std::string_view reason) {
     if (!ws.GetStream().IsLoopClosing()) {
       // we could be in the middle of sending data, so defer disconnect
@@ -431,6 +420,25 @@ void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
           });
     }
   });
+
+  m_clientImpl = std::make_unique<net::ClientImpl>(
+      m_loop.Now().count(), *m_wire, local, m_logger, m_timeSyncUpdated,
+      [this](uint32_t repeatMs) {
+        DEBUG4("Setting periodic timer to {}", repeatMs);
+        if (m_sendOutgoingTimer &&
+            (!m_sendOutgoingTimer->IsActive() ||
+             uv::Timer::Time{repeatMs} != m_sendOutgoingTimer->GetRepeat())) {
+          m_sendOutgoingTimer->Start(uv::Timer::Time{repeatMs},
+                                     uv::Timer::Time{repeatMs});
+        }
+      });
+  if (!ws.IsOpen()) {
+    return;
+  }
+  m_clientImpl->SetLocal(&m_localStorage);
+  m_localStorage.StartNetwork(&m_localQueue);
+  HandleLocal();
+  m_clientImpl->SendInitial();
   ws.text.connect([this](std::string_view data, bool) {
     if (m_clientImpl) {
       m_clientImpl->ProcessIncomingText(data);

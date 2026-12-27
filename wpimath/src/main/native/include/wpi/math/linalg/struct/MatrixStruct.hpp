@@ -28,8 +28,10 @@ struct wpi::util::Struct<
     wpi::util::array<double, Rows * Cols> mat_data =
         wpi::util::UnpackStructArray<double, DATA_OFF, Rows * Cols>(data);
     wpi::math::Matrixd<Rows, Cols, Options, MaxRows, MaxCols> mat;
-    for (int i = 0; i < Rows * Cols; i++) {
-      mat(i) = mat_data[i];
+    for (int row = 0; row < Rows; row++) {
+      for (int col = 0; col < Cols; col++) {
+        mat(row, col) = mat_data[row * Cols + col];
+      }
     }
     return mat;
   }
@@ -39,8 +41,11 @@ struct wpi::util::Struct<
       const wpi::math::Matrixd<Rows, Cols, Options, MaxRows, MaxCols>& value) {
     constexpr size_t DATA_OFF = 0;
     wpi::util::array<double, Rows * Cols> mat_data(wpi::util::empty_array);
-    for (int i = 0; i < Rows * Cols; i++) {
-      mat_data[i] = value(i);
+    // The wire format is row-major regardless of Eigen's storage order.
+    for (int row = 0; row < Rows; row++) {
+      for (int col = 0; col < Cols; col++) {
+        mat_data[row * Cols + col] = value(row, col);
+      }
     }
     wpi::util::PackStructArray<DATA_OFF, Rows * Cols>(data, mat_data);
   }

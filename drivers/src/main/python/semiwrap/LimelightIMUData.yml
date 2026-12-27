@@ -1,0 +1,18 @@
+defaults:
+  subpackage: limelight
+
+classes:
+  wpi::limelight::IMUData:
+    attributes:
+      quaternion:
+      robotYaw:
+      yawOffset:
+      roll:
+      pitch:
+      yaw:
+      gyroX:
+      gyroY:
+      gyroZ:
+      accelX:
+      accelY:
+      accelZ:

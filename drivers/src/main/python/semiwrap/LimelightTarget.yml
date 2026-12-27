@@ -1,0 +1,14 @@
+defaults:
+  subpackage: limelight
+
+classes:
+  wpi::limelight::LimelightTarget:
+    attributes:
+      tx:
+      ty:
+      txNoCrosshair:
+      tyNoCrosshair:
+      txPixels:
+      tyPixels:
+      targetAreaPercent:
+      corners:

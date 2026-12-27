@@ -1,0 +1,48 @@
+classes:
+  wpi::net::UsbDevice:
+    force_no_default_constructor: true
+    auto_repr: false
+    attributes:
+      port:
+        access: readonly
+      syspath:
+        access: readonly
+      usbSyspath:
+        access: readonly
+      subsystem:
+        access: readonly
+      deviceType:
+        access: readonly
+      deviceNode:
+        access: readonly
+      vendorId:
+        access: readonly
+      productId:
+        access: readonly
+      manufacturer:
+        access: readonly
+      product:
+        access: readonly
+      serialNumber:
+        access: readonly
+  wpi::net::UsbDeviceDetector:
+    # Stop() waits for the worker, which may need the GIL to finish a callback.
+    release_gil_before_calling_cpp_dtor: true
+    force_type_casters:
+    - std::function
+    methods:
+      UsbDeviceDetector:
+        disable_none: false
+      Start:
+      Stop:
+      IsRunning:
+      HasImplementation:
+    inline_code: |
+      .def("__enter__", [](UsbDeviceDetector& self) -> UsbDeviceDetector& {
+        return self;
+      }, py::return_value_policy::reference_internal)
+      .def("__exit__", [](UsbDeviceDetector& self, const py::object&,
+                         const py::object&, const py::object&) {
+        py::gil_scoped_release release;
+        self.Stop();
+      })

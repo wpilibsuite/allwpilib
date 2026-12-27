@@ -1,0 +1,24 @@
+defaults:
+  subpackage: limelight
+
+classes:
+  wpi::limelight::FiducialTarget:
+    force_no_trampoline: true
+    attributes:
+      fiducialId:
+      family:
+      skew:
+      ambiguity:
+      fielded:
+      cameraPoseTargetSpace:
+      targetPoseCameraSpace:
+      targetPoseRobotSpace:
+      robotPoseTargetSpace:
+      robotPoseFieldSpace:
+      robotPoseFieldSpaceMT2:
+      cornerNoisePixels:
+      cornerNoiseFrameCount:
+      tiltSigma:
+    methods:
+      GetDistanceToCamera:
+      GetDistanceToRobot:

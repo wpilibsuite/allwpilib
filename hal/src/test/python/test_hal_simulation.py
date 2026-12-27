@@ -1,7 +1,55 @@
+import subprocess
+import sys
+import textwrap
+
+import pytest
+
 import hal
 import hal.simulation
 
-import typing
+
+@pytest.mark.parametrize("action", ["cancel", "drop"])
+def test_periodic_callback_cancellation_releases_gil(action):
+    # Run in a subprocess so a GIL deadlock cannot hang the test runner.
+    code = textwrap.dedent("""
+        import sys
+        import threading
+
+        import hal
+        import hal.simulation
+
+        cancel = sys.argv[1] == "cancel"
+        entered = threading.Event()
+        resume = threading.Event()
+        completed = []
+
+        def callback():
+            if threading.current_thread() is worker:
+                entered.set()
+                resume.wait()
+            else:
+                resume.set()
+            if cancel:
+                handle.cancel()
+            completed.append(True)
+
+        handle = hal.simulation.register_sim_periodic_before_callback(callback)
+        worker = threading.Thread(target=hal.sim_periodic_before)
+        worker.start()
+        assert entered.wait(2)
+        if cancel:
+            # Both invocations cancel themselves while the other is still active.
+            hal.sim_periodic_before()
+        else:
+            # Dropping the last reference also cancels the callback.
+            resume.set()
+            del handle
+            assert len(completed) == 1
+        worker.join()
+        hal.sim_periodic_before()
+        assert len(completed) == (2 if cancel else 1)
+        """)
+    subprocess.run([sys.executable, "-c", code, action], check=True, timeout=5)
 
 
 def test_value_changed_callback():

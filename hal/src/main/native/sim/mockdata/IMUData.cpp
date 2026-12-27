@@ -35,5 +35,6 @@ DEFINE_CAPI(double, AccelY, accelY)
 DEFINE_CAPI(double, AccelZ, accelZ)
 
 DEFINE_CAPI(double, Yaw, yaw)
+DEFINE_CAPI(double, YawTrim, yawTrim)
 
 }  // extern "C"

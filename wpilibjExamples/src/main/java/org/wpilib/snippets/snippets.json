@@ -1,12 +1,12 @@
 [
   {
-    "name": "Encoder",
-    "description": "Snippets of Encoder class usage for wpilib-docs.",
+    "name": "QuadratureEncoder",
+    "description": "Snippets of QuadratureEncoder class usage for wpilib-docs.",
     "tags": [
       "Hardware",
       "Encoder"
     ],
-    "foldername": "encoder",
+    "foldername": "quadratureencoder",
     "gradlebase": "java",
     "robotclass": "Robot"
   },
@@ -186,7 +186,7 @@
   },
   {
     "name": "AprilTags Vision",
-    "description": "On-roboRIO detection of AprilTags using an attached USB camera.",
+    "description": "On-Systemcore detection of AprilTags using an attached USB camera.",
     "tags": [
       "Vision",
       "AprilTags"
@@ -213,7 +213,7 @@
   },
   {
     "name": "Digital Communication Sample",
-    "description": "Communicates with external devices (such as an Arduino) using the roboRIO's DIO.",
+    "description": "Communicates with external devices (such as an Arduino) using the Systemcore's Smart I/O ports with DigitalOutput.",
     "tags": [
       "Hardware",
       "Digital Output",
@@ -275,7 +275,7 @@
   },
   {
     "name": "I2C Communication Sample",
-    "description": "Communicate with external devices (such as an Arduino) using the roboRIO's I2C port.",
+    "description": "Communicate with external devices (such as an Arduino) using the Systemcore's I2C port.",
     "tags": [
       "Hardware",
       "I2C",

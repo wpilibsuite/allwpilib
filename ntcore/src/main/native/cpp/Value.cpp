@@ -312,6 +312,9 @@ bool wpi::nt::operator==(const Value& lhs, const Value& rhs) {
       if (lhs.m_val.data.v_raw.size != rhs.m_val.data.v_raw.size) {
         return false;
       }
+      if (lhs.m_val.data.v_raw.size == 0) {
+        return true;
+      }
       return std::memcmp(lhs.m_val.data.v_raw.data, rhs.m_val.data.v_raw.data,
                          lhs.m_val.data.v_raw.size) == 0;
     case NT_BOOLEAN_ARRAY:

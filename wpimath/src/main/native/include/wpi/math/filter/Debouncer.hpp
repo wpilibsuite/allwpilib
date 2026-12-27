@@ -85,6 +85,8 @@ class WPILIB_DLLEXPORT Debouncer {
   constexpr DebounceType GetDebounceType() const { return m_debounceType; }
 
  private:
+  inline static int instances = 0;
+
   wpi::units::second_t m_debounceTime;
   bool m_baseline;
   DebounceType m_debounceType;

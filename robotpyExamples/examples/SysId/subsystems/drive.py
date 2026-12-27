@@ -8,7 +8,7 @@ from collections.abc import Callable
 
 from commands2 import Command, Subsystem
 from commands2.sysid import SysIdRoutine
-from wpilib import DifferentialDrive, Encoder, RobotController
+from wpilib import DifferentialDrive, QuadratureEncoder, RobotController
 from wpilib.sysid import SysIdRoutineLog
 from wpilib_drivers import PWMSparkMax
 
@@ -32,14 +32,14 @@ class Drive(Subsystem):
         self.drive = DifferentialDrive(self.left_motor, self.right_motor)
 
         # The left-side drive encoder
-        self.left_encoder = Encoder(
+        self.left_encoder = QuadratureEncoder(
             DriveConstants.LEFT_ENCODER_PORTS[0],
             DriveConstants.LEFT_ENCODER_PORTS[1],
             DriveConstants.LEFT_ENCODER_REVERSED,
         )
 
         # The right-side drive encoder
-        self.right_encoder = Encoder(
+        self.right_encoder = QuadratureEncoder(
             DriveConstants.RIGHT_ENCODER_PORTS[0],
             DriveConstants.RIGHT_ENCODER_PORTS[1],
             DriveConstants.RIGHT_ENCODER_REVERSED,
@@ -87,14 +87,14 @@ class Drive(Subsystem):
         # the entire group to be one motor.
         sys_id_routine.motor("drive-left").voltage(
             self.left_motor.get_throttle() * RobotController.get_battery_voltage()
-        ).position(self.left_encoder.get_distance()).velocity(
+        ).linear_position(self.left_encoder.get_distance()).linear_velocity(
             self.left_encoder.get_rate()
         )
         # Record a frame for the right motors. Since these share an encoder, we consider
         # the entire group to be one motor.
         sys_id_routine.motor("drive-right").voltage(
             self.right_motor.get_throttle() * RobotController.get_battery_voltage()
-        ).position(self.right_encoder.get_distance()).velocity(
+        ).linear_position(self.right_encoder.get_distance()).linear_velocity(
             self.right_encoder.get_rate()
         )
 

@@ -84,7 +84,7 @@ public class SwerveDriveKinematics
     m_firstOrderForwardKinematics = m_firstOrderInverseKinematics.pseudoInverse();
     m_secondOrderForwardKinematics = m_secondOrderInverseKinematics.pseudoInverse();
 
-    UsageReporting.reportUsage("SwerveDriveKinematics", "");
+    UsageReporting.reportUsage("Kinematics", "SwerveDriveKinematics");
   }
 
   /**

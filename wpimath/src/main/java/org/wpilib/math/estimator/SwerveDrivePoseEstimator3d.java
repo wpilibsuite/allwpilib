@@ -17,6 +17,7 @@ import org.wpilib.math.linalg.Matrix;
 import org.wpilib.math.linalg.VecBuilder;
 import org.wpilib.math.numbers.N1;
 import org.wpilib.math.numbers.N4;
+import org.wpilib.util.UsageReporting;
 
 /**
  * This class wraps {@link SwerveDriveOdometry3d Swerve Drive Odometry} to fuse latency-compensated
@@ -92,6 +93,8 @@ public class SwerveDrivePoseEstimator3d extends PoseEstimator3d<SwerveModulePosi
         visionMeasurementStdDevs);
 
     m_numModules = modulePositions.length;
+
+    UsageReporting.reportUsage("PoseEstimator", "SwerveDrivePoseEstimator3d");
   }
 
   @Override

@@ -13,7 +13,7 @@ import org.wpilib.hardware.discrete.DigitalOutput;
 
 /**
  * This is a sample program demonstrating how to communicate to a light controller from the robot
- * code using the roboRIO's DIO ports.
+ * code using the Systemcore's Smart I/O ports with Digital Output.
  */
 public class Robot extends TimedRobot {
   // define ports for digitalcommunication with light controller

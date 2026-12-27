@@ -9,13 +9,13 @@
 
 #include "wpi/hal/HAL.h"
 #include "wpi/simulation/AnalogInputSim.hpp"
-#include "wpi/simulation/RoboRioSim.hpp"
+#include "wpi/simulation/SystemcoreSim.hpp"
 
 namespace wpi {
 using namespace wpi::sim;
 
 static void ResetAnalogPotentiometerTestData(int channel) {
-  RoboRioSim::ResetData();
+  SystemcoreSim::ResetData();
   AnalogInputSim{channel}.ResetData();
 }
 
@@ -76,30 +76,4 @@ TEST_CASE("AnalogPotentiometerTest InitializeWithChannelAndScale",
   CHECK(0.0 == pot.Get());
 }
 
-TEST_CASE("AnalogPotentiometerTest WithModifiedBatteryVoltage", "[wpilibc]") {
-  HAL_Initialize();
-  ResetAnalogPotentiometerTestData(1);
-
-  AnalogPotentiometer pot{1, 180.0, 90.0};
-  AnalogInputSim sim{1};
-
-  // Test at 3.3v
-  sim.SetVoltage(3.3);
-  CHECK(270 == pot.Get());
-
-  sim.SetVoltage(0.0);
-  CHECK(90 == pot.Get());
-
-  // Simulate a lower battery voltage
-  RoboRioSim::SetUserVoltage3V3(wpi::units::volt_t{2.5});
-
-  sim.SetVoltage(2.5);
-  CHECK(270.0 == pot.Get());
-
-  sim.SetVoltage(2.0);
-  CHECK(234.0 == pot.Get());
-
-  sim.SetVoltage(0.0);
-  CHECK(90.0 == pot.Get());
-}
 }  // namespace wpi

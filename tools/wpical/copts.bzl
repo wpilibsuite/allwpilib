@@ -36,7 +36,6 @@ CLANG_CXXOPTS = UNIX_CXXOPTS + [
     "-Wno-unused-variable",
     "-Wno-unused-function",
     "-Wno-sign-compare",
-    "-Wno-sometimes-uninitialized",
 ]
 
 CXXOPTS = select({
@@ -50,13 +49,20 @@ CXXOPTS = select({
     ],
 })
 
+# WPICal tests also link OpenCV's macOS video and window backends.
 MAC_LINKOPTS = [
     "-framework",
     "Accelerate",
     "-framework",
+    "AppKit",
+    "-framework",
     "AVFoundation",
     "-framework",
+    "CoreGraphics",
+    "-framework",
     "CoreMedia",
+    "-framework",
+    "CoreVideo",
 ]
 
 LINKOPTS = select({
@@ -66,5 +72,7 @@ LINKOPTS = select({
         "-DEFAULTLIB:Comdlg32.lib",
         "-DEFAULTLIB:dbghelp.lib",
         "-DEFAULTLIB:Advapi32.lib",
+        "-DEFAULTLIB:Gdi32.lib",
+        "-DEFAULTLIB:User32.lib",
     ],
 })

@@ -9,7 +9,7 @@ import static org.wpilib.math.util.UnitConversions.degreesToRadians;
 import org.wpilib.drivers.motor.PWMSparkMax;
 import org.wpilib.driverstation.Joystick;
 import org.wpilib.framework.TimedRobot;
-import org.wpilib.hardware.rotation.Encoder;
+import org.wpilib.hardware.rotation.QuadratureEncoder;
 import org.wpilib.math.controller.LinearQuadraticRegulator;
 import org.wpilib.math.estimator.KalmanFilter;
 import org.wpilib.math.linalg.VecBuilder;
@@ -93,7 +93,8 @@ public class Robot extends TimedRobot {
           (LinearSystem<N2, N1, N1>) armPlant.slice(0), controller, observer, 12.0, 0.020);
 
   // An encoder set up to measure arm position in radians.
-  private final Encoder encoder = new Encoder(ENCODER_A_CHANNEL, ENCODER_B_CHANNEL);
+  private final QuadratureEncoder encoder =
+      new QuadratureEncoder(ENCODER_A_CHANNEL, ENCODER_B_CHANNEL);
 
   private final PWMSparkMax motor = new PWMSparkMax(MOTOR_PORT);
 

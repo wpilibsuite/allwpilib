@@ -31,7 +31,7 @@ import org.wpilib.math.util.Nat;
 class DifferentialDrivetrainSimTest {
   @Test
   void testConvergence() {
-    RoboRioSim.resetData();
+    SystemcoreSim.resetData();
 
     var motor = DCMotor.getNeo(2);
     var plant =

@@ -6,6 +6,8 @@
 
 #include <jni.h>
 
+#include <atomic>
+
 #include "SimulatorJNI.hpp"
 #include "wpi/hal/Types.h"
 #include "wpi/hal/Value.h"
@@ -20,10 +22,12 @@ class CallbackStore {
   void free(JNIEnv* env);
   void setCallbackId(int32_t id) { callbackId = id; }
   int32_t getCallbackId() { return callbackId; }
+  bool beginCancel() { return !m_cancelled.test_and_set(); }
 
  private:
   wpi::util::java::JGlobal<jobject> m_call;
   int32_t callbackId;
+  std::atomic_flag m_cancelled{};
 };
 
 void InitializeStore();

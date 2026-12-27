@@ -5,13 +5,16 @@
 #include "wpi/framework/TimesliceRobot.hpp"
 
 #include "wpi/system/Errors.hpp"
+#include "wpi/util/UsageReporting.hpp"
 
 using namespace wpi;
 
 TimesliceRobot::TimesliceRobot(wpi::units::second_t robotPeriodicAllocation,
                                wpi::units::second_t controllerPeriod)
     : m_nextOffset{robotPeriodicAllocation},
-      m_controllerPeriod{controllerPeriod} {}
+      m_controllerPeriod{controllerPeriod} {
+  wpi::util::ReportUsage("Framework", "TimesliceRobot");
+}
 
 void TimesliceRobot::Schedule(std::function<void()> func,
                               wpi::units::second_t allocation) {

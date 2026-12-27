@@ -92,6 +92,14 @@ double HAL_GetIMUYawLandscape(int64_t* timestamp);
  * @return portrait orientation yaw
  */
 double HAL_GetIMUYawPortrait(int64_t* timestamp);
+
+/**
+ * Set the yaw trim of the IMU, in radians per revolution.
+ *
+ * @param[in] yawTrim the yaw trim in radians per revolution
+ * @param[out] status the error code, or 0 for success
+ */
+void HAL_SetIMUYawTrim(double yawTrim, int32_t* status);
 #ifdef __cplusplus
 }  // extern "C"
 #endif

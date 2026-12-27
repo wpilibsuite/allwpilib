@@ -4,14 +4,20 @@
 
 #include "wpi/math/filter/EdgeCounterFilter.hpp"
 
+#include <string>
+
 #include "wpi/math/util/MathShared.hpp"
 #include "wpi/units/time.hpp"
+#include "wpi/util/UsageReporting.hpp"
 
 using namespace wpi::math;
 
 EdgeCounterFilter::EdgeCounterFilter(int requiredEdges, units::second_t window)
     : m_requiredEdges(requiredEdges), m_windowTime(window) {
   ResetTimer();
+
+  ++instances;
+  wpi::util::ReportUsage("EdgeCounterFilter", std::to_string(instances));
 }
 
 void EdgeCounterFilter::ResetTimer() {

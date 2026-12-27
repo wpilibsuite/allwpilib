@@ -96,7 +96,7 @@ class MecanumDrive : public RobotDriveBase,
                std::function<void(double)> frontRightMotor,
                std::function<void(double)> rearRightMotor);
 
-  ~MecanumDrive() override = default;
+  ~MecanumDrive() override;
 
   MecanumDrive(MecanumDrive&&) = default;
   MecanumDrive& operator=(MecanumDrive&&) = default;

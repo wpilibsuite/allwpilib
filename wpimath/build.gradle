@@ -51,6 +51,9 @@ cppHeadersZip {
 }
 
 cppSourcesZip {
+    from("src/generated/main/native/cpp") {
+        into '/'
+    }
     from('src/main/native/thirdparty/sleipnir/src') {
         into '/'
     }

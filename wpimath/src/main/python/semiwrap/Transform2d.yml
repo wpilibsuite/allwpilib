@@ -3,6 +3,11 @@ extra_includes:
 - geometryToString.h
 - wpystruct.h
 
+functions:
+  to_json:
+    ignore: true
+  from_json:
+    ignore: true
 classes:
   wpi::math::Transform2d:
     force_type_casters:

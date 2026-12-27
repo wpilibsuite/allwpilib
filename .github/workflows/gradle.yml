@@ -219,7 +219,7 @@ jobs:
 
   publish:
     name: "Documentation - Publish"
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     if: github.repository == 'wpilibsuite/allwpilib' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     needs: [build-documentation]
     concurrency: ci-docs-publish
@@ -246,14 +246,14 @@ jobs:
         if: github.ref == 'refs/heads/main'
       - name: Set environment variables (Tag)
         run: |
-          echo "EXTRA_GRADLE_ARGS=-PreleaseMode" >> $GITHUB_ENV
-          echo "BRANCH=beta" >> $GITHUB_ENV
+          # Extract the year from the tag name to use for the branch name
+          if [[ "$GITHUB_REF_NAME" =~ ^v([0-9]{4})\. ]]; then
+            echo "BRANCH=${BASH_REMATCH[1]}" >> $GITHUB_ENV
+          else
+            echo "Tag must match vYEAR.x-y.z" >&2
+            exit 1
+          fi
         if: startsWith(github.ref, 'refs/tags/v')
-      - name: Set environment variables (Release)
-        run: |
-          echo "EXTRA_GRADLE_ARGS=-PreleaseMode" >> $GITHUB_ENV
-          echo "BRANCH=release" >> $GITHUB_ENV
-        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, 'alpha') && !contains(github.ref, 'beta')
       - name: Install SSH Client 🔑
         uses: webfactory/ssh-agent@v0.10.0
         with:

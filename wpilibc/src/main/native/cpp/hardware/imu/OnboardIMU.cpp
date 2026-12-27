@@ -6,15 +6,16 @@
 
 #include "wpi/hal/IMU.h"
 #include "wpi/system/Errors.hpp"
+#include "wpi/util/UsageReporting.hpp"
 
 using namespace wpi;
 
 OnboardIMU::OnboardIMU(MountOrientation mountOrientation)
     : m_mountOrientation{mountOrientation} {
-  // TODO: usage reporting
+  wpi::util::ReportUsage("OnboardIMU", "");
 }
 
-wpi::units::radian_t OnboardIMU::GetYawNoOffset() {
+wpi::units::radian_t OnboardIMU::GetYawNoOffset() const {
   int64_t timestamp;
   double val;
   switch (m_mountOrientation) {
@@ -33,12 +34,18 @@ wpi::units::radian_t OnboardIMU::GetYawNoOffset() {
   return wpi::units::radian_t{val};
 }
 
-wpi::units::radian_t OnboardIMU::GetYaw() {
+wpi::units::radian_t OnboardIMU::GetYaw() const {
   return GetYawNoOffset() - m_yawOffset;
 }
 
 void OnboardIMU::ResetYaw() {
   m_yawOffset = GetYawNoOffset();
+}
+
+void OnboardIMU::SetYawTrim(wpi::units::radian_t yawTrim) {
+  int32_t status = 0;
+  HAL_SetIMUYawTrim(yawTrim.value(), &status);
+  WPILIB_CheckErrorStatus(status, "Onboard IMU");
 }
 
 wpi::math::Rotation2d OnboardIMU::GetRotation2d() {
@@ -157,4 +164,14 @@ wpi::units::meters_per_second_squared_t OnboardIMU::GetAccelZ() {
   HAL_GetIMUAcceleration(&val, &status);
   WPILIB_CheckErrorStatus(status, "Onboard IMU");
   return wpi::units::meters_per_second_squared_t{val.z};
+}
+
+void OnboardIMU::LogTo(wpi::telemetry::TelemetryTable& table) const {
+  // Log a plain double, as logging a unit type converts it to radians
+  table.SetProperty("Value", "unit", "\"deg\"");
+  table.Log("Value", wpi::units::degree_t{GetYaw()}.value());
+}
+
+std::string_view OnboardIMU::GetTelemetryType() const {
+  return "Gyro";
 }

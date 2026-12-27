@@ -66,7 +66,7 @@ CommandScheduler::CommandScheduler()
     : m_impl(new Impl), m_watchdog(wpi::TimedRobot::DEFAULT_PERIOD, [] {
         std::puts("CommandScheduler loop time overrun.");
       }) {
-  wpi::util::ReportUsage("CommandScheduler", "");
+  wpi::util::ReportUsage("CommandV2Scheduler", "");
 }
 
 CommandScheduler::~CommandScheduler() {

@@ -7,7 +7,7 @@
 #include "wpi/event/BooleanEvent.hpp"
 #include "wpi/event/EventLoop.hpp"
 #include "wpi/framework/TimedRobot.hpp"
-#include "wpi/hardware/rotation/Encoder.hpp"
+#include "wpi/hardware/rotation/QuadratureEncoder.hpp"
 #include "wpi/math/controller/PIDController.hpp"
 #include "wpi/math/controller/SimpleMotorFeedforward.hpp"
 #include "wpi/units/angular_velocity.hpp"
@@ -82,7 +82,7 @@ class Robot : public wpi::TimedRobot {
 
  private:
   wpi::PWMSparkMax shooter{0};
-  wpi::Encoder shooterEncoder{0, 1};
+  wpi::QuadratureEncoder shooterEncoder{0, 1};
   wpi::math::PIDController controller{0.3, 0, 0};
   wpi::math::SimpleMotorFeedforward<wpi::units::radians> ff{0.1_V,
                                                             0.065_V / 1_rpm};

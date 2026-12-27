@@ -50,9 +50,21 @@ public abstract class RobotDriveBase extends MotorSafety {
   }
 
   /** RobotDriveBase constructor. */
-  @SuppressWarnings("this-escape")
   public RobotDriveBase() {
-    setSafetyEnabled(true);
+    this(true);
+  }
+
+  /**
+   * Constructs a drive with optional motor safety.
+   *
+   * @param enableSafety Pass false to defer {@link #setSafetyEnabled(boolean)} until the motor
+   *     callbacks have been initialized.
+   */
+  @SuppressWarnings("this-escape")
+  protected RobotDriveBase(boolean enableSafety) {
+    if (enableSafety) {
+      setSafetyEnabled(true);
+    }
   }
 
   /**

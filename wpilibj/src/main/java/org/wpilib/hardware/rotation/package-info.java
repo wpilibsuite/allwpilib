@@ -4,7 +4,7 @@
 
 /**
  * APIs for measuring angular position and rotation from analog, duty-cycle, or quadrature sensors.
- * {@link org.wpilib.hardware.rotation.Encoder} and {@link
+ * {@link org.wpilib.hardware.rotation.QuadratureEncoder} and {@link
  * org.wpilib.hardware.rotation.DutyCycleEncoder} are common entrypoints.
  */
 package org.wpilib.hardware.rotation;

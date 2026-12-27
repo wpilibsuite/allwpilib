@@ -1,3 +1,7 @@
+import subprocess
+import sys
+import textwrap
+
 import pytest
 
 import hal
@@ -195,3 +199,24 @@ def test_multi_watchdog():
 
     assert counter1 == 1
     assert counter2 == 0
+
+
+def test_expire_during_exit():
+    # Isolate a potential hang while the interpreter finalizes from the test
+    # runner.
+    code = textwrap.dedent("""
+        import time
+        from wpilib import Watchdog
+
+        class SlowTeardown:
+            def __del__(self, sleep=time.sleep):
+                sleep(0.1)
+
+        # Gives the watchdog time to expire while the interpreter finalizes
+        slow = SlowTeardown()
+        # A builtin callback doesn't form a reference cycle, which would prevent
+        # the watchdog from being destroyed
+        watchdog = Watchdog(0.05, time.perf_counter)
+        watchdog.enable()
+        """)
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=10)

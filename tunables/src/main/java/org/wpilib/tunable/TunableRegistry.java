@@ -818,6 +818,38 @@ public final class TunableRegistry {
     }
   }
 
+  /**
+   * Removes every tracked publication for a tunable, without removing tunables on nested paths.
+   *
+   * @param tunable tunable to remove
+   */
+  public static void remove(TunableBase tunable) {
+    var target = getDeepestInnerTunable(tunable);
+    synchronized (s_backends) {
+      for (String path : getPaths(target)) {
+        removeExact(path);
+      }
+    }
+  }
+
+  /**
+   * Removes a tunable, without removing tunables at nested paths.
+   *
+   * @param path normalized path
+   */
+  private static void removeExact(String path) {
+    // Backends may have changed since publishing, so remove from all backends
+    synchronized (s_backends) {
+      for (var entry : s_backends.values()) {
+        entry.remove(path);
+      }
+    }
+    synchronized (s_complexPathsMutex) {
+      s_complexChildrenByPath.remove(path);
+      removeRevisionParentLink(path);
+    }
+  }
+
   /** Updates all tunable values from backends. */
   public static void update() {
     synchronized (s_backends) {
@@ -1119,5 +1151,23 @@ public final class TunableRegistry {
       }
       return List.copyOf(paths);
     }
+  }
+
+  @SuppressWarnings("PMD.CompareObjectsWithEquals")
+  private static List<String> getPaths(TunableBase tunable) {
+    synchronized (s_complexPathsMutex) {
+      return s_complexChildrenByPath.entrySet().stream()
+          .filter(entry -> entry.getValue() == tunable)
+          .map(Map.Entry::getKey)
+          .toList();
+    }
+  }
+
+  private static TunableBase getDeepestInnerTunable(TunableBase tunable) {
+    TunableBase deepest = tunable;
+    while (deepest instanceof Tunable.CustomTunable t) {
+      deepest = t.getInnerTunable();
+    }
+    return deepest;
   }
 }

@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <string>
+
 #include <gcem.hpp>
 
 #include "wpi/math/geometry/Rotation3d.hpp"
@@ -16,6 +18,7 @@
 #include "wpi/units/length.hpp"
 #include "wpi/units/velocity.hpp"
 #include "wpi/util/SymbolExports.hpp"
+#include "wpi/util/UsageReporting.hpp"
 
 namespace wpi::math {
 
@@ -76,7 +79,12 @@ class WPILIB_DLLEXPORT AntiTipping {
                         wpi::units::meters_per_second_t maxCorrectionSpeed)
       : m_kp{kp},
         m_tippingThreshold{tippingThreshold},
-        m_maxCorrectionSpeed{maxCorrectionSpeed} {}
+        m_maxCorrectionSpeed{maxCorrectionSpeed} {
+    if !consteval {
+      ++instances;
+      wpi::util::ReportUsage("AntiTipping", std::to_string(instances));
+    }
+  }
 
   /**
    * Sets the proportional coefficient.
@@ -170,6 +178,8 @@ class WPILIB_DLLEXPORT AntiTipping {
   }
 
  private:
+  inline static int instances = 0;
+
   wpi::units::unit_t<kp_unit> m_kp;
   wpi::units::radian_t m_tippingThreshold;
   wpi::units::meters_per_second_t m_maxCorrectionSpeed;

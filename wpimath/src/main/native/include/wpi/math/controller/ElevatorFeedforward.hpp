@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <string>
+
 #include <gcem.hpp>
 
 #include "wpi/math/util/MathShared.hpp"
@@ -12,6 +14,7 @@
 #include "wpi/units/time.hpp"
 #include "wpi/units/voltage.hpp"
 #include "wpi/util/MathExtras.hpp"
+#include "wpi/util/UsageReporting.hpp"
 
 namespace wpi::math {
 /**
@@ -67,6 +70,11 @@ class ElevatorFeedforward {
           "period must be a positive number, got {}!", dt.value());
       this->m_dt = 20_ms;
       wpi::math::MathSharedStore::ReportWarning("period defaulted to 20 ms.");
+    }
+
+    if !consteval {
+      ++instances;
+      wpi::util::ReportUsage("ElevatorFeedforward", std::to_string(instances));
     }
   }
 
@@ -255,6 +263,8 @@ class ElevatorFeedforward {
   constexpr wpi::units::unit_t<ka_unit> GetKa() const { return kA; }
 
  private:
+  inline static int instances = 0;
+
   /// The static gain.
   wpi::units::volt_t kS;
 

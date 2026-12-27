@@ -34,7 +34,7 @@ class AlertSim final {
     /** The time the alert became active. 0 if not active. */
     int64_t activeStartTime;
 
-    /** The level of the alert (HIGH, MEDIUM, or LOW). */
+    /** The alert level. Unrecognized producer levels are displayed as LOW. */
     wpi::util::Alert::Level level;
 
     /**
@@ -49,7 +49,7 @@ class AlertSim final {
    * Gets the number of alerts. Note: this is not guaranteed to be consistent
    * with the number of alerts returned by GetAll.
    *
-   * @return the number of alerts
+   * @return the number of alerts, or zero while alert data is unavailable
    */
   static int32_t GetCount();
 

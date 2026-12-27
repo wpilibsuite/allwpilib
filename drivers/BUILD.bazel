@@ -66,7 +66,10 @@ filegroup(
 
 wpilib_cc_library(
     name = "drivers",
-    srcs = glob(["src/main/native/cpp/**/*.cpp"]),
+    srcs = glob([
+        "src/main/native/cpp/**/*.cpp",
+        "src/main/native/cpp/**/*.hpp",
+    ]),
     hdrs = glob(["src/main/native/include/**/*.hpp"]),
     includes = ["src/main/native/include"],
     strip_include_prefix = "src/main/native/include",
@@ -75,6 +78,8 @@ wpilib_cc_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
+        "//ntcore",
+        "//telemetry",
         "//wpilibc",
     ],
 )
@@ -122,6 +127,7 @@ package_default_cc_project(
 generate_robotpy_native_wrapper_build_info(
     name = "robotpy-native-wpilib-drivers-generator",
     generated_include_target = "//drivers:generated-native-include-files",
+    include_third_party_notices = True,
     pyproject_toml = "src/main/native/pyproject.toml",
 )
 

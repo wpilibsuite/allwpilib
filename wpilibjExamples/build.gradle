@@ -148,6 +148,7 @@ model {
 
                 def systemArch = getCurrentArch()
                 if (binary.targetPlatform.name == systemArch) {
+                    nativeUtils.useRequiredLibrary(binary, 'libsdlgpu_shared')
                     lib project: ":simulation:halsim_gui", library: 'halsim_gui', linkage: 'shared'
                 }
 

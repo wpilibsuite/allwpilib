@@ -82,6 +82,16 @@ TEST_CASE_METHOD(ConnectionListenerTest, "ConnectionListenerTest Polled",
   CHECK(result[0].GetConnectionInfo());
   CHECK(result[0].flags == wpi::nt::EventFlags::CONNECTED);
 
+  // Check client sees a remote connection
+  {
+    size_t count;
+    auto arr = NT_GetConnections(client_inst, &count);
+    REQUIRE(count == 1);
+    CHECK(arr[0].local_ip.len > 0U);
+    CHECK(arr[0].local_port > 0U);
+    NT_DisposeConnectionInfoArray(arr, 1);
+  }
+
   // trigger a disconnect event
   wpi::nt::StopClient(client_inst);
   std::this_thread::sleep_for(std::chrono::milliseconds(100));

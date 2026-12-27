@@ -5,9 +5,20 @@
 package org.wpilib.hardware.imu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.wpilib.units.Units.Degrees;
 
 import org.junit.jupiter.api.Test;
+import org.wpilib.hardware.hal.util.UncleanStatusException;
+import org.wpilib.simulation.CallbackStore;
 import org.wpilib.simulation.OnboardIMUSim;
+import org.wpilib.simulation.testutils.DoubleCallback;
+import org.wpilib.telemetry.MockTelemetryBackend;
+import org.wpilib.telemetry.MockTelemetryBackend.LogStringValue;
+import org.wpilib.telemetry.MockTelemetryBackend.SetPropertyValue;
+import org.wpilib.telemetry.Telemetry;
+import org.wpilib.telemetry.TelemetryRegistry;
 
 class OnboardIMUTest {
   @Test
@@ -55,5 +66,55 @@ class OnboardIMUTest {
     assertEquals(-3.0, imu.getAccelZ());
 
     assertEquals(1.234, imu.getYawRadians());
+  }
+
+  @Test
+  void testSetYawTrim() {
+    OnboardIMU imu = new OnboardIMU(OnboardIMU.MountOrientation.FLAT);
+    OnboardIMUSim.setYawTrim(0.0);
+
+    DoubleCallback callback = new DoubleCallback();
+    try (CallbackStore cb = OnboardIMUSim.registerYawTrimCallback(callback, false)) {
+      imu.setYawTrim(0.05);
+      assertTrue(callback.wasTriggered());
+      assertEquals(0.05, callback.getSetValue());
+      assertEquals(0.05, OnboardIMUSim.getYawTrim());
+
+      imu.setYawTrim(Degrees.of(1.5));
+      assertEquals(Math.toRadians(1.5), OnboardIMUSim.getYawTrim(), 1e-9);
+
+      assertThrows(UncleanStatusException.class, () -> imu.setYawTrim(Double.NaN));
+      assertThrows(UncleanStatusException.class, () -> imu.setYawTrim(Double.POSITIVE_INFINITY));
+      assertEquals(Math.toRadians(1.5), OnboardIMUSim.getYawTrim(), 1e-9);
+    }
+  }
+
+  @Test
+  void testTelemetry() {
+    TelemetryRegistry.reset();
+    try (MockTelemetryBackend mock = new MockTelemetryBackend()) {
+      TelemetryRegistry.registerBackend("", mock);
+
+      try {
+        OnboardIMU imu = new OnboardIMU(OnboardIMU.MountOrientation.FLAT);
+        OnboardIMUSim.setYaw(0.5);
+        imu.resetYaw();
+        OnboardIMUSim.setYaw(0.5 + Math.PI / 2);
+
+        Telemetry.log("imu", imu);
+
+        assertEquals("Gyro", mock.getLastValue("/imu/.type", LogStringValue.class).value());
+        assertEquals(90.0, mock.getLastValue("/imu/Value", Double.class), 1e-9);
+        assertTrue(
+            mock.getActions().stream()
+                .anyMatch(
+                    action ->
+                        "/imu/Value".equals(action.path())
+                            && new SetPropertyValue("unit", "\"deg\"").equals(action.value())));
+      } finally {
+        OnboardIMUSim.setYaw(0.0);
+        TelemetryRegistry.reset();
+      }
+    }
   }
 }

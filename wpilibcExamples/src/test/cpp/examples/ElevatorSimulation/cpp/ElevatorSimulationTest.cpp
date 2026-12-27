@@ -28,8 +28,9 @@ class ElevatorSimulationTest {
 
  public:
   wpi::sim::PWMMotorControllerSim motorSim{Constants::MOTOR_PORT};
-  wpi::sim::EncoderSim encoderSim =
-      wpi::sim::EncoderSim::CreateForChannel(Constants::ENCODER_A_CHANNEL);
+  wpi::sim::QuadratureEncoderSim encoderSim =
+      wpi::sim::QuadratureEncoderSim::CreateForChannel(
+          Constants::ENCODER_A_CHANNEL);
   wpi::sim::JoystickSim joystickSim{Constants::JOYSTICK_PORT};
 
   ElevatorSimulationTest() {

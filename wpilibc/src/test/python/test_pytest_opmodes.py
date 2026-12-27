@@ -47,7 +47,7 @@ class CheckedOpMode(wpilib.OpMode):
     def start(self):
         assert self.did_disabled
         assert wpilib.RobotState.is_enabled()
-        assert int(hal.opmode_get_robot_mode(wpilib.RobotState.get_opmode_id())) == int(self.mode)
+        assert hal.opmode_get_robot_mode(wpilib.RobotState.get_opmode_id()).value == self.mode.value
         self.did_start = True
         self.event("start")
 

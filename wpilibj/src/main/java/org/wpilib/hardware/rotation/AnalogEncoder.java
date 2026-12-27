@@ -9,13 +9,15 @@ import org.wpilib.hardware.hal.SimDevice;
 import org.wpilib.hardware.hal.SimDevice.Direction;
 import org.wpilib.hardware.hal.SimDouble;
 import org.wpilib.math.util.MathUtil;
-import org.wpilib.system.RobotController;
 import org.wpilib.telemetry.TelemetryLoggable;
 import org.wpilib.telemetry.TelemetryTable;
 import org.wpilib.util.UsageReporting;
 
 /** Class for supporting continuous analog encoders, such as the US Digital MA3. */
 public class AnalogEncoder implements TelemetryLoggable, AutoCloseable {
+  /** Full-scale voltage of a Systemcore analog input. */
+  private static final double FULL_SCALE_VOLTAGE = 3.3;
+
   private final AnalogInput m_analogInput;
   private boolean m_ownsAnalogInput;
   private double m_fullRange;
@@ -109,7 +111,7 @@ public class AnalogEncoder implements TelemetryLoggable, AutoCloseable {
     }
 
     double analog = m_analogInput.getVoltage();
-    double pos = analog / RobotController.getVoltage3V3();
+    double pos = analog / FULL_SCALE_VOLTAGE;
 
     // Map sensor range if range isn't full
     pos = mapSensorRange(pos);

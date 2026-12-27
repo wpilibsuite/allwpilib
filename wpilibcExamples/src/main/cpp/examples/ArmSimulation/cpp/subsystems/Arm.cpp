@@ -21,7 +21,7 @@ void Arm::SimulationPeriodic() {
   // In this method, we update our simulation of what our arm is doing
   // First, we set our "inputs" (voltages)
   armSim.SetInput(wpi::math::Vectord<1>{
-      motor.GetThrottle() * wpi::RobotController::GetInputVoltage()});
+      motor.GetThrottle() * wpi::RobotController::GetBatteryVoltage().value()});
 
   // Next, we update it. The standard loop time is 20ms.
   armSim.Update(20_ms);
@@ -30,7 +30,7 @@ void Arm::SimulationPeriodic() {
   // voltage
   encoderSim.SetDistance(armSim.GetAngle().value());
   // SimBattery estimates loaded battery voltages
-  wpi::sim::RoboRioSim::SetVInVoltage(
+  wpi::sim::SystemcoreSim::SetVInVoltage(
       wpi::sim::BatterySim::Calculate({armSim.GetSupplyCurrent()}));
 
   // Update the Mechanism Arm angle based on the simulated arm angle

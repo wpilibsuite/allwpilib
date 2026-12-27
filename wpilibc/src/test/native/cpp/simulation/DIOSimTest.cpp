@@ -4,6 +4,8 @@
 
 #include "wpi/simulation/DIOSim.hpp"
 
+#include <memory>
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
@@ -77,5 +79,26 @@ TEST_CASE("DIOSimTest Output", "[wpilibc][simulation]") {
   output.Set(false);
   CHECK(valueCallback.WasTriggered());
   CHECK_FALSE(valueCallback.GetLastValue());
+}
+
+TEST_CASE("A DIO callback can destroy its own store", "[wpilibc][simulation]") {
+  HAL_Initialize();
+  DIOSim sim{4};
+  sim.ResetData();
+  std::unique_ptr<CallbackStore> store;
+  std::weak_ptr<int> lifetime;
+  int calls = 0;
+  store = sim.RegisterValueCallback(
+      [&, token = std::make_shared<int>(42)](auto, const HAL_Value*) {
+        lifetime = token;
+        ++calls;
+        store.reset();
+        CHECK_FALSE(lifetime.expired());
+      },
+      false);
+  sim.SetValue(false);
+  CHECK(lifetime.expired());
+  sim.SetValue(true);
+  CHECK(calls == 1);
 }
 }  // namespace wpi::sim

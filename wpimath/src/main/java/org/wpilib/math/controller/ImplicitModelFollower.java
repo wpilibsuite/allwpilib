@@ -11,6 +11,7 @@ import org.wpilib.math.linalg.Matrix;
 import org.wpilib.math.numbers.N1;
 import org.wpilib.math.system.LinearSystem;
 import org.wpilib.math.util.Num;
+import org.wpilib.util.UsageReporting;
 
 /**
  * Contains the controller coefficients and logic for an implicit model follower.
@@ -27,6 +28,8 @@ import org.wpilib.math.util.Num;
  * @param <Outputs> Number of outputs.
  */
 public class ImplicitModelFollower<States extends Num, Inputs extends Num, Outputs extends Num> {
+  private static int instances;
+
   // Computed controller output
   private Matrix<Inputs, N1> m_u;
 
@@ -91,6 +94,9 @@ public class ImplicitModelFollower<States extends Num, Inputs extends Num, Outpu
     m_B = B.solve(Bref);
 
     reset();
+
+    instances++;
+    UsageReporting.reportUsage("ImplicitModelFollower", String.valueOf(instances));
   }
 
   /**
