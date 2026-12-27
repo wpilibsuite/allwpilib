@@ -12,6 +12,7 @@ generatedFileExclude {
   assets/
   docs/theme\.css$
   generated/
+  cscore/src/main/python/cscore/cvnp/
   hal/src/main/native/systemcore/rev/
 
   src/main/python/.*/type_casters/
