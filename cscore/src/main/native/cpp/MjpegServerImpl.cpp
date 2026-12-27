@@ -294,7 +294,9 @@ bool MjpegServerImpl::ConnThread::ProcessCommand(wpi::util::raw_ostream& os,
       auto [widthStr, heightStr] = wpi::util::split(value, 'x');
       int width = wpi::util::parse_integer<int>(widthStr, 10).value_or(-1);
       int height = wpi::util::parse_integer<int>(heightStr, 10).value_or(-1);
-      if (!Image::IsValidSize(width, height)) {
+      // Zero inherits the source dimension. GetImageMJPEG checks the
+      // resolved size for each frame.
+      if (!Image::IsWithinLimits(width, height)) {
         SendError(os, 400, "Invalid stream resolution");
         return false;
       }

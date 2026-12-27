@@ -164,13 +164,28 @@ TEST_CASE_METHOD(ServerTest,
   CHECK(Request("GET / HTTP/1.0\n\n").response.starts_with("HTTP/1.0 200"));
 }
 
+TEST_CASE_METHOD(ServerTest, "MJPEG accepts zero for inherited dimensions",
+                 "[cscore][mjpeg-server]") {
+  server.SetSource(std::make_shared<RawSourceImpl>("test", logger, notifier,
+                                                   telemetry, VideoMode{}));
+  for (auto resolution : {"0x0", "320x0", "0x240"}) {
+    auto result = Request(std::string{"GET /?action=command&resolution="} +
+                          resolution + " HTTP/1.0\r\n\r\n");
+    CHECK(result.response.starts_with("HTTP/1.0 200"));
+    CHECK(result.response.contains("resolution: \"ok\""));
+  }
+}
+
 TEST_CASE_METHOD(ServerTest, "MJPEG rejects invalid requested dimensions",
                  "[cscore][mjpeg-server]") {
   server.SetSource(std::make_shared<RawSourceImpl>("test", logger, notifier,
                                                    telemetry, VideoMode{}));
-  auto result =
-      Request("GET /stream.mjpg?resolution=65536x65536 HTTP/1.0\r\n\r\n");
-  CHECK(result.response.starts_with("HTTP/1.0 400"));
+  for (auto resolution :
+       {"65536x65536", "4097x4096", "8193x0", "0x8193", "-1x0", "0x-1", "0x"}) {
+    auto result = Request(std::string{"GET /stream.mjpg?resolution="} +
+                          resolution + " HTTP/1.0\r\n\r\n");
+    CHECK(result.response.starts_with("HTTP/1.0 400"));
+  }
 }
 
 TEST_CASE_METHOD(ServerTest,

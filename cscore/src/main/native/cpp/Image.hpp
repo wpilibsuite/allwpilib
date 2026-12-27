@@ -80,10 +80,21 @@ class Image {
   static constexpr size_t MAX_DIMENSION = 8192;
   static constexpr size_t MAX_PIXELS = 4096 * 4096;
 
-  /** Returns whether a frame fits the dimension and storage limits. */
+  /**
+   * Checks the frame limits before resolving unspecified dimensions.
+   *
+   * @param width Width in pixels, or zero to inherit the source width.
+   * @param height Height in pixels, or zero to inherit the source height.
+   * @return True if the specified dimensions fit the frame limits.
+   */
+  static constexpr bool IsWithinLimits(size_t width, size_t height) {
+    return width <= MAX_DIMENSION && height <= MAX_DIMENSION &&
+           (height == 0 || width <= MAX_PIXELS / height);
+  }
+
+  /** Returns whether a frame has positive dimensions within the limits. */
   static constexpr bool IsValidSize(size_t width, size_t height) {
-    return width > 0 && width <= MAX_DIMENSION && height > 0 &&
-           height <= MAX_DIMENSION && width <= MAX_PIXELS / height;
+    return width > 0 && height > 0 && IsWithinLimits(width, height);
   }
 
   /** Returns the number of pixels in a validated image. */
