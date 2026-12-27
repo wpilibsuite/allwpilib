@@ -38,6 +38,23 @@
 
 #endif  // _WIN32
 
+/**
+ * Binds calls to a size-tagged type's special member functions to the
+ * definitions in the calling binary. This prevents use of a constructor or
+ * destructor compiled for a different layout.
+ *
+ * Use after the struct or class keyword. Check the supplied size before
+ * reading fields added in later versions.
+ */
+#if defined(__ELF__)
+// Hidden visibility would also hide functions taking this type with GCC.
+#define WPILIB_SIZE_TAGGED [[gnu::visibility("protected")]]
+#elif defined(__APPLE__)
+#define WPILIB_SIZE_TAGGED [[gnu::visibility("hidden")]]
+#else
+#define WPILIB_SIZE_TAGGED
+#endif
+
 // Synopsis
 //
 // This header provides macros for using FOO_EXPORT macros with explicit

@@ -19,6 +19,7 @@
 #include "wpi/nt/NetworkTableValue.hpp"
 #include "wpi/nt/ntcore_c.h"
 #include "wpi/nt/ntcore_cpp_types.hpp"
+#include "wpi/util/SymbolExports.hpp"
 
 namespace wpi::util {
 class json;
@@ -308,7 +309,7 @@ class Event {
 };
 
 /** NetworkTables publish/subscribe options. */
-struct PubSubOptions {
+struct WPILIB_SIZE_TAGGED PubSubOptions {
   /**
    * Default value of periodic.
    */
