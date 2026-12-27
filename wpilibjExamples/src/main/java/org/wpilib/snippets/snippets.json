@@ -139,17 +139,6 @@
     "robotclass": "Robot"
   },
   {
-    "name": "ADXLAccelerometers",
-    "description": "Snippets of ADXL 345 and 362 accelerometers for wpilib-docs.",
-    "tags": [
-      "Hardware",
-      "Accelerometer"
-    ],
-    "foldername": "adxlaccelerometers",
-    "gradlebase": "java",
-    "robotclass": "Robot"
-  },
-  {
     "name": "OnboardIMU",
     "description": "Snippets of Onboard IMU for wpilib-docs.",
     "tags": [
