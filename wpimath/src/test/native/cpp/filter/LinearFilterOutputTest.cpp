@@ -8,6 +8,7 @@
 
 #include <stdint.h>
 
+#include <array>
 #include <cmath>
 #include <functional>
 #include <numbers>
@@ -305,4 +306,14 @@ TEST_CASE("LinearFilterOutputTest ResetClearsLastValue", "[wpimath]") {
   filter.Reset();
 
   CHECK(filter.LastValue() == 0.0);
+}
+
+TEST_CASE("LinearFilterOutputTest ResetWithBuffersSetsLastValue", "[wpimath]") {
+  wpi::math::LinearFilter<double> filter{{1.0}, {0.5, 0.25}};
+  std::array<double, 1> inputs{1.0};
+  std::array<double, 2> outputs{3.0, 5.0};
+
+  filter.Reset(inputs, outputs);
+
+  CHECK(filter.LastValue() == 5.0);
 }
