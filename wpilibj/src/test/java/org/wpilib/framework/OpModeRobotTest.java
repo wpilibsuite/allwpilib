@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.util.ArrayList;
@@ -759,6 +760,132 @@ class OpModeRobotTest {
     robot.addOpModeStartListener((name, opMode) -> log.add("immediate:" + name), true);
     robot.addOpModeStartListener((name, opMode) -> log.add("default:" + name));
     assertEquals(List.of("immediate:TestOpMode"), log);
+
+    robot.endCompetition();
+    robotThread.join();
+    robot.close();
+  }
+
+  @Test
+  void startListenerNotifyImmediatelyInsideStart() throws InterruptedException {
+    List<String> log = new CopyOnWriteArrayList<>();
+    MockRobot robot = new MockRobot();
+    robot.addOpMode(
+        RobotMode.TELEOPERATED,
+        "TestOpMode",
+        () ->
+            new OpMode() {
+              @Override
+              public void start() {
+                log.add("start:begin");
+                robot.addOpModeStartListener((name, opMode) -> log.add("listener:" + name), true);
+                log.add("start:end");
+              }
+            });
+    robot.publishOpModes();
+
+    DriverStationSim.setDsAttached(true);
+    Thread robotThread = new Thread(robot::startCompetition);
+    robotThread.start();
+    SimHooks.waitForProgramStart();
+
+    selectTeleop("TestOpMode", true);
+    SimHooks.stepTiming(PERIOD);
+    assertEquals(List.of("start:begin", "start:end", "listener:TestOpMode"), log);
+
+    robot.endCompetition();
+    robotThread.join();
+    robot.close();
+  }
+
+  @Test
+  void selectListenerNotifyImmediatelyDuringExtraDisabledPeriodic() throws InterruptedException {
+    List<String> log = new CopyOnWriteArrayList<>();
+    MockRobot robot = new MockRobot();
+    robot.addOpMode(
+        RobotMode.TELEOPERATED,
+        "TestOpMode",
+        () ->
+            new OpMode() {
+              @Override
+              public void disabledPeriodic() {
+                log.add("disabledPeriodic:begin");
+                robot.addOpModeSelectListener((name, opMode) -> log.add("listener:" + name), true);
+                log.add("disabledPeriodic:end");
+              }
+            });
+    robot.publishOpModes();
+
+    DriverStationSim.setDsAttached(true);
+    Thread robotThread = new Thread(robot::startCompetition);
+    robotThread.start();
+    SimHooks.waitForProgramStart();
+
+    // Select while already enabled to trigger the extra disabledPeriodic() call
+    // before select listeners are dispatched.
+    selectTeleop("TestOpMode", true);
+    SimHooks.stepTiming(PERIOD);
+    assertEquals(
+        List.of("disabledPeriodic:begin", "disabledPeriodic:end", "listener:TestOpMode"), log);
+
+    robot.endCompetition();
+    robotThread.join();
+    robot.close();
+  }
+
+  @Test
+  void listenerNotifyImmediatelyThrowsRemovesListener() throws InterruptedException {
+    List<String> log = new CopyOnWriteArrayList<>();
+    MockRobot robot = new MockRobot();
+    robot.addOpMode(RobotMode.TELEOPERATED, "TestOpMode", MockOpMode::new);
+    robot.publishOpModes();
+
+    DriverStationSim.setDsAttached(true);
+    Thread robotThread = new Thread(robot::startCompetition);
+    robotThread.start();
+    SimHooks.waitForProgramStart();
+
+    selectTeleop("TestOpMode", false);
+    SimHooks.stepTiming(PERIOD);
+
+    AtomicInteger selectCalls = new AtomicInteger(0);
+    assertThrows(
+        RuntimeException.class,
+        () ->
+            robot.addOpModeSelectListener(
+                (name, opMode) -> {
+                  if (selectCalls.incrementAndGet() == 1) {
+                    throw new RuntimeException("select boom");
+                  }
+                  log.add("select:" + name);
+                },
+                true));
+
+    selectTeleop("TestOpMode", true);
+    SimHooks.stepTiming(PERIOD);
+
+    AtomicInteger startCalls = new AtomicInteger(0);
+    assertThrows(
+        RuntimeException.class,
+        () ->
+            robot.addOpModeStartListener(
+                (name, opMode) -> {
+                  if (startCalls.incrementAndGet() == 1) {
+                    throw new RuntimeException("start boom");
+                  }
+                  log.add("start:" + name);
+                },
+                true));
+
+    // Cycle disable and re-enable to construct and start a new opmode.
+    selectTeleop("TestOpMode", false);
+    SimHooks.stepTiming(PERIOD);
+    selectTeleop("TestOpMode", true);
+    SimHooks.stepTiming(PERIOD);
+
+    assertEquals(List.of(), log);
+    assertEquals(1, selectCalls.get());
+    assertEquals(1, startCalls.get());
 
     robot.endCompetition();
     robotThread.join();

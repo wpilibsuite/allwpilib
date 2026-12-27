@@ -416,6 +416,8 @@ class OpModeRobotBase : public RobotBase {
   std::vector<wpi::internal::PeriodicPriorityQueue::Callback>
       m_activeOpModeCallbacks;
   bool m_opModeStarted = false;
+  bool m_selectListenersNotified = false;
+  bool m_startListenersNotified = false;
   // Keyed by listener ID. IDs only increase, so key order is registration
   // order.
   int m_nextListenerId = 1;

@@ -70,10 +70,15 @@ void OpModeRobotBase::AddPeriodic(std::function<void()> callback,
 int OpModeRobotBase::AddOpModeSelectListener(OpModeEventHandler handler,
                                              bool notifyImmediately) {
   auto ptr = std::make_shared<OpModeEventHandler>(std::move(handler));
-  m_selectListeners.emplace(m_nextListenerId, ptr);
   int id = m_nextListenerId++;
-  if (notifyImmediately && m_currentOpMode) {
-    (*ptr)(m_currentOpModeName, *m_currentOpMode);
+  m_selectListeners.emplace(id, ptr);
+  if (notifyImmediately && m_currentOpMode && m_selectListenersNotified) {
+    try {
+      (*ptr)(m_currentOpModeName, *m_currentOpMode);
+    } catch (...) {
+      m_selectListeners.erase(id);
+      throw;
+    }
   }
   return id;
 }
@@ -81,10 +86,15 @@ int OpModeRobotBase::AddOpModeSelectListener(OpModeEventHandler handler,
 int OpModeRobotBase::AddOpModeStartListener(OpModeEventHandler handler,
                                             bool notifyImmediately) {
   auto ptr = std::make_shared<OpModeEventHandler>(std::move(handler));
-  m_startListeners.emplace(m_nextListenerId, ptr);
   int id = m_nextListenerId++;
-  if (notifyImmediately && m_currentOpMode && m_opModeStarted) {
-    (*ptr)(m_currentOpModeName, *m_currentOpMode);
+  m_startListeners.emplace(id, ptr);
+  if (notifyImmediately && m_currentOpMode && m_startListenersNotified) {
+    try {
+      (*ptr)(m_currentOpModeName, *m_currentOpMode);
+    } catch (...) {
+      m_startListeners.erase(id);
+      throw;
+    }
   }
   return id;
 }
@@ -181,6 +191,7 @@ void OpModeRobotBase::LoopFunc() {
           m_watchdog.AddEpoch("OpMode::DisabledPeriodic()");
         }
 
+        m_selectListenersNotified = true;
         Notify(m_selectListeners, m_currentOpModeName, *m_currentOpMode);
       }
     } else {
@@ -350,6 +361,7 @@ void OpModeRobotBase::StartCurrentOpMode() {
   m_currentOpMode->Start();
   m_watchdog.AddEpoch("OpMode::Start()");
 
+  m_startListenersNotified = true;
   Notify(m_startListeners, m_currentOpModeName, *m_currentOpMode);
 }
 
@@ -368,6 +380,7 @@ void OpModeRobotBase::EndCurrentOpMode() {
     m_watchdog.AddEpoch("OpMode::End()");
 
     m_opModeStarted = false;
+    m_startListenersNotified = false;
     m_opModePeriodicOverrunAlert.Set(false);
   }
 
@@ -384,5 +397,6 @@ void OpModeRobotBase::EndCurrentOpMode() {
   // Regardless of whether opmode was started, close it and release it
   std::print("********** Closing OpMode {} **********\n", m_currentOpModeName);
   m_currentOpMode->Close();
+  m_selectListenersNotified = false;
   m_currentOpMode.reset();
 }

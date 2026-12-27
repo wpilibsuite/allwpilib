@@ -110,6 +110,8 @@ public abstract class OpModeRobot extends RobotBase {
   private OpMode m_currentOpMode;
   private String m_currentOpModeName;
   private boolean m_currentOpModeStarted;
+  private boolean m_selectListenersNotified;
+  private boolean m_startListenersNotified;
   private final Set<Callback> m_activeOpModeCallbacks = new HashSet<>();
   private final Watchdog m_watchdog;
   private final Alert m_loopOverrunAlert;
@@ -658,8 +660,13 @@ public abstract class OpModeRobot extends RobotBase {
    */
   public int addOpModeSelectListener(OpModeEventHandler handler, boolean notifyImmediately) {
     int id = addListener(m_selectListeners, handler);
-    if (notifyImmediately && m_currentOpMode != null) {
-      handler.accept(m_currentOpModeName, m_currentOpMode);
+    if (notifyImmediately && m_currentOpMode != null && m_selectListenersNotified) {
+      try {
+        handler.accept(m_currentOpModeName, m_currentOpMode);
+      } catch (Throwable t) {
+        m_selectListeners.remove(id);
+        throw t;
+      }
     }
     return id;
   }
@@ -690,8 +697,13 @@ public abstract class OpModeRobot extends RobotBase {
    */
   public int addOpModeStartListener(OpModeEventHandler handler, boolean notifyImmediately) {
     int id = addListener(m_startListeners, handler);
-    if (notifyImmediately && m_currentOpMode != null && m_currentOpModeStarted) {
-      handler.accept(m_currentOpModeName, m_currentOpMode);
+    if (notifyImmediately && m_currentOpMode != null && m_startListenersNotified) {
+      try {
+        handler.accept(m_currentOpModeName, m_currentOpMode);
+      } catch (Throwable t) {
+        m_startListeners.remove(id);
+        throw t;
+      }
     }
     return id;
   }
@@ -861,6 +873,7 @@ public abstract class OpModeRobot extends RobotBase {
             m_currentOpMode.disabledPeriodic();
             m_watchdog.addEpoch("OpMode::DisabledPeriodic()");
           }
+          m_selectListenersNotified = true;
           List.copyOf(m_selectListeners.values())
               .forEach(handler -> handler.accept(m_currentOpModeName, m_currentOpMode));
         }
@@ -960,6 +973,7 @@ public abstract class OpModeRobot extends RobotBase {
     m_currentOpMode.start();
     m_watchdog.addEpoch("opMode.start()");
 
+    m_startListenersNotified = true;
     List.copyOf(m_startListeners.values())
         .forEach(handler -> handler.accept(m_currentOpModeName, m_currentOpMode));
   }
@@ -985,6 +999,7 @@ public abstract class OpModeRobot extends RobotBase {
       m_watchdog.addEpoch("opMode.end()");
 
       m_currentOpModeStarted = false;
+      m_startListenersNotified = false;
       m_opModePeriodicOverrunAlert.set(false);
     }
 
@@ -999,6 +1014,7 @@ public abstract class OpModeRobot extends RobotBase {
     // regardless of whether opmode was started, close it and set to null
     System.out.println("********** Closing OpMode " + m_currentOpModeName + " **********");
     m_currentOpMode.close();
+    m_selectListenersNotified = false;
     m_currentOpMode = null;
     m_currentOpModeName = null;
   }

@@ -9,6 +9,7 @@
 #include <format>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -543,6 +544,153 @@ TEST_CASE_METHOD(OpModeRobotTest,
   robot.AddOpModeStartListener(logger("immediate"), true);
   robot.AddOpModeStartListener(logger("default"));
   CHECK(log.Get() == Events{"immediate:MockOpMode"});
+
+  robot.EndCompetition();
+  robotThread.join();
+}
+
+TEST_CASE_METHOD(OpModeRobotTest,
+                 "OpModeRobotTest StartListenerNotifyImmediatelyInsideStart",
+                 "[wpilibc]") {
+  using Events = std::vector<std::string>;
+  EventLog log;
+  MockRobot robot;
+
+  class RegisterInStartOpMode : public wpi::OpMode {
+   public:
+    RegisterInStartOpMode(wpi::OpModeRobotBase& r, EventLog& l)
+        : m_robot{r}, m_log{l} {}
+
+    void Start() override {
+      m_log.Add("start:begin");
+      m_robot.AddOpModeStartListener(
+          [this](std::string_view name, wpi::OpMode&) {
+            m_log.Add(std::format("listener:{}", name));
+          },
+          true);
+      m_log.Add("start:end");
+    }
+
+   private:
+    wpi::OpModeRobotBase& m_robot;
+    EventLog& m_log;
+  };
+
+  robot.AddOpModeFactory(wpi::RobotMode::TELEOPERATED, "MockOpMode", [&] {
+    return std::make_unique<RegisterInStartOpMode>(robot, log);
+  });
+  robot.PublishOpModes();
+
+  std::thread robotThread{[&] { robot.StartCompetition(); }};
+  wpi::sim::WaitForProgramStart();
+
+  SelectTeleop(true);
+  wpi::sim::StepTiming(PERIOD);
+  CHECK(log.Get() == Events{"start:begin", "start:end", "listener:MockOpMode"});
+
+  robot.EndCompetition();
+  robotThread.join();
+}
+
+TEST_CASE_METHOD(OpModeRobotTest,
+                 "OpModeRobotTest "
+                 "SelectListenerNotifyImmediatelyDuringExtraDisabledPeriodic",
+                 "[wpilibc]") {
+  using Events = std::vector<std::string>;
+  EventLog log;
+  MockRobot robot;
+
+  class RegisterInDisabledPeriodicOpMode : public wpi::OpMode {
+   public:
+    RegisterInDisabledPeriodicOpMode(wpi::OpModeRobotBase& r, EventLog& l)
+        : m_robot{r}, m_log{l} {}
+
+    void DisabledPeriodic() override {
+      m_log.Add("disabledPeriodic:begin");
+      m_robot.AddOpModeSelectListener(
+          [this](std::string_view name, wpi::OpMode&) {
+            m_log.Add(std::format("listener:{}", name));
+          },
+          true);
+      m_log.Add("disabledPeriodic:end");
+    }
+
+   private:
+    wpi::OpModeRobotBase& m_robot;
+    EventLog& m_log;
+  };
+
+  robot.AddOpModeFactory(wpi::RobotMode::TELEOPERATED, "MockOpMode", [&] {
+    return std::make_unique<RegisterInDisabledPeriodicOpMode>(robot, log);
+  });
+  robot.PublishOpModes();
+
+  std::thread robotThread{[&] { robot.StartCompetition(); }};
+  wpi::sim::WaitForProgramStart();
+
+  // Select while already enabled to trigger the extra DisabledPeriodic() call
+  // before select listeners are dispatched.
+  wpi::sim::DriverStationSim::SetDsAttached(true);
+  wpi::sim::DriverStationSim::SetEnabled(true);
+  wpi::sim::DriverStationSim::SetRobotMode(wpi::RobotMode::TELEOPERATED);
+  wpi::sim::DriverStationSim::SetOpMode(GetOnlyOpModeId());
+  wpi::sim::DriverStationSim::NotifyNewData();
+
+  wpi::sim::StepTiming(PERIOD);
+  CHECK(log.Get() == Events{"disabledPeriodic:begin", "disabledPeriodic:end",
+                            "listener:MockOpMode"});
+
+  robot.EndCompetition();
+  robotThread.join();
+}
+
+TEST_CASE_METHOD(
+    OpModeRobotTest,
+    "OpModeRobotTest ListenerNotifyImmediatelyThrowsRemovesListener",
+    "[wpilibc]") {
+  EventLog log;
+  SingleOpModeRobot robot;
+
+  std::thread robotThread{[&] { robot.StartCompetition(); }};
+  wpi::sim::WaitForProgramStart();
+
+  SelectTeleop(false);
+  wpi::sim::StepTiming(PERIOD);
+
+  int selectCalls = 0;
+  CHECK_THROWS_AS(robot.AddOpModeSelectListener(
+                      [&](std::string_view name, wpi::OpMode&) {
+                        if (++selectCalls == 1) {
+                          throw std::runtime_error("select boom");
+                        }
+                        log.Add(std::format("select:{}", name));
+                      },
+                      true),
+                  std::runtime_error);
+
+  SelectTeleop(true);
+  wpi::sim::StepTiming(PERIOD);
+
+  int startCalls = 0;
+  CHECK_THROWS_AS(robot.AddOpModeStartListener(
+                      [&](std::string_view name, wpi::OpMode&) {
+                        if (++startCalls == 1) {
+                          throw std::runtime_error("start boom");
+                        }
+                        log.Add(std::format("start:{}", name));
+                      },
+                      true),
+                  std::runtime_error);
+
+  // Cycle disable and re-enable to construct and start a new opmode.
+  SelectTeleop(false);
+  wpi::sim::StepTiming(PERIOD);
+  SelectTeleop(true);
+  wpi::sim::StepTiming(PERIOD);
+
+  CHECK(log.Get().empty());
+  CHECK(selectCalls == 1);
+  CHECK(startCalls == 1);
 
   robot.EndCompetition();
   robotThread.join();
