@@ -36,12 +36,15 @@ import org.wpilib.telemetry.TelemetryRegistry;
 class LimelightNetworkTablesTest {
   private static final AtomicInteger CAMERA_NUMBER = new AtomicInteger();
 
-  private boolean wasPaused;
+  private final boolean m_wasPaused;
+
+  LimelightNetworkTablesTest() {
+    HAL.initialize();
+    m_wasPaused = SimHooks.isTimingPaused();
+  }
 
   @BeforeEach
-  void registerTelemetryBackend() {
-    HAL.initialize();
-    wasPaused = SimHooks.isTimingPaused();
+  void setUp() {
     SimHooks.pauseTiming();
     TelemetryRegistry.reset();
     TelemetryRegistry.registerBackend(
@@ -49,8 +52,8 @@ class LimelightNetworkTablesTest {
   }
 
   @AfterEach
-  void resetTelemetryBackend() {
-    if (!wasPaused) {
+  void tearDown() {
+    if (!m_wasPaused) {
       SimHooks.resumeTiming();
     }
     TelemetryRegistry.reset();
