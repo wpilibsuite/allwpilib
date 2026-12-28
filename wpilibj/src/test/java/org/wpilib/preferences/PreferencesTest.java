@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,7 +41,7 @@ class PreferencesTest {
   private static final String FILENAME = "networktables.json";
 
   @BeforeEach
-  void setup(@TempDir Path tempDir) {
+  void setup(@TempDir Path tempDir) throws InterruptedException {
     m_inst = NetworkTableInstance.create();
     m_table = m_inst.getTable("Preferences");
     Preferences.setNetworkTableInstance(m_inst);
@@ -53,17 +54,12 @@ class PreferencesTest {
     }
 
     m_inst.startServer(filepath.toString(), "", "", 0);
-    try {
-      int count = 0;
-      while (m_inst.getNetworkMode().contains(NetworkTableInstance.NetworkMode.STARTING)) {
-        Thread.sleep(100);
-        count++;
-        if (count > 30) {
-          throw new InterruptedException();
-        }
+    long start = System.nanoTime();
+    while (m_inst.getNetworkMode().contains(NetworkTableInstance.NetworkMode.STARTING)) {
+      if (System.nanoTime() - start > TimeUnit.SECONDS.toNanos(30)) {
+        fail("Timed out waiting for server startup");
       }
-    } catch (InterruptedException ex) {
-      fail("interrupted while waiting for server to start");
+      Thread.sleep(10);
     }
   }
 

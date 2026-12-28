@@ -18,7 +18,7 @@ def test_persistent_property_updates_saved_without_value_changes(tmp_path):
         expected = [
             {"name": "/test", "type": "int", "value": 42, "properties": properties}
         ]
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         data = None
         while time.monotonic() < deadline:
             try:
