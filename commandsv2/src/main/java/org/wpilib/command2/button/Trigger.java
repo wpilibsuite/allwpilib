@@ -314,8 +314,8 @@ public class Trigger implements BooleanSupplier {
   }
 
   /**
-   * Creates a new debounced trigger from this trigger - it will become active when this trigger has
-   * been active for longer than the specified period.
+   * Creates a new debounced trigger from this trigger - the condition is filtered according to the
+   * given {@link Debouncer.DebounceType} over the specified period.
    *
    * @param seconds The debounce period.
    * @param type The debounce type.

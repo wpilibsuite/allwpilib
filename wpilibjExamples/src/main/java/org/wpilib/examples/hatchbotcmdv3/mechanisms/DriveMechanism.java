@@ -55,7 +55,7 @@ public class DriveMechanism implements Mechanism, TelemetryLoggable {
    * Drives the robot using arcade controls.
    *
    * @param speed The speed to drive at, from -1 (full reverse) to +1 (full forward)
-   * @param turn The turn rate, from -1 (full counterclockwise) to +1 (full clockwise)
+   * @param turn The turn rate, from -1 (full clockwise) to +1 (full counterclockwise)
    * @return A command that drives the robot using arcade controls
    */
   public Command arcadeDrive(DoubleSupplier speed, DoubleSupplier turn) {
@@ -68,8 +68,8 @@ public class DriveMechanism implements Mechanism, TelemetryLoggable {
    * distance has been reached.
    *
    * @param distance How many inches to travel. This may be negative to drive backwards.
-   * @param speed Speed ratio from 0 (off) to 1 (full speed). Negative values will make the robot
-   *     drive the wrong way.
+   * @param speed Speed ratio from 0 (off) to 1 (full speed). Should be non-negative; negative values
+   *     reverse the drive direction relative to {@code distance}.
    * @return A command that drives a specified distance.
    */
   public Command driveDistance(double distance, double speed) {

@@ -23,8 +23,8 @@ import org.wpilib.units.measure.Time;
  */
 public interface Mechanism {
   /**
-   * Returns the scheduler under which this subsystem and its default commands are registered. The
-   * scheduler is also used to fetch running commands for the subsystem.
+   * Returns the scheduler under which this mechanism and its default commands are registered. The
+   * scheduler is also used to fetch running commands for the mechanism.
    *
    * @return The registered scheduler.
    */
@@ -63,8 +63,8 @@ public interface Mechanism {
    * less than {@link Command#DEFAULT_PRIORITY} so it doesn't prevent low-priority commands from
    * running.
    *
-   * <p>The default command is initially an idle command that only owns the mechanism without doing
-   * anything. This command has the lowest possible priority to allow any other command to run.
+   * <p>There is no default command until one is set. Teams often configure {@link #idle()} as the
+   * default so the mechanism remains owned without doing work when no other command is running.
    *
    * @param defaultCommand the new default command
    */
@@ -115,8 +115,8 @@ public interface Mechanism {
    * has {@link Command#LOWEST_PRIORITY the lowest priority} and can be interrupted by any other
    * command.
    *
-   * <p>The {@link #getDefaultCommand() default command} for every mechanism is an idle command
-   * unless a different default command has been configured.
+   * <p>Teams often configure {@code idle()} as the {@link #getDefaultCommand() default command}
+   * via {@link #setDefaultCommand(Command)}.
    *
    * @return A new idle command.
    */

@@ -5,7 +5,7 @@
 package org.wpilib.hardware.hal.util;
 
 /**
- * This exception represents an error in which a lower limit was set as higher than an upper limit.
+ * This exception indicates a value was outside the allowed lower and upper bounds.
  */
 public class BoundaryException extends RuntimeException {
   /**

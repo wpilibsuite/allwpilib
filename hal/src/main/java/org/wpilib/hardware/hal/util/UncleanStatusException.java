@@ -44,7 +44,7 @@ public final class UncleanStatusException extends IllegalStateException {
   }
 
   /**
-   * Create a new UncleanStatusException.
+   * Gets the HAL status code associated with this exception.
    *
    * @return the status code that caused the exception
    */

@@ -111,8 +111,8 @@ class SerialPort {
    * Enable termination and specify the termination character.
    *
    * Termination is currently only implemented for receive.
-   * When the terminator is received, the Read() or Scanf() will return
-   * fewer bytes than requested, stopping after the terminator.
+   * When the terminator is received, Read() will return fewer bytes than
+   * requested, stopping after the terminator.
    *
    * @param terminator The character to use for termination.
    */
@@ -199,7 +199,7 @@ class SerialPort {
    * Specify the flushing behavior of the output buffer.
    *
    * When set to FLUSH_ON_ACCESS, data is synchronously written to the serial
-   * port after each call to either Printf() or Write().
+   * port after each call to Write().
    *
    * When set to FLUSH_WHEN_FULL, data will only be written to the serial port
    * when the buffer is full or when Flush() is called.

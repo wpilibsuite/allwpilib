@@ -78,14 +78,15 @@ public final class NetworkTableEvent {
   public final int listener;
 
   /**
-   * Determine if event is of a particular kind. For example, PUBLISH if the topic was not
-   * previously published. Also indicates the data included with the event:
+   * Returns whether this event includes the given kind bit(s). Also indicates the data included
+   * with the event:
    *
    * <ul>
    *   <li>CONNECTED or DISCONNECTED: connInfo
    *   <li>PUBLISH, UNPUBLISH, or PROPERTIES: topicInfo
    *   <li>VALUE_REMOTE, VALUE_LOCAL: valueData
    *   <li>LOG_MESSAGE: logMessage
+   *   <li>TIME_SYNC: timeSyncData
    * </ul>
    *
    * @param kind Kind
@@ -109,7 +110,7 @@ public final class NetworkTableEvent {
   /** Log message (for log message events). */
   public final LogMessage logMessage;
 
-  /** Log message (for log message events). */
+  /** Time synchronization data (for TIME_SYNC events). */
   public final TimeSyncEventData timeSyncData;
 
   /**

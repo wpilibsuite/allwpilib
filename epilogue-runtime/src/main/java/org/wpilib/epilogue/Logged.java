@@ -12,9 +12,8 @@ import java.lang.annotation.Target;
 /**
  * Place this annotation on a class to automatically log every field and every public accessor
  * method (methods with no arguments and return a loggable data type). Use {@link #strategy()} to
- * flag a class as logging everything it can, except for those elements tagged with
- * {@code @Logged(importance = NONE)}; or for logging only specific items also tagged with
- * {@code @Logged}.
+ * flag a class as logging everything it can, except for those elements tagged with {@link
+ * NotLogged}; or for logging only specific items also tagged with {@code @Logged}.
  *
  * <p>Logged fields may have any access modifier. Logged methods must be public; non-public methods
  * will be ignored.
@@ -45,8 +44,8 @@ public @interface Logged {
   /** Opt-in or opt-out strategies for logging. */
   enum Strategy {
     /**
-     * Log everything except for those elements explicitly opted out of with the skip = true
-     * attribute. This is the default behavior.
+     * Log everything except for those elements explicitly opted out of with {@link NotLogged}.
+     * This is the default behavior.
      */
     OPT_OUT,
 

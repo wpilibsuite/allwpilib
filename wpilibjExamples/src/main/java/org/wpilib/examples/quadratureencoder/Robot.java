@@ -17,7 +17,7 @@ import org.wpilib.telemetry.Telemetry;
  * position, no matter where it starts), and so can only tell you how much the encoder has rotated
  * since starting. Depending on the precision of an encoder, it will have fewer or greater ticks per
  * revolution; the number of ticks per revolution will affect the conversion between ticks and
- * distance, as specified by DistancePerPulse. One of the most common uses of encoders is in the
+ * distance, as specified by {@link QuadratureEncoder#setDistancePerPulse(double)}. One of the most common uses of encoders is in the
  * drivetrain, so that the distance that the robot drives can be precisely controlled during the
  * autonomous mode.
  */

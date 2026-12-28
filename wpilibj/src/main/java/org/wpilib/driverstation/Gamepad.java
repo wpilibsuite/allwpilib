@@ -329,8 +329,8 @@ public class Gamepad implements HIDDevice, TelemetryLoggable {
    * will be true when the axis value is greater than 0.5.
    *
    * @param loop the event loop instance to attach the event to.
-   * @return an event instance that is true when the left trigger's axis exceeds the provided
-   *     threshold, attached to the given event loop
+   * @return an event instance that is true when the left trigger's axis exceeds 0.5, attached to the
+   *     given event loop
    */
   public BooleanEvent leftTrigger(EventLoop loop) {
     return leftTrigger(0.5, loop);
@@ -367,8 +367,8 @@ public class Gamepad implements HIDDevice, TelemetryLoggable {
    * will be true when the axis value is greater than 0.5.
    *
    * @param loop the event loop instance to attach the event to.
-   * @return an event instance that is true when the right trigger's axis exceeds the provided
-   *     threshold, attached to the given event loop
+   * @return an event instance that is true when the right trigger's axis exceeds 0.5, attached to
+   *     the given event loop
    */
   public BooleanEvent rightTrigger(EventLoop loop) {
     return rightTrigger(0.5, loop);
@@ -717,7 +717,7 @@ public class Gamepad implements HIDDevice, TelemetryLoggable {
   }
 
   /**
-   * Read the value of the right bumper button on the controller.
+   * Read the value of the left bumper button on the controller.
    *
    * @return The state of the button.
    */
@@ -726,7 +726,7 @@ public class Gamepad implements HIDDevice, TelemetryLoggable {
   }
 
   /**
-   * Whether the right bumper button was pressed since the last check.
+   * Whether the left bumper button was pressed since the last check.
    *
    * @return Whether the button was pressed since the last check.
    */
@@ -735,7 +735,7 @@ public class Gamepad implements HIDDevice, TelemetryLoggable {
   }
 
   /**
-   * Whether the right bumper button was released since the last check.
+   * Whether the left bumper button was released since the last check.
    *
    * @return Whether the button was released since the last check.
    */
@@ -744,10 +744,10 @@ public class Gamepad implements HIDDevice, TelemetryLoggable {
   }
 
   /**
-   * Constructs an event instance around the right bumper button's digital signal.
+   * Constructs an event instance around the left bumper button's digital signal.
    *
    * @param loop the event loop instance to attach the event to.
-   * @return an event instance representing the right bumper button's digital signal attached to the
+   * @return an event instance representing the left bumper button's digital signal attached to the
    *     given loop.
    */
   public BooleanEvent leftBumper(EventLoop loop) {

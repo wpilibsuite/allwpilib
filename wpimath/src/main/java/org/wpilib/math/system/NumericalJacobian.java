@@ -22,14 +22,14 @@ public final class NumericalJacobian {
   /**
    * Computes the numerical Jacobian with respect to x for f(x).
    *
-   * @param <Rows> Number of rows in the result of f(x).
+   * @param <Rows> Number of rows in the Jacobian (rows in the output of f).
    * @param <States> Num representing the number of rows in the output of f.
-   * @param <Cols> Number of columns in the result of f(x).
-   * @param rows Number of rows in the result of f(x).
-   * @param cols Number of columns in the result of f(x).
+   * @param <Cols> Number of columns in the Jacobian (rows in x).
+   * @param rows Number of rows in the Jacobian (rows in the output of f).
+   * @param cols Number of columns in the Jacobian (rows in x).
    * @param f Vector-valued function from which to compute the Jacobian.
    * @param x Vector argument.
-   * @return The numerical Jacobian with respect to x for f(x, u, ...).
+   * @return The numerical Jacobian with respect to x for f(x).
    */
   public static <Rows extends Num, Cols extends Num, States extends Num>
       Matrix<Rows, Cols> numericalJacobian(

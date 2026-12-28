@@ -105,10 +105,10 @@ int32_t HAL_GetQuadratureEncoderEncodingScale(
     HAL_QuadratureEncoderHandle encoderHandle, int32_t* status);
 
 /**
- * Reads the current encoder value.
+ * Resets the encoder count to zero.
  *
- * Read the value at this instant. It may still be running, so it reflects the
- * current value. Next time it is read, it might have a different value.
+ * This does not affect the running state of the encoder, just sets the current
+ * count to zero.
  *
  * @param[in] encoderHandle the encoder handle
  * @param[out] status       Error status variable. 0 on success.

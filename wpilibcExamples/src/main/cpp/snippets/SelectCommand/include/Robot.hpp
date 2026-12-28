@@ -25,10 +25,10 @@ class Robot : public wpi::TimedRobot {
 
  private:
   void ConfigureButtonBindings();
-  // An example selectcommand.  Will select from the three commands based on the
-  // value returned by the selector method at runtime.  Note that selectcommand
-  // takes a generic type, so the selector does not have to be an enum; it could
-  // be any desired type (string, integer, boolean, double...)
+  // An example Select command.  Will select from the three commands based on
+  // the value from chooser.GetSelected() at runtime.  Note that Select takes a
+  // generic key type, so the selector does not have to be an enum; it could be
+  // any desired type (string, integer, boolean, double...)
   wpi::cmd::CommandPtr autonomousCommand = wpi::cmd::Select<CommandSelector>(
       [this] { return chooser.GetSelected(); },
       // Maps selector values to commands
@@ -39,7 +39,6 @@ class Robot : public wpi::TimedRobot {
   // The enum used as keys for selecting the command to run.
   enum CommandSelector { ONE, TWO, THREE };
 
-  // An example of how command selector may be used with
-  // wpi::tunables::Selectable
+  // Dashboard-selectable enum used as the Select<> selector.
   wpi::tunables::Selectable<CommandSelector> chooser;
 };
