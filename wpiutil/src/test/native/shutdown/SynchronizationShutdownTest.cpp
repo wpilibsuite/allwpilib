@@ -35,8 +35,8 @@ TEST_CASE("SynchronizationShutdownTest WaitingThreads", "[wpiutil]") {
 }
 
 int main(int argc, char** argv) {
-  // This executable links Synchronization.cpp directly so its singleton is
-  // destroyed during CRT cleanup, including when wpiutil is a shared library.
+  // The synchronization manager is linked into this executable so its
+  // singleton is destroyed during CRT cleanup.
   // Register first so joining happens after the singleton is destroyed.
   std::atexit([] {
     for (auto& thread : threads) {
