@@ -1,5 +1,4 @@
 import threading
-import time
 
 from commands2.button.commandgenerichid import (
     CommandGenericHID,
@@ -12,12 +11,25 @@ def test_get_command_generic_hid_is_thread_safe(monkeypatch):
 
     init_count = 0
     init_count_lock = threading.Lock()
+    contended = threading.Event()
+    lock = CommandGenericHID._hids_lock
+
+    class LookupLock:
+        def __enter__(self):
+            if lock.locked():
+                contended.set()
+            lock.acquire()
+
+        def __exit__(self, *args):
+            lock.release()
+
+    monkeypatch.setattr(CommandGenericHID, "_hids_lock", LookupLock())
 
     def fake_init(self, port):
         nonlocal init_count
         with init_count_lock:
             init_count += 1
-        time.sleep(0.02)
+        assert contended.wait(30), "no competing lookup reached the lock"
         self._hid = object()
 
     monkeypatch.setattr(CommandGenericHID, "__init__", fake_init)
