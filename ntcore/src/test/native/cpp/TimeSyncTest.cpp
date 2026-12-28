@@ -28,7 +28,9 @@ TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TestServer",
   wpi::nt::NetworkTableListenerPoller poller{m_inst};
   poller.AddTimeSyncListener(false);
 
-  m_inst.StartServer("timesynctest.json", "127.0.0.1", "", 10030);
+  m_inst.StartServer({.port = 10030,
+                      .persistFilename = "timesynctest.json",
+                      .listenAddress = "127.0.0.1"});
   auto offset = m_inst.GetServerTimeOffset();
   REQUIRE(offset);
   REQUIRE(0 == *offset);
@@ -54,7 +56,7 @@ TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TestServer",
 
 TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TestClient",
                  "[ntcore][time-sync]") {
-  m_inst.StartClient("client");
+  m_inst.StartClient("client", wpi::nt::ClientOptions{});
   auto offset = m_inst.GetServerTimeOffset();
   REQUIRE_FALSE(offset);
 

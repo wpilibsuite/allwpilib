@@ -132,7 +132,8 @@ enum NT_EventFlags {
 /**
  * Shared layout version for NetworkTables C API structures. Increment this
  * when any layout changes, including WPI_String, timestamped values, and
- * meta-topic structures. NT_PubSubOptions carries its own version.
+ * meta-topic structures. NT_ClientOptions, NT_ServerOptions, and
+ * NT_PubSubOptions carry their own versions.
  */
 #define NT_STRUCT_VERSION 1
 
@@ -304,6 +305,51 @@ struct NT_Event {
     struct NT_TimeSyncEventData timeSyncData;
   } data;
 };
+
+/** Current version of the NetworkTables client options. */
+#define NT_CLIENT_OPTIONS_VERSION 1
+
+/**
+ * Options for starting a NetworkTables client. Initialize with
+ * NT_CLIENT_OPTIONS_INIT. Fields added in later versions use their defaults.
+ * Passing an unsupported version uses the defaults for all options.
+ */
+struct NT_ClientOptions {
+  /** Layout version. Leave at NT_CLIENT_OPTIONS_VERSION. */
+  unsigned int structVersion;
+};
+
+/** Default initializer for NT_ClientOptions. */
+#define NT_CLIENT_OPTIONS_INIT {NT_CLIENT_OPTIONS_VERSION}
+
+/** Current version of the NetworkTables server options. */
+#define NT_SERVER_OPTIONS_VERSION 1
+
+/**
+ * Options for starting a NetworkTables server. Initialize with
+ * NT_SERVER_OPTIONS_INIT. Fields added in later versions use their defaults.
+ * Passing an unsupported version uses the defaults for all options.
+ */
+struct NT_ServerOptions {
+  /** Layout version. Leave at NT_SERVER_OPTIONS_VERSION. */
+  unsigned int structVersion;
+
+  /** Server port. Set to zero to disable listening. */
+  unsigned int port;
+
+  /** File used to store persistent topics, or NULL for networktables.json. */
+  const struct WPI_String* persistFilename;
+
+  /** Address to listen on, or NULL or empty for all addresses. */
+  const struct WPI_String* listenAddress;
+
+  /** mDNS service name, or NULL or empty to disable advertising. */
+  const struct WPI_String* mdnsService;
+};
+
+/** Default initializer for NT_ServerOptions. */
+#define NT_SERVER_OPTIONS_INIT \
+  {NT_SERVER_OPTIONS_VERSION, NT_DEFAULT_PORT, NULL, NULL, NULL}
 
 /** Current version of the NetworkTables publish/subscribe options. */
 #define NT_PUBSUB_OPTIONS_VERSION 1
@@ -1169,22 +1215,12 @@ void NT_StartLocal(NT_Inst inst);
 void NT_StopLocal(NT_Inst inst);
 
 /**
- * Starts a server using the specified filename, listening address, and port.
+ * Starts a NetworkTables server.
  *
- * @param inst              instance handle
- * @param persist_filename  the name of the persist file to use (UTF-8 string,
- *                          null terminated)
- * @param listen_address    the address to listen on, or an empty string to
- *                          listen on any address. (UTF-8 string, null
- *                          terminated)
- * @param mdns_service      the mDNS service name to advertise, or an empty
- *                          string to not advertise via mDNS. (UTF-8 string,
- *                          null terminated)
- * @param port              port to communicate over
+ * @param inst Instance handle.
+ * @param options Server startup options, or NULL for defaults.
  */
-void NT_StartServer(NT_Inst inst, const struct WPI_String* persist_filename,
-                    const struct WPI_String* listen_address,
-                    const struct WPI_String* mdns_service, unsigned int port);
+void NT_StartServer(NT_Inst inst, const struct NT_ServerOptions* options);
 
 /**
  * Stops the server if it is running.
@@ -1194,13 +1230,15 @@ void NT_StartServer(NT_Inst inst, const struct WPI_String* persist_filename,
 void NT_StopServer(NT_Inst inst);
 
 /**
- * Starts a client.  Use NT_SetServer, NT_SetServerTeam, NT_SetServerFixed, or
- * NT_SetServerMdns to set the server name and port.
+ * Starts a NetworkTables client. Use NT_SetServer, NT_SetServerTeam,
+ * NT_SetServerFixed, or NT_SetServerMdns to configure the server.
  *
- * @param inst      instance handle
- * @param identity  network identity to advertise (cannot be empty string)
+ * @param inst Instance handle.
+ * @param identity Network identity to advertise (must not be empty).
+ * @param options Client startup options, or NULL for defaults.
  */
-void NT_StartClient(NT_Inst inst, const struct WPI_String* identity);
+void NT_StartClient(NT_Inst inst, const struct WPI_String* identity,
+                    const struct NT_ClientOptions* options);
 
 /**
  * Stops the client if it is running.
