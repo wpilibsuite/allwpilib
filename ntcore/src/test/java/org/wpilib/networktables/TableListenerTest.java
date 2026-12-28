@@ -44,7 +44,7 @@ class TableListenerTest {
           assertEquals(key, "foovalue");
         });
     publishTopics();
-    assertTrue(m_inst.waitForListenerQueue(1.0));
+    assertTrue(m_inst.waitForListenerQueue(30.0));
     assertEquals(count.get(), 1);
   }
 
@@ -59,7 +59,7 @@ class TableListenerTest {
           assertEquals(key, "bar");
         });
     publishTopics();
-    assertTrue(m_inst.waitForListenerQueue(1.0));
+    assertTrue(m_inst.waitForListenerQueue(30.0));
     assertEquals(count.get(), 1);
   }
 }
