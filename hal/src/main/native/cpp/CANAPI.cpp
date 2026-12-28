@@ -12,6 +12,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <semaphore>
 #include <thread>
 #include <unordered_map>
 #include <utility>
@@ -48,7 +49,23 @@
 
 using namespace wpi::hal;
 
+#ifndef __FIRST_SYSTEMCORE__
+static thread_local std::binary_semaphore* gWaitSignal;
+
+void wpi::hal::can::SignalNextWait(std::binary_semaphore& signal) {
+  gWaitSignal = &signal;
+}
+#endif
+
 namespace {
+
+void SignalWait() {
+#ifndef __FIRST_SYSTEMCORE__
+  if (auto signal = std::exchange(gWaitSignal, nullptr)) {
+    signal->release();
+  }
+#endif
+}
 
 struct Sample {
   HAL_CANReceiveMessage packet;
@@ -277,6 +294,7 @@ struct SendOperation {
         *status = HAL_INCOMPATIBLE_STATE;
         return false;
       }
+      SignalWait();
       bus.changed.wait(lock);
     }
 
@@ -471,6 +489,7 @@ void ReadPacket(HAL_CANHandle handle, int32_t apiId,
       *status = HAL_INCOMPATIBLE_STATE;
       return;
     }
+    SignalWait();
     can->receiveChanged.wait(lock);
   }
   auto sequence = ++can->sequence;

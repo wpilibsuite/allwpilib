@@ -686,18 +686,18 @@ TEST_CASE("CAN close wakes a writer waiting for the callback's frame",
           return;
         }
         s.start.release();
-        if (!s.writing.try_acquire_for(2s) || s.done.try_acquire_for(10ms)) {
+        if (!s.writing.try_acquire_for(30s)) {
           return;
         }
         HAL_CleanCAN(s.target);
-        s.finished = s.done.try_acquire_for(2s);
+        s.finished = s.done.try_acquire_for(30s);
       },
       &state)};
   HAL_CANMessage message{};
   int32_t writeStatus = 0;
   std::thread writer{[&] {
-    if (state.start.try_acquire_for(2s)) {
-      state.writing.release();
+    if (state.start.try_acquire_for(30s)) {
+      can::SignalNextWait(state.writing);
       HAL_WriteCANPacket(state.target, 42, &message, &writeStatus);
       state.done.release();
     }
@@ -736,19 +736,19 @@ TEST_CASE("CAN reset wakes writers on every bus before stopping timers",
          int32_t period, int32_t*) {
         auto& s = *static_cast<State*>(param);
         if (period == HAL_CAN_SEND_PERIOD_STOP_REPEATING) {
-          s.finished = s.done.try_acquire_for(2s);
+          s.finished = s.done.try_acquire_for(30s);
           return;
         }
         s.start.release();
-        if (s.writing.try_acquire_for(2s) && !s.done.try_acquire_for(10ms)) {
+        if (s.writing.try_acquire_for(30s)) {
           HandleBase::ResetGlobalHandles();
         }
       },
       &state)};
   int32_t writeStatus = 0;
   std::thread waiting{[&] {
-    if (state.start.try_acquire_for(2s)) {
-      state.writing.release();
+    if (state.start.try_acquire_for(30s)) {
+      can::SignalNextWait(state.writing);
       HAL_WriteCANPacket(writer, 42, &message, &writeStatus);
       state.done.release();
     }
@@ -783,7 +783,7 @@ TEST_CASE("CAN cleanup waits for an active one-shot", "[hal][can]") {
     HAL_CANMessage message{};
     HAL_WriteCANPacket(device.handle, 42, &message, &status);
   }};
-  bool sending = state.sending.try_acquire_for(2s);
+  bool sending = state.sending.try_acquire_for(30s);
   std::binary_semaphore closed{0};
   std::thread closer{[&] {
     if (reset) {
@@ -795,14 +795,14 @@ TEST_CASE("CAN cleanup waits for an active one-shot", "[hal][can]") {
   }};
   // Wait until cleanup has actually removed the handle from the table.
   int32_t readStatus = 0;
-  auto deadline = std::chrono::steady_clock::now() + 2s;
+  auto deadline = std::chrono::steady_clock::now() + 30s;
   do {
     HAL_CANReceiveMessage sample{};
     HAL_ReadCANPacketNew(device.handle, 42, &sample, &readStatus);
     std::this_thread::yield();
   } while (readStatus != HAL_HANDLE_ERROR &&
            std::chrono::steady_clock::now() < deadline);
-  bool early = closed.try_acquire_for(25ms);
+  bool early = closed.try_acquire();
   state.resume.release();
   writer.join();
   closer.join();
@@ -928,11 +928,11 @@ TEST_CASE("CAN receive cleanup and nested reads cannot block each other",
         }
         auto& state = *static_cast<State*>(param);
         state.receiving.release();
-        if (state.sending.try_acquire_for(std::chrono::seconds{2})) {
+        if (state.sending.try_acquire_for(std::chrono::seconds{30})) {
           HAL_CleanCAN(state.reader);
           state.closed.release();
           state.finishedDuringReceive =
-              state.finished.try_acquire_for(std::chrono::seconds{2});
+              state.finished.try_acquire_for(std::chrono::seconds{30});
         }
       },
       &state)};
@@ -941,7 +941,7 @@ TEST_CASE("CAN receive cleanup and nested reads cannot block each other",
          int32_t, int32_t*) {
         auto& state = *static_cast<State*>(param);
         state.sending.release();
-        if (state.closed.try_acquire_for(std::chrono::seconds{2})) {
+        if (state.closed.try_acquire_for(std::chrono::seconds{30})) {
           HAL_CANReceiveMessage sample{};
           HAL_ReadCANPacketLatest(state.sender, 42, &sample,
                                   &state.nestedStatus);
@@ -955,7 +955,7 @@ TEST_CASE("CAN receive cleanup and nested reads cannot block each other",
     HAL_CANReceiveMessage sample{};
     HAL_ReadCANPacketLatest(reader.handle, 42, &sample, &readStatus);
   }};
-  bool receiving = state.receiving.try_acquire_for(std::chrono::seconds{2});
+  bool receiving = state.receiving.try_acquire_for(std::chrono::seconds{30});
   HAL_CANMessage message{};
   HAL_WriteCANPacket(sender.handle, 42, &message, &status);
   reading.join();
@@ -1014,7 +1014,7 @@ TEST_CASE("A CAN read nested in a send reserves only its own ID",
         auto& s = *static_cast<State*>(param);
         if (((id >> 6) & 0x3ff) == 41) {
           s.start.release();
-          s.finished = s.done.try_acquire_for(2s);
+          s.finished = s.done.try_acquire_for(30s);
         } else {
           // This callback cannot wait for the read that is waiting for us.
           HAL_CANReceiveMessage nested{};
@@ -1033,7 +1033,7 @@ TEST_CASE("A CAN read nested in a send reserves only its own ID",
       &state)};
   int32_t readStatus = HAL_HANDLE_ERROR;
   std::thread reader{[&] {
-    if (state.start.try_acquire_for(2s)) {
+    if (state.start.try_acquire_for(30s)) {
       HAL_CANReceiveMessage sample{};
       HAL_ReadCANPacketNew(device.handle, 42, &sample, &readStatus);
       state.done.release();
@@ -1057,7 +1057,6 @@ TEST_CASE("CAN latest follows delivery order when readers race in one tick",
   struct State {
     std::binary_semaphore start{0};
     std::binary_semaphore reading{0};
-    std::binary_semaphore done{0};
     std::atomic<int> deliveries{0};
     bool queued = false;
   } state;
@@ -1069,8 +1068,7 @@ TEST_CASE("CAN latest follows delivery order when readers race in one tick",
           int delivery = ++s.deliveries;
           if (delivery == 1) {
             s.start.release();
-            s.queued =
-                s.reading.try_acquire_for(2s) && !s.done.try_acquire_for(10ms);
+            s.queued = s.reading.try_acquire_for(30s);
           }
           message->timeStamp = 123;
           message->message.dataSize = 1;
@@ -1080,10 +1078,9 @@ TEST_CASE("CAN latest follows delivery order when readers race in one tick",
     int32_t workerStatus = HAL_HANDLE_ERROR;
     HAL_CANReceiveMessage second{};
     std::thread reader{[&] {
-      if (state.start.try_acquire_for(2s)) {
-        state.reading.release();
+      if (state.start.try_acquire_for(30s)) {
+        can::SignalNextWait(state.reading);
         HAL_ReadCANPacketLatest(device.handle, 42, &second, &workerStatus);
-        state.done.release();
       }
     }};
     HAL_CANReceiveMessage first{};
@@ -1132,7 +1129,7 @@ TEST_CASE(
           return;
         }
         s.start.release();
-        if (!s.reading.try_acquire_for(2s) || s.done.try_acquire_for(10ms)) {
+        if (!s.reading.try_acquire_for(30s)) {
           return;
         }
         if (s.reset) {
@@ -1143,14 +1140,14 @@ TEST_CASE(
         int32_t status = 0;
         s.reopened.emplace(0, 3, &status);
         s.available = true;
-        s.finished = s.done.try_acquire_for(2s);
+        s.finished = s.done.try_acquire_for(30s);
       },
       &state)};
   int32_t readStatus = 0;
   std::thread reader{[&] {
-    if (state.start.try_acquire_for(2s)) {
+    if (state.start.try_acquire_for(30s)) {
       HAL_CANReceiveMessage sample{};
-      state.reading.release();
+      can::SignalNextWait(state.reading);
       HAL_ReadCANPacketLatest(device.handle, 42, &sample, &readStatus);
       state.done.release();
     }
