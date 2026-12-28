@@ -325,21 +325,35 @@ public abstract class RobotBase implements AutoCloseable {
   }
 
   @Override
-  @SuppressWarnings("PMD.CompareObjectsWithEquals")
   public void close() {
     m_warningAlertsClosed = true;
-    if (TelemetryRegistry.getReportWarning() == m_telemetryWarningReporter) {
-      TelemetryRegistry.setReportWarning(null);
-    }
-    if (TunableRegistry.getReportWarning() == m_tunableWarningReporter) {
-      TunableRegistry.setReportWarning(null);
-    }
+    clearWarningHandler(
+        TelemetryRegistry.class,
+        TelemetryRegistry::getReportWarning,
+        TelemetryRegistry::setReportWarning,
+        m_telemetryWarningReporter);
+    clearWarningHandler(
+        TunableRegistry.class,
+        TunableRegistry::getReportWarning,
+        TunableRegistry::setReportWarning,
+        m_tunableWarningReporter);
     closeWarningAlerts(m_telemetryWarningAlerts);
     closeWarningAlerts(m_tunableWarningAlerts);
     m_suball.close();
     m_programStartTimePublisher.close();
     m_wpilibVersionPublisher.close();
     NetworkTableInstance.getDefault().removeListener(m_connListenerHandle);
+  }
+
+  @SuppressWarnings("PMD.CompareObjectsWithEquals")
+  static <T> void clearWarningHandler(
+      Class<?> registry, Supplier<T> getHandler, Consumer<T> setHandler, T expected) {
+    // Getter and setter use this monitor too, so a replacement cannot be cleared.
+    synchronized (registry) {
+      if (getHandler.get() == expected) {
+        setHandler.accept(null);
+      }
+    }
   }
 
   /**
