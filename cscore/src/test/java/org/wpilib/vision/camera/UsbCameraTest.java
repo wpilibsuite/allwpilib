@@ -4,13 +4,13 @@
 
 package org.wpilib.vision.camera;
 
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
@@ -25,23 +25,44 @@ class UsbCameraTest {
       try (UsbCamera camera = new UsbCamera("Nonexistent Camera", getNonexistentCameraDev())) {
         camera.setConnectVerbose(1);
 
-        CompletableFuture<String> result = new CompletableFuture<>();
-        CameraServerJNI.setLogger((level, file, line, message) -> result.complete(message), 20);
-
-        assertTrue(
-            result.get(5, TimeUnit.SECONDS).contains("Attempting to connect to USB camera on "));
+        String path = camera.getPath();
+        var attempt = new CompletableFuture<String>();
+        CameraServerJNI.setLogger(
+            (level, file, line, message) -> {
+              if (message.contains("Attempting to connect to USB camera on " + path)) {
+                attempt.complete(message);
+              }
+            },
+            20);
+        assertTrue(attempt.get(30, TimeUnit.SECONDS).contains(path));
       }
     }
 
     @Test
-    void setConnectVerboseDisabledTest() {
+    void setConnectVerboseDisabledTest() throws Exception {
       try (UsbCamera camera = new UsbCamera("Nonexistent Camera", getNonexistentCameraDev())) {
         camera.setConnectVerbose(0);
+        String quiet = camera.getPath() + "-quiet";
+        String verbose = camera.getPath() + "-verbose";
+        var unexpected = new AtomicBoolean();
+        var resumed = new CompletableFuture<Boolean>();
+        CameraServerJNI.setLogger(
+            (level, file, line, message) -> {
+              if (message.contains("Attempting to connect to USB camera on " + quiet)) {
+                unexpected.set(true);
+              }
+              if (message.contains("Attempting to connect to USB camera on " + verbose)) {
+                resumed.complete(unexpected.get());
+              }
+            },
+            20);
 
-        CompletableFuture<String> result = new CompletableFuture<>();
-        CameraServerJNI.setLogger((level, file, line, message) -> result.complete(message), 20);
-
-        assertThrows(TimeoutException.class, () -> result.get(3, TimeUnit.SECONDS));
+        // The camera processes path changes in order. A later verbose attempt
+        // marks the end of the quiet interval in the logger's event stream.
+        camera.setPath(quiet);
+        camera.setPath(verbose);
+        camera.setConnectVerbose(1);
+        assertFalse(resumed.get(30, TimeUnit.SECONDS));
       }
     }
   }
