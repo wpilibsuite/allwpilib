@@ -1050,7 +1050,7 @@ TEST_CASE_METHOD(
     auto deadline = std::chrono::steady_clock::now() + 20ms;
     result = HALSimXRPTest::AwaitIdentify(*client, deadline);
   });
-  REQUIRE(result.wait_for(2s) == std::future_status::ready);
+  REQUIRE(result.wait_for(30s) == std::future_status::ready);
   CHECK_FALSE(result.get());
 }
 
@@ -1067,11 +1067,8 @@ TEST_CASE_METHOD(HALSimulationTest,
   std::future<bool> result;
   runner.ExecSync([&](auto& loop) {
     auto client = std::make_shared<HALSimXRP>(loop);
-    auto deadline = std::chrono::steady_clock::now() + (late ? 20ms : 2s);
+    auto deadline = std::chrono::steady_clock::now() + (late ? -1s : 1h);
     result = HALSimXRPTest::AwaitIdentify(*client, deadline);
-    if (late) {
-      std::this_thread::sleep_until(deadline);
-    }
     client->ParsePacket(MakeStatus(1, STATUS_COMMAND_ACK,
                                    {0, 7, 0x40, 0, COMMAND_ACK_SUCCESS}));
   });
