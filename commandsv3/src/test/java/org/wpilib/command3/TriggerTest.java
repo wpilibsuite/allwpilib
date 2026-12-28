@@ -10,8 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wpilib.units.Units.Seconds;
 
-import java.lang.ref.WeakReference;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -785,15 +785,14 @@ class TriggerTest extends CommandTestBase {
   }
 
   @Test
-  void oneLineWhileTrueBindingRetainsTrigger() {
+  void oneLineWhileTrueBindingRetainsTrigger() throws ReflectiveOperationException {
     var signal = new AtomicBoolean(false);
     var command = Command.noRequirements(Coroutine::park).named("Command");
 
-    var triggerRef = new WeakReference<>(new Trigger(m_scheduler, signal::get).whileTrue(command));
+    var trigger = new Trigger(m_scheduler, signal::get).whileTrue(command);
 
-    assertFalse(
-        waitForCollection(triggerRef),
-        "Trigger with active command bindings should be strongly retained");
+    assertTrue(
+        isRetained(trigger), "Trigger with active command bindings should be strongly retained");
 
     signal.set(true);
     m_scheduler.run();
@@ -803,7 +802,7 @@ class TriggerTest extends CommandTestBase {
   }
 
   @Test
-  void unscopedTriggerCanBeGarbageCollected() {
+  void unscopedTriggerIsReleased() throws ReflectiveOperationException {
     // Makes the trigger scoped to an opmode
     m_opModeId = 1;
     m_opModeName = "opmode";
@@ -811,12 +810,10 @@ class TriggerTest extends CommandTestBase {
     var signal = new AtomicBoolean(false);
 
     var command = Command.noRequirements(Coroutine::park).named("Command");
-    var triggerRef = new WeakReference<>(new Trigger(m_scheduler, signal::get).onTrue(command));
+    var trigger = new Trigger(m_scheduler, signal::get).onTrue(command);
 
     m_scheduler.run();
-    assertFalse(
-        waitForCollection(triggerRef),
-        "Trigger should not be garbage collected while still in scope");
+    assertTrue(isRetained(trigger), "Trigger should be retained while still in scope");
 
     // Exit the opmode scope
     m_opModeId = 0;
@@ -825,9 +822,7 @@ class TriggerTest extends CommandTestBase {
     signal.set(true);
     m_scheduler.run(); // internally removes a strong reference to the trigger
     assertEquals(List.of(), m_events, "The trigger should not have fired");
-    assertTrue(
-        waitForCollection(triggerRef),
-        "Trigger should be garbage collected after going out of scope");
+    assertFalse(isRetained(trigger), "Trigger should be released after going out of scope");
   }
 
   @Test
@@ -1033,27 +1028,11 @@ class TriggerTest extends CommandTestBase {
     };
   }
 
-  @SuppressWarnings("PMD.DoNotCallGarbageCollectionExplicitly")
-  private static boolean waitForCollection(WeakReference<?> reference) {
-    for (int i = 0; i < 200; i++) {
-      if (reference.get() == null) {
-        return true;
-      }
-
-      System.gc();
-      byte[] pressure = new byte[1024 * 1024];
-      pressure[0] = 1;
-
-      try {
-        Thread.sleep(5);
-      } catch (InterruptedException ex) {
-        Thread.currentThread().interrupt();
-        break;
-      }
-
-      assertEquals(1, pressure[0]);
-    }
-
-    return reference.get() == null;
+  @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+  private boolean isRetained(Trigger trigger) throws ReflectiveOperationException {
+    // The scheduler owns bound triggers. The event loop only has weak references.
+    var field = Scheduler.class.getDeclaredField("m_boundTriggers");
+    field.setAccessible(true);
+    return ((Set<?>) field.get(m_scheduler)).contains(trigger);
   }
 }
