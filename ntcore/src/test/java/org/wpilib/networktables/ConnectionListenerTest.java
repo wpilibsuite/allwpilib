@@ -94,7 +94,7 @@ class ConnectionListenerTest {
   void testThreaded(String address) throws InterruptedException {
     m_serverInst.startServer("connectionlistenertest.json", address, "", threadedPort);
     var events = new LinkedBlockingQueue<NetworkTableEvent>();
-    int handle = m_serverInst.addConnectionListener(false, events::add);
+    final int handle = m_serverInst.addConnectionListener(false, events::add);
 
     // trigger a connect event
     m_clientInst.startClient("client");
