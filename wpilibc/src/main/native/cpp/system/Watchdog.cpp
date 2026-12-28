@@ -48,8 +48,8 @@ class Watchdog::Impl {
                             DerefGreater<Watchdog*>>
       m_watchdogs;
 
-  // The watchdog whose callback is running outside of m_mutex. This may dangle
-  // if the callback destroys it, so it must not be dereferenced.
+  // The owner of the running callback. This may dangle if the callback
+  // destroys its watchdog, so it must not be dereferenced.
   Watchdog* m_running = nullptr;
   wpi::util::condition_variable m_callbackDone;
 
@@ -209,6 +209,11 @@ Watchdog& Watchdog::operator=(Watchdog&& rhs) {
   m_timeout = rhs.m_timeout;
   m_expirationTime = rhs.m_expirationTime;
   oldCallback = std::exchange(m_callback, std::move(rhs.m_callback));
+  // A callback can move its own watchdog. Other threads must then wait on
+  // the destination before destroying or replacing the running callback.
+  if (m_impl->m_running == &rhs) {
+    m_impl->m_running = this;
+  }
   m_lastTimeoutPrintTime = rhs.m_lastTimeoutPrintTime;
   m_suppressTimeoutMessage = rhs.m_suppressTimeoutMessage;
   m_tracer = std::move(rhs.m_tracer);

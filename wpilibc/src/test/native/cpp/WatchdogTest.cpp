@@ -243,6 +243,38 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest WaitsForRunningCallback",
   CHECK(finished);
 }
 
+TEST_CASE_METHOD(WatchdogTest, "WatchdogTest WaitsAfterMoveInCallback",
+                 "[wpilibc]") {
+  std::binary_semaphore moved{0};
+  std::binary_semaphore returned{0};
+  bool returnedEarly = false;
+  std::unique_ptr<Watchdog> destination;
+  Watchdog source(0.2_s, [&] {
+    destination = std::make_unique<Watchdog>(std::move(source));
+    moved.release();
+    returnedEarly = returned.try_acquire_for(std::chrono::milliseconds{100});
+  });
+  Watchdog other{1_s, [] {}};
+  source.SuppressTimeoutMessage(true);
+  source.Enable();
+  sim::StepTimingAsync(0.2_s);
+  REQUIRE(moved.try_acquire_for(std::chrono::seconds{5}));
+
+  // The callback is now owned by destination and is still running.
+  SECTION("Destroy") {
+    destination.reset();
+  }
+  SECTION("Move from") {
+    other = std::move(*destination);
+  }
+  SECTION("Move to") {
+    *destination = std::move(other);
+  }
+  returned.release();
+  sim::StepTiming(0_s);
+  CHECK_FALSE(returnedEarly);
+}
+
 TEST_CASE_METHOD(WatchdogTest, "WatchdogTest DestroyInCallback", "[wpilibc]") {
   Watchdog other{1_s, [] {}};
   other.Enable();

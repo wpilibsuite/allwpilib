@@ -22,6 +22,8 @@ import org.wpilib.util.WPIUtilJNI;
  * callback is invoked.
  *
  * <p>The watchdog is initialized disabled, so the user needs to call enable() before use.
+ *
+ * <p>Callback failures are reported to the Driver Station so other watchdogs can keep running.
  */
 public class Watchdog implements Closeable, Comparable<Watchdog> {
   // Used for timeout print rate-limiting
@@ -270,6 +272,7 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
     return inst;
   }
 
+  @SuppressWarnings("PMD.AvoidCatchingGenericException")
   private static void schedulerFunc() {
     while (!Thread.currentThread().isInterrupted()) {
       try {
@@ -309,6 +312,10 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
         m_queueMutex.unlock();
         try {
           watchdog.runCallback();
+        } catch (Throwable throwable) {
+          // All watchdogs share this thread. An escaping callback would strand later alarms.
+          DriverStationErrors.reportError(
+              "Unhandled exception in Watchdog callback: " + throwable, throwable.getStackTrace());
         } finally {
           m_queueMutex.lock();
           updateAlarm(true);

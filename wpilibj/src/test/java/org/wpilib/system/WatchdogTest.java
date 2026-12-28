@@ -107,6 +107,32 @@ class WatchdogTest {
 
   @Test
   @ResourceLock("timing")
+  void throwingCallbackDoesNotStopSchedulerTest() throws InterruptedException {
+    var fired = new CountDownLatch(1);
+    try (var first =
+            new Watchdog(
+                0.1,
+                () -> {
+                  throw new IllegalStateException("Test watchdog failure");
+                });
+        var second = new Watchdog(0.2, fired::countDown)) {
+      first.suppressTimeoutMessage(true);
+      second.suppressTimeoutMessage(true);
+      first.enable();
+      second.enable();
+
+      SimHooks.stepTiming(0.1);
+      assertTrue(first.isExpired());
+      // A synchronous step would hang if the first callback killed the scheduler.
+      SimHooks.stepTimingAsync(0.1);
+      assertTrue(fired.await(5, TimeUnit.SECONDS), "Second watchdog didn't trigger");
+    }
+    // Closing the watchdogs must leave no unacknowledged alarm.
+    SimHooks.stepTiming(0);
+  }
+
+  @Test
+  @ResourceLock("timing")
   void disableWithPendingAlarmTest() {
     var calls = new AtomicInteger();
     try (var other = new Watchdog(1.0, () -> {});
