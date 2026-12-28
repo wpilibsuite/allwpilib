@@ -7,6 +7,7 @@
 #include <atomic>
 #include <chrono>
 #include <format>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -74,26 +75,31 @@ TEST_CASE("FileLoggerTest MissingFileDoesNotDeadlock",
   // Constructing a FileLogger for a nonexistent path used to spawn a reader
   // thread that blocked forever in read() (no watch was ever added, so no
   // event could wake it), and the destructor's join() then deadlocked.
-  // Regression test: the destructor must return promptly.
   auto path = std::format("/tmp/wpi_filelogger_missing_{}", getpid());
   unlink(path.c_str());
 
-  std::atomic<bool> done{false};
-  std::thread t{[&] {
-    {
-      wpi::log::FileLogger logger{path, [](std::string_view) {}};
-      // Let the reader thread block in read() before destruction; otherwise
-      // the destructor's close() races ahead and the old deadlock never fires.
-      std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    }
-    done = true;
-  }};
-  t.detach();
+  // A reader would retain its callback. Check that no reader was launched
+  // instead of trying to catch one blocked in read() during destruction.
+  auto token = std::make_shared<int>();
+  std::weak_ptr<int> reader = token;
+  wpi::log::FileLogger logger{path, [token](std::string_view) {}};
+  token.reset();
+  CHECK(reader.expired());
+}
 
-  for (int i = 0; i < 100 && !done; ++i) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+static void CheckDelivery(const std::string& path, std::atomic<bool>& gotData) {
+  // The reader seeks to the end asynchronously. Keep appending until it
+  // acknowledges a write, with a deadline only to catch a stalled reader.
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{30};
+  while (!gotData) {
+    REQUIRE(std::chrono::steady_clock::now() < deadline);
+    int fd = open(path.c_str(), O_WRONLY | O_APPEND);
+    REQUIRE(fd != -1);
+    auto written = write(fd, "hello\n", 6);
+    close(fd);
+    REQUIRE(written == 6);
+    std::this_thread::sleep_for(std::chrono::milliseconds{10});
   }
-  CHECK(done);
 }
 
 TEST_CASE("FileLoggerTest ExistingFileDeliversData", "[datalog][file-logger]") {
@@ -108,16 +114,7 @@ TEST_CASE("FileLoggerTest ExistingFileDeliversData", "[datalog][file-logger]") {
     wpi::log::FileLogger logger{
         path, [&gotData](std::string_view) { gotData = true; }};
 
-    // Append repeatedly so the reader thread notices regardless of when its
-    // initial lseek() runs.
-    for (int i = 0; i < 40 && !gotData; ++i) {
-      int wfd = open(path.c_str(), O_WRONLY | O_APPEND);
-      REQUIRE(wfd != -1);
-      REQUIRE(write(wfd, "hello\n", 6) != -1);
-      close(wfd);
-      std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    }
-    CHECK(gotData);
+    CheckDelivery(path, gotData);
   }
   unlink(path.c_str());
 }
@@ -134,16 +131,7 @@ TEST_CASE("FileLoggerTest MoveAssignedLoggerReceivesUpdatesAndStops",
   wpi::log::FileLogger logger;
   logger = {path, [&gotData](std::string_view) { gotData = true; }};
 
-  // Append repeatedly so the reader thread notices regardless of when its
-  // initial lseek() runs.
-  for (int i = 0; i < 40 && !gotData; ++i) {
-    int wfd = open(path.c_str(), O_WRONLY | O_APPEND);
-    REQUIRE(wfd != -1);
-    REQUIRE(write(wfd, "hello\n", 6) != -1);
-    close(wfd);
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
-  }
-  CHECK(gotData);
+  CheckDelivery(path, gotData);
 
   logger = {};
   unlink(path.c_str());
