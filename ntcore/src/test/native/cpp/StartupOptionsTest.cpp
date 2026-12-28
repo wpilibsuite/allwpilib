@@ -31,10 +31,10 @@ TEST_CASE("Startup option versions and defaults", "[ntcore][startup-options]") {
   const ServerOptions defaults;
   bool useNull = GENERATE(false, true);
   auto opts = detail::ReadServerOptions(useNull ? nullptr : &SERVER);
-  CHECK(opts.port == defaults.port);
   CHECK(opts.persistFilename == defaults.persistFilename);
   CHECK(opts.listenAddress == defaults.listenAddress);
   CHECK(opts.mdnsService == defaults.mdnsService);
+  CHECK(opts.port == defaults.port);
 }
 
 TEST_CASE("C server startup options", "[ntcore][startup-options]") {
@@ -42,26 +42,26 @@ TEST_CASE("C server startup options", "[ntcore][startup-options]") {
   auto address = wpi::util::make_string("127.0.0.1");
   auto service = wpi::util::make_string("robot");
   NT_ServerOptions server = NT_SERVER_OPTIONS_INIT;
-  server.port = 0;
   server.persistFilename = &file;
   server.listenAddress = &address;
   server.mdnsService = &service;
+  server.port = 0;
 
   SECTION("Version 1 copies all fields") {
     auto opts = detail::ReadServerOptions(&server);
-    CHECK(opts.port == 0u);
     CHECK(opts.persistFilename == "robot.json");
     CHECK(opts.listenAddress == "127.0.0.1");
     CHECK(opts.mdnsService == "robot");
+    CHECK(opts.port == 0u);
   }
 
   SECTION("Unsupported versions use defaults") {
     server.structVersion = GENERATE(0, NT_SERVER_OPTIONS_VERSION + 1);
     auto opts = detail::ReadServerOptions(&server);
-    CHECK(opts.port == NT_DEFAULT_PORT);
     CHECK(opts.persistFilename == "networktables.json");
     CHECK(opts.listenAddress.empty());
     CHECK(opts.mdnsService.empty());
+    CHECK(opts.port == NT_DEFAULT_PORT);
   }
 }
 

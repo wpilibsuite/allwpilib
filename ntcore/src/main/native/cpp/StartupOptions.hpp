@@ -10,13 +10,12 @@
 
 namespace wpi::nt::detail {
 
-inline ServerOptions ReadServerOptions(const NT_ServerOptions* in) {
+static ServerOptions ReadServerOptions(const NT_ServerOptions* in) {
   ServerOptions out;
   if (!in || in->structVersion == 0 ||
       in->structVersion > NT_SERVER_OPTIONS_VERSION) {
     return out;
   }
-  out.port = in->port;
   if (in->persistFilename) {
     out.persistFilename = wpi::util::to_string_view(in->persistFilename);
   }
@@ -26,6 +25,7 @@ inline ServerOptions ReadServerOptions(const NT_ServerOptions* in) {
   if (in->mdnsService) {
     out.mdnsService = wpi::util::to_string_view(in->mdnsService);
   }
+  out.port = in->port;
   return out;
 }
 

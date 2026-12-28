@@ -334,9 +334,6 @@ struct NT_ServerOptions {
   /** Layout version. Leave at NT_SERVER_OPTIONS_VERSION. */
   unsigned int structVersion;
 
-  /** Server port. Set to zero to disable listening. */
-  unsigned int port;
-
   /** File used to store persistent topics, or NULL for networktables.json. */
   const struct WPI_String* persistFilename;
 
@@ -345,11 +342,14 @@ struct NT_ServerOptions {
 
   /** mDNS service name, or NULL or empty to disable advertising. */
   const struct WPI_String* mdnsService;
+
+  /** Server port. Set to zero to disable listening. */
+  unsigned int port;
 };
 
 /** Default initializer for NT_ServerOptions. */
 #define NT_SERVER_OPTIONS_INIT \
-  {NT_SERVER_OPTIONS_VERSION, NT_DEFAULT_PORT, NULL, NULL, NULL}
+  {NT_SERVER_OPTIONS_VERSION, NULL, NULL, NULL, NT_DEFAULT_PORT}
 
 /** Current version of the NetworkTables publish/subscribe options. */
 #define NT_PUBSUB_OPTIONS_VERSION 1

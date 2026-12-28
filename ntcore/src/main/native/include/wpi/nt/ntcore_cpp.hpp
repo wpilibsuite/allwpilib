@@ -317,9 +317,6 @@ using ClientOptions = WPI_VERSIONED_TYPE(ClientOptions,
 
 /** Options for starting a NetworkTables server, version 1. */
 struct ServerOptions1 {
-  /** Server port. Set to zero to disable listening. */
-  unsigned int port = NT_DEFAULT_PORT;
-
   /** File used to store persistent topics. */
   std::string persistFilename = "networktables.json";
 
@@ -328,6 +325,9 @@ struct ServerOptions1 {
 
   /** mDNS service name to advertise, or empty to disable advertising. */
   std::string mdnsService = "";
+
+  /** Server port. Set to zero to disable listening. */
+  unsigned int port = NT_DEFAULT_PORT;
 };
 
 /** Current NetworkTables server options. */

@@ -84,9 +84,9 @@ void NetworkTablesSettings::Thread::Main() {
         wpi::nt::StartDSClient(m_inst, m_port);
       }
     } else if (m_mode == 2) {
-      wpi::nt::StartServer(m_inst, {.port = static_cast<unsigned int>(m_port),
-                                    .persistFilename = m_iniName,
-                                    .listenAddress = m_listenAddress});
+      wpi::nt::StartServer(m_inst, {.persistFilename = m_iniName,
+                                    .listenAddress = m_listenAddress,
+                                    .port = static_cast<unsigned int>(m_port)});
     }
   }
 }

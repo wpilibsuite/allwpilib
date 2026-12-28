@@ -206,10 +206,10 @@ classes:
       .def(py::init([](std::string persistFilename, std::string listenAddress,
                        std::string mdnsService, unsigned int port) {
         return wpi::nt::ServerOptions{
-          .port = port,
           .persistFilename = std::move(persistFilename),
           .listenAddress = std::move(listenAddress),
-          .mdnsService = std::move(mdnsService)
+          .mdnsService = std::move(mdnsService),
+          .port = port
         };
       }),
         py::kw_only(),

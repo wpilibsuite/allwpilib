@@ -35,9 +35,9 @@ class ConnectionListenerTest {
 
 void ConnectionListenerTest::Connect(const char* address, unsigned int port4) {
   wpi::nt::StartServer(server_inst,
-                       {.port = port4,
-                        .persistFilename = "connectionlistenertest.ini",
-                        .listenAddress = address});
+                       {.persistFilename = "connectionlistenertest.ini",
+                        .listenAddress = address,
+                        .port = port4});
   wpi::nt::StartClient(client_inst, "client");
   wpi::nt::SetServer(client_inst, address, port4);
 
