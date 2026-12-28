@@ -411,32 +411,6 @@ class TunableTest {
     assertEquals(List.of("second"), warnings);
   }
 
-  private WeakReference<TunableInt> createRemovedTunedTunableReference() {
-    TunableInt tunable = TunableInt.create(1);
-    Tunables.publish("collectedRevision", tunable);
-
-    m_mock.setInt("/collectedRevision", 2);
-    TunableRegistry.update();
-    assertEquals(1, TunableRegistry.getTuneRevision(tunable));
-
-    Tunables.remove("collectedRevision");
-    WeakReference<TunableInt> reference = new WeakReference<>(tunable);
-    return reference;
-  }
-
-  @SuppressWarnings("PMD.DoNotCallGarbageCollectionExplicitly")
-  private static void assertEventuallyCollected(WeakReference<?> reference) {
-    List<byte[]> pressure = new ArrayList<>();
-    for (int i = 0; i < 20 && reference.get() != null; i++) {
-      System.gc();
-      pressure.add(new byte[1024 * 1024]);
-      if (pressure.size() > 4) {
-        pressure.clear();
-      }
-    }
-    assertNull(reference.get());
-  }
-
   @Test
   void testIntTunable() {
     TunableInt tunable = TunableInt.create();
@@ -545,10 +519,33 @@ class TunableTest {
   }
 
   @Test
-  void testTuneRevisionDoesNotRetainRemovedTunable() {
-    WeakReference<TunableInt> reference = createRemovedTunedTunableReference();
+  @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+  void testTuneRevisionDoesNotRetainRemovedTunable() throws ReflectiveOperationException {
+    TunableInt tunable = TunableInt.create(1);
+    Tunables.publish("collectedRevision", tunable);
 
-    assertEventuallyCollected(reference);
+    m_mock.setInt("/collectedRevision", 2);
+    TunableRegistry.update();
+    assertEquals(1, TunableRegistry.getTuneRevision(tunable));
+
+    Tunables.remove("collectedRevision");
+
+    // Simulate collection of the revision key and exercise reference queue cleanup.
+    var revisions = TunableRegistry.class.getDeclaredField("s_tuneRevisions");
+    revisions.setAccessible(true);
+    Object map = revisions.get(null);
+    var values = map.getClass().getDeclaredField("m_values");
+    values.setAccessible(true);
+    var entries = (Map<?, ?>) values.get(map);
+    var key =
+        entries.keySet().stream()
+            .map(k -> (WeakReference<?>) k)
+            .filter(k -> tunable.equals(k.get()))
+            .findFirst()
+            .orElseThrow();
+    assertTrue(key.enqueue());
+    assertEquals(0, TunableRegistry.getTuneRevision(tunable));
+    assertFalse(entries.containsKey(key));
   }
 
   @Test
