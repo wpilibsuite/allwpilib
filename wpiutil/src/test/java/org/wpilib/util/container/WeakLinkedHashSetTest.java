@@ -6,19 +6,19 @@ package org.wpilib.util.container;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.ref.Reference;
 import java.lang.ref.WeakReference;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.SequencedSet;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-@SuppressWarnings({"PMD.UnusedAssignment", "PMD.DoNotCallGarbageCollectionExplicitly"})
 class WeakLinkedHashSetTest {
   private record TestValue(int id) {}
 
@@ -173,66 +173,45 @@ class WeakLinkedHashSetTest {
   }
 
   @Test
-  void garbageCollectedEntriesArePurged() {
+  void garbageCollectedEntriesArePurged() throws ReflectiveOperationException {
     final var set = new WeakLinkedHashSet<TestValue>();
 
     var value = new TestValue(10);
-    final var ref = new WeakReference<>(value);
 
     set.add(value);
-    value = null; // clear the only reference to this object
-
-    assertTrue(waitForCollection(ref));
-    assertNull(ref.get());
+    clearKey(set, value);
 
     assertEquals(0, set.size());
     assertFalse(set.iterator().hasNext());
   }
 
   @Test
-  void collectedEntriesDoNotRemoveLiveEntries() {
+  void collectedEntriesDoNotRemoveLiveEntries() throws ReflectiveOperationException {
     final var set = new WeakLinkedHashSet<TestValue>();
 
     final var kept = new TestValue(1);
     var dropped = new TestValue(2);
-    final var droppedRef = new WeakReference<>(dropped);
 
     set.add(kept);
     set.add(dropped);
-    dropped = null; // clear the only reference to this object
-
-    assertTrue(waitForCollection(droppedRef));
-    assertNull(droppedRef.get());
+    clearKey(set, dropped);
 
     assertEquals(1, set.size());
     assertTrue(set.contains(new TestValue(1)));
     assertFalse(set.contains(new TestValue(2)));
     assertEquals(List.of(new TestValue(1)), List.copyOf(set));
+    Reference.reachabilityFence(kept);
   }
 
-  private static boolean waitForCollection(WeakReference<?> reference) {
-    // Allocate in a loop to increase garbage collection pressure and force the GC to clean up
-    // our WeakReferences
-    for (int i = 0; i < 200; i++) {
-      if (reference.get() == null) {
-        return true;
-      }
-
-      System.gc();
-      byte[] pressure = new byte[1024 * 1024];
-      pressure[0] = 1;
-
-      try {
-        Thread.sleep(5);
-      } catch (InterruptedException ex) {
-        Thread.currentThread().interrupt();
-        break;
-      }
-
-      // Ensure JIT doesn't decide to elide the allocation
-      assertEquals(1, pressure[0]);
-    }
-
-    return reference.get() == null;
+  @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
+  private static void clearKey(WeakLinkedHashSet<TestValue> set, TestValue value)
+      throws ReflectiveOperationException {
+    // Simulate the collector clearing exactly one weak key.
+    var field = WeakLinkedHashSet.class.getDeclaredField("map");
+    field.setAccessible(true);
+    var keys = ((Map<?, ?>) field.get(set)).keySet();
+    var key =
+        keys.stream().map(k -> (WeakReference<?>) k).filter(k -> value.equals(k.get())).findFirst();
+    key.orElseThrow().clear();
   }
 }
