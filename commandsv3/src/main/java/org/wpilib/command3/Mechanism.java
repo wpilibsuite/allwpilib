@@ -115,8 +115,8 @@ public interface Mechanism {
    * has {@link Command#LOWEST_PRIORITY the lowest priority} and can be interrupted by any other
    * command.
    *
-   * <p>Teams often configure {@code idle()} as the {@link #getDefaultCommand() default command}
-   * via {@link #setDefaultCommand(Command)}.
+   * <p>Teams often configure {@code idle()} as the {@link #getDefaultCommand() default command} via
+   * {@link #setDefaultCommand(Command)}.
    *
    * @return A new idle command.
    */

@@ -44,8 +44,8 @@ public @interface Logged {
   /** Opt-in or opt-out strategies for logging. */
   enum Strategy {
     /**
-     * Log everything except for those elements explicitly opted out of with {@link NotLogged}.
-     * This is the default behavior.
+     * Log everything except for those elements explicitly opted out of with {@link NotLogged}. This
+     * is the default behavior.
      */
     OPT_OUT,
 

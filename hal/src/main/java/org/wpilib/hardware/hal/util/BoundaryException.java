@@ -4,9 +4,7 @@
 
 package org.wpilib.hardware.hal.util;
 
-/**
- * This exception indicates a value was outside the allowed lower and upper bounds.
- */
+/** This exception indicates a value was outside the allowed lower and upper bounds. */
 public class BoundaryException extends RuntimeException {
   /**
    * Create a new exception with the given message.

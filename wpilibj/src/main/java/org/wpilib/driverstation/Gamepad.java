@@ -329,8 +329,8 @@ public class Gamepad implements HIDDevice, TelemetryLoggable {
    * will be true when the axis value is greater than 0.5.
    *
    * @param loop the event loop instance to attach the event to.
-   * @return an event instance that is true when the left trigger's axis exceeds 0.5, attached to the
-   *     given event loop
+   * @return an event instance that is true when the left trigger's axis exceeds 0.5, attached to
+   *     the given event loop
    */
   public BooleanEvent leftTrigger(EventLoop loop) {
     return leftTrigger(0.5, loop);

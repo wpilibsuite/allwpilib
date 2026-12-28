@@ -68,8 +68,8 @@ public class DriveMechanism implements Mechanism, TelemetryLoggable {
    * distance has been reached.
    *
    * @param distance How many inches to travel. This may be negative to drive backwards.
-   * @param speed Speed ratio from 0 (off) to 1 (full speed). Should be non-negative; negative values
-   *     reverse the drive direction relative to {@code distance}.
+   * @param speed Speed ratio from 0 (off) to 1 (full speed). Should be non-negative; negative
+   *     values reverse the drive direction relative to {@code distance}.
    * @return A command that drives a specified distance.
    */
   public Command driveDistance(double distance, double speed) {

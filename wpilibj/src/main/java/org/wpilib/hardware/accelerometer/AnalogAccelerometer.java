@@ -39,8 +39,9 @@ public class AnalogAccelerometer implements TelemetryLoggable, AutoCloseable {
   }
 
   /**
-   * Create a new instance of Accelerometer from an existing AnalogInput. This is particularly useful
-   * if the port is going to be read as an analog input as well as through the Accelerometer class.
+   * Create a new instance of Accelerometer from an existing AnalogInput. This is particularly
+   * useful if the port is going to be read as an analog input as well as through the Accelerometer
+   * class.
    *
    * @param channel The existing AnalogInput object for the analog input the accelerometer is
    *     connected to

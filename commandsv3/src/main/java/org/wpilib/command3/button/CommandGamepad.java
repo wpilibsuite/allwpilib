@@ -325,8 +325,8 @@ public class CommandGamepad {
   /**
    * Constructs a Trigger instance around the left bumper button's digital signal.
    *
-   * @return a Trigger instance representing the left bumper button's digital signal attached to
-   *     the {@link Scheduler#getDefaultEventLoop() default scheduler event loop} on the scheduler
+   * @return a Trigger instance representing the left bumper button's digital signal attached to the
+   *     {@link Scheduler#getDefaultEventLoop() default scheduler event loop} on the scheduler
    *     passed to the controller's constructor, or the {@link Scheduler#getDefault default
    *     scheduler} if a scheduler was not explicitly provided.
    * @see #leftBumper(EventLoop)
@@ -339,8 +339,8 @@ public class CommandGamepad {
    * Constructs a Trigger instance around the left bumper button's digital signal.
    *
    * @param loop the event loop instance to attach the event to.
-   * @return a Trigger instance representing the left bumper button's digital signal attached to
-   *     the given loop.
+   * @return a Trigger instance representing the left bumper button's digital signal attached to the
+   *     given loop.
    */
   public Trigger leftBumper(EventLoop loop) {
     return button(Gamepad.Button.LEFT_BUMPER.value, loop);
