@@ -4,11 +4,13 @@
 
 #include "wpi/hal/Main.h"
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include <catch2/catch_session.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -23,11 +25,19 @@
 #include "wpi/util/print.hpp"
 #include "wpi/util/string.hpp"
 
-namespace uv = wpi::net::uv;
-
 using namespace wpilibws;
 
-static const int POLLING_SPEED = 10;  // 10 ms polling
+template <typename Predicate>
+static bool WaitUntil(Predicate ready) {
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{30};
+  while (!ready()) {
+    if (std::chrono::steady_clock::now() >= deadline) {
+      return false;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds{10});
+  }
+  return true;
+}
 
 struct WebServerIntegrationTest {
   WebServerIntegrationTest() {
@@ -41,7 +51,36 @@ struct WebServerIntegrationTest {
     });
   }
 
-  bool IsConnectedClientWS() { return m_webserverClient->IsConnectedWS(); }
+  bool WaitForConnection() {
+    return WaitUntil([&] {
+      bool connected = false;
+      m_server.runner.ExecSync(
+          [&](auto&) { connected = m_webserverClient->IsConnectedWS(); });
+      return connected;
+    });
+  }
+
+  template <typename Matches>
+  wpi::util::json WaitForMessage(std::string_view type, Matches matches) {
+    wpi::util::json msg;
+    bool found = WaitUntil([&] {
+      std::vector<wpi::util::json> messages;
+      m_server.runner.ExecSync(
+          [&](auto&) { messages = m_webserverClient->TakeMessages(); });
+      for (auto& candidate : messages) {
+        auto kind = candidate.lookup("type");
+        auto data = candidate.lookup("data");
+        if (kind && kind->get_string() == type && data &&
+            matches(candidate, *data)) {
+          msg = std::move(candidate);
+          return true;
+        }
+      }
+      return false;
+    });
+    REQUIRE(found);
+    return msg;
+  }
 
   std::shared_ptr<WebServerClientTest> m_webserverClient;
   HALSimWSServer m_server;
@@ -69,36 +108,22 @@ TEST_CASE("WebServerIntegrationTest DigitalOutput",
   // Create expected results
   const bool EXPECTED_VALUE = false;
   const int PIN = 0;
-  bool done = false;
-
-  // Attach timer to loop for test function
-  test.m_server.runner.ExecSync([&](auto& loop) {
-    auto timer = wpi::net::uv::Timer::Create(loop);
-    timer->timeout.connect([&] {
-      if (done) {
-        return;
-      }
-      if (test.IsConnectedClientWS()) {
-        wpi::util::print("***** Setting DIO value for pin {} to {}\n", PIN,
-                         (EXPECTED_VALUE ? "true" : "false"));
-        HALSIM_SetDIOValue(PIN, EXPECTED_VALUE);
-        done = true;
-      }
-    });
-    timer->Start(uv::Timer::Time(POLLING_SPEED),
-                 uv::Timer::Time(POLLING_SPEED));
-    timer->Unreference();
-  });
-
-  using namespace std::chrono_literals;
-  std::this_thread::sleep_for(1s);
+  HALSIM_SetDIOValue(PIN, !EXPECTED_VALUE);
+  REQUIRE(test.WaitForConnection());
+  HALSIM_SetDIOValue(PIN, EXPECTED_VALUE);
 
   // Get values from JSON message
   std::string test_type;
   std::string test_device;
   bool test_value = true;  // Default value from HAL initialization
   try {
-    auto& msg = test.m_webserverClient->GetLastMessage();
+    auto msg =
+        test.WaitForMessage("DIO", [&](const auto& message, const auto& data) {
+          auto value = data.lookup("<>value");
+          return message.at("device").get_string() == std::to_string(PIN) &&
+                 value && value->is_bool() &&
+                 value->get_bool() == EXPECTED_VALUE;
+        });
     test_type = msg.at("type").get_string();
     test_device = msg.at("device").get_string();
     auto& data = msg.at("data");
@@ -122,32 +147,17 @@ TEST_CASE("WebServerIntegrationTest DigitalInput",
   // Create expected results
   const bool EXPECTED_VALUE = false;
   const int PIN = 0;
-  bool done = false;
-
-  // Attach timer to loop for test function
-  test.m_server.runner.ExecSync([&](auto& loop) {
-    auto timer = wpi::net::uv::Timer::Create(loop);
-    timer->timeout.connect([&] {
-      if (done) {
-        return;
-      }
-      if (test.IsConnectedClientWS()) {
-        wpi::util::json msg = wpi::util::json::object();
-        msg["type"] = "DIO";
-        msg["device"] = std::to_string(PIN);
-        msg["data"] = wpi::util::json::object("<>value", EXPECTED_VALUE);
-        wpi::util::print("***** Input JSON: {}\n", msg.to_string());
-        test.m_webserverClient->SendMessage(msg);
-        done = true;
-      }
-    });
-    timer->Start(uv::Timer::Time(POLLING_SPEED),
-                 uv::Timer::Time(POLLING_SPEED));
-    timer->Unreference();
+  HALSIM_SetDIOValue(PIN, !EXPECTED_VALUE);
+  REQUIRE(test.WaitForConnection());
+  test.m_server.runner.ExecSync([&](auto&) {
+    wpi::util::json msg = wpi::util::json::object();
+    msg["type"] = "DIO";
+    msg["device"] = std::to_string(PIN);
+    msg["data"] = wpi::util::json::object("<>value", EXPECTED_VALUE);
+    wpi::util::print("***** Input JSON: {}\n", msg.to_string());
+    test.m_webserverClient->SendMessage(msg);
   });
-
-  using namespace std::chrono_literals;
-  std::this_thread::sleep_for(1s);
+  REQUIRE(WaitUntil([&] { return HALSIM_GetDIOValue(PIN) == EXPECTED_VALUE; }));
 
   // Compare results
   bool test_value = HALSIM_GetDIOValue(PIN);
@@ -160,37 +170,25 @@ TEST_CASE("WebServerIntegrationTest DriverStation",
 
   // Create expected results
   const bool EXPECTED_VALUE = true;
-  bool done = false;
-
-  // Attach timer to loop for test function
-  test.m_server.runner.ExecSync([&](auto& loop) {
-    auto timer = wpi::net::uv::Timer::Create(loop);
-    timer->timeout.connect([&] {
-      if (done) {
-        return;
-      }
-      if (test.IsConnectedClientWS()) {
-        auto data = wpi::util::json::object();
-        data[">enabled"] = EXPECTED_VALUE;
-        data[">new_data"] = true;
-        wpi::util::json msg = wpi::util::json::object();
-        msg["type"] = "DriverStation";
-        msg["device"] = "";
-        msg["data"] = std::move(data);
-        wpi::util::print("***** Input JSON: {}\n", msg.to_string());
-        test.m_webserverClient->SendMessage(msg);
-        done = true;
-      }
-    });
-    timer->Start(uv::Timer::Time(POLLING_SPEED),
-                 uv::Timer::Time(POLLING_SPEED));
-    timer->Unreference();
+  HALSIM_SetDriverStationEnabled(false);
+  REQUIRE(test.WaitForConnection());
+  test.m_server.runner.ExecSync([&](auto&) {
+    auto data = wpi::util::json::object();
+    data[">enabled"] = EXPECTED_VALUE;
+    data[">new_data"] = true;
+    wpi::util::json msg = wpi::util::json::object();
+    msg["type"] = "DriverStation";
+    msg["device"] = "";
+    msg["data"] = std::move(data);
+    wpi::util::print("***** Input JSON: {}\n", msg.to_string());
+    test.m_webserverClient->SendMessage(msg);
   });
-
-  using namespace std::chrono_literals;
-  std::this_thread::sleep_for(1s);
-
-  HAL_RefreshDSData();
+  REQUIRE(WaitUntil([&] {
+    HAL_RefreshDSData();
+    HAL_ControlWord word;
+    HAL_GetControlWord(&word);
+    return HAL_ControlWord_IsEnabled(word) == EXPECTED_VALUE;
+  }));
 
   // Compare results
   HAL_ControlWord cw;
@@ -203,12 +201,7 @@ TEST_CASE("WebServerIntegrationTest DriverStation OpMode",
           "[simulation][halsim_ws_server]") {
   WebServerIntegrationTest test;
 
-  using namespace std::chrono_literals;
-  std::this_thread::sleep_for(500ms);
-  bool connected = false;
-  test.m_server.runner.ExecSync(
-      [&](auto&) { connected = test.IsConnectedClientWS(); });
-  REQUIRE(connected);
+  REQUIRE(test.WaitForConnection());
 
   // Register an OpMode
   const int64_t EXPECTED_ID =
@@ -221,8 +214,6 @@ TEST_CASE("WebServerIntegrationTest DriverStation OpMode",
                           -1};
   HAL_SetOpModeOptions(&option, 1);
 
-  std::this_thread::sleep_for(500ms);
-
   // Get values from JSON message
   std::string test_type;
   std::string test_id;
@@ -230,9 +221,13 @@ TEST_CASE("WebServerIntegrationTest DriverStation OpMode",
   std::string test_group;
   std::string test_description;
   int test_robot_mode = HAL_ROBOT_MODE_UNKNOWN;
-  wpi::util::json msg;
-  test.m_server.runner.ExecSync(
-      [&](auto&) { msg = test.m_webserverClient->GetLastMessage(); });
+  auto msg =
+      test.WaitForMessage("DriverStation", [](const auto&, const auto& data) {
+        // The initial snapshot sent at connection can have an empty option
+        // list.
+        auto options = data.lookup("<opModes");
+        return options && !options->get_array().empty();
+      });
   try {
     test_type = msg.at("type").get_string();
     auto& options = msg.at("data").at("<opModes").get_array();
@@ -267,9 +262,12 @@ TEST_CASE("WebServerIntegrationTest DriverStation OpMode",
     test.m_webserverClient->SendMessage(msg);
   });
 
-  std::this_thread::sleep_for(500ms);
-
-  HAL_RefreshDSData();
+  REQUIRE(WaitUntil([&] {
+    HAL_RefreshDSData();
+    HAL_ControlWord word;
+    HAL_GetControlWord(&word);
+    return HAL_ControlWord_GetOpModeId(word) == EXPECTED_ID;
+  }));
 
   // Compare results
   HAL_ControlWord cw;

@@ -8,6 +8,8 @@
 #include <format>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "wpi/net/raw_uv_ostream.hpp"
 #include "wpi/net/uv/util.hpp"
@@ -49,8 +51,7 @@ void WebServerClientTest::InitializeWebSocket(const std::string& host, int port,
       m_websocket->Fail(1003, err);
       return;
     }
-    // Save last message received
-    m_json = *j;
+    m_messages.emplace_back(std::move(*j));
   });
 
   m_websocket->closed.connect([this](uint16_t, auto) {
@@ -151,8 +152,8 @@ void WebServerClientTest::SendMessage(const wpi::util::json& msg) {
   });
 }
 
-const wpi::util::json& WebServerClientTest::GetLastMessage() {
-  return m_json;
+std::vector<wpi::util::json> WebServerClientTest::TakeMessages() {
+  return std::exchange(m_messages, {});
 }
 
 }  // namespace wpilibws
