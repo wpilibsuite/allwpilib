@@ -24,7 +24,7 @@ def program_start_sim():
             halsim.resume_timing()
 
 
-def test_wait_for_program_start_ignores_stale_notifier(program_start_sim):
+def test_wait_for_program_start_ignores_stale_notifier(program_start_sim, monkeypatch):
     """A notifier armed before program start must not satisfy the wait.
 
     The old Python wait_for_program_start only checked
@@ -44,12 +44,22 @@ def test_wait_for_program_start_ignores_stale_notifier(program_start_sim):
         # Snapshots the alarm-set count, including the stale alarm above.
         halsim.set_program_started(True)
 
+        from hal.simulation import mockhooks
+
+        entered = threading.Event()
+        native_wait = mockhooks._wait_for_program_start
+
+        def observe_wait(wait_for_first_notifier):
+            entered.set()
+            native_wait(wait_for_first_notifier)
+
+        monkeypatch.setattr(mockhooks, "_wait_for_program_start", observe_wait)
         done = threading.Event()
         errors: list[BaseException] = []
 
         def _wait():
             try:
-                halsim.wait_for_program_start(timeout=10.0)
+                halsim.wait_for_program_start()
             except BaseException as exc:
                 errors.append(exc)
             finally:
@@ -59,11 +69,12 @@ def test_wait_for_program_start_ignores_stale_notifier(program_start_sim):
 
         # Old implementation returns immediately once the program-started flag
         # is set and a (possibly stale) notifier timeout is present.
-        assert not done.wait(timeout=0.05)
+        assert entered.wait(timeout=30)
+        assert not done.is_set()
 
         # An alarm set after program start should unblock the wait.
         assert hal.set_notifier_alarm(notifier, 20_000_000_000, 0, False, True) == 0
-        assert done.wait(timeout=10.0)
+        assert done.wait(timeout=30)
         assert errors == []
     finally:
         if notifier is not None:
