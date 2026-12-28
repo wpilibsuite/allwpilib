@@ -67,7 +67,7 @@ class Instance {
   std::pair<CS_Source, std::shared_ptr<SourceData>> FindSource(
       const SourceImpl& source);
 
-  void SetDefaultLogger();
+  void SetDefaultLogger(unsigned int min_level);
 
   std::shared_ptr<SourceData> GetSource(CS_Source handle) {
     return m_sources.Get(handle);
