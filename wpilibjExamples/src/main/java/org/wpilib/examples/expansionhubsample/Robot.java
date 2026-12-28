@@ -10,7 +10,7 @@ import org.wpilib.hardware.expansionhub.ExpansionHubServo;
 
 /**
  * This is a demo program showing the use of the Expansion Hub motors and servos. The motors and
- * servos are driven using the controllers in the telop opmode, and timed in the auto op mode.
+ * servos are driven using the controllers in the teleop opmode, and timed in the auto opmode.
  */
 public class Robot extends OpModeRobot {
   public final ExpansionHubMotor motor0 = new ExpansionHubMotor(0, 0);

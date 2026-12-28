@@ -15,7 +15,7 @@ namespace wpi::units {
  *        jerk values
  * @details The SI unit for angular jerk is
  *          `radians_per_second_cubed`, and the corresponding `base_unit`
- *          category is`angular_jerk_unit`.
+ *          category is `angular_jerk_unit`.
  * @anchor angularJerkContainers
  * @sa See unit_t for more information on unit type containers.
  */

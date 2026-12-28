@@ -33,7 +33,7 @@ namespace wpi::units {
  * @namespace wpi::units::angle
  * @brief namespace for unit types and containers representing angle values
  * @details The SI unit for angle is `radians`, and the corresponding
- *          `base_unit` category is`angle_unit`.
+ *          `base_unit` category is `angle_unit`.
  * @anchor angleContainers
  * @sa See unit_t for more information on unit type containers.
  */

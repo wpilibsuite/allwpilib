@@ -104,7 +104,7 @@ class HttpPath {
   HttpPath() = default;
 
   /**
-   * Constructs a HTTP path from an escaped path string.  Makes a copy of the
+   * Constructs an HTTP path from an escaped path string.  Makes a copy of the
    * path, so it's safe to be a temporary.
    */
   explicit HttpPath(std::string_view path);

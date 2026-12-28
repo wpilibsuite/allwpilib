@@ -186,7 +186,7 @@ class [[nodiscard]] CommandPtr final {
    * ParallelDeadlineGroup} explicitly.
    *
    * @param parallel the commands to run in parallel. Note the parallel commands
-   * will be interupted when the deadline command ends
+   * will be interrupted when the deadline command ends
    * @return the decorated command
    */
   CommandPtr DeadlineFor(CommandPtr&& parallel) &&;

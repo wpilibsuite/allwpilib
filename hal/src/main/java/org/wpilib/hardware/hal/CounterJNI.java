@@ -50,7 +50,7 @@ public class CounterJNI extends JNIWrapper {
   /**
    * Resets the Counter to zero.
    *
-   * <p>Sets the counter value to zero. This does not effect the running state of the counter, just
+   * <p>Sets the counter value to zero. This does not affect the running state of the counter, just
    * sets the current value to zero.
    *
    * @param counterHandle the counter handle

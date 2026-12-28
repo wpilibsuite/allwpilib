@@ -38,7 +38,7 @@ public final class ResistanceUnit extends PerUnit<VoltageUnit, CurrentUnit> {
   }
 
   /**
-   * Combines an voltage and a current unit to form a unit of resistance.
+   * Combines a voltage and a current unit to form a unit of resistance.
    *
    * @param voltage the unit of voltage
    * @param current the unit of current

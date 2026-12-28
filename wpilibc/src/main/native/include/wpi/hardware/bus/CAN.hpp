@@ -16,10 +16,10 @@ namespace wpi {
  * High level class for interfacing with CAN devices conforming to
  * the standard CAN spec.
  *
- * No packets that can be sent gets blocked by the Systemcore, so all methods
+ * No packets that can be sent get blocked by the Systemcore, so all methods
  * work identically in all robot modes.
  *
- * All methods are thread save, however the buffer objects passed in
+ * All methods are thread safe, however the buffer objects passed in
  * by the user need to not be modified for the duration of their calls.
  */
 class CAN {
@@ -128,7 +128,7 @@ class CAN {
   bool ReadPacketNew(int apiId, HAL_CANReceiveMessage* data);
 
   /**
-   * Read a CAN packet. The will continuously return the last packet received,
+   * Read a CAN packet. This will continuously return the last packet received,
    * without accounting for packet age.
    *
    * @param apiId The API ID to read.
@@ -138,8 +138,8 @@ class CAN {
   bool ReadPacketLatest(int apiId, HAL_CANReceiveMessage* data);
 
   /**
-   * Read a CAN packet. The will return the last packet received until the
-   * packet is older then the requested timeout. Then it will return false.
+   * Read a CAN packet. This will return the last packet received until the
+   * packet is older than the requested timeout. Then it will return false.
    *
    * @param apiId The API ID to read.
    * @param timeoutMs The timeout time for the packet
