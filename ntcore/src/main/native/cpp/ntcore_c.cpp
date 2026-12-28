@@ -141,6 +141,10 @@ static PubSubOptions ConvertToCpp(const NT_PubSubOptions* in) {
 
 extern "C" {
 
+unsigned int NT_GetStructVersion(void) {
+  return NT_STRUCT_VERSION;
+}
+
 /*
  * Instance Functions
  */

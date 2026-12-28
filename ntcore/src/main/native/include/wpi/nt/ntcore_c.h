@@ -129,6 +129,21 @@ enum NT_EventFlags {
  * Structures
  */
 
+/**
+ * Shared layout version for NetworkTables C API structures. Increment this
+ * when any layout changes, including WPI_String, timestamped values, and
+ * meta-topic structures. NT_PubSubOptions carries its own version.
+ */
+#define NT_STRUCT_VERSION 1
+
+/**
+ * Gets the shared structure version of the loaded ntcore library. Bindings
+ * can compare this with the version they support before exchanging data.
+ *
+ * @return The library's NT_STRUCT_VERSION.
+ */
+unsigned int NT_GetStructVersion(void);
+
 /** NetworkTables Entry Value.  Note this is a typed union. */
 struct NT_Value {
   enum NT_Type type;
