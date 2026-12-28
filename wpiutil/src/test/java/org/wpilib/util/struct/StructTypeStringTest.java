@@ -5,6 +5,7 @@
 package org.wpilib.util.struct;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.nio.ByteBuffer;
@@ -29,6 +30,17 @@ class StructTypeStringTest {
     assertEquals("struct:Matrix__2_2", twoByTwo.getTypeString());
     assertEquals("struct:Matrix__3_1", threeByOne.getTypeString());
     assertSame(twoByTwo.getTypeString(), new NamedStruct("Matrix__2_2").getTypeString());
+  }
+
+  @Test
+  void clearingTheCacheRebuildsTypeStrings() {
+    String before = Sample.struct.getTypeString();
+    Struct.clearTypeStringCache();
+    String after = Sample.struct.getTypeString();
+
+    assertEquals(before, after);
+    assertNotSame(before, after);
+    assertSame(after, Sample.struct.getTypeString());
   }
 
   private record NamedStruct(String typeName) implements Struct<Integer> {

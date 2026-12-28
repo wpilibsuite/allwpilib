@@ -22,4 +22,8 @@ final class StructTypeStrings {
     }
     return s_typeStrings.computeIfAbsent(typeName, name -> "struct:" + name);
   }
+
+  static void clear() {
+    s_typeStrings.clear();
+  }
 }

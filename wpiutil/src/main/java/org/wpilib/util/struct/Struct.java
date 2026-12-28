@@ -67,6 +67,15 @@ public interface Struct<T> {
   }
 
   /**
+   * Clears the cache of type strings returned by {@link #getTypeString()}. The cache retains every
+   * distinct type name until cleared; this can be used to release type strings for struct types
+   * that are no longer in use.
+   */
+  static void clearTypeStringCache() {
+    StructTypeStrings.clear();
+  }
+
+  /**
    * Gets the serialized size (in bytes). This should always be a constant.
    *
    * @return serialized size

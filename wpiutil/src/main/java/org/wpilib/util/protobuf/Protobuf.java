@@ -48,6 +48,15 @@ public interface Protobuf<T, MessageType extends ProtoMessage<?>> {
   }
 
   /**
+   * Clears the cache of type strings returned by {@link #getTypeString()}. The cache retains every
+   * distinct message type until cleared; this can be used to release type strings for protobuf
+   * types that are no longer in use.
+   */
+  static void clearTypeStringCache() {
+    ProtobufTypeStrings.clear();
+  }
+
+  /**
    * Gets the protobuf descriptor.
    *
    * @return descriptor

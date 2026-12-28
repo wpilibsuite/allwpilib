@@ -20,4 +20,8 @@ final class ProtobufTypeStrings {
     }
     return s_typeStrings.computeIfAbsent(messageFullName, name -> "proto:" + name);
   }
+
+  static void clear() {
+    s_typeStrings.clear();
+  }
 }
