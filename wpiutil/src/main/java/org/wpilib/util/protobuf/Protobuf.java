@@ -44,7 +44,7 @@ public interface Protobuf<T, MessageType extends ProtoMessage<?>> {
    * @return type string
    */
   default String getTypeString() {
-    return "proto:" + getDescriptor().getFullName();
+    return ProtobufTypeStrings.get(getDescriptor().getFullName());
   }
 
   /**

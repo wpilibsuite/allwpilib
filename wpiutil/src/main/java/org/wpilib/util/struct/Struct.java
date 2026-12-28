@@ -63,7 +63,7 @@ public interface Struct<T> {
    * @return type string
    */
   default String getTypeString() {
-    return "struct:" + getTypeName();
+    return StructTypeStrings.get(getTypeName());
   }
 
   /**

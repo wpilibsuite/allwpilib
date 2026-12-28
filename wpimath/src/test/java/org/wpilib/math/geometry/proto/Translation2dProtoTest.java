@@ -5,6 +5,7 @@
 package org.wpilib.math.geometry.proto;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import org.junit.jupiter.api.Test;
 import org.wpilib.math.geometry.Translation2d;
@@ -21,5 +22,11 @@ class Translation2dProtoTest {
     Translation2d data = Translation2d.proto.unpack(proto);
     assertEquals(DATA.getX(), data.getX());
     assertEquals(DATA.getY(), data.getY());
+  }
+
+  @Test
+  void testTypeStringIsReusedAcrossCalls() {
+    assertEquals("proto:wpi.proto.ProtobufTranslation2d", Translation2d.proto.getTypeString());
+    assertSame(Translation2d.proto.getTypeString(), Translation2d.proto.getTypeString());
   }
 }
