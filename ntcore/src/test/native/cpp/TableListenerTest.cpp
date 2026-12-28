@@ -128,6 +128,7 @@ TEST_CASE_METHOD(TableListenerTest, "TableListenerTest RemoveDuringCallback",
     std::binary_semaphore started{0};
     std::binary_semaphore resume{0};
     int calls = 0;
+    bool resumed = false;
   };
   auto callbackState = std::make_shared<CallbackState>();
   auto state = std::make_shared<int>(0);
@@ -137,7 +138,8 @@ TEST_CASE_METHOD(TableListenerTest, "TableListenerTest RemoveDuringCallback",
       [callbackState, state = std::move(state)](const auto&) {
         if (++callbackState->calls == 1) {
           callbackState->started.release();
-          callbackState->resume.acquire();
+          callbackState->resumed =
+              callbackState->resume.try_acquire_for(std::chrono::seconds{2});
         }
       });
 
@@ -151,6 +153,7 @@ TEST_CASE_METHOD(TableListenerTest, "TableListenerTest RemoveDuringCallback",
 
   REQUIRE(running);
   REQUIRE(m_inst.WaitForListenerQueue(2.0));
+  CHECK(callbackState->resumed);
   CHECK(owners == 1);
   CHECK(aliveDuringCallback);
   CHECK(lifetime.expired());
