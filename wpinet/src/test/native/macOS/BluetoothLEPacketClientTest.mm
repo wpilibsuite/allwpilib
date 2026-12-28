@@ -6,7 +6,6 @@
 
 #include <chrono>
 #include <memory>
-#include <thread>
 
 #import <CoreBluetooth/CoreBluetooth.h>
 #import <Foundation/Foundation.h>
@@ -168,11 +167,25 @@ TEST_CASE("CoreBluetooth replacement and inline error teardown", "[bluetooth]") 
           isEqualToData:[NSData dataWithBytes:enabled length:1]]);
     }
     SECTION("Expired command releases the slot without writing") {
-      auto deadline =
-          std::chrono::steady_clock::now() + std::chrono::milliseconds{50};
+      using Clock = std::chrono::steady_clock;
+      auto deadline = Clock::now() + std::chrono::hours{1};
       REQUIRE(client->SendQueuedUntil(disabled, deadline));
       [central drain];
-      std::this_thread::sleep_until(deadline);
+
+      // Expire the stored deadline on the delegate queue before signalling
+      // writability. The command must have made it into the pending slot.
+      Ivar pending = class_getInstanceVariable(object_getClass(central.delegate),
+                                              "_pendingDeadline");
+      REQUIRE(pending != nullptr);
+      __block bool queued = false;
+      dispatch_sync(central.queue, ^{
+        auto base = static_cast<char*>((__bridge void*)central.delegate);
+        auto& stored = *reinterpret_cast<Clock::time_point*>(
+            base + ivar_getOffset(pending));
+        queued = stored == deadline;
+        stored = Clock::time_point::min();
+      });
+      REQUIRE(queued);
       resume();
       CHECK(central.peripheral.writes.count == 0);
       CHECK(client->Send(disabled));
