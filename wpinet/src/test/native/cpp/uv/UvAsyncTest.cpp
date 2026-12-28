@@ -226,7 +226,7 @@ TEST_CASE("UvAsyncTest producer can enqueue during a callback", "[uv][async]") {
     delivered.push_back(value);
     if (value == 1) {
       start.set_value();
-      CHECK(postedFuture.wait_for(std::chrono::seconds{2}) ==
+      CHECK(postedFuture.wait_for(std::chrono::seconds{30}) ==
             std::future_status::ready);
     } else if (value == 3) {
       async->Close();

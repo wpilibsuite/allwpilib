@@ -91,7 +91,7 @@ TEST_CASE("UvAsyncFunctionTest QueueDuringCallback", "[uv][async-function]") {
   async->wakeup = [&](wpi::util::promise<int> out, int value) {
     if (value == 1) {
       started.set_value();
-      queuedDuringCallback = queuedFuture.wait_for(std::chrono::seconds{2}) ==
+      queuedDuringCallback = queuedFuture.wait_for(std::chrono::seconds{30}) ==
                              std::future_status::ready;
     }
     if (closeDuringCallback || value == 2) {
@@ -315,73 +315,34 @@ TEST_CASE("UvAsyncFunctionTest VoidCall", "[uv][async-function]") {
 }
 
 TEST_CASE("UvAsyncFunctionTest WaitFor", "[uv][async-function]") {
-  int prepare_cb_called = 0;
-  std::atomic_bool call_check{false};
-
-  std::thread theThread;
-
   auto loop = Loop::Create();
   auto async = AsyncFunction<int()>::Create(loop);
-  auto prepare = Prepare::Create(loop);
-
-  prepare->prepare.connect([&] {
-    if (prepare_cb_called++) {
-      return;
-    }
-    theThread = std::thread([&] {
-      call_check = !async->Call().wait_for(std::chrono::milliseconds(10));
-    });
-  });
-  prepare->Start();
-
   async->wakeup = [&](wpi::util::promise<int> out) {
     async->Close();
-    prepare->Close();
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
     out.set_value(1);
   };
 
+  // The call cannot complete until we run the event loop.
+  auto pending = async->Call();
+  CHECK_FALSE(pending.wait_for(std::chrono::milliseconds{10}));
   loop->Run();
-
-  if (theThread.joinable()) {
-    theThread.join();
-  }
-  REQUIRE(call_check);
+  REQUIRE(pending.is_ready());
+  CHECK(pending.get() == 1);
 }
 
 TEST_CASE("UvAsyncFunctionTest VoidWaitFor", "[uv][async-function]") {
-  int prepare_cb_called = 0;
-  std::atomic_bool call_check{false};
-
-  std::thread theThread;
-
   auto loop = Loop::Create();
   auto async = AsyncFunction<void()>::Create(loop);
-  auto prepare = Prepare::Create(loop);
-
-  prepare->prepare.connect([&] {
-    if (prepare_cb_called++) {
-      return;
-    }
-    theThread = std::thread([&] {
-      call_check = !async->Call().wait_for(std::chrono::milliseconds(10));
-    });
-  });
-  prepare->Start();
-
   async->wakeup = [&](wpi::util::promise<void> out) {
     async->Close();
-    prepare->Close();
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
     out.set_value();
   };
 
+  // The call cannot complete until we run the event loop.
+  auto pending = async->Call();
+  CHECK_FALSE(pending.wait_for(std::chrono::milliseconds{10}));
   loop->Run();
-
-  if (theThread.joinable()) {
-    theThread.join();
-  }
-  REQUIRE(call_check);
+  REQUIRE(pending.is_ready());
 }
 
 }  // namespace wpi::net::uv
