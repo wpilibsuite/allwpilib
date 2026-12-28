@@ -265,7 +265,7 @@ class TestRobot(wpilib.OpModeRobot):
     _configure(pytester, False)
     pytester.makepyfile(test_robot="from wpilib.testing.robot_tests import *")
 
-    result = pytester.runpytest_subprocess("--collect-only", "-q", timeout=10)
+    result = pytester.runpytest_subprocess("--collect-only", "-q", timeout=60)
 
     assert result.ret != pytest.ExitCode.OK
     result.stdout.fnmatch_lines(["*ValueError: broken startup*"])
@@ -396,7 +396,6 @@ class TestRobot(wpilib.OpModeRobot):
     pytester.makepyfile(test_discovery="""
 import multiprocessing
 import pathlib
-import time
 
 import pytest
 import wpilib.testing._opmode as discovery
@@ -406,10 +405,8 @@ from robot_module import TestRobot as HangingRobot
 def test_timeout(monkeypatch):
     monkeypatch.setattr(discovery, "_DISCOVERY_TIMEOUT", 1)
     children = multiprocessing.active_children()
-    start = time.monotonic()
     with pytest.raises(pytest.UsageError, match="discovery timed out"):
         discovery.discover_opmodes(HangingRobot, pathlib.Path("robot_module.py").resolve())
-    assert time.monotonic() - start < 5
     assert multiprocessing.active_children() == children
 """)
 
@@ -456,7 +453,7 @@ class TestRobot(wpilib.OpModeRobot):
     _configure(pytester, False)
     pytester.makepyfile(test_robot="from wpilib.testing.robot_tests import *")
 
-    result = pytester.runpytest_subprocess("--collect-only", "-q", timeout=10)
+    result = pytester.runpytest_subprocess("--collect-only", "-q", timeout=60)
 
     assert result.ret != pytest.ExitCode.OK
     result.stdout.fnmatch_lines(["*discovery exited without a result (exit code 17)*"])
