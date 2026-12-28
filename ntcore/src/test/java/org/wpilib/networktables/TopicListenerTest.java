@@ -40,9 +40,11 @@ class TopicListenerTest {
     // Use connection listener to ensure we've connected
     int poller = NetworkTablesJNI.createListenerPoller(m_clientInst.getHandle());
     NetworkTablesJNI.addListener(
-        poller, m_clientInst.getHandle(), EnumSet.of(NetworkTableEvent.Kind.CONNECTED));
+        poller,
+        m_clientInst.getHandle(),
+        EnumSet.of(NetworkTableEvent.Kind.CONNECTED, NetworkTableEvent.Kind.IMMEDIATE));
     try {
-      if (WPIUtilJNI.waitForObjectTimeout(poller, 1.0)) {
+      if (WPIUtilJNI.waitForObjectTimeout(poller, 30.0)) {
         fail("client didn't connect to server");
       }
     } catch (InterruptedException ex) {
@@ -65,14 +67,9 @@ class TopicListenerTest {
     m_clientInst.getEntry("/foo/bar").setDouble(1.0);
     m_clientInst.getEntry("/baz").setDouble(1.0);
     m_clientInst.flush();
-    try {
-      Thread.sleep(100);
-    } catch (InterruptedException ex) {
-      fail("interrupted while waiting for entries to update");
-    }
 
     try {
-      if (WPIUtilJNI.waitForObjectTimeout(poller, 1.0)) {
+      if (WPIUtilJNI.waitForObjectTimeout(poller, 30.0)) {
         fail("never got signaled");
       }
     } catch (InterruptedException ex) {

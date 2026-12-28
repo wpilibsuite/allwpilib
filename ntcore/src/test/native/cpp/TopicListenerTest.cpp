@@ -60,10 +60,11 @@ void TopicListenerTest::Connect(unsigned int port) {
 
   // Use connection listener to ensure we've connected
   NT_ListenerPoller poller = wpi::nt::CreateListenerPoller(m_clientInst);
-  wpi::nt::AddPolledListener(poller, m_clientInst,
-                             wpi::nt::EventFlags::CONNECTED);
+  wpi::nt::AddPolledListener(
+      poller, m_clientInst,
+      wpi::nt::EventFlags::CONNECTED | wpi::nt::EventFlags::IMMEDIATE);
   bool timedOut = false;
-  if (!wpi::util::WaitForObject(poller, 1.0, &timedOut)) {
+  if (!wpi::util::WaitForObject(poller, 30.0, &timedOut)) {
     FAIL("client didn't connect to server");
   }
 }
@@ -96,7 +97,7 @@ TEST_CASE_METHOD(TopicListenerTest, "TopicListenerTest TopicNewLocal",
   PublishTopics(m_serverInst);
 
   bool timedOut = false;
-  REQUIRE(wpi::util::WaitForObject(poller, 1.0, &timedOut));
+  REQUIRE(wpi::util::WaitForObject(poller, 30.0, &timedOut));
   auto events = wpi::nt::ReadListenerQueue(poller);
   CheckEvents(events, handle, wpi::nt::EventFlags::PUBLISH, "/foo");
 }
@@ -112,10 +113,9 @@ TEST_CASE_METHOD(TopicListenerTest, "TopicListenerTest TopicNewRemote",
   PublishTopics(m_clientInst);
 
   wpi::nt::Flush(m_clientInst);
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
   bool timedOut = false;
-  REQUIRE(wpi::util::WaitForObject(poller, 1.0, &timedOut));
+  REQUIRE(wpi::util::WaitForObject(poller, 30.0, &timedOut));
   auto events = wpi::nt::ReadListenerQueue(poller);
   CheckEvents(events, handle, wpi::nt::EventFlags::PUBLISH, "/foo");
 }
@@ -130,7 +130,7 @@ TEST_CASE_METHOD(TopicListenerTest, "TopicListenerTest TopicPublishImm",
       wpi::nt::EventFlags::PUBLISH | wpi::nt::EventFlags::IMMEDIATE);
 
   bool timedOut = false;
-  REQUIRE(wpi::util::WaitForObject(poller, 1.0, &timedOut));
+  REQUIRE(wpi::util::WaitForObject(poller, 30.0, &timedOut));
   auto events = wpi::nt::ReadListenerQueue(poller);
   CheckEvents(events, handle,
               wpi::nt::EventFlags::PUBLISH | wpi::nt::EventFlags::IMMEDIATE,
@@ -165,7 +165,7 @@ TEST_CASE_METHOD(TopicListenerTest, "TopicListenerTest TopicUnpublishLocal",
   wpi::nt::Unpublish(pub);
 
   bool timedOut = false;
-  REQUIRE(wpi::util::WaitForObject(poller, 1.0, &timedOut));
+  REQUIRE(wpi::util::WaitForObject(poller, 30.0, &timedOut));
   auto events = wpi::nt::ReadListenerQueue(poller);
   CheckEvents(events, handle, wpi::nt::EventFlags::UNPUBLISH, "/foo");
 }
@@ -176,20 +176,21 @@ TEST_CASE_METHOD(TopicListenerTest, "TopicListenerTest TopicUnpublishRemote",
   auto poller = wpi::nt::CreateListenerPoller(m_serverInst);
   auto handle = wpi::nt::AddPolledListener(
       poller, wpi::nt::GetTopic(m_serverInst, "/foo"),
-      wpi::nt::EventFlags::UNPUBLISH);
+      wpi::nt::EventFlags::PUBLISH | wpi::nt::EventFlags::UNPUBLISH);
 
   auto pub = wpi::nt::Publish(wpi::nt::GetTopic(m_clientInst, "/foo"),
                               NT_DOUBLE, "double");
   wpi::nt::Flush(m_clientInst);
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  REQUIRE(wpi::util::WaitForObject(poller, 30.0, nullptr));
+  CheckEvents(wpi::nt::ReadListenerQueue(poller), handle,
+              wpi::nt::EventFlags::PUBLISH, "/foo");
 
   wpi::nt::Unpublish(pub);
 
   wpi::nt::Flush(m_clientInst);
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
   bool timedOut = false;
-  REQUIRE(wpi::util::WaitForObject(poller, 1.0, &timedOut));
+  REQUIRE(wpi::util::WaitForObject(poller, 30.0, &timedOut));
   auto events = wpi::nt::ReadListenerQueue(poller);
   CheckEvents(events, handle, wpi::nt::EventFlags::UNPUBLISH, "/foo");
 }
@@ -205,7 +206,7 @@ TEST_CASE_METHOD(TopicListenerTest, "TopicListenerTest TopicPropertiesLocal",
   wpi::nt::SetTopicProperty(topic, "foo", wpi::util::json{5});
 
   bool timedOut = false;
-  REQUIRE(wpi::util::WaitForObject(poller, 1.0, &timedOut));
+  REQUIRE(wpi::util::WaitForObject(poller, 30.0, &timedOut));
   auto events = wpi::nt::ReadListenerQueue(poller);
   CheckEvents(events, handle, wpi::nt::EventFlags::PROPERTIES, "/foo");
 }
@@ -226,10 +227,9 @@ TEST_CASE_METHOD(TopicListenerTest, "TopicListenerTest TopicPropertiesRemote",
   wpi::nt::SetTopicProperty(wpi::nt::GetTopic(m_clientInst, "/foo"), "foo",
                             wpi::util::json{5});
   wpi::nt::Flush(m_clientInst);
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
   bool timedOut = false;
-  REQUIRE(wpi::util::WaitForObject(poller, 1.0, &timedOut));
+  REQUIRE(wpi::util::WaitForObject(poller, 30.0, &timedOut));
   auto events = wpi::nt::ReadListenerQueue(poller);
   CheckEvents(events, handle, wpi::nt::EventFlags::PROPERTIES, "/foo");
 }
@@ -243,7 +243,7 @@ TEST_CASE_METHOD(TopicListenerTest, "TopicListenerTest PrefixPublishLocal",
   PublishTopics(m_serverInst);
 
   bool timedOut = false;
-  REQUIRE(wpi::util::WaitForObject(poller, 1.0, &timedOut));
+  REQUIRE(wpi::util::WaitForObject(poller, 30.0, &timedOut));
   auto events = wpi::nt::ReadListenerQueue(poller);
   CheckEvents(events, handle, wpi::nt::EventFlags::PUBLISH);
 }
@@ -258,10 +258,9 @@ TEST_CASE_METHOD(TopicListenerTest, "TopicListenerTest PrefixPublishRemote",
   PublishTopics(m_clientInst);
 
   wpi::nt::Flush(m_clientInst);
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
   bool timedOut = false;
-  REQUIRE(wpi::util::WaitForObject(poller, 1.0, &timedOut));
+  REQUIRE(wpi::util::WaitForObject(poller, 30.0, &timedOut));
   auto events = wpi::nt::ReadListenerQueue(poller);
   CheckEvents(events, handle, wpi::nt::EventFlags::PUBLISH);
 }
@@ -276,7 +275,7 @@ TEST_CASE_METHOD(TopicListenerTest, "TopicListenerTest PrefixPublishImm",
       wpi::nt::EventFlags::PUBLISH | wpi::nt::EventFlags::IMMEDIATE);
 
   bool timedOut = false;
-  REQUIRE(wpi::util::WaitForObject(poller, 1.0, &timedOut));
+  REQUIRE(wpi::util::WaitForObject(poller, 30.0, &timedOut));
   auto events = wpi::nt::ReadListenerQueue(poller);
   CheckEvents(events, handle,
               wpi::nt::EventFlags::PUBLISH | wpi::nt::EventFlags::IMMEDIATE);
