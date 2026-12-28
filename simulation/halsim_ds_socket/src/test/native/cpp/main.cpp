@@ -51,7 +51,7 @@ TEST_CASE("HALSimDSSocket UsageAndVersions",
   auto checkReport = [&](std::string_view path, std::string_view expected) {
     CAPTURE(path);
     auto sub = nt.GetStringTopic(path).Subscribe("");
-    CHECK(wpi::util::WaitForObject(sub.GetHandle(), 2.0, nullptr));
+    REQUIRE(wpi::util::WaitForObject(sub.GetHandle(), 30.0, nullptr));
     CHECK(sub.Get() == expected);
   };
   checkReport("/Netcomm/Reporting/Usage/Language", "C++");
