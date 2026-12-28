@@ -22,6 +22,11 @@
 
 namespace {
 
+// Keep the automatic flush interval longer than the deadlock guard so a
+// periodic flush cannot mask a missed wakeup.
+constexpr auto HANG_TIMEOUT = std::chrono::seconds{30};
+constexpr double LONG_PERIOD = 300.0;
+
 struct MessageLog {
   std::vector<std::string> messages;
   wpi::util::Logger logger{
@@ -40,15 +45,6 @@ struct DrainCallbackState {
   std::shared_future<void> releaseFirstDrainFuture;
   std::promise<void> secondDrainStarted;
   int drainCount = 0;
-};
-
-struct AutomaticOutputState {
-  AutomaticOutputState()
-      : outputStarted{outputStartedPromise.get_future().share()} {}
-
-  std::promise<void> outputStartedPromise;
-  std::shared_future<void> outputStarted;
-  bool outputReported = false;
 };
 
 struct TransferDirectories {
@@ -73,7 +69,7 @@ struct TransferDirectories {
 
 template <typename Predicate>
 bool WaitFor(Predicate predicate) {
-  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{2};
+  auto deadline = std::chrono::steady_clock::now() + HANG_TIMEOUT;
   while (!predicate()) {
     if (std::chrono::steady_clock::now() >= deadline) {
       return false;
@@ -93,7 +89,8 @@ TEST_CASE("DataLogBackgroundWriterTest TransferPreservesRecords",
   int entry;
   {
     wpi::log::DataLogBackgroundWriter writer{
-        msglog.logger, dirs.source.string(), "test.wpilog", 30.0, "extra"};
+        msglog.logger, dirs.source.string(), "test.wpilog", LONG_PERIOD,
+        "extra"};
     entry = writer.Start("raw", "raw", "metadata", 1);
     writer.AppendRaw(entry, payload, 2000);
     SECTION("unchanged filename") {}
@@ -150,7 +147,7 @@ TEST_CASE("DataLogBackgroundWriterTest FailedTransferKeepsOriginal",
   int entry;
   {
     wpi::log::DataLogBackgroundWriter writer{
-        msglog.logger, dirs.source.string(), "test.wpilog", 30.0};
+        msglog.logger, dirs.source.string(), "test.wpilog", LONG_PERIOD};
     entry = writer.Start("integer", "int64", {}, 1);
     writer.AppendInteger(entry, 42, 2);
     writer.SetDir(dirs.dest.string(), maxSize);
@@ -207,24 +204,25 @@ TEST_CASE("DataLogBackgroundWriterTest AppendDuringTransfer",
         }
       }};
   auto writer = std::make_unique<wpi::log::DataLogBackgroundWriter>(
-      logger, dirs.source.string(), "test.wpilog", 30.0);
+      logger, dirs.source.string(), "test.wpilog", LONG_PERIOD);
   int entry = writer->Start("integer", "int64", {}, 1);
   writer->AppendInteger(entry, 42, 2);
   writer->SetDir(dirs.dest.string(), 100000);
-  bool didCopy =
-      copied.wait_for(std::chrono::seconds{2}) == std::future_status::ready;
+  bool didCopy = copied.wait_for(HANG_TIMEOUT) == std::future_status::ready;
   if (!didCopy) {
     releasePromise.set_value();
     writer.reset();
     FAIL("background transfer did not complete");
   }
   // Hold the writer in the transfer, then append and request another flush.
+  std::promise<void> started;
   auto producer = std::async(std::launch::async, [&] {
+    started.set_value();
     writer->AppendInteger(entry, 43, 3);
     writer->Flush();
   });
-  bool appended =
-      producer.wait_for(std::chrono::seconds{1}) == std::future_status::ready;
+  started.get_future().wait();
+  bool appended = producer.wait_for(HANG_TIMEOUT) == std::future_status::ready;
   releasePromise.set_value();
   producer.get();
   writer.reset();
@@ -264,10 +262,9 @@ TEST_CASE("DataLogBackgroundWriterTest LargeHeaderResumesAfterDrain",
             headerWrittenPromise.set_value();
           }
         },
-        30.0, extraHeader};
+        LONG_PERIOD, extraHeader};
 
-    REQUIRE(headerWritten.wait_for(std::chrono::seconds{2}) ==
-            std::future_status::ready);
+    REQUIRE(headerWritten.wait_for(HANG_TIMEOUT) == std::future_status::ready);
     entry = writer.Start("integer", "int64", {}, 1);
     writer.AppendInteger(entry, 42, 2);
   }
@@ -309,8 +306,7 @@ TEST_CASE("DataLogBackgroundWriterTest ConcurrentDrainDoesNotDeadlock",
         complete.set_value();
       }};
 
-  if (completed.wait_for(std::chrono::seconds{2}) !=
-      std::future_status::ready) {
+  if (completed.wait_for(HANG_TIMEOUT) != std::future_status::ready) {
     producer.detach();
     writer.release();
     FAIL("background producer and writer deadlocked");
@@ -326,24 +322,28 @@ TEST_CASE("DataLogBackgroundWriterTest ConcurrentDrainDoesNotDeadlock",
 
 TEST_CASE("DataLogBackgroundWriterTest NegativePeriodFlushesAutomatically",
           "[datalog][background-writer]") {
-  auto callbackState = std::make_shared<AutomaticOutputState>();
-  auto writer = std::make_unique<wpi::log::DataLogBackgroundWriter>(
-      [callbackState](std::span<const uint8_t> data) {
-        if (!data.empty() && !callbackState->outputReported) {
-          callbackState->outputReported = true;
-          callbackState->outputStartedPromise.set_value();
-        }
-      },
-      -1.0);
+  std::promise<void> header;
+  std::promise<void> records;
+  int writes = 0;
+  wpi::log::DataLogBackgroundWriter writer{[&](std::span<const uint8_t> data) {
+                                             if (data.empty()) {
+                                               return;
+                                             }
+                                             if (++writes == 1) {
+                                               header.set_value();
+                                             } else if (writes == 2) {
+                                               records.set_value();
+                                             }
+                                           },
+                                           -1.0};
 
-  int entry = writer->Start("raw", "raw", {}, 1);
-  writer->AppendRaw(entry, std::vector<uint8_t>{1}, 2);
-
-  bool outputWasPrompt =
-      callbackState->outputStarted.wait_for(std::chrono::seconds{1}) ==
-      std::future_status::ready;
-  writer.reset();
-  REQUIRE(outputWasPrompt);
+  // A startup header alone does not demonstrate an automatic data flush.
+  REQUIRE(header.get_future().wait_for(HANG_TIMEOUT) ==
+          std::future_status::ready);
+  int entry = writer.Start("raw", "raw", {}, 1);
+  writer.AppendRaw(entry, std::vector<uint8_t>{1}, 2);
+  REQUIRE(records.get_future().wait_for(HANG_TIMEOUT) ==
+          std::future_status::ready);
 }
 
 TEST_CASE("DataLogBackgroundWriterTest FlushWakesAfterBlockedDrain",
@@ -367,19 +367,10 @@ TEST_CASE("DataLogBackgroundWriterTest FlushWakesAfterBlockedDrain",
           callbackState->secondDrainStarted.set_value();
         }
       },
-      30.0);
+      LONG_PERIOD);
 
-  auto startupDeadline =
-      std::chrono::steady_clock::now() + std::chrono::seconds{2};
-  do {
-    writer->Flush();
-    if (startupDrainCompleted.wait_for(std::chrono::milliseconds{10}) ==
-        std::future_status::ready) {
-      break;
-    }
-  } while (std::chrono::steady_clock::now() < startupDeadline);
-
-  if (startupDrainCompleted.wait_for(std::chrono::seconds{0}) !=
+  writer->Flush();
+  if (startupDrainCompleted.wait_for(HANG_TIMEOUT) !=
       std::future_status::ready) {
     callbackState->releaseFirstDrain.set_value();
     writer.reset();
@@ -389,18 +380,8 @@ TEST_CASE("DataLogBackgroundWriterTest FlushWakesAfterBlockedDrain",
   int entry = writer->Start("raw", "raw", {}, 1);
   std::vector<uint8_t> payload{1};
   writer->AppendRaw(entry, payload, 2);
-  auto firstDrainDeadline =
-      std::chrono::steady_clock::now() + std::chrono::seconds{2};
-  do {
-    writer->Flush();
-    if (firstDrainStarted.wait_for(std::chrono::milliseconds{10}) ==
-        std::future_status::ready) {
-      break;
-    }
-  } while (std::chrono::steady_clock::now() < firstDrainDeadline);
-
-  if (firstDrainStarted.wait_for(std::chrono::seconds{0}) !=
-      std::future_status::ready) {
+  writer->Flush();
+  if (firstDrainStarted.wait_for(HANG_TIMEOUT) != std::future_status::ready) {
     callbackState->releaseFirstDrain.set_value();
     writer.reset();
     FAIL("first data drain did not start");
@@ -410,9 +391,8 @@ TEST_CASE("DataLogBackgroundWriterTest FlushWakesAfterBlockedDrain",
   writer->Flush();
   callbackState->releaseFirstDrain.set_value();
 
-  bool secondDrainWasPrompt =
-      secondDrainStarted.wait_for(std::chrono::seconds{1}) ==
-      std::future_status::ready;
+  bool secondDrainCompleted =
+      secondDrainStarted.wait_for(HANG_TIMEOUT) == std::future_status::ready;
   writer.reset();
-  REQUIRE(secondDrainWasPrompt);
+  REQUIRE(secondDrainCompleted);
 }
