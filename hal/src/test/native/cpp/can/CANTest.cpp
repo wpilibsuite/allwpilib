@@ -20,6 +20,8 @@
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/handles/HandlesInternal.hpp"
 #include "wpi/hal/simulation/CanData.h"
+#include "wpi/hal/simulation/MockHooks.h"
+#include "wpi/util/scope"
 #include "wpi/util/timestamp.hpp"
 
 namespace wpi::hal {
@@ -1169,6 +1171,14 @@ TEST_CASE(
 TEST_CASE("CAN cache preserves delivery order and receive errors",
           "[hal][can]") {
   int32_t status = 0;
+  // Keep the cached packet fresh through the nested reads and error cases.
+  bool paused = HALSIM_IsTimingPaused();
+  HALSIM_PauseTiming();
+  wpi::util::scope_exit restoreTiming{[paused] {
+    if (!paused) {
+      HALSIM_ResumeTiming();
+    }
+  }};
   CANTestStore device{0, 3, &status};
   REQUIRE(status == 0);
   struct State {
