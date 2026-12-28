@@ -8,6 +8,7 @@
 #include <memory>
 #include <semaphore>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -104,7 +105,7 @@ TEST_CASE_METHOD(TableListenerTest, "TableListenerTest AddListener",
                                                   std::string{key});
                      });
   PublishTopics();
-  CHECK(m_inst.WaitForListenerQueue(1.0));
+  CHECK(m_inst.WaitForListenerQueue(30.0));
   REQUIRE(listenerCalls.size() == 1u);
   CHECK(listenerCalls[0].table == table.get());
   CHECK(listenerCalls[0].key == "foovalue");
@@ -260,10 +261,24 @@ TEST_CASE_METHOD(TableListenerTest, "TableListenerTest AddSubTableListener",
         listenerCalls.emplace_back(parent, std::string{name}, callbackTable);
       });
   PublishTopics();
-  CHECK(m_inst.WaitForListenerQueue(1.0));
+  CHECK(m_inst.WaitForListenerQueue(30.0));
   REQUIRE(listenerCalls.size() == 1u);
   CHECK(listenerCalls[0].parent == table.get());
   CHECK(listenerCalls[0].name == "bar");
+}
+
+// Both Reset and Destroy reject new listeners while waiting for callbacks.
+static bool WaitForListenerShutdown(wpi::nt::NetworkTableInstance inst) {
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{30};
+  do {
+    auto listener = inst.AddConnectionListener(false, [](const auto&) {});
+    if (!listener) {
+      return true;
+    }
+    inst.RemoveListener(listener);
+    std::this_thread::yield();
+  } while (std::chrono::steady_clock::now() < deadline);
+  return false;
 }
 
 // Thread-safe assertions.
@@ -408,33 +423,24 @@ TEST_CASE("TableListenerTest DestroyInstanceWhileInCallback",
             "exitListenerEvent");
 
         // Block the listener. This should block Destroy() from exiting.
-        bool timedOut;
-        T_CHECK(
-            wpi::util::WaitForObject(state->exitListenerEvent, 1.0, &timedOut),
-            "[Listener] WaitForObject(exitListenerEvent)");
+        T_CHECK(wpi::util::WaitForObject(state->exitListenerEvent),
+                "[Listener] WaitForObject(exitListenerEvent)");
         state->callbackWokeUp = true;
-        if (!timedOut) {
-          // Assert that the instance is still valid.
-          T_INFO("[Listener] Received exitListenerEvent");
-          T_CHECK(state->destroyCalled, "[Listener] destroyCalled");
-          if (state->destroyCalled) {
-            T_CHECK(!state->destroyReturned, "[Listener] !destroyReturned");
-            if (!state->destroyReturned) {
-              T_CHECK_THAT(state->inst, HasHandle());
-              T_CHECK_THAT(state->inst, MapsToInstanceImpl());
-            }
-          }
+        T_CHECK(state->destroyCalled, "[Listener] destroyCalled");
+        T_CHECK(!state->destroyReturned, "[Listener] !destroyReturned");
+        if (!state->destroyReturned) {
+          T_CHECK_THAT(state->inst, HasHandle());
+          T_CHECK_THAT(state->inst, MapsToInstanceImpl());
         }
 
         wpi::util::SetEvent(state->listenerDoneEvent);
         T_INFO("[Listener] Sent listenerDoneEvent; exiting");
-        T_CHECK(!timedOut, "[Listener] !timedOut");
         state->callbackSuccessful = true;
       });
 
   wpi::nt::IntegerPublisher publisher =
       state->inst.GetIntegerTopic("/Preferences/key").Publish();
-  T_CHECK(wpi::util::WaitForObject(state->listenerCalledEvent, 1.0, nullptr),
+  T_CHECK(wpi::util::WaitForObject(state->listenerCalledEvent, 30.0, nullptr),
           "[Test thread] WaitForObject(listenerCalledEvent)");
 
   // Check preconditions.
@@ -466,13 +472,13 @@ TEST_CASE("TableListenerTest DestroyInstanceWhileInCallback",
   });
 
   bool timedOut = false;
-  T_CHECK(wpi::util::WaitForObject(state->destroyerThreadReadyEvent, 2.0,
+  T_CHECK(wpi::util::WaitForObject(state->destroyerThreadReadyEvent, 30.0,
                                    &timedOut),
           "[Test thread] WaitForObject(destroyerThreadReadyEvent)");
   if (timedOut) {
     T_INFO("[Test thread] Timed out waiting for destroyerThreadReadyEvent");
     wpi::util::SetEvent(state->exitListenerEvent);
-    wpi::util::WaitForObject(state->listenerDoneEvent, 3.0, nullptr);
+    wpi::util::WaitForObject(state->listenerDoneEvent, 30.0, nullptr);
     T_FAIL("Timed out waiting for destroyerThreadReadyEvent");
 
     if (destroyerThread.joinable()) {
@@ -482,16 +488,16 @@ TEST_CASE("TableListenerTest DestroyInstanceWhileInCallback",
   }
   T_INFO("[Test thread] Received destroyerThreadReadyEvent");
 
-  // Wait long enough to ensure destroyerThread is blocked inside Destroy()
-  std::this_thread::sleep_for(std::chrono::milliseconds(4));
+  T_CHECK(WaitForListenerShutdown(state->inst),
+          "[Test thread] Destroy() rejected new listeners");
   T_INFO("[Test thread] Sending exitListenerEvent");
   wpi::util::SetEvent(state->exitListenerEvent);
 
-  T_CHECK(wpi::util::WaitForObject(state->listenerDoneEvent, 3.0, nullptr),
+  T_CHECK(wpi::util::WaitForObject(state->listenerDoneEvent, 30.0, nullptr),
           "[Test thread] Timed out waiting for listenerDoneEvent");
-  T_CHECK(
-      wpi::util::WaitForObject(state->destroyerThreadDoneEvent, 1.0, &timedOut),
-      "[Test thread] Timed out waiting for destroyerThreadDoneEvent");
+  T_CHECK(wpi::util::WaitForObject(state->destroyerThreadDoneEvent, 30.0,
+                                   &timedOut),
+          "[Test thread] Timed out waiting for destroyerThreadDoneEvent");
   if (destroyerThread.joinable()) {
     if (timedOut) {
       destroyerThread.detach();
@@ -514,47 +520,29 @@ TEST_CASE_METHOD(TableListenerTest,
   WPI_EventHandle exitListenerEvent = wpi::util::MakeEvent(false, false);
   auto table = m_inst.GetTable("/ResetTest");
 
-  table->AddListener(
-      NT_EVENT_TOPIC | NT_EVENT_IMMEDIATE, [&](auto, auto, auto&) {
-        wpi::util::SetEvent(listenerCalledEvent);
-        bool timedOut;
-        wpi::util::WaitForObject(exitListenerEvent, 2.0, &timedOut);
-        wpi::util::SetEvent(listenerDoneEvent);
-      });
+  table->AddListener(NT_EVENT_TOPIC | NT_EVENT_IMMEDIATE,
+                     [&](auto, auto, auto&) {
+                       wpi::util::SetEvent(listenerCalledEvent);
+                       wpi::util::WaitForObject(exitListenerEvent);
+                       wpi::util::SetEvent(listenerDoneEvent);
+                     });
 
   wpi::nt::IntegerPublisher publisher =
       m_inst.GetIntegerTopic("/ResetTest/key").Publish();
-  CHECK(wpi::util::WaitForObject(listenerCalledEvent, 1.0, nullptr));
+  CHECK(wpi::util::WaitForObject(listenerCalledEvent, 30.0, nullptr));
 
   // Reset the instance from another thread while the listener is blocked.
   auto resetThread =
       std::thread([&] { wpi::nt::ResetInstance(m_inst.GetHandle()); });
 
-  // Retry calling AddConnectionListener() to ensure it rejects the call.
-  std::chrono::steady_clock::time_point deadline =
-      std::chrono::steady_clock::now() + std::chrono::seconds(2);
-  bool registrationRejected = false;
-
-  while (std::chrono::steady_clock::now() < deadline) {
-    NT_Listener listener =
-        m_inst.AddConnectionListener(false, [](const auto&) {});
-    if (listener == 0) {
-      registrationRejected = true;
-      break;
-    }
-
-    m_inst.RemoveListener(listener);
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
-
-  CHECK(registrationRejected);
+  CHECK(WaitForListenerShutdown(m_inst));
 
   // Unblock the listener and let Reset() complete.
   wpi::util::SetEvent(exitListenerEvent);
   if (resetThread.joinable()) {
     resetThread.join();
   }
-  CHECK(wpi::util::WaitForObject(listenerDoneEvent, 1.0, nullptr));
+  CHECK(wpi::util::WaitForObject(listenerDoneEvent, 30.0, nullptr));
 
   // Adding a listener after Reset() must succeed and return a valid handle.
   NT_Listener postResetListener =

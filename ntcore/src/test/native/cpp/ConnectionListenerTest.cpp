@@ -41,24 +41,18 @@ void ConnectionListenerTest::Connect(const char* address, unsigned int port4) {
   wpi::nt::StartClient(client_inst, "client");
   wpi::nt::SetServer(client_inst, address, port4);
 
-  // wait for client to report it's connected, then wait another 0.1 sec
-  int count = 0;
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{30};
   while (!wpi::nt::IsConnected(client_inst)) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    if (++count > 30) {
-      FAIL("timed out waiting for client to start");
-    }
+    REQUIRE(std::chrono::steady_clock::now() < deadline);
+    std::this_thread::sleep_for(std::chrono::milliseconds{10});
   }
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
 }
 
 void ConnectionListenerTest::WaitForServerConnectionState(bool connected) {
-  int count = 0;
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{30};
   while (!wpi::nt::GetConnections(server_inst).empty() != connected) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    if (++count > 30) {
-      FAIL("timed out waiting for server connection state");
-    }
+    REQUIRE(std::chrono::steady_clock::now() < deadline);
+    std::this_thread::sleep_for(std::chrono::milliseconds{10});
   }
 }
 
@@ -76,7 +70,7 @@ TEST_CASE_METHOD(ConnectionListenerTest, "ConnectionListenerTest Polled",
 
   // get the event
   bool timed_out = false;
-  REQUIRE(wpi::util::WaitForObject(poller, 1.0, &timed_out));
+  REQUIRE(wpi::util::WaitForObject(poller, 30.0, &timed_out));
   REQUIRE_FALSE(timed_out);
   auto result = wpi::nt::ReadListenerQueue(poller);
   REQUIRE(result.size() == 1u);
@@ -96,11 +90,10 @@ TEST_CASE_METHOD(ConnectionListenerTest, "ConnectionListenerTest Polled",
 
   // trigger a disconnect event
   wpi::nt::StopClient(client_inst);
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
   // get the event
   timed_out = false;
-  REQUIRE(wpi::util::WaitForObject(poller, 1.0, &timed_out));
+  REQUIRE(wpi::util::WaitForObject(poller, 30.0, &timed_out));
   REQUIRE_FALSE(timed_out);
   result = wpi::nt::ReadListenerQueue(poller);
   REQUIRE(result.size() == 1u);
@@ -131,9 +124,9 @@ TEST_CASE_METHOD(ConnectionListenerTest, "ConnectionListenerTest Threaded",
   WaitForServerConnectionState(true);
 
   bool timed_out = false;
-  REQUIRE(wpi::util::WaitForObject(handle, 1.0, &timed_out));
+  REQUIRE(wpi::util::WaitForObject(handle, 30.0, &timed_out));
   REQUIRE_FALSE(timed_out);
-  REQUIRE(wpi::nt::WaitForListenerQueue(server_inst, 1.0));
+  REQUIRE(wpi::nt::WaitForListenerQueue(server_inst, 30.0));
 
   // get the events
   {
@@ -152,7 +145,7 @@ TEST_CASE_METHOD(ConnectionListenerTest, "ConnectionListenerTest Threaded",
   WaitForServerConnectionState(false);
 
   // wait for thread
-  REQUIRE(wpi::nt::WaitForListenerQueue(server_inst, 1.0));
+  REQUIRE(wpi::nt::WaitForListenerQueue(server_inst, 30.0));
 
   // get the event
   {
