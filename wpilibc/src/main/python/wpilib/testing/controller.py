@@ -1,11 +1,13 @@
 import contextlib
 import threading
+import time
 
 import pytest
 
 from .. import RobotBase
 from ..simulation import (
     DriverStationSim,
+    get_program_started,
     step_timing,
     step_timing_async,
     wait_for_program_start,
@@ -13,6 +15,8 @@ from ..simulation import (
 from hal import RobotMode, opmode_get_robot_mode
 
 from . import OpMode
+
+_ROBOT_TIMEOUT = 30.0
 
 
 class RobotTestController:
@@ -26,15 +30,9 @@ class RobotTestController:
         self._thread: threading.Thread | None = None
         self._robot = robot
 
-        self._cond = threading.Condition()
-        self._robot_started = False
         self._robot_finished = False
 
     def _robot_thread(self, robot: RobotBase):
-        with self._cond:
-            self._robot_started = True
-            self._cond.notify_all()
-
         with self._reraise(catch=True):
             assert robot is not None  # shouldn't happen...
 
@@ -64,13 +62,22 @@ class RobotTestController:
         )
         th.start()
 
-        with self._cond:
-            # make sure the thread didn't die
-            assert self._cond.wait_for(lambda: self._robot_started, timeout=1)
+        # A robot that failed in simulation_start will never signal HAL. Observe
+        # thread exit as well so we can propagate the startup exception immediately.
+        deadline = time.monotonic() + _ROBOT_TIMEOUT
+        while not get_program_started() and th.is_alive():
+            if time.monotonic() >= deadline:
+                break
+            th.join(timeout=0.01)
+        error = self._reraise.exception
+        if error is not None:
+            raise error
 
-        # Do not proceed until a notifier alarm has been armed after program start.
+        # Wait for a notifier armed after program start, using the same budget.
+        remaining = deadline - time.monotonic()
+        assert remaining > 0 and th.is_alive(), "robot never started"
         try:
-            wait_for_program_start(timeout=1.0)
+            wait_for_program_start(timeout=remaining)
         except TimeoutError:
             error = self._reraise.exception
             if error is not None:
@@ -107,9 +114,9 @@ class RobotTestController:
         step_timing_async(1.0)
 
         # the robot thread should exit quickly
-        th.join(timeout=1)
+        th.join(timeout=_ROBOT_TIMEOUT)
         if th.is_alive():
-            pytest.fail("robot did not exit within 2 seconds")
+            pytest.fail(f"robot did not exit within {_ROBOT_TIMEOUT:g} seconds")
 
         self._robot = None
         self._thread = None
