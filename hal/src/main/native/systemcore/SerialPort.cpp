@@ -28,9 +28,14 @@
 #include <asm/termbits.h>
 
 #include "HALInitializer.hpp"
-#include "SerialPortInternal.hpp"
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/handles/UnlimitedHandleResource.hpp"
+
+#if __has_include("../SerialPortInternal.hpp")
+#include "../SerialPortInternal.hpp"
+#else
+#include "../cpp/SerialPortInternal.hpp"
+#endif
 
 using namespace wpi::hal;
 
