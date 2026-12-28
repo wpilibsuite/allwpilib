@@ -4,13 +4,11 @@
 
 package org.wpilib.net;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.UnknownHostException;
-import java.util.ArrayList;
-import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.wpilib.util.WPIUtilJNI;
 
 class MulticastServiceAnnouncerTest {
   @Test
@@ -27,24 +25,20 @@ class MulticastServiceAnnouncerTest {
       announcer.start();
       resolver.start();
 
-      List<ServiceData> allData = new ArrayList<>();
-
-      for (int i = 0; i < 10; i++) {
-        ServiceData[] data = resolver.getData();
-        if (data == null) {
-          continue;
+      long start = System.nanoTime();
+      boolean found = false;
+      while (!found) {
+        double remaining = 30.0 - (System.nanoTime() - start) / 1.0e9;
+        assertTrue(
+            remaining > 0 && !WPIUtilJNI.waitForObjectTimeout(resolver.getEventHandle(), remaining),
+            "Service was not discovered");
+        for (ServiceData service : resolver.getData()) {
+          if (serviceName.equals(service.getServiceName())) {
+            found = true;
+            break;
+          }
         }
-
-        allData.addAll(List.of(data));
-
-        if (!allData.isEmpty()) {
-          break;
-        }
-
-        Thread.sleep(1000);
       }
-
-      assertFalse(allData.isEmpty(), "Expected at least one service entry, but got none");
 
       resolver.stop();
       announcer.stop();
