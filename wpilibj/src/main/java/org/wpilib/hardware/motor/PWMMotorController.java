@@ -55,6 +55,7 @@ public abstract class PWMMotorController extends MotorSafety
   @Override
   public void close() {
     unfollow();
+    setThrottle(0);
     for (var follower : m_followers) {
       follower.m_leader = null;
     }

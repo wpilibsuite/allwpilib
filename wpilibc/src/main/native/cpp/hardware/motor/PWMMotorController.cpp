@@ -119,6 +119,7 @@ void PWMMotorController::Unfollow() {
 PWMMotorController::~PWMMotorController() {
   UnregisterMotorSafety();
   Unfollow();
+  SetThrottle(0);
   for (auto follower : m_followers) {
     follower->m_leader = nullptr;
   }
