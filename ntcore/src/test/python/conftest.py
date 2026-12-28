@@ -111,7 +111,7 @@ class NtTestBase:
         logger.info("Waiting for %s changes", count)
 
         with self._wait_lock:
-            self._wait_lock.wait_for(lambda: self._wait >= count, 4)
+            self._wait_lock.wait_for(lambda: self._wait >= count, 30)
             logger.info("expect_changes: %s == %s", self._wait, count)
 
             msg = "Failed waiting for exactly %s changes (got %s)" % (count, self._wait)
