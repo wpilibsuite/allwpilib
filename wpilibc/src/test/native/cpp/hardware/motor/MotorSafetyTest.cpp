@@ -203,23 +203,28 @@ TEST_CASE("MotorSafetyTest DriveDestructionWaitsForStopMotor", "[wpilibc]") {
   DS::SetSendError(false);
 
   // The drive owns the only copy of the first setter. Detect its destruction
-  // while the last setter is still executing on the safety thread.
+  // while the last setter is still executing in StopMotor().
   std::promise<void> released;
   auto firstReleased = released.get_future();
   std::shared_ptr<void> token{nullptr, [&](void*) { released.set_value(); }};
   auto first = [token = std::move(token)](double) {};
-  std::promise<void> stopping;
+  std::unique_ptr<wpi::MotorSafety> drive;
+  std::thread destroyer;
   std::promise<void> destroying;
   auto destroyStarted = destroying.get_future();
   bool releasedDuringStop = false;
   auto last = [&](double) {
-    stopping.set_value();
+    // Start destruction here so error reporting before StopMotor() isn't timed.
+    destroyer = std::thread{[&] {
+      drive->SetSafetyEnabled(false);
+      destroying.set_value();
+      drive.reset();
+    }};
     destroyStarted.wait();
     releasedDuringStop =
         firstReleased.wait_for(100ms) == std::future_status::ready;
   };
 
-  std::unique_ptr<wpi::MotorSafety> drive;
   SECTION("MecanumDrive") {
     drive = std::make_unique<wpi::MecanumDrive>(
         std::move(first), [](double) {}, [](double) {}, std::ref(last));
@@ -230,17 +235,15 @@ TEST_CASE("MotorSafetyTest DriveDestructionWaitsForStopMotor", "[wpilibc]") {
   }
   drive->SetExpiration(-1_s);
   drive->Feed();
-  std::thread checker{wpi::MotorSafety::CheckMotors};
-  auto status = stopping.get_future().wait_for(2s);
-  drive->SetSafetyEnabled(false);
-  destroying.set_value();
-  drive.reset();
-  checker.join();
+  wpi::MotorSafety::CheckMotors();
+  if (destroyer.joinable()) {
+    destroyer.join();
+  }
 
   DS::SetSendError(true);
   DS::ResetData();
   DS::NotifyNewData();
-  REQUIRE(status == std::future_status::ready);
+  REQUIRE_FALSE(drive);
   CHECK_FALSE(releasedDuringStop);
   CHECK(firstReleased.wait_for(0s) == std::future_status::ready);
 }
