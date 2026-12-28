@@ -52,16 +52,24 @@ TEST_CASE("SafeThreadTest JoinAfterThreadObjectDestruction", "[wpiutil]") {
   state->exiting.acquire();
   CHECK_FALSE(*owner);
 
+  std::binary_semaphore joining{0};
   std::future<void> joined;
   SECTION("Explicit join") {
-    joined = std::async(std::launch::async, [&] { owner->Join(); });
+    joined = std::async(std::launch::async, [&] {
+      joining.release();
+      owner->Join();
+    });
   }
   SECTION("Owner destruction") {
-    joined = std::async(std::launch::async, [&] { owner.reset(); });
+    joined = std::async(std::launch::async, [&] {
+      joining.release();
+      owner.reset();
+    });
   }
 
   // Joining must wait for thread-local destruction, even with an expired owner.
-  CHECK(joined.wait_for(100ms) == std::future_status::timeout);
+  joining.acquire();
+  CHECK(joined.wait_for(10ms) == std::future_status::timeout);
   state->finish.release();
   joined.get();
 }
