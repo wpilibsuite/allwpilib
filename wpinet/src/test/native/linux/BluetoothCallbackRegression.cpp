@@ -4,6 +4,8 @@
 
 #include <dlfcn.h>
 #include <sys/socket.h>
+#include <sys/syscall.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -43,6 +45,17 @@ struct BluetoothAddress {
 static std::vector<Connection> connections;
 static std::string scenario;
 static bool blockSend;
+
+// The expired-send scenario runs in its own process. Advance monotonic time
+// only after the fake socket has rejected the first write with EAGAIN.
+static thread_local bool expireSend;
+extern "C" int clock_gettime(clockid_t clock, timespec* value) noexcept {
+  int result = syscall(SYS_clock_gettime, clock, value);
+  if (result == 0 && clock == CLOCK_MONOTONIC && expireSend) {
+    value->tv_sec += 3600;
+  }
+  return result;
+}
 static std::vector<int> operations;
 static uint8_t published = 0x81;
 static bool validEndpoint = true;
@@ -469,11 +482,10 @@ static int RunExpiredSendRegression() {
     config.psm = 0x81;
     client->Connect(config);
     const uint8_t command[] = {1};
-    auto deadline = std::chrono::steady_clock::now() + 20ms;
+    auto deadline = std::chrono::steady_clock::now() + 30min;
     blockSend = true;
     passed = client->SendQueuedUntil(command, deadline) && !blockSend;
-    // Hold the loop until the queued write is too late to retry.
-    std::this_thread::sleep_until(deadline);
+    expireSend = true;
     passed &= !client->SendQueuedUntil(command, deadline);
   });
   for (int i = 0; i < 3; ++i) {
@@ -962,6 +974,17 @@ static int RunPsmRegression() {
       loop->Run(uv::Loop::Mode::NO_WAIT);
     }
   };
+  auto pumpUntil = [&](auto predicate) {
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{30};
+    while (!predicate()) {
+      if (std::chrono::steady_clock::now() >= deadline) {
+        return false;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds{1});
+      pump();
+    }
+    return true;
+  };
   int received = 0;
   bool ready = false;
   std::shared_ptr<BluetoothLEPacketClient> client;
@@ -993,15 +1016,11 @@ static int RunPsmRegression() {
     passed &= client->Connect(config);
     pump();
     if (scenario.starts_with("psm-bond")) {
-      for (int i = 0; i < 200 && client->GetStatus().connecting; i++) {
-        std::this_thread::sleep_for(std::chrono::milliseconds{1});
-        pump();
-      }
+      passed &= pumpUntil([&] { return !client->GetStatus().connecting; });
       passed &= upgrades == 1;
     }
     if (scenario == "psm-retry") {
-      std::this_thread::sleep_for(std::chrono::milliseconds{120});
-      pump();
+      passed &= pumpUntil([&] { return !client->GetStatus().connecting; });
       passed &= connections.size() == 3;
     }
     auto status = client->GetStatus();
@@ -1083,10 +1102,7 @@ static int RunPsmRegression() {
         // peripheral now accepts an unprotected metadata read.
         operations.clear();
         passed &= client->Connect(config);
-        for (int i = 0; i < 200 && !client->GetStatus().connected; ++i) {
-          pump();
-          std::this_thread::sleep_for(std::chrono::milliseconds{1});
-        }
+        passed &= pumpUntil([&] { return client->GetStatus().connected; });
         passed &= client->GetStatus().connected && upgrades == 2 &&
                   operations == std::vector<int>{-1, psm};
         client->Disconnect();
