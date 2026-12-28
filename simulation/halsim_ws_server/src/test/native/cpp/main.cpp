@@ -157,7 +157,9 @@ TEST_CASE("WebServerIntegrationTest DigitalInput",
     wpi::util::print("***** Input JSON: {}\n", msg.to_string());
     test.m_webserverClient->SendMessage(msg);
   });
-  REQUIRE(WaitUntil([&] { return HALSIM_GetDIOValue(PIN) == EXPECTED_VALUE; }));
+  REQUIRE(WaitUntil([&] {
+    return static_cast<bool>(HALSIM_GetDIOValue(PIN)) == EXPECTED_VALUE;
+  }));
 
   // Compare results
   bool test_value = HALSIM_GetDIOValue(PIN);
@@ -187,7 +189,7 @@ TEST_CASE("WebServerIntegrationTest DriverStation",
     HAL_RefreshDSData();
     HAL_ControlWord word;
     HAL_GetControlWord(&word);
-    return HAL_ControlWord_IsEnabled(word) == EXPECTED_VALUE;
+    return static_cast<bool>(HAL_ControlWord_IsEnabled(word)) == EXPECTED_VALUE;
   }));
 
   // Compare results
