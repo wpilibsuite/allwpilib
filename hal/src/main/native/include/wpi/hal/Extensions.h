@@ -16,7 +16,7 @@
  * invoked after the library is loaded.
  *
  * The entry point is expected to return < 0 for errors that should stop
- * the HAL completely, 0 for success, and > 0 for a non fatal error.
+ * the HAL completely, 0 for success, and > 0 for a non-fatal error.
  * @{
  */
 #ifdef __cplusplus
@@ -71,7 +71,7 @@ void HAL_RegisterExtensionListener(void* param,
 /**
  * Enables or disables the message saying no HAL extensions were found.
  *
- * Some apps don't care, and the message create clutter. For general team code,
+ * Some apps don't care, and the message creates clutter. For general team code,
  * we want it.
  *
  * This must be called before HAL_Initialize is called.

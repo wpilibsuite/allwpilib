@@ -33,7 +33,8 @@ class TelemetryRegistry final {
   /**
    * Set function used for reporting warning messages (e.g. type mismatches).
    *
-   * The reporting function may be called concurrently and must not throw.
+   * The same reporting function may be called concurrently and must not throw.
+   * Synchronize access to mutable state, including captures.
    *
    * @param func reporting function; pass nullptr to use default
    */
@@ -42,6 +43,8 @@ class TelemetryRegistry final {
 
   /**
    * Get function used for reporting warning messages.
+   * The returned function shares the current handler's state and remains
+   * valid if the handler is replaced.
    *
    * @return reporting function
    */

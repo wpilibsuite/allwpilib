@@ -58,7 +58,7 @@ class MyRobot(commands2.TimedCommandRobot):
     def configure_button_bindings(self) -> None:
         """Use this method to define your button->command mappings. Buttons can be created by
         instantiating a {GenericHID} or one of its subclasses
-        ({org.wpilib.driverstation.Joystick} or {XboxController}), and then calling passing it to a
+        ({org.wpilib.driverstation.Joystick} or {XboxController}), and then passing it to a
         {org.wpilib.command2.button.JoystickButton}.
         """
 

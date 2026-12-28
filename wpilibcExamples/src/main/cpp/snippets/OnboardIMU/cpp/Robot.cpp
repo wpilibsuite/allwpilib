@@ -5,6 +5,7 @@
 #include "wpi/framework/TimedRobot.hpp"
 #include "wpi/hardware/imu/OnboardIMU.hpp"
 #include "wpi/math/geometry/Rotation2d.hpp"
+#include "wpi/telemetry/Telemetry.hpp"
 #include "wpi/units/acceleration.hpp"
 #include "wpi/units/angle.hpp"
 
@@ -16,29 +17,32 @@ class Robot : public wpi::TimedRobot {
  public:
   void TeleopPeriodic() override {
     // Gets the current acceleration in the X axis
-    IMU.GetAccelX();
+    imu.GetAccelX();
     // Gets the current acceleration in the Y axis
-    IMU.GetAccelY();
+    imu.GetAccelY();
     // Gets the current acceleration in the Z axis
-    IMU.GetAccelZ();
+    imu.GetAccelZ();
 
     // Gets the current yaw
-    IMU.GetYaw();
+    imu.GetYaw();
 
     // Gets the current angle in the X axis
-    IMU.GetAngleX();
+    imu.GetAngleX();
     // Gets the current angle in the Y axis
-    IMU.GetAngleY();
+    imu.GetAngleY();
     // Gets the current angle in the Z axis
-    IMU.GetAngleZ();
+    imu.GetAngleZ();
 
     // Gets the current angle as a Rotation2D
-    IMU.GetRotation2d();
+    imu.GetRotation2d();
+
+    // Logs the yaw so a dashboard can display it as a compass
+    wpi::telemetry::Log("IMU", imu);
   }
 
  private:
   // Creates an object for the Systemcore IMU
-  wpi::OnboardIMU IMU{wpi::OnboardIMU::MountOrientation::FLAT};
+  wpi::OnboardIMU imu{wpi::OnboardIMU::MountOrientation::FLAT};
 };
 
 #ifndef RUNNING_WPILIB_TESTS

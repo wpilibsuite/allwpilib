@@ -105,7 +105,7 @@ class Mechanism {
    *   being characterized. Will be declared as a requirement for the returned
    *   test commands.
    * @param name The name of the mechanism being tested. Will be appended to the
-   *   log entry * title for the routine's test state, e.g.
+   *   log entry title for the routine's test state, e.g.
    *   "sysid-test-state-mechanism". Defaults to the name of the subsystem if
    *   left null.
    */

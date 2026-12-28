@@ -61,7 +61,7 @@ public sealed interface SchedulerEvent {
   record Completed(Command command, long timestampNanos) implements SchedulerEvent {}
 
   /**
-   * An event marking when a command threw or encountered an unhanded exception.
+   * An event marking when a command threw or encountered an unhandled exception.
    *
    * @param command The command that encountered the error
    * @param error The unhandled error

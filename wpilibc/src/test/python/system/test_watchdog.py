@@ -1,4 +1,7 @@
 import functools
+import subprocess
+import sys
+import textwrap
 import threading
 import weakref
 
@@ -206,59 +209,100 @@ def test_multi_watchdog():
     assert counter2 == 0
 
 
-def test_destroy_during_callback():
-    started = threading.Event()
-    resume = threading.Event()
-    finished = threading.Event()
-    released = threading.Event()
+def test_expire_during_exit():
+    # Isolate a potential hang while the interpreter finalizes from the test
+    # runner.
+    code = textwrap.dedent("""
+        import time
+        from wpilib import Watchdog
+
+        class SlowTeardown:
+            def __del__(self, sleep=time.sleep):
+                sleep(0.1)
+
+        # Gives the watchdog time to expire while the interpreter finalizes
+        slow = SlowTeardown()
+        # A builtin callback doesn't form a reference cycle, which would prevent
+        # the watchdog from being destroyed
+        watchdog = Watchdog(0.05, time.perf_counter)
+        watchdog.enable()
+        """)
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=10)
+
+
+def test_disable_with_pending_alarm():
+    calls = 0
 
     def on_expire():
-        started.set()
-        resume.wait()
-        finished.set()
+        nonlocal calls
+        calls += 1
 
-    # Track a wrapper that the running Python frame doesn't keep alive via self.
-    callback = functools.partial(on_expire)
-    lifetime = weakref.ref(callback)
-    weakref.finalize(callback, released.set)
-    watchdog = Watchdog(0.4, callback)
-    del callback
+    other = Watchdog(1.0, lambda: None)
+    watchdog = Watchdog(0.2, on_expire)
+    watchdog.suppress_timeout_message(True)
+
+    # Race the scheduler for the queue lock after signaling the shared notifier.
+    for expected in range(1, 51):
+        other.enable()
+        watchdog.enable()
+        step_timing_async(0.2)
+        other.disable()
+        # Wait for the pending alarm without triggering a replacement alarm.
+        step_timing(0)
+        assert calls == expected
+
+
+def test_destroy_during_callback():
+    started = threading.Event()
+    destroy_returned = threading.Event()
+    returned_early = None
+
+    def on_expire():
+        nonlocal returned_early
+        started.set()
+        # Give destruction a chance to return early without blocking it forever.
+        returned_early = destroy_returned.wait(0.05)
+
+    watchdog = Watchdog(0.4, on_expire)
     watchdog.suppress_timeout_message(True)
     watchdog.enable()
     step_timing_async(0.4)
-    try:
-        assert started.wait(5)
-        watchdog = None
-        assert lifetime() is not None
-    finally:
-        watchdog = None
-        resume.set()
-        assert finished.wait(5)
-        assert released.wait(5)
-
-    assert finished.is_set()
-    assert lifetime() is None
+    assert started.wait(5)
+    watchdog = None
+    destroy_returned.set()
+    assert returned_early is False
 
 
 def test_destroy_from_callback():
     watchdog = None
+    other = Watchdog(1.0, lambda: None)
     step_returned = threading.Event()
     returned_early = None
+    alive_during_callback = False
 
     def on_expire():
-        nonlocal watchdog, returned_early
+        nonlocal watchdog, returned_early, alive_during_callback
         watchdog = None
-        # Destroying the watchdog must not let step_timing finish mid-callback.
+        alive_during_callback = lifetime() is not None
+        other.disable()
+        # Updating the queue must not let step_timing finish mid-callback.
         returned_early = step_returned.wait(0.05)
 
-    watchdog = Watchdog(0.4, on_expire)
+    # Track a wrapper that the running Python frame doesn't keep alive via self.
+    callback = functools.partial(on_expire)
+    lifetime = weakref.ref(callback)
+    watchdog = Watchdog(0.4, callback)
+    del callback
     watchdog.suppress_timeout_message(True)
+    other.enable()
     watchdog.enable()
     step_timing(0.4)
     step_returned.set()
 
     assert returned_early is False
     assert watchdog is None
+    assert alive_during_callback
+    assert lifetime() is None
 
 
 def test_mutable_callback_state():

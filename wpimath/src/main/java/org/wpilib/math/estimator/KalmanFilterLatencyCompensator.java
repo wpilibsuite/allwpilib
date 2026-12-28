@@ -53,7 +53,7 @@ public class KalmanFilterLatencyCompensator<S extends Num, I extends Num, O exte
   }
 
   /**
-   * Add past global measurements (such as from vision)to the estimator.
+   * Add past global measurements (such as from vision) to the estimator.
    *
    * @param <R> The rows in the global measurement vector.
    * @param rows The rows in the global measurement vector.

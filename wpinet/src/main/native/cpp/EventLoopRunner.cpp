@@ -74,9 +74,12 @@ void EventLoopRunner::ExecAsync(LoopFunc func) {
 }
 
 void EventLoopRunner::ExecSync(LoopFunc func) {
+  // The handle owns the future's promise factory, even during Stop().
+  std::shared_ptr<Thread::UvExecFunc> doExec;
   wpi::util::future<void> f;
   if (auto thr = m_owner.GetThread()) {
-    if (auto doExec = thr->m_doExec.lock()) {
+    doExec = thr->m_doExec.lock();
+    if (doExec) {
       f = doExec->Call(std::move(func));
     }
   }

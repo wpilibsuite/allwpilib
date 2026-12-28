@@ -13,7 +13,7 @@ class DriveDistance
     : public wpi::cmd::CommandHelper<wpi::cmd::Command, DriveDistance> {
  public:
   /**
-   * Creates a new DriveDistance. This command will drive your your robot for a
+   * Creates a new DriveDistance. This command will drive your robot for a
    * desired distance at a desired velocity.
    *
    * @param velocity The velocity at which the robot will drive

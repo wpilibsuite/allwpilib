@@ -137,7 +137,7 @@ While both of these would result in valid profiles, the second one would be cons
 
 ### Calculating characteristics of the profile
 
-For the case where v_p exceeds the the velocity limit, letting `v_l = sv_m` means the values of `x_1` and `x_3` can be found by substituting `v_p = v_l` into (6) and (7).
+For the case where v_p exceeds the velocity limit, letting `v_l = sv_m` means the values of `x_1` and `x_3` can be found by substituting `v_p = v_l` into (6) and (7).
 ```
 x_1 = (v_l² - v_i²)/(2a)   (10)
 x_3 = (v_l² - v_t²)/(2a)   (11)

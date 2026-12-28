@@ -15,6 +15,7 @@
 #include "wpi/hal/Notifier.hpp"
 #include "wpi/system/Errors.hpp"
 #include "wpi/util/Synchronization.h"
+#include "wpi/util/condition_variable.hpp"
 #include "wpi/util/mutex.hpp"
 #include "wpi/util/priority_queue.hpp"
 
@@ -47,12 +48,24 @@ class Watchdog::Impl {
                             DerefGreater<Watchdog*>>
       m_watchdogs;
 
-  void UpdateAlarm();
+  // The watchdog whose callback is running outside of m_mutex. This may dangle
+  // if the callback destroys it, so it must not be dereferenced.
+  Watchdog* m_running = nullptr;
+  wpi::util::condition_variable m_callbackDone;
+
+  void Shutdown();
+
+  // Only Main may acknowledge an alarm. A queue update can race with the
+  // scheduler even before it takes the lock to dispatch the callback.
+  void UpdateAlarm(bool ack = false);
+
+  bool RunningOnCallbackThread() const {
+    return std::this_thread::get_id() == m_thread.get_id();
+  }
 
  private:
   void Main();
 
-  bool m_inCallback = false;
   std::thread m_thread;
 };
 
@@ -66,6 +79,10 @@ Watchdog::Impl::Impl() {
 }
 
 Watchdog::Impl::~Impl() {
+  Shutdown();
+}
+
+void Watchdog::Impl::Shutdown() {
   // atomically set handle to 0, then clean
   HAL_NotifierHandle handle = m_notifier.exchange(0);
   HAL_DestroyNotifier(handle);
@@ -76,13 +93,7 @@ Watchdog::Impl::~Impl() {
   }
 }
 
-void Watchdog::Impl::UpdateAlarm() {
-  // Updating the shared alarm also acknowledges it. Let Main apply any queue
-  // changes once the callback and its capture destructors have finished.
-  if (m_inCallback) {
-    return;
-  }
-
+void Watchdog::Impl::UpdateAlarm(bool ack) {
   int32_t status = 0;
   // Return if we are being destructed, or were not created successfully
   auto notifier = m_notifier.load();
@@ -90,10 +101,10 @@ void Watchdog::Impl::UpdateAlarm() {
     return;
   }
   if (m_watchdogs.empty()) {
-    HAL_CancelNotifierAlarm(notifier, true, &status);
+    HAL_CancelNotifierAlarm(notifier, ack, &status);
   } else {
     HAL_SetNotifierAlarm(notifier, m_watchdogs.top()->m_expirationTime.count(),
-                         0, true, true, &status);
+                         0, true, ack, &status);
   }
   WPILIB_CheckErrorStatus(status, "updating watchdog notifier alarm");
 }
@@ -111,7 +122,11 @@ void Watchdog::Impl::Main() {
 
     std::unique_lock lock(m_mutex);
 
-    if (m_watchdogs.empty()) {
+    // The watchdog that triggered the alarm may have been removed or fed while
+    // this thread was waiting for the mutex. Simulated time can also move
+    // backward, so rearm the alarm.
+    if (m_watchdogs.empty() || m_watchdogs.top()->m_expirationTime > curTime) {
+      UpdateAlarm(true);
       continue;
     }
 
@@ -132,28 +147,39 @@ void Watchdog::Impl::Main() {
     // clobbered.
     watchdog->m_isExpired = true;
 
-    // Retain the callable so destroying the watchdog after unlocking is safe.
+    // A callback can destroy or move its own watchdog.
     auto callback = watchdog->m_callback;
-    m_inCallback = true;
+    m_running = watchdog;
     lock.unlock();
-    (*callback)();
-    // Destroy captures outside the lock so they can also access watchdogs.
-    callback.reset();
+    if (callback) {
+      (*callback)();
+      // Capture destructors can also access watchdogs.
+      callback.reset();
+    }
     lock.lock();
-    m_inCallback = false;
+    m_running = nullptr;
+    m_callbackDone.notify_all();
 
-    UpdateAlarm();
+    UpdateAlarm(true);
   }
 }
 
 Watchdog::Watchdog(wpi::units::second_t timeout, std::function<void()> callback)
     : m_timeout(timeout),
-      m_callback(std::make_shared<std::function<void()>>(std::move(callback))),
-      m_impl(GetImpl()) {}
+      m_callback(std::make_shared<std::function<void()>>(std::move(callback))) {
+}
 
 Watchdog::~Watchdog() {
   try {
-    Disable();
+    std::unique_lock lock(m_impl->m_mutex);
+    // Wait for the callback to finish, unless called from within a callback
+    if (!m_impl->RunningOnCallbackThread()) {
+      m_impl->m_callbackDone.wait(lock,
+                                  [&] { return m_impl->m_running != this; });
+    }
+    if (m_impl->m_watchdogs.remove(this)) {
+      m_impl->UpdateAlarm();
+    }
   } catch (const RuntimeError& e) {
     e.Report();
   }
@@ -167,11 +193,18 @@ Watchdog& Watchdog::operator=(Watchdog&& rhs) {
   if (this == &rhs) {
     return *this;
   }
-
-  m_impl = rhs.m_impl;
-  // Declare before the lock so capture destructors can reenter Watchdog.
+  // Release the old callback after unlocking so captures can reenter Watchdog.
   decltype(m_callback) oldCallback;
-  std::scoped_lock lock(m_impl->m_mutex);
+  std::unique_lock lock(m_impl->m_mutex);
+  // Wait for both callbacks to finish, unless called from within a callback.
+  if (!m_impl->RunningOnCallbackThread()) {
+    m_impl->m_callbackDone.wait(lock, [&] {
+      return m_impl->m_running != this && m_impl->m_running != &rhs;
+    });
+  }
+  if (m_impl->m_watchdogs.remove(this)) {
+    m_impl->UpdateAlarm();
+  }
   m_startTime = rhs.m_startTime;
   m_timeout = rhs.m_timeout;
   m_expirationTime = rhs.m_expirationTime;
@@ -180,8 +213,7 @@ Watchdog& Watchdog::operator=(Watchdog&& rhs) {
   m_suppressTimeoutMessage = rhs.m_suppressTimeoutMessage;
   m_tracer = std::move(rhs.m_tracer);
   m_isExpired = rhs.m_isExpired;
-  if (m_expirationTime != std::chrono::nanoseconds::zero()) {
-    m_impl->m_watchdogs.remove(&rhs);
+  if (m_impl->m_watchdogs.remove(&rhs)) {
     m_impl->m_watchdogs.emplace(this);
   }
   return *this;
@@ -243,9 +275,7 @@ void Watchdog::Enable() {
 void Watchdog::Disable() {
   std::scoped_lock lock(m_impl->m_mutex);
 
-  if (m_expirationTime != std::chrono::nanoseconds::zero()) {
-    m_impl->m_watchdogs.remove(this);
-    m_expirationTime = std::chrono::nanoseconds::zero();
+  if (m_impl->m_watchdogs.remove(this)) {
     m_impl->UpdateAlarm();
   }
 }
@@ -261,4 +291,8 @@ bool Watchdog::operator>(const Watchdog& rhs) const {
 Watchdog::Impl* Watchdog::GetImpl() {
   static Impl inst;
   return &inst;
+}
+
+void wpi::impl::ShutdownWatchdogs() {
+  Watchdog::GetImpl()->Shutdown();
 }

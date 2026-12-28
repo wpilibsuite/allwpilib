@@ -38,11 +38,11 @@ public class IMUData {
   public double gyroZDegreesPerSecond;
 
   /** Accelerometer X (forward) axis. */
-  public double accelX;
+  public double accelXMetersPerSecondSquared;
 
   /** Accelerometer Y (left) axis. */
-  public double accelY;
+  public double accelYMetersPerSecondSquared;
 
   /** Accelerometer Z (up) axis. */
-  public double accelZ;
+  public double accelZMetersPerSecondSquared;
 }

@@ -15,6 +15,12 @@
 
 namespace wpi {
 
+namespace impl {
+// Permanently stops all watchdogs, first waiting for any running callback to
+// finish. Used by RobotPy when the program is exiting.
+void ShutdownWatchdogs();
+}  // namespace impl
+
 /**
  * A class that's a wrapper around a watchdog timer.
  *
@@ -43,15 +49,21 @@ class Watchdog {
                            std::forward<Args>(args)...)) {}
 
   /**
-   * Disables this watchdog.
-   *
-   * A callback that has already been dispatched may finish after the watchdog
-   * is destroyed. References captured by the callback must remain valid until
-   * it returns.
+   * Disables the watchdog. If the callback is running on another thread, this
+   * waits for it to finish, so resources the callback uses can be safely
+   * destroyed afterward.
    */
   ~Watchdog();
 
+  /**
+   * If the callback for the rhs is running on another thread, this blocks until
+   * it finishes to prevent use-after-free.
+   */
   Watchdog(Watchdog&& rhs);
+  /**
+   * If the callback for either the lhs or rhs is running on another thread,
+   * this blocks until it finishes to prevent use-after-free.
+   */
   Watchdog& operator=(Watchdog&& rhs);
 
   /**
@@ -120,6 +132,8 @@ class Watchdog {
   void SuppressTimeoutMessage(bool suppress);
 
  private:
+  friend void impl::ShutdownWatchdogs();
+
   // Used for timeout print rate-limiting
   static constexpr std::chrono::nanoseconds MIN_PRINT_PERIOD =
       std::chrono::seconds{1};
@@ -138,7 +152,7 @@ class Watchdog {
   bool m_suppressTimeoutMessage = false;
 
   class Impl;
-  Impl* m_impl;
+  Impl* const m_impl = GetImpl();
 
   bool operator>(const Watchdog& rhs) const;
 

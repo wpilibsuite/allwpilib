@@ -290,12 +290,17 @@ struct NT_Event {
   } data;
 };
 
-/** NetworkTables publish/subscribe options. */
+/** Current version of the NetworkTables publish/subscribe options. */
+#define NT_PUBSUB_OPTIONS_VERSION 1
+
+/**
+ * NetworkTables publish/subscribe options. Initialize with
+ * NT_PUBSUB_OPTIONS_INIT. Fields added in later versions use their defaults.
+ * Passing an unsupported version uses the defaults for all options.
+ */
 struct NT_PubSubOptions {
-  /**
-   * Structure size. Must be set to sizeof(NT_PubSubOptions).
-   */
-  unsigned int structSize;
+  /** Layout version. Leave at NT_PUBSUB_OPTIONS_VERSION. */
+  unsigned int structVersion;
 
   /**
    * Polling storage size for a subscription. Specifies the maximum number of
@@ -373,6 +378,10 @@ struct NT_PubSubOptions {
    */
   NT_Bool disableSignal;
 };
+
+/** Default initializer for NT_PubSubOptions. */
+#define NT_PUBSUB_OPTIONS_INIT \
+  {NT_PUBSUB_OPTIONS_VERSION, 0, 0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 
 /**
  * @defgroup ntcore_instance_cfunc Instance Functions
