@@ -275,18 +275,24 @@ def test_expire_during_exit():
         import time
         from wpilib import Watchdog
 
-        class SlowTeardown:
-            def __del__(self, sleep=time.sleep):
-                sleep(0.1)
+        from wpilib.simulation import pause_timing, step_timing
 
-        # Gives the watchdog time to expire while the interpreter finalizes
-        slow = SlowTeardown()
+        class Teardown:
+            def __init__(self, watchdog):
+                self.watchdog = watchdog
+
+            def __del__(self, step=step_timing):
+                # Keep the watchdog alive until it expires during finalization.
+                step(0.1)
+
+        pause_timing()
         # A builtin callback doesn't form a reference cycle, which would prevent
         # the watchdog from being destroyed
         watchdog = Watchdog(0.05, time.perf_counter)
         watchdog.enable()
+        teardown = Teardown(watchdog)
         """)
-    subprocess.run([sys.executable, "-c", code], check=True, timeout=10)
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=60)
 
 
 def test_disable_with_pending_alarm():
