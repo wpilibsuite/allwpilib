@@ -94,9 +94,9 @@ public class ParallelGroupBuilder {
   }
 
   /**
-   * Creates the group, using the provided named. The group will require everything that the
-   * commands in the group require, and will have a priority level equal to the highest priority
-   * among those commands.
+   * Creates the group, using the provided name. The group will require everything that the commands
+   * in the group require, and will have a priority level equal to the highest priority among those
+   * commands.
    *
    * @param name The name of the parallel group
    * @return The built group

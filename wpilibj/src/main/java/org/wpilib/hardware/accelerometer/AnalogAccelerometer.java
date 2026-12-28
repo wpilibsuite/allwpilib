@@ -69,7 +69,7 @@ public class AnalogAccelerometer implements TelemetryLoggable, AutoCloseable {
   /**
    * Return the acceleration in Gs.
    *
-   * <p>The acceleration is returned units of Gs.
+   * <p>The acceleration is returned in units of Gs.
    *
    * @return The current acceleration of the sensor in Gs.
    */

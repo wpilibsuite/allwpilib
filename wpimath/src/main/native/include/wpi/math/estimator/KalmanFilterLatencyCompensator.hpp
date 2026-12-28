@@ -75,7 +75,7 @@ class KalmanFilterLatencyCompensator {
   }
 
   /**
-   * Add past global measurements (such as from vision)to the estimator.
+   * Add past global measurements (such as from vision) to the estimator.
    *
    * @param observer                 The observer to apply the past global
    *                                 measurement.
