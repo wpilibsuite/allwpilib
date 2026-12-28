@@ -291,7 +291,7 @@ class WPILIB_DLLEXPORT ArmFeedforward {
   /// The gravity gain, in volts.
   wpi::units::volt_t kG;
 
-  /// The velocity gain, in volt seconds per radian.
+  /// The velocity gain, in V/(rad/s).
   wpi::units::unit_t<kv_unit> kV;
 
   /// The acceleration gain, in V/(rad/s²).

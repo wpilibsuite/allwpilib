@@ -64,7 +64,7 @@ public final class Models {
    * @return Angular velocity state-space model.
    * @throws IllegalArgumentException if kV &lt; 0 or kA &lt;= 0.
    * @see <a
-   *     href="https://github.com/wpilibsuite/allwpilib/tree/main/sysid">https://github.com/wpilibsuite/allwpilib/tree/main/sysid</a>
+   *     href="https://github.com/wpilibsuite/allwpilib/tree/main/tools/sysid">https://github.com/wpilibsuite/allwpilib/tree/main/tools/sysid</a>
    */
   public static LinearSystem<N1, N1, N1> angularVelocityFromSysId(double kV, double kA) {
     if (kV < 0.0) {
@@ -143,7 +143,7 @@ public final class Models {
    * @return Linear position state-space model.
    * @throws IllegalArgumentException if kV &lt; 0 or kA &lt;= 0.
    * @see <a
-   *     href="https://github.com/wpilibsuite/allwpilib/tree/main/sysid">https://github.com/wpilibsuite/allwpilib/tree/main/sysid</a>
+   *     href="https://github.com/wpilibsuite/allwpilib/tree/main/tools/sysid">https://github.com/wpilibsuite/allwpilib/tree/main/tools/sysid</a>
    */
   public static LinearSystem<N2, N1, N2> linearPositionFromSysId(double kV, double kA) {
     if (kV < 0.0) {
@@ -217,7 +217,7 @@ public final class Models {
    * @return Angular position state-space model.
    * @throws IllegalArgumentException if kV &lt; 0 or kA &lt;= 0.
    * @see <a
-   *     href="https://github.com/wpilibsuite/allwpilib/tree/main/sysid">https://github.com/wpilibsuite/allwpilib/tree/main/sysid</a>
+   *     href="https://github.com/wpilibsuite/allwpilib/tree/main/tools/sysid">https://github.com/wpilibsuite/allwpilib/tree/main/tools/sysid</a>
    */
   public static LinearSystem<N2, N1, N2> angularPositionFromSysId(double kV, double kA) {
     if (kV < 0.0) {
@@ -310,7 +310,7 @@ public final class Models {
    * @throws IllegalArgumentException if kvLinear &lt;= 0, kaLinear &lt;= 0, kvAngular &lt;= 0, or
    *     kaAngular &lt;= 0.
    * @see <a
-   *     href="https://github.com/wpilibsuite/allwpilib/tree/main/sysid">https://github.com/wpilibsuite/allwpilib/tree/main/sysid</a>
+   *     href="https://github.com/wpilibsuite/allwpilib/tree/main/tools/sysid">https://github.com/wpilibsuite/allwpilib/tree/main/tools/sysid</a>
    */
   public static LinearSystem<N2, N2, N2> differentialDriveFromSysId(
       double kvLinear, double kaLinear, double kvAngular, double kaAngular) {
@@ -357,7 +357,7 @@ public final class Models {
    * @throws IllegalArgumentException if kvLinear &lt;= 0, kaLinear &lt;= 0, kvAngular &lt;= 0,
    *     kaAngular &lt;= 0, or trackwidth &lt;= 0.
    * @see <a
-   *     href="https://github.com/wpilibsuite/allwpilib/tree/main/sysid">https://github.com/wpilibsuite/allwpilib/tree/main/sysid</a>
+   *     href="https://github.com/wpilibsuite/allwpilib/tree/main/tools/sysid">https://github.com/wpilibsuite/allwpilib/tree/main/tools/sysid</a>
    */
   public static LinearSystem<N2, N2, N2> differentialDriveFromSysId(
       double kvLinear, double kaLinear, double kvAngular, double kaAngular, double trackwidth) {
