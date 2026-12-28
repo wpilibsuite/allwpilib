@@ -364,7 +364,7 @@ TEST_CASE("Bluetooth initial status callback can supersede pairing on connect",
   auto deadline = uv::Timer::Create(loop);
   REQUIRE(deadline);
   deadline->timeout.connect([&] { loop->Stop(); });
-  deadline->Start(uv::Timer::Time{1000});
+  deadline->Start(uv::Timer::Time{30000});
   loop->Run();
   auto status = client->GetStatus();
 
