@@ -22,6 +22,7 @@
 #include <span>
 #include <thread>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include <asm/termbits.h>
@@ -29,6 +30,12 @@
 #include "HALInitializer.hpp"
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/handles/UnlimitedHandleResource.hpp"
+
+#if __has_include("../SerialPortInternal.hpp")
+#include "../SerialPortInternal.hpp"
+#else
+#include "../cpp/SerialPortInternal.hpp"
+#endif
 
 using namespace wpi::hal;
 
@@ -73,6 +80,11 @@ struct SerialPortStorage {
   bool flushOnAccess = true;
   size_t writeBufferSize = 1024;
   std::vector<char> writeBuffer;
+  SerialPortTestHooks hooks;
+
+  Clock::time_point Now() const {
+    return hooks.now ? hooks.now() : Clock::now();
+  }
 };
 
 std::shared_ptr<SerialPortStorage> GetSerialPort(HAL_SerialPortHandle handle,
@@ -130,7 +142,7 @@ constexpr int32_t GetStopBits(tcflag_t flags) {
 }
 
 Clock::time_point GetDeadline(const SerialPortStorage& port) {
-  auto now = Clock::now();
+  auto now = port.Now();
   auto timeout = std::chrono::duration<double>{port.timeout};
   if (timeout >= Clock::time_point::max() - now) {
     return Clock::time_point::max();
@@ -141,11 +153,10 @@ Clock::time_point GetDeadline(const SerialPortStorage& port) {
 bool DeadlineExpired(const SerialPortStorage& port,
                      Clock::time_point deadline) {
   // A zero timeout allows immediate I/O without waiting for readiness.
-  return port.timeout > 0.0 && Clock::now() >= deadline;
+  return port.timeout > 0.0 && port.Now() >= deadline;
 }
 
-int GetPollTimeout(Clock::time_point deadline) {
-  auto remaining = deadline - Clock::now();
+int GetPollTimeout(Clock::duration remaining) {
   if (remaining <= Clock::duration::zero()) {
     return 0;
   }
@@ -155,18 +166,21 @@ int GetPollTimeout(Clock::time_point deadline) {
       std::min<int64_t>(milliseconds.count(), std::numeric_limits<int>::max()));
 }
 
-int Poll(int fd, int16_t events, Clock::time_point deadline) {
-  pollfd descriptor{fd, events, 0};
+int Poll(const SerialPortStorage& port, int16_t events,
+         Clock::time_point deadline) {
+  pollfd descriptor{port.fd, events, 0};
   int result;
   do {
-    result = poll(&descriptor, 1, GetPollTimeout(deadline));
+    int timeout = GetPollTimeout(deadline - port.Now());
+    result = port.hooks.poll ? port.hooks.poll(&descriptor, timeout)
+                             : poll(&descriptor, 1, timeout);
     if (result < 0 && errno != EINTR) {
       return result;
     }
     if (result > 0) {
       break;
     }
-  } while (Clock::now() < deadline);
+  } while (port.Now() < deadline);
 
   if (result > 0 && (descriptor.revents & (POLLERR | POLLHUP | POLLNVAL))) {
     errno = EIO;
@@ -180,7 +194,7 @@ size_t WriteBytes(SerialPortStorage& port, std::span<const char> data,
                   Clock::time_point deadline, int32_t* status) {
   size_t total = 0;
   while (total < data.size() && !DeadlineExpired(port, deadline)) {
-    int pollResult = Poll(port.fd, POLLOUT, deadline);
+    int pollResult = Poll(port, POLLOUT, deadline);
     if (pollResult == 0) {
       break;
     }
@@ -192,7 +206,7 @@ size_t WriteBytes(SerialPortStorage& port, std::span<const char> data,
     ssize_t written = write(port.fd, data.data() + total, data.size() - total);
     if (written < 0 &&
         (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
-      if (Clock::now() >= deadline) {
+      if (port.Now() >= deadline) {
         break;
       }
       continue;
@@ -249,6 +263,14 @@ bool FlushOutput(SerialPortStorage& port, int32_t* status) {
 }
 
 }  // namespace
+
+void wpi::hal::SetSerialPortTestHooks(HAL_SerialPortHandle handle,
+                                      SerialPortTestHooks hooks) {
+  if (auto port = serialPorts->handles.Get(handle)) {
+    std::scoped_lock lock{port->readMutex, port->writeMutex};
+    port->hooks = std::move(hooks);
+  }
+}
 
 namespace wpi::hal::init {
 void InitializeSerialPort() {
@@ -620,7 +642,7 @@ int32_t HAL_ReadSerial(HAL_SerialPortHandle handle, char* buffer, int32_t count,
       port->terminationEnabled ? count : std::min(count, port->readBufferSize);
   int32_t total = 0;
   while (total < minCount && !DeadlineExpired(*port, deadline)) {
-    int pollResult = Poll(port->fd, POLLIN, deadline);
+    int pollResult = Poll(*port, POLLIN, deadline);
     if (pollResult == 0) {
       break;
     }
@@ -633,7 +655,7 @@ int32_t HAL_ReadSerial(HAL_SerialPortHandle handle, char* buffer, int32_t count,
     ssize_t bytesRead = read(port->fd, buffer + total, bytesToRead);
     if (bytesRead < 0) {
       if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
-        if (Clock::now() >= deadline) {
+        if (port->Now() >= deadline) {
           break;
         }
         continue;

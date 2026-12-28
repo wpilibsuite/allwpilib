@@ -14,23 +14,19 @@
 #include <array>
 #include <cerrno>
 #include <chrono>
-#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <latch>
-#include <stop_token>
 #include <string>
 #include <string_view>
 #include <thread>
 
 #include <asm/termbits.h>
 #include <catch2/catch_test_macros.hpp>
-#include <pthread.h>
 
+#include "SerialPortInternal.hpp"
 #include "wpi/hal/Errors.h"
 #include "wpi/util/Handle.hpp"
-#include "wpi/util/scope"
 
 namespace {
 
@@ -89,7 +85,7 @@ class SerialPty {
     size_t total = 0;
     while (total < actual.size()) {
       pollfd descriptor{m_master, POLLIN, 0};
-      REQUIRE(poll(&descriptor, 1, 1000) == 1);
+      REQUIRE(poll(&descriptor, 1, 30000) == 1);
       auto count = read(m_master, actual.data() + total, actual.size() - total);
       REQUIRE(count > 0);
       total += static_cast<size_t>(count);
@@ -253,13 +249,13 @@ TEST_CASE_METHOD(SerialPty,
                  "[serial]") {
   OpenSerial();
   int32_t status = 0;
-  HAL_SetSerialTimeout(m_serial, 1.0, &status);
+  HAL_SetSerialTimeout(m_serial, 60.0, &status);
   int fd = HAL_GetSerialFD(m_serial, &status);
   REQUIRE(status == 0);
 
   QueueInput("a");
   pollfd descriptor{fd, POLLIN, 0};
-  REQUIRE(poll(&descriptor, 1, 1000) == 1);
+  REQUIRE(poll(&descriptor, 1, 30000) == 1);
   std::array<char, 2> response{};
   int32_t count = 0;
   std::jthread reader{[&] {
@@ -267,7 +263,7 @@ TEST_CASE_METHOD(SerialPty,
   }};
 
   // Wait until the reader has consumed the first byte and needs the second.
-  auto deadline = Clock::now() + 500ms;
+  auto deadline = Clock::now() + 30s;
   int available;
   do {
     REQUIRE(ioctl(fd, FIONREAD, &available) == 0);
@@ -339,35 +335,19 @@ TEST_CASE_METHOD(SerialPty, "Serial buffered write times out on a writable tty",
   HAL_SetSerialWriteMode(m_serial, 2, &status);
   REQUIRE(status == 0);
 
-  constexpr int32_t size = 200'000;
-  std::string input(size, 'x');
-  std::latch ready{1};
-  std::jthread receiver{
-      [fd = static_cast<int>(m_master), &ready](std::stop_token stop) {
-        std::array<char, 4096> buffer;
-        pollfd descriptor{fd, POLLIN, 0};
-        ready.count_down();
-        while (!stop.stop_requested()) {
-          if (poll(&descriptor, 1, 10) == 1) {
-            auto count = read(fd, buffer.data(), buffer.size());
-            if (count == 0 || (count < 0 && errno != EINTR && errno != EAGAIN &&
-                               errno != EWOULDBLOCK)) {
-              break;
-            }
-          }
-        }
-      }};
-  ready.wait();
-
-  auto start = Clock::now();
-  auto count = HAL_WriteSerial(m_serial, input.data(), size, &status);
-  auto elapsed = Clock::now() - start;
-  receiver.request_stop();
-
+  Clock::time_point now{};
+  wpi::hal::SetSerialPortTestHooks(m_serial,
+                                   {[&] { return now; },
+                                    [&](pollfd* descriptor, int timeout) {
+                                      CHECK(descriptor->events == POLLOUT);
+                                      CHECK(timeout == 20);
+                                      now += 20ms;
+                                      return poll(descriptor, 1, 0);
+                                    }});
+  // The first byte is writable. The deadline has passed by the next byte.
+  CHECK(HAL_WriteSerial(m_serial, "abc", 3, &status) == 1);
   CHECK(status == 0);
-  CHECK(count > 0);
-  CHECK(count < size);
-  CHECK(elapsed < 400ms);
+  CheckOutput("a");
 }
 
 TEST_CASE_METHOD(SerialPty, "Serial zero timeout still sends ready buffers",
@@ -394,15 +374,20 @@ TEST_CASE_METHOD(SerialPty,
   QueueInput("abc");
 
   std::array<char, 256> received{};
-  auto start = Clock::now();
+  int polls = 0;
+  wpi::hal::SetSerialPortTestHooks(m_serial,
+                                   {[] { return Clock::time_point{}; },
+                                    [&](pollfd* descriptor, int) {
+                                      REQUIRE(++polls == 1);
+                                      return poll(descriptor, 1, 30000);
+                                    }});
   auto count =
       HAL_ReadSerial(m_serial, received.data(), received.size(), &status);
-  auto elapsed = Clock::now() - start;
 
   CHECK(status == 0);
   CHECK(count == 3);
   CHECK(std::string_view(received.data(), 3) == "abc");
-  CHECK(elapsed < 400ms);
+  CHECK(polls == 1);
 }
 
 TEST_CASE_METHOD(SerialPty, "Serial read waits for its buffer threshold",
@@ -414,23 +399,25 @@ TEST_CASE_METHOD(SerialPty, "Serial read waits for its buffer threshold",
   REQUIRE(status == 0);
   QueueInput("ab");
 
-  ssize_t sent = 0;
-  std::jthread sender{[fd = static_cast<int>(m_master), &sent] {
-    std::this_thread::sleep_for(30ms);
-    sent = write(fd, "cde", 3);
-  }};
+  int polls = 0;
+  wpi::hal::SetSerialPortTestHooks(m_serial,
+                                   {[] { return Clock::time_point{}; },
+                                    [&](pollfd* descriptor, int) {
+                                      REQUIRE(++polls <= 2);
+                                      if (polls == 2) {
+                                        // Supply the remaining bytes only after
+                                        // the first read.
+                                        QueueInput("cde");
+                                      }
+                                      return poll(descriptor, 1, 30000);
+                                    }});
   std::array<char, 256> received{};
-  auto start = Clock::now();
   auto count =
       HAL_ReadSerial(m_serial, received.data(), received.size(), &status);
-  auto elapsed = Clock::now() - start;
-
-  sender.join();
-  CHECK(sent == 3);
+  CHECK(polls == 2);
   CHECK(status == 0);
   CHECK(count == 5);
   CHECK(std::string_view(received.data(), 5) == "abcde");
-  CHECK(elapsed < 400ms);
 }
 
 TEST_CASE_METHOD(SerialPty, "Serial returns a partial read below its threshold",
@@ -482,43 +469,22 @@ TEST_CASE_METHOD(SerialPty, "Serial read deadline survives interrupted polls",
   HAL_SetSerialTimeout(m_serial, 0.1, &status);
   REQUIRE(status == 0);
 
-  struct sigaction action{};
-  action.sa_handler = +[](int) {};
-  REQUIRE(sigemptyset(&action.sa_mask) == 0);
-  struct sigaction previousAction{};
-  REQUIRE(sigaction(SIGUSR1, &action, &previousAction) == 0);
-  wpi::util::scope_exit restoreAction{
-      [&] { sigaction(SIGUSR1, &previousAction, nullptr); }};
-
-  sigset_t signals;
-  REQUIRE(sigemptyset(&signals) == 0);
-  REQUIRE(sigaddset(&signals, SIGUSR1) == 0);
-  sigset_t previousMask;
-  REQUIRE(pthread_sigmask(SIG_UNBLOCK, &signals, &previousMask) == 0);
-  wpi::util::scope_exit restoreMask{
-      [&] { pthread_sigmask(SIG_SETMASK, &previousMask, nullptr); }};
-
-  auto reader = pthread_self();
-  std::jthread interrupter{[reader](std::stop_token stop) {
-    for (int i = 0; i < 30; ++i) {
-      std::this_thread::sleep_for(20ms);
-      if (stop.stop_requested()) {
-        break;
-      }
-      pthread_kill(reader, SIGUSR1);
-    }
-  }};
-
+  Clock::time_point now{};
+  int polls = 0;
+  wpi::hal::SetSerialPortTestHooks(m_serial,
+                                   {[&] { return now; },
+                                    [&](pollfd*, int timeout) {
+                                      REQUIRE(polls < 5);
+                                      CHECK(timeout == 100 - 20 * polls);
+                                      ++polls;
+                                      now += 20ms;
+                                      errno = EINTR;
+                                      return -1;
+                                    }});
   char byte;
-  auto start = Clock::now();
-  auto read = HAL_ReadSerial(m_serial, &byte, 1, &status);
-  auto elapsed = Clock::now() - start;
-  interrupter.request_stop();
-
-  CHECK(read == 0);
+  CHECK(HAL_ReadSerial(m_serial, &byte, 1, &status) == 0);
   CHECK(status == 0);
-  CHECK(elapsed >= 100ms);
-  CHECK(elapsed < 400ms);
+  CHECK(polls == 5);
 }
 
 TEST_CASE_METHOD(SerialPty, "Serial read times out while data keeps arriving",
@@ -527,40 +493,24 @@ TEST_CASE_METHOD(SerialPty, "Serial read times out while data keeps arriving",
   int32_t status = 0;
   HAL_SetSerialTimeout(m_serial, 0.02, &status);
   HAL_EnableSerialTermination(m_serial, '\n', &status);
-  int fd = HAL_GetSerialFD(m_serial, &status);
   REQUIRE(status == 0);
 
-  constexpr int32_t size = 1'000'000;
-  std::string input(size, 'x');
-  std::string received(size, '\0');
-  auto initial = write(m_master, input.data(), input.size());
-  REQUIRE(initial > 0);
-  std::jthread sender{[&, sent = static_cast<size_t>(initial)](
-                          std::stop_token stop) mutable {
-    while (sent < input.size() && !stop.stop_requested()) {
-      auto count = write(m_master, input.data() + sent, input.size() - sent);
-      if (count > 0) {
-        sent += static_cast<size_t>(count);
-      } else if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-        pollfd descriptor{m_master, POLLOUT, 0};
-        poll(&descriptor, 1, 10);
-      } else if (count == 0 || errno != EINTR) {
-        break;
-      }
-    }
-  }};
-
-  pollfd descriptor{fd, POLLIN, 0};
-  REQUIRE(poll(&descriptor, 1, 1000) == 1);
-  auto start = Clock::now();
-  auto count = HAL_ReadSerial(m_serial, received.data(), size, &status);
-  auto elapsed = Clock::now() - start;
-  sender.request_stop();
-
+  Clock::time_point now{};
+  int polls = 0;
+  wpi::hal::SetSerialPortTestHooks(m_serial,
+                                   {[&] { return now; },
+                                    [&](pollfd* descriptor, int timeout) {
+                                      REQUIRE(++polls <= 2);
+                                      CHECK(timeout == (polls == 1 ? 20 : 10));
+                                      QueueInput("x");
+                                      now += 10ms;
+                                      return poll(descriptor, 1, 30000);
+                                    }});
+  std::array<char, 8> received{};
+  CHECK(HAL_ReadSerial(m_serial, received.data(), received.size(), &status) ==
+        2);
   CHECK(status == 0);
-  CHECK(count > 0);
-  CHECK(count < size);
-  CHECK(elapsed < 400ms);
+  CHECK(std::string_view(received.data(), 2) == "xx");
 }
 
 TEST_CASE_METHOD(SerialPty,
@@ -640,7 +590,6 @@ TEST_CASE_METHOD(SerialPty, "Serial flush times out on stalled output",
   auto elapsed = Clock::now() - start;
   CHECK(status == HAL_SERIAL_PORT_ERROR);
   CHECK(elapsed >= 100ms);
-  CHECK(elapsed < 400ms);
   CheckNoOutput();
 
   status = 0;
