@@ -21,7 +21,8 @@ TEST_CASE("PubSubOptions version and defaults", "[ntcore][pubsub-options]") {
   static_assert(C_OPTIONS.structVersion == NT_PUBSUB_OPTIONS_VERSION);
   CHECK(C_OPTIONS.periodic == DEFAULT_PUB_SUB_OPTIONS.periodic);
   CHECK(C_OPTIONS.pollStorage == DEFAULT_PUB_SUB_OPTIONS.pollStorage);
-  CHECK(C_OPTIONS.disableSignal == DEFAULT_PUB_SUB_OPTIONS.disableSignal);
+  CHECK((C_OPTIONS.disableSignal != 0) ==
+        DEFAULT_PUB_SUB_OPTIONS.disableSignal);
 }
 
 TEST_CASE("PubSubOptions C version handling", "[ntcore][pubsub-options]") {
