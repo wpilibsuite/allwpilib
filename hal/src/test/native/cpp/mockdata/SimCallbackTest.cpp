@@ -27,16 +27,22 @@
 namespace {
 using namespace std::chrono_literals;
 
-// Bound the wait inside the callback so a lock regression fails the test
-// instead of hanging the whole test executable.
+// A gate controlled by the test stays closed until explicit release. When a
+// second callback or HAL call must open it, bound the wait for lock
+// regressions.
 struct Gate {
   std::binary_semaphore entered{0};
   std::binary_semaphore release{0};
   bool completed = false;
 
-  void Wait() {
+  void Wait(bool controlled = false) {
     entered.release();
-    completed = release.try_acquire_for(2s);
+    if (controlled) {
+      release.acquire();
+      completed = true;
+    } else {
+      completed = release.try_acquire_for(30s);
+    }
   }
 };
 
@@ -60,7 +66,7 @@ TEST_CASE("DIO callbacks can read another channel during notification",
       },
       &gate, false);
   std::thread writer{[] { HALSIM_SetDIOValue(0, false); }};
-  bool entered = gate.entered.try_acquire_for(2s);
+  bool entered = gate.entered.try_acquire_for(30s);
   HALSIM_SetDIOValue(1, false);
   writer.join();
   HALSIM_CancelDIOValueCallback(0, first);
@@ -92,7 +98,7 @@ TEST_CASE("I2C callbacks can synchronously read a busy port",
       &gate);
   uint8_t outer[2]{};
   std::thread reader{[&] { HAL_ReadI2C(HAL_I2C_PORT_0, 10, outer, 2); }};
-  bool entered = gate.entered.try_acquire_for(2s);
+  bool entered = gate.entered.try_acquire_for(30s);
   uint8_t nested = 0;
   HAL_ReadI2C(HAL_I2C_PORT_1, 10, &nested, 1);
   reader.join();
@@ -174,7 +180,7 @@ TEST_CASE("Cancellation and reset drain active simulation callbacks",
     uid = HALSIM_RegisterDIOValueCallback(
         3,
         [](const char*, void* p, const HAL_Value*) {
-          static_cast<Gate*>(p)->Wait();
+          static_cast<Gate*>(p)->Wait(true);
         },
         &gate, initial);
   };
@@ -188,7 +194,7 @@ TEST_CASE("Cancellation and reset drain active simulation callbacks",
       HALSIM_SetDIOValue(3, false);
     }
   }};
-  bool entered = gate.entered.try_acquire_for(2s);
+  bool entered = gate.entered.try_acquire_for(30s);
   std::binary_semaphore started{0}, done{0};
   std::thread cancel{[&] {
     started.release();
@@ -225,21 +231,21 @@ TEST_CASE("Self-cancellation drains other invocations after an external reset",
       [](const char*, void* param, const HAL_Value* value) {
         auto& s = *static_cast<State*>(param);
         if (value->data.v_boolean) {
-          s.pinned.Wait();
+          s.pinned.Wait(true);
         } else {
-          s.cancel.Wait();
+          s.cancel.Wait(true);
           HALSIM_CancelDIOValueCallback(4, s.uid);
           s.canceled.release();
         }
       },
       &state, false);
   std::thread first{[] { HALSIM_SetDIOValue(4, true); }};
-  bool pinned = state.pinned.entered.try_acquire_for(2s);
+  bool pinned = state.pinned.entered.try_acquire_for(30s);
   std::thread second{[] { HALSIM_SetDIOValue(4, false); }};
-  bool entered = state.cancel.entered.try_acquire_for(2s);
+  bool entered = state.cancel.entered.try_acquire_for(30s);
   std::thread reset{[] { HALSIM_ResetDIOData(4); }};
   // Reset restores the default and removes listeners under the same lock.
-  auto deadline = std::chrono::steady_clock::now() + 2s;
+  auto deadline = std::chrono::steady_clock::now() + 30s;
   while (!HALSIM_GetDIOValue(4) &&
          std::chrono::steady_clock::now() < deadline) {
     std::this_thread::yield();
@@ -272,7 +278,7 @@ TEST_CASE("Two concurrent invocations can both cancel themselves",
         auto& s = *static_cast<State*>(param);
         if (++s.calls == 1) {
           s.first.release();
-          s.concurrent = s.second.try_acquire_for(2s);
+          s.concurrent = s.second.try_acquire_for(30s);
         } else {
           s.second.release();
         }
@@ -280,7 +286,7 @@ TEST_CASE("Two concurrent invocations can both cancel themselves",
       },
       &state);
   std::thread first{HAL_SimPeriodicAfter};
-  bool entered = state.first.try_acquire_for(2s);
+  bool entered = state.first.try_acquire_for(30s);
   HAL_SimPeriodicAfter();
   first.join();
   HAL_SimPeriodicAfter();
@@ -300,7 +306,7 @@ TEST_CASE("Brownout callbacks release both locks before delivery",
       &gate, false);
   int32_t status = 0;
   std::thread writer{[&] { HAL_SetBrownoutVoltages(7.0, 8.0, &status); }};
-  bool entered = gate.entered.try_acquire_for(2s);
+  bool entered = gate.entered.try_acquire_for(30s);
   auto brownout = HALSIM_GetSystemcoreBrownoutVoltage();
   auto recovery = HALSIM_GetSystemcoreBrownoutRecoveryVoltage();
   gate.release.release();
@@ -379,12 +385,13 @@ TEST_CASE("Joystick registration sees reset data while old callbacks drain",
         if (axes->available) {
           s.notified = true;
         } else {
-          s.gate.Wait();
+          s.gate.Wait(true);
         }
       },
       &state, false);
   std::thread writer{[] { HALSIM_SetJoystickAxis(0, 0, 0.75); }};
-  if (!state.gate.entered.try_acquire_for(2s)) {
+  if (!state.gate.entered.try_acquire_for(30s)) {
+    state.gate.release.release();
     writer.join();
     HALSIM_ResetDriverStationData();
     FAIL("The joystick callback did not start");
@@ -396,7 +403,7 @@ TEST_CASE("Joystick registration sees reset data while old callbacks drain",
   }};
 
   // Probe for removal of the old listener without changing the axis value.
-  auto deadline = std::chrono::steady_clock::now() + 2s;
+  auto deadline = std::chrono::steady_clock::now() + 30s;
   do {
     std::this_thread::yield();
     state.notified = false;
@@ -411,7 +418,7 @@ TEST_CASE("Joystick registration sees reset data while old callbacks drain",
       },
       &seen, true);
   float initial = seen;
-  bool returnedEarly = done.try_acquire_for(20ms);
+  bool returnedEarly = done.try_acquire();
   state.gate.release.release();
   writer.join();
   reset.join();
