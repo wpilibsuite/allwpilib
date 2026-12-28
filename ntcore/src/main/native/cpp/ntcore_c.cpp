@@ -120,7 +120,8 @@ static void DisposeEvent(NT_Event* event) {
 
 static PubSubOptions ConvertToCpp(const NT_PubSubOptions* in) {
   PubSubOptions out;
-  if (!in) {
+  if (!in || in->structVersion == 0 ||
+      in->structVersion > NT_PUBSUB_OPTIONS_VERSION) {
     return out;
   }
   out.pollStorage = in->pollStorage;
@@ -134,10 +135,7 @@ static PubSubOptions ConvertToCpp(const NT_PubSubOptions* in) {
   out.disableLocal = in->disableLocal;
   out.excludeSelf = in->excludeSelf;
   out.hidden = in->hidden;
-  if (in->structSize >=
-      offsetof(NT_PubSubOptions, disableSignal) + sizeof(in->disableSignal)) {
-    out.disableSignal = in->disableSignal;
-  }
+  out.disableSignal = in->disableSignal;
   return out;
 }
 

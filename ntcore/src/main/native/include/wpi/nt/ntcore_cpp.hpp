@@ -19,6 +19,7 @@
 #include "wpi/nt/NetworkTableValue.hpp"
 #include "wpi/nt/ntcore_c.h"
 #include "wpi/nt/ntcore_cpp_types.hpp"
+#include "wpi/util/SymbolExports.hpp"
 
 namespace wpi::util {
 class json;
@@ -307,17 +308,12 @@ class Event {
   }
 };
 
-/** NetworkTables publish/subscribe options. */
-struct PubSubOptions {
+/** NetworkTables publish/subscribe options, version 1. */
+struct PubSubOptions1 {
   /**
    * Default value of periodic.
    */
   static constexpr double DEFAULT_PERIODIC = 0.1;
-
-  /**
-   * Structure size. Must be set to sizeof(PubSubOptions).
-   */
-  unsigned int structSize = sizeof(PubSubOptions);
 
   /**
    * Polling storage size for a subscription. Specifies the maximum number of
@@ -395,6 +391,10 @@ struct PubSubOptions {
    */
   bool disableSignal = false;
 };
+
+/** Current NetworkTables publish/subscribe options. */
+using PubSubOptions = WPI_VERSIONED_TYPE(PubSubOptions,
+                                         NT_PUBSUB_OPTIONS_VERSION);
 
 /**
  * Default publish/subscribe options.
