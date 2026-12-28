@@ -284,6 +284,8 @@ void RegisterPreUpdateCallback() {
 }
 
 void CleanupPythonStorage() {
+  // Release the Python warning handler before interpreter finalization.
+  wpi::tunables::TunableRegistry::SetReportWarning(nullptr);
   wpi::tunables::detail::SetTunableRegistryPreUpdateCallback(nullptr);
   table::ClearContexts();
   ClearValues();

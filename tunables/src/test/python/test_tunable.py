@@ -220,6 +220,22 @@ def test_backend_updates_tunables(backend):
     tunables.remove("value")
 
 
+def test_replaced_warning_handler_can_report_during_cleanup(backend):
+    warnings = []
+
+    def handler(msg):
+        warnings.append(("old", msg))
+
+    registry = tunables.TunableRegistry
+    registry.set_report_warning(handler)
+    cleanup = weakref.finalize(handler, registry.report_warning, "cleanup")
+    del handler
+    registry.set_report_warning(lambda msg: warnings.append(("new", msg)))
+
+    assert not cleanup.alive
+    assert warnings == [("new", "cleanup")]
+
+
 def test_report_warning_allows_reentry(backend):
     warnings = []
 

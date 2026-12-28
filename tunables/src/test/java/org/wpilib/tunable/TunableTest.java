@@ -398,6 +398,19 @@ class TunableTest {
     TunableRegistry.setReportWarning(null);
   }
 
+  @Test
+  void warningHandlerCanReplaceItselfOutsideRegistryLock() {
+    List<String> warnings = new ArrayList<>();
+    TunableRegistry.setReportWarning(
+        msg -> {
+          assertFalse(Thread.holdsLock(TunableRegistry.class));
+          TunableRegistry.setReportWarning(warnings::add);
+        });
+    TunableRegistry.reportWarning("first");
+    TunableRegistry.reportWarning("second");
+    assertEquals(List.of("second"), warnings);
+  }
+
   private WeakReference<TunableInt> createRemovedTunedTunableReference() {
     TunableInt tunable = TunableInt.create(1);
     Tunables.publish("collectedRevision", tunable);
