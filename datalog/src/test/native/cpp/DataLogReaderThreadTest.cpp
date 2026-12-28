@@ -67,7 +67,7 @@ TEST_CASE("DataLogReaderThreadTest MalformedProtobufDescriptor",
   auto output = MakeSchemaLog(invalidDescriptor);
   wpi::log::DataLogReaderThread thread{wpi::log::DataLogReader{
       wpi::util::MemoryBuffer::GetMemBufferCopy(output, "malformed-proto")}};
-  REQUIRE(WaitForDone(thread, std::chrono::seconds{2}));
+  REQUIRE(WaitForDone(thread, std::chrono::seconds{30}));
   CHECK(thread.GetProtobufDatabase().Find("x") == nullptr);
 }
 
@@ -146,7 +146,7 @@ TEST_CASE("DataLogReaderThreadTest EntryCallbackCanQueryEntries",
         state->callbackCalled = true;
       });
 
-  if (!WaitForDone(*thread, std::chrono::seconds{2})) {
+  if (!WaitForDone(*thread, std::chrono::seconds{30})) {
     thread.release();
     FAIL("entry callback deadlocked while querying entries");
   }

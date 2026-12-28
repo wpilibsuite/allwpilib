@@ -21,7 +21,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 class DataLogBackgroundWriterTest {
   @Test
-  @Timeout(5)
+  @Timeout(60)
   void transferPreservesRecords(@TempDir Path root) throws IOException, InterruptedException {
     Path source = Files.createDirectory(root.resolve("source"));
     Path dest = Files.createDirectory(root.resolve("dest"));

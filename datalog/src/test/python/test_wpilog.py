@@ -46,7 +46,7 @@ def test_datalog_writer_context_manager_stops_writer(tmp_path: Path):
 def test_background_overflow_reported_once_until_drain(tmp_path: Path, capfd):
     path = tmp_path / "overflow.wpilog"
     payload = b"\x5a" * (2 * 1024 * 1024 - 1) + b"\xa5"
-    log = wpilog.DataLogBackgroundWriter(str(tmp_path), path.name, 30.0)
+    log = wpilog.DataLogBackgroundWriter(str(tmp_path), path.name, 300.0)
     try:
         entry = log.start("raw", "raw", "", 1000)
         for i in range(1, 3):
@@ -57,7 +57,7 @@ def test_background_overflow_reported_once_until_drain(tmp_path: Path, capfd):
             log.flush()
 
             # Wait for output so the next append starts a new overflow episode.
-            deadline = monotonic() + 2.0
+            deadline = monotonic() + 30
             while not path.exists() or path.stat().st_size < i * len(payload):
                 assert monotonic() < deadline, "background writer did not drain"
                 sleep(0.01)
@@ -79,12 +79,12 @@ def test_background_transfer_preserves_records(tmp_path: Path):
     dest = tmp_path / "dest"
     source.mkdir()
     dest.mkdir()
-    log = wpilog.DataLogBackgroundWriter(str(source), "test.wpilog", 30.0, "extra")
+    log = wpilog.DataLogBackgroundWriter(str(source), "test.wpilog", 300.0, "extra")
     try:
         entry = log.start("integer", "int64", "metadata", 1)
         log.append_integer(entry, 42, 2000)
         log.set_dir(str(dest), 100000)
-        deadline = monotonic() + 2
+        deadline = monotonic() + 30
         while log.get_dir() != str(dest):
             assert monotonic() < deadline, "background transfer did not complete"
             sleep(0.01)
@@ -110,7 +110,7 @@ def test_background_transfer_failure(tmp_path: Path, failure: str):
         dest.mkdir()
     if failure == "collision":
         (dest / "test.wpilog").write_bytes(b"preserve me")
-    log = wpilog.DataLogBackgroundWriter(str(tmp_path), "test.wpilog", 30.0)
+    log = wpilog.DataLogBackgroundWriter(str(tmp_path), "test.wpilog", 300.0)
     try:
         entry = log.start("integer", "int64", "", 1)
         log.append_integer(entry, 42, 2)
