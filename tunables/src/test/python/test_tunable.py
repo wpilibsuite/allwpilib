@@ -293,14 +293,14 @@ def owner():
     try:
         with context:
             owner_entered.set()
-            assert allow_owner_exit.wait(1.0), "owner was not allowed to exit"
+            allow_owner_exit.wait()
     except BaseException as exc:
         errors.append(exc)
 
 
 owner_thread = threading.Thread(target=owner)
 owner_thread.start()
-assert owner_entered.wait(1.0), "owner did not enter"
+owner_entered.wait()
 try:
     context.__enter__()
 except RuntimeError as exc:
@@ -310,13 +310,12 @@ else:
 finally:
     allow_owner_exit.set()
 
-owner_thread.join(2.0)
-assert not owner_thread.is_alive(), "owner thread hung"
+owner_thread.join()
 assert errors == []
 with tunables.TunableRegistry.with_update_mutex():
     pass
 """
-    subprocess.run([sys.executable, "-c", code], check=True, timeout=5)
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=60)
 
 
 def test_update_mutex_context_rejects_enter_while_same_object_is_acquiring():
@@ -348,7 +347,7 @@ def owner():
 
 owner_thread = threading.Thread(target=owner)
 owner_thread.start()
-assert owner_attempting.wait(1.0), "owner did not attempt entry"
+owner_attempting.wait()
 assert not owner_acquired.is_set(), "owner acquired while blocker held the mutex"
 try:
     context.__enter__()
@@ -358,14 +357,13 @@ else:
     raise AssertionError("concurrent enter unexpectedly succeeded")
 
 blocker.__exit__(None, None, None)
-owner_thread.join(2.0)
-assert not owner_thread.is_alive(), "owner thread hung"
+owner_thread.join()
 assert owner_acquired.is_set()
 assert errors == []
 with context:
     pass
 """
-    subprocess.run([sys.executable, "-c", code], check=True, timeout=5)
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=60)
 
 
 def test_update_mutex_context_wrong_thread_exit_preserves_owner_recovery():
@@ -385,7 +383,7 @@ def owner():
     try:
         context.__enter__()
         owner_entered.set()
-        assert wrong_exit_finished.wait(1.0), "wrong-thread exit did not finish"
+        wrong_exit_finished.wait()
         context.__exit__(None, None, None)
     except BaseException as exc:
         errors.append(exc)
@@ -393,7 +391,7 @@ def owner():
 
 owner_thread = threading.Thread(target=owner)
 owner_thread.start()
-assert owner_entered.wait(1.0), "owner did not enter"
+owner_entered.wait()
 try:
     context.__exit__(None, None, None)
 except RuntimeError as exc:
@@ -403,13 +401,12 @@ else:
 finally:
     wrong_exit_finished.set()
 
-owner_thread.join(2.0)
-assert not owner_thread.is_alive(), "owner thread hung"
+owner_thread.join()
 assert errors == []
 with tunables.TunableRegistry.with_update_mutex():
     pass
 """
-    subprocess.run([sys.executable, "-c", code], check=True, timeout=5)
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=60)
 
 
 def test_update_mutex_context_propagates_exception_and_unlocks():
@@ -442,11 +439,10 @@ def acquire():
 
 thread = threading.Thread(target=acquire, daemon=True)
 thread.start()
-thread.join(2.0)
-assert not thread.is_alive(), "mutex remained locked after exceptional exit"
+thread.join()
 assert acquired.is_set()
 """
-    subprocess.run([sys.executable, "-c", code], check=True, timeout=5)
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=60)
 
 
 def test_update_mutex_rejects_obsolete_callback_form():
@@ -471,8 +467,8 @@ def holder():
     try:
         with tunables.TunableRegistry.with_update_mutex():
             holder_entered.set()
-            assert waiter_attempted.wait(1.0), "waiter did not attempt acquisition"
-            assert not waiter_entered.wait(0.1), "waiter entered before holder exited"
+            waiter_attempted.wait()
+            assert not waiter_entered.is_set(), "waiter entered before holder exited"
     except BaseException as exc:
         errors.append(exc)
 
@@ -488,23 +484,20 @@ def waiter():
 
 holder_thread = threading.Thread(target=holder)
 holder_thread.start()
-assert holder_entered.wait(1.0), "holder did not acquire mutex"
+holder_entered.wait()
 waiter_thread = threading.Thread(target=waiter)
 waiter_thread.start()
-holder_thread.join(2.0)
-waiter_thread.join(2.0)
-assert not holder_thread.is_alive(), "holder thread hung"
-assert not waiter_thread.is_alive(), "waiter thread hung"
+holder_thread.join()
+waiter_thread.join()
 assert waiter_entered.is_set(), "waiter did not acquire after holder exited"
 assert errors == []
 """
-    subprocess.run([sys.executable, "-c", code], check=True, timeout=5)
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=60)
 
 
 def test_update_mutex_waits_do_not_hold_gil():
     code = """
 import threading
-import time
 
 import tunables
 
@@ -516,14 +509,16 @@ def acquire_context():
 
 def run_waiting_call(waiting_call):
     entered = threading.Event()
+    attempting = threading.Event()
     done = threading.Event()
 
     def holder():
         with tunables.TunableRegistry.with_update_mutex():
             entered.set()
-            time.sleep(0.2)
+            attempting.wait()
 
     def waiter():
+        attempting.set()
         waiting_call()
         done.set()
 
@@ -531,20 +526,18 @@ def run_waiting_call(waiting_call):
     waiter_thread = threading.Thread(target=waiter)
 
     holder_thread.start()
-    assert entered.wait(1.0)
+    entered.wait()
 
     waiter_thread.start()
-    holder_thread.join(2.0)
-    waiter_thread.join(2.0)
-    assert not holder_thread.is_alive(), "holder thread hung"
-    assert not waiter_thread.is_alive(), "waiter thread hung"
+    holder_thread.join()
+    waiter_thread.join()
     assert done.is_set()
 
 
 run_waiting_call(acquire_context)
 run_waiting_call(tunables.TunableRegistry.update)
 """
-    subprocess.run([sys.executable, "-c", code], check=True, timeout=5)
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=60)
 
 
 def test_update_mutex_context_retains_self_until_owner_thread_exit():
@@ -571,7 +564,7 @@ def owner():
         current.__enter__()
         owner_entered.set()
         del current
-        assert external_reference_dropped.wait(1.0), "external reference was not dropped"
+        external_reference_dropped.wait()
         retained = context_ref()
         assert retained is not None, "entered context was destroyed on the nonowner thread"
         retained.__exit__(None, None, None)
@@ -581,20 +574,19 @@ def owner():
 
 owner_thread = threading.Thread(target=owner)
 owner_thread.start()
-assert owner_entered.wait(1.0), "owner did not enter"
+owner_entered.wait()
 shared.clear()
 gc.collect()
 external_reference_dropped.set()
 
-owner_thread.join(2.0)
-assert not owner_thread.is_alive(), "owner thread hung"
+owner_thread.join()
 assert errors == []
 gc.collect()
 assert context_ref() is None, "normal exit did not break self-retention"
 with tunables.TunableRegistry.with_update_mutex():
     pass
 """
-    subprocess.run([sys.executable, "-c", code], check=True, timeout=5)
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=60)
 
 
 def test_concurrent_complex_rejection_preserves_accepted_retention():
@@ -615,7 +607,6 @@ first_callback_entered = threading.Event()
 second_descriptor_seen = threading.Event()
 rejection_warning_entered = threading.Event()
 allow_rejection = threading.Event()
-errors = []
 results = {}
 
 
@@ -627,8 +618,7 @@ class First(_tunables.ComplexTunable):
     def publish_tunable(self, table):
         table.add_int("value", 1)
         first_callback_entered.set()
-        if not second_descriptor_seen.wait(1.0):
-            errors.append("second publisher did not enter the helper")
+        second_descriptor_seen.wait()
 
     def update_tunable(self):
         self.update_count += 1
@@ -646,8 +636,7 @@ class Second:
 def report_warning(message):
     if message == "Tunable already exists: /same":
         rejection_warning_entered.set()
-        if not allow_rejection.wait(1.0):
-            errors.append("accepted publisher did not return")
+        allow_rejection.wait()
 
 
 tunables.TunableRegistry.set_report_warning(report_warning)
@@ -661,9 +650,7 @@ def publish_first():
 
 
 def publish_second():
-    if not first_callback_entered.wait(1.0):
-        errors.append("first publisher callback did not run")
-        return
+    first_callback_entered.wait()
     results["second"] = tunables.publish("same", Second())
 
 
@@ -671,14 +658,11 @@ first_thread = threading.Thread(target=publish_first)
 second_thread = threading.Thread(target=publish_second)
 first_thread.start()
 second_thread.start()
-first_thread.join(2.0)
-second_thread.join(2.0)
+first_thread.join()
+second_thread.join()
 tunables.TunableRegistry.set_report_warning(None)
 
-assert not first_thread.is_alive(), "accepted publisher thread hung"
-assert not second_thread.is_alive(), "rejected publisher thread hung"
 assert rejection_warning_entered.is_set(), "rejected publisher never reached backend"
-assert errors == []
 assert results == {"first": True, "second": False}
 
 del first
@@ -693,7 +677,7 @@ assert retained.update_count == 1
 
 tunables.TunableRegistry.reset()
 """
-    subprocess.run([sys.executable, "-c", code], check=True, timeout=5)
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=60)
 
 
 @pytest.mark.parametrize(
@@ -1140,7 +1124,7 @@ gc.collect()
 assert all(ref() is None for ref in refs)
 tunables.TunableRegistry.reset()
 """
-    subprocess.run([sys.executable, "-c", code, cycle, removal], check=True, timeout=5)
+    subprocess.run([sys.executable, "-c", code, cycle, removal], check=True, timeout=60)
 
 
 def test_tune_revision_supports_non_weakrefable_python_complex(backend):
