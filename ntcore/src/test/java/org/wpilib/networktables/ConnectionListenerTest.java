@@ -11,9 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
-import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.List;
+import java.util.concurrent.LinkedBlockingQueue;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -42,21 +41,6 @@ class ConnectionListenerTest {
     m_serverInst.startServer("connectionlistenertest.json", "127.0.0.1", "", port);
     m_clientInst.startClient("client");
     m_clientInst.setServer("127.0.0.1", port);
-
-    // wait for client to report it's connected, then wait another 0.1 sec
-    try {
-      int count = 0;
-      while (!m_clientInst.isConnected()) {
-        Thread.sleep(100);
-        count++;
-        if (count > 30) {
-          throw new InterruptedException();
-        }
-      }
-      Thread.sleep(100);
-    } catch (InterruptedException ex) {
-      fail("interrupted while waiting for client to start");
-    }
   }
 
   @Test
@@ -74,7 +58,7 @@ class ConnectionListenerTest {
 
     // get the event
     try {
-      assertFalse(WPIUtilJNI.waitForObjectTimeout(handle, 1.0));
+      assertFalse(WPIUtilJNI.waitForObjectTimeout(handle, 30.0));
     } catch (InterruptedException ex) {
       fail("interrupted while waiting for queue");
     }
@@ -88,15 +72,10 @@ class ConnectionListenerTest {
 
     // trigger a disconnect event
     m_clientInst.stopClient();
-    try {
-      Thread.sleep(100);
-    } catch (InterruptedException ex) {
-      fail("interrupted while waiting for client to stop");
-    }
 
     // get the event
     try {
-      assertFalse(WPIUtilJNI.waitForObjectTimeout(handle, 1.0));
+      assertFalse(WPIUtilJNI.waitForObjectTimeout(handle, 30.0));
     } catch (InterruptedException ex) {
       fail("interrupted while waiting for queue");
     }
@@ -112,77 +91,32 @@ class ConnectionListenerTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"127.0.0.1", "127.0.0.1 ", " 127.0.0.1 "})
-  void testThreaded(String address) {
+  void testThreaded(String address) throws InterruptedException {
     m_serverInst.startServer("connectionlistenertest.json", address, "", threadedPort);
-    List<NetworkTableEvent> events = new ArrayList<>();
-    final int handle =
-        m_serverInst.addConnectionListener(
-            false,
-            e -> {
-              synchronized (events) {
-                events.add(e);
-              }
-            });
+    var events = new LinkedBlockingQueue<NetworkTableEvent>();
+    int handle = m_serverInst.addConnectionListener(false, events::add);
 
     // trigger a connect event
     m_clientInst.startClient("client");
     m_clientInst.setServer(address, threadedPort);
     threadedPort++;
 
-    // wait for client to report it's connected, then wait another 0.1 sec
-    try {
-      int count = 0;
-      while (!m_clientInst.isConnected()) {
-        Thread.sleep(100);
-        count++;
-        if (count > 30) {
-          throw new InterruptedException();
-        }
-      }
-      Thread.sleep(100);
-    } catch (InterruptedException ex) {
-      fail("interrupted while waiting for client to start");
-    }
-    try {
-      assertFalse(WPIUtilJNI.waitForObjectTimeout(handle, 1.0));
-    } catch (InterruptedException ex) {
-      fail("interrupted while waiting for queue");
-    }
+    assertFalse(WPIUtilJNI.waitForObjectTimeout(handle, 30.0));
+    assertTrue(m_serverInst.waitForListenerQueue(30.0));
+    NetworkTableEvent connected = events.poll();
+    assertNotNull(connected);
+    assertEquals(handle, connected.listener);
+    assertNotNull(connected.connInfo);
+    assertTrue(connected.is(NetworkTableEvent.Kind.CONNECTED));
 
-    // wait for thread
-    m_serverInst.waitForListenerQueue(1.0);
-
-    // get the event
-    synchronized (events) {
-      assertEquals(1, events.size());
-      assertEquals(handle, events.get(0).listener);
-      assertNotNull(events.get(0).connInfo);
-      assertTrue(events.get(0).is(NetworkTableEvent.Kind.CONNECTED));
-      events.clear();
-    }
-
-    // trigger a disconnect event
     m_clientInst.stopClient();
-    try {
-      Thread.sleep(100);
-    } catch (InterruptedException ex) {
-      fail("interrupted while waiting for client to stop");
-    }
-
-    // wait for thread
-    m_serverInst.waitForListenerQueue(1.0);
-
-    // get the event
-    try {
-      assertFalse(WPIUtilJNI.waitForObjectTimeout(handle, 1.0));
-    } catch (InterruptedException ex) {
-      fail("interrupted while waiting for queue");
-    }
-    synchronized (events) {
-      assertEquals(1, events.size());
-      assertEquals(handle, events.get(0).listener);
-      assertNotNull(events.get(0).connInfo);
-      assertTrue(events.get(0).is(NetworkTableEvent.Kind.DISCONNECTED));
-    }
+    assertFalse(WPIUtilJNI.waitForObjectTimeout(handle, 30.0));
+    assertTrue(m_serverInst.waitForListenerQueue(30.0));
+    NetworkTableEvent disconnected = events.poll();
+    assertNotNull(disconnected);
+    assertEquals(handle, disconnected.listener);
+    assertNotNull(disconnected.connInfo);
+    assertTrue(disconnected.is(NetworkTableEvent.Kind.DISCONNECTED));
+    assertTrue(events.isEmpty());
   }
 }
