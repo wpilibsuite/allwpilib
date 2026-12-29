@@ -3,9 +3,9 @@ load("//shared/bazel/rules/robotpy:pytest_util.bzl", "robotpy_py_test")
 
 robotpy_py_test(
     "python",
-    srcs = glob(["**/*.py"]),
     # Leave room for both subprocess cases to report their 60-second timeout.
     timeout = "moderate",
+    srcs = glob(["**/*.py"]),
     deps = [
         "//hal/src/main/python",
         requirement("pytest"),
