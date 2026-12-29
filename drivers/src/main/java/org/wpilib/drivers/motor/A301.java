@@ -290,8 +290,8 @@ public class A301 implements MotorController, AutoCloseable {
   /**
    * Checks for a recent, valid sample from any enabled periodic status frame.
    *
-   * <p>Each frame uses its telemetry freshness timeout. This sends no CAN requests and returns false
-   * if all status frames are disabled.
+   * <p>Each frame uses its telemetry freshness timeout. This sends no CAN requests and returns
+   * false if all status frames are disabled.
    *
    * @return true if at least one enabled frame is fresh
    */

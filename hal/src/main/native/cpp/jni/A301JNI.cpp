@@ -191,10 +191,11 @@ Java_org_wpilib_hardware_hal_A301JNI_initialize
       return HAL_INVALID_HANDLE;
     }
     const char* message = HAL_GetLastError(&status);
-    SendError(false, status,
-              std::format("A301 bus {} device {} initial zero-output command: {}",
-                          busId, resolvedId, message),
-              "A301", stack, true);
+    SendError(
+        false, status,
+        std::format("A301 bus {} device {} initial zero-output command: {}",
+                    busId, resolvedId, message),
+        "A301", stack, true);
   }
   return handle;
 }
