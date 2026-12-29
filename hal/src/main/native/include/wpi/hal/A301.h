@@ -165,7 +165,8 @@ extern "C" {
 #endif
 
 /**
- * Detects the device ID of an A301 attached to a CAN bus.
+ * Detects an A301 device ID from any of its four periodic status frames.
+ * Detection requires at least one frame to be enabled.
  *
  * @param busId the CAN bus ID
  * @param status error status variable; 0 on success
@@ -176,17 +177,19 @@ int32_t HAL_DetectA301DeviceId(int32_t busId, int32_t* status);
 /**
  * Initializes an A301.
  *
- * On Motioncore CAN buses (IDs 5 and above), device ID detection is attempted
- * and the detected ID is used when available.
+ * On Motioncore CAN buses (IDs 5 and above), the detected ID is used when
+ * available. If all status frames are disabled, the requested ID is used.
  *
- * Starts a repeating zero-output command and queries all four status
- * periods on every open. Unanswered queries use the default period until
- * the next successful period read or write.
+ * Attempts to start a repeating zero-output command and queries all four
+ * status periods on every open. Unanswered queries use the default period
+ * until the next successful period read or write.
  *
  * @param busId the CAN bus ID
  * @param deviceId the requested device ID
  * @param allocationLocation allocation stack trace
- * @param status error status variable; 0 on success
+ * @param status On a valid handle, a nonzero status is a warning from the
+ *               initial zero-output command, even if the code is negative.
+ *               On an invalid handle, it identifies the initialization error.
  * @return the created A301 handle, or HAL_INVALID_HANDLE on failure
  */
 HAL_A301Handle HAL_InitializeA301(int32_t busId, int32_t deviceId,
@@ -227,6 +230,17 @@ int32_t HAL_GetA301BusId(HAL_A301Handle handle, int32_t* status);
  * @return resolved device ID
  */
 int32_t HAL_GetA301DeviceId(HAL_A301Handle handle, int32_t* status);
+
+/**
+ * Checks for a recent, valid sample from any enabled periodic status frame.
+ * Uses the same freshness timeout as each frame's telemetry reads. Sends no
+ * CAN requests and returns false if all status frames are disabled.
+ *
+ * @param handle A301 handle
+ * @param status error status variable; 0 for a valid handle
+ * @return true if at least one enabled frame is fresh
+ */
+HAL_Bool HAL_IsA301Connected(HAL_A301Handle handle, int32_t* status);
 
 /**
  * Gets the A301 firmware version.

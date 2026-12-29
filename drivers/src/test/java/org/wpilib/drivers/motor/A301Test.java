@@ -100,6 +100,7 @@ class A301Test {
     A301 a301 = new A301(CANPort.CAN_S0, 31);
     assertEquals(0, a301.getBusId());
     assertEquals(31, a301.getDeviceId());
+    assertFalse(a301.isConnected());
 
     a301.setThrottle(0.25);
     assertEquals(0.25, a301.getThrottle());
@@ -133,6 +134,7 @@ class A301Test {
     assertEquals(0.0, a301.getThrottle());
     a301.close();
     a301.close();
+    assertThrows(IllegalStateException.class, a301::isConnected);
     assertThrows(IllegalStateException.class, a301::getThrottle);
   }
 }

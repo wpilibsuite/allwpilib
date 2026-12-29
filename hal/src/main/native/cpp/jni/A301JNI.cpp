@@ -4,9 +4,13 @@
 
 #include <jni.h>
 
+#include <format>
+
 #include "HALUtil.hpp"
 #include "org_wpilib_hardware_hal_A301JNI.h"
 #include "wpi/hal/A301.h"
+#include "wpi/hal/DriverStation.hpp"
+#include "wpi/hal/HAL.h"
 #include "wpi/util/jni_util.hpp"
 
 using namespace wpi::hal;
@@ -179,8 +183,18 @@ Java_org_wpilib_hardware_hal_A301JNI_initialize
       HAL_InitializeA301(busId, deviceId, stack.c_str(), &status);
   if (handle == HAL_INVALID_HANDLE) {
     CheckStatusForceThrow(env, status);
-  } else {
-    CheckStatus(env, status, false);
+  } else if (status != 0) {
+    int32_t idStatus = 0;
+    int32_t resolvedId = HAL_GetA301DeviceId(handle, &idStatus);
+    if (idStatus != 0) {
+      CheckStatusForceThrow(env, idStatus);
+      return HAL_INVALID_HANDLE;
+    }
+    const char* message = HAL_GetLastError(&status);
+    SendError(false, status,
+              std::format("A301 bus {} device {} initial zero-output command: {}",
+                          busId, resolvedId, message),
+              "A301", stack, true);
   }
   return handle;
 }
@@ -235,6 +249,21 @@ Java_org_wpilib_hardware_hal_A301JNI_getDeviceId
 {
   int32_t status = 0;
   int32_t result = HAL_GetA301DeviceId(handle, &status);
+  CheckStatus(env, status, false);
+  return result;
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_A301JNI
+ * Method:    isConnected
+ * Signature: (I)Z
+ */
+JNIEXPORT jboolean JNICALL
+Java_org_wpilib_hardware_hal_A301JNI_isConnected
+  (JNIEnv* env, jclass, jint handle)
+{
+  int32_t status = 0;
+  auto result = HAL_IsA301Connected(handle, &status);
   CheckStatus(env, status, false);
   return result;
 }

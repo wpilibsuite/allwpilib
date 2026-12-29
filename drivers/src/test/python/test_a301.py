@@ -57,6 +57,7 @@ def test_a301_high_level_api():
 
     assert a301.get_bus_id() == 0
     assert a301.get_device_id() == 31
+    assert not a301.is_connected()
 
     a301.set_throttle(0.25)
     assert a301.get_throttle() == pytest.approx(0.25)

@@ -21,6 +21,10 @@ import org.wpilib.hardware.motor.MotorController;
  *
  * <p>Velocity, position, and current control use the controller's built-in closed-loop gains. This
  * API does not expose gain adjustment.
+ *
+ * <p>Motioncore device ID detection requires at least one enabled status frame. If the initial
+ * zero-output command fails, construction issues a warning and the next setpoint can start the
+ * repeating command.
  */
 public class A301 implements MotorController, AutoCloseable {
   /** The factory-default A301 device ID. */
@@ -281,6 +285,19 @@ public class A301 implements MotorController, AutoCloseable {
   public int getDeviceId() {
     throwIfClosed();
     return m_deviceId;
+  }
+
+  /**
+   * Checks for a recent, valid sample from any enabled periodic status frame.
+   *
+   * <p>Each frame uses its telemetry freshness timeout. This sends no CAN requests and returns false
+   * if all status frames are disabled.
+   *
+   * @return true if at least one enabled frame is fresh
+   */
+  public boolean isConnected() {
+    throwIfClosed();
+    return A301JNI.isConnected(m_handle);
   }
 
   /**

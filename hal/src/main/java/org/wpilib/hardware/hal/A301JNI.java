@@ -61,7 +61,7 @@ public class A301JNI extends JNIWrapper {
   public static final int CONTROL_TYPE_CURRENT = 5;
 
   /**
-   * Detects the device ID of an A301 attached to a CAN bus.
+   * Detects an A301 device ID from any enabled periodic status frame.
    *
    * @param busId CAN bus ID
    * @return detected device ID
@@ -107,6 +107,14 @@ public class A301JNI extends JNIWrapper {
    * @return resolved device ID
    */
   public static native int getDeviceId(int handle);
+
+  /**
+   * Checks for a recent, valid sample from any enabled periodic status frame.
+   *
+   * @param handle native A301 handle
+   * @return true if at least one enabled frame is fresh
+   */
+  public static native boolean isConnected(int handle);
 
   /**
    * Returns the controller firmware version.

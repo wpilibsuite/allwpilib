@@ -154,18 +154,17 @@ TEST_CASE("A301 initialization handles control frame errors", "[hal][a301]") {
   CHECK(status == HAL_CAN_BUFFER_OVERRUN);
   CHECK(data.starts == 0);
 
-  data.startStatus = HAL_ERR_CANSessionMux_NotInitialized;
-  CHECK(HAL_InitializeA301(0, 5, "A301Test", &status) == HAL_INVALID_HANDLE);
-  CHECK(status == HAL_ERR_CANSessionMux_NotInitialized);
-  CHECK(data.starts == 1);
-
-  data.startStatus = HAL_INCOMPATIBLE_STATE;
-  A301Handle rejected{HAL_InitializeA301(0, 5, "A301Test", &status)};
-  CHECK(rejected.handle == HAL_INVALID_HANDLE);
-  CHECK(status == HAL_INCOMPATIBLE_STATE);
+  // Keep the handle and the original diagnostic when scheduling fails.
+  for (int32_t failure :
+       {HAL_ERR_CANSessionMux_NotInitialized, HAL_INCOMPATIBLE_STATE}) {
+    data.startStatus = failure;
+    A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
+    REQUIRE(motor.handle != HAL_INVALID_HANDLE);
+    CHECK(status == failure);
+  }
   CHECK(data.starts == 2);
 
-  // All failures release the allocation. A transient stop error is retried.
+  // A transient stop error is retried.
   data.startStatus = 0;
   data.failedStops = 1;
   A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
@@ -484,6 +483,77 @@ TEST_CASE("A301 rejects short status frames without losing the valid sample",
   HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
   REQUIRE(status == 0);
   CHECK(frame.encoderVelocity == 80.0);
+}
+
+TEST_CASE("A301 connection follows fresh enabled status frames",
+          "[hal][a301]") {
+  HAL_Initialize();
+  auto timing = PauseTimingIf(true);
+  int32_t status = 0;
+  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  REQUIRE(status == 0);
+  struct Controller {
+    PendingReply pending;
+    uint32_t nextId = 0;
+    uint8_t size = 8;
+  } controller;
+  CallbackHandle receive{
+      HALSIM_RegisterCanReceiveMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t id,
+             HAL_CANReceiveMessage* message, int32_t*) {
+            auto& c = *static_cast<Controller*>(param);
+            if (id == c.nextId) {
+              c.nextId = 0;
+              message->timeStamp = wpi::util::Now();
+              message->message.dataSize = c.size;
+            } else if ((id & ~0xffu) == 0x02034800 && c.pending.Take(id)) {
+              // Acknowledge disabling the requested frame.
+              message->timeStamp = wpi::util::Now();
+              message->message.dataSize = 5;
+            }
+          },
+          &controller),
+      HALSIM_CancelCanReceiveMessageCallback};
+  std::vector<SentFrame> sent;
+  auto record = RecordSentFrames(sent);
+  CHECK_FALSE(HAL_IsA301Connected(motor.handle, &status));
+  CHECK(status == 0);
+  controller.size = 4;
+  controller.nextId = 0x0203b805;
+  CHECK_FALSE(HAL_IsA301Connected(motor.handle, &status));
+  CHECK(status == 0);
+
+  controller.size = 8;
+  for (uint32_t id : {0x0203b805u, 0x0203b845u, 0x0203b885u, 0x0203b8c5u}) {
+    CAPTURE(id);
+    controller.nextId = id;
+    REQUIRE(HAL_IsA301Connected(motor.handle, &status));
+    REQUIRE(status == 0);
+    CHECK(controller.nextId == 0);
+    HALSIM_StepTiming(500'000'000);
+    CHECK(HAL_IsA301Connected(motor.handle, &status));
+    HALSIM_StepTiming(1);
+    CHECK_FALSE(HAL_IsA301Connected(motor.handle, &status));
+    CHECK(status == 0);
+  }
+  CHECK(sent.empty());
+
+  // Disabling a frame immediately excludes its still-fresh cached sample.
+  controller.nextId = 0x0203b8c5;
+  REQUIRE(HAL_IsA301Connected(motor.handle, &status));
+  HAL_A301PeriodicStatus3 frame{};
+  HAL_GetA301PeriodicStatus3(motor.handle, &frame, &status);
+  CHECK(status == 0);
+  CHECK(frame.timestamp == wpi::util::Now());
+  for (auto id : {HAL_A301_STATUS_3, HAL_A301_STATUS_2, HAL_A301_STATUS_1,
+                  HAL_A301_STATUS_0}) {
+    HAL_SetA301StatusFramePeriod(motor.handle, id, 0, &status);
+    REQUIRE(status == 0);
+    CHECK_FALSE(HAL_IsA301Connected(motor.handle, &status));
+    CHECK(status == 0);
+  }
+  CHECK_FALSE(HAL_IsA301Connected(HAL_INVALID_HANDLE, &status));
+  CHECK(status == HAL_HANDLE_ERROR);
 }
 
 TEST_CASE("A301 periodic status decoding", "[hal][a301]") {
@@ -1712,6 +1782,7 @@ TEST_CASE("A301 status period cache follows the controller", "[hal][a301]") {
   SECTION("reopening a controller with a retained period") {
     HAL_GetA301PeriodicStatus2(first.handle, &frame, &status);
     CHECK(status == HAL_CAN_TIMEOUT);
+    CHECK_FALSE(HAL_IsA301Connected(first.handle, &status));
     HAL_SetA301StatusFramePeriod(first.handle, HAL_A301_STATUS_2, 1000,
                                  &status);
     REQUIRE(status == 0);
@@ -1721,6 +1792,7 @@ TEST_CASE("A301 status period cache follows the controller", "[hal][a301]") {
     REQUIRE(status == 0);
     HAL_GetA301PeriodicStatus2(reopened.handle, &frame, &status);
     CHECK(status == 0);
+    CHECK(HAL_IsA301Connected(reopened.handle, &status));
   }
   SECTION("concurrent setters agree with the last accepted period") {
     // After both writes complete, a 600 ms old frame should only be valid
@@ -1755,6 +1827,7 @@ TEST_CASE("A301 device ID detection", "[hal][a301]") {
     int32_t busId = -1;
     uint32_t messageId = 0;
     uint32_t messageIdMask = 0;
+    uint32_t statusId = 0;
     int samples = 0;
     std::chrono::steady_clock::time_point nextFrame{};
   } detection;
@@ -1796,10 +1869,10 @@ TEST_CASE("A301 device ID detection", "[hal][a301]") {
                 messages[0].message.message.dataSize = 1;
                 break;
               case 3:
-                messages[0].messageId = 0x0203b843u;
+                messages[0].messageId = 0x0203b903u;
                 break;
               default:
-                messages[0].messageId = 0x0203b800u | 17;
+                messages[0].messageId = data->statusId | 17;
                 break;
             }
             *messagesRead = 1;
@@ -1809,14 +1882,19 @@ TEST_CASE("A301 device ID detection", "[hal][a301]") {
       HALSIM_CancelCanReadStreamCallback};
 
   int32_t status = 0;
-  CHECK(HAL_DetectA301DeviceId(5, &status) == 17);
-  REQUIRE(status == 0);
-  CHECK(detection.busId == 5);
-  CHECK(detection.messageId == 0x0203b800);
-  CHECK(detection.messageIdMask == 0xffffffc0u);
-  CHECK(detection.samples == 4);
+  for (uint32_t id : {0x0203b800u, 0x0203b840u, 0x0203b880u, 0x0203b8c0u}) {
+    CAPTURE(id);
+    detection.statusId = id;
+    detection.samples = 0;
+    CHECK(HAL_DetectA301DeviceId(5, &status) == 17);
+    REQUIRE(status == 0);
+    CHECK(detection.busId == 5);
+    CHECK(detection.messageId == 0x0203b800);
+    CHECK(detection.messageIdMask == 0xffffff00u);
+    CHECK(detection.samples == 4);
+  }
 
-  // A reopened controller may retain the maximum status 0 period.
+  // Only status 3 is enabled, at its maximum period.
   detection.nextFrame =
       std::chrono::steady_clock::now() + std::chrono::milliseconds{1000};
   std::vector<SentFrame> frames;

@@ -8,6 +8,7 @@ classes:
           CANPort, int:
       GetBusId:
       GetDeviceId:
+      IsConnected:
       GetFirmwareVersion:
       GetFirmwareString:
       HasActiveFault:

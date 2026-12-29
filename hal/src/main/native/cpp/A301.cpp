@@ -376,29 +376,41 @@ int32_t ReadStatusPeriod(A301Obj& a301, int32_t frameIndex, int32_t* status,
   return period;
 }
 
+bool ValidStatusPacket(HAL_A301PeriodicFrame frame,
+                       const HAL_CANMessage& packet) {
+  if (packet.dataSize != 8) {
+    return false;
+  }
+  // Status 2 carries velocity and relative position. The first word of
+  // status 3 is reserved, followed by the absolute position.
+  if (frame == HAL_A301_STATUS_2) {
+    return std::isfinite(LoadFloatLE(packet.data)) &&
+           std::isfinite(LoadFloatLE(packet.data + 4));
+  }
+  return frame != HAL_A301_STATUS_3 ||
+         std::isfinite(LoadFloatLE(packet.data + 4));
+}
+
+int32_t ReadPeriodicMessage(A301Obj& a301, HAL_A301PeriodicFrame frame,
+                            int32_t periodMs, HAL_CANReceiveMessage* message) {
+  int64_t timeoutMs = std::max<int64_t>(static_cast<int64_t>(periodMs * 2.1),
+                                        MINIMUM_PERIODIC_TIMEOUT_MS);
+  auto valid = [frame](const HAL_CANMessage& packet) {
+    return ValidStatusPacket(frame, packet);
+  };
+  int32_t status = 0;
+  can::ReadCANPacketTimeout(a301.canHandle, ApiId(STATUS_IDS[frame]), message,
+                            timeoutMs, valid, &status);
+  return status;
+}
+
 std::array<uint8_t, 8> ReadPeriodicPacket(A301Obj& a301,
                                           HAL_A301PeriodicFrame frame,
                                           int64_t* timestamp, int32_t* status) {
   std::array<uint8_t, 8> data{};
   HAL_CANReceiveMessage message{};
-  int32_t periodMs = a301.statusPeriods[frame];
-  int64_t timeoutMs = std::max<int64_t>(static_cast<int64_t>(periodMs * 2.1),
-                                        MINIMUM_PERIODIC_TIMEOUT_MS);
-  auto valid = [frame](const HAL_CANMessage& packet) {
-    if (packet.dataSize != 8) {
-      return false;
-    }
-    // Status 2 carries velocity and relative position. The first word of
-    // status 3 is reserved, followed by the absolute position.
-    if (frame == HAL_A301_STATUS_2) {
-      return std::isfinite(LoadFloatLE(packet.data)) &&
-             std::isfinite(LoadFloatLE(packet.data + 4));
-    }
-    return frame != HAL_A301_STATUS_3 ||
-           std::isfinite(LoadFloatLE(packet.data + 4));
-  };
-  can::ReadCANPacketTimeout(a301.canHandle, ApiId(STATUS_IDS[frame]), &message,
-                            timeoutMs, valid, status);
+  *status =
+      ReadPeriodicMessage(a301, frame, a301.statusPeriods[frame], &message);
   if (*status == 0 || *status == HAL_CAN_TIMEOUT) {
     *timestamp = message.timeStamp;
     std::memcpy(data.data(), message.message.data, data.size());
@@ -423,9 +435,12 @@ int32_t HAL_DetectA301DeviceId(int32_t busId, int32_t* status) {
   }
 
   constexpr uint32_t DEVICE_ID_MASK = 0x3f;
-  constexpr uint32_t ALL_EXCEPT_DEVICE_ID_MASK = ~DEVICE_ID_MASK;
+  // Bits 6 and 7 select status 0 through 3. Listen for all four in one
+  // stream because the controller can disable each frame independently.
+  constexpr uint32_t STATUS_FRAME_MASK = 0xc0;
+  constexpr uint32_t STATUS_FILTER_MASK = ~(STATUS_FRAME_MASK | DEVICE_ID_MASK);
   HAL_CANStreamHandle stream = HAL_CAN_OpenStreamSession(
-      busId, STATUS_0_ID, ALL_EXCEPT_DEVICE_ID_MASK, 1, status);
+      busId, STATUS_0_ID, STATUS_FILTER_MASK, 1, status);
   if (*status != 0) {
     return -1;
   }
@@ -435,7 +450,7 @@ int32_t HAL_DetectA301DeviceId(int32_t busId, int32_t* status) {
     return -1;
   }
 
-  // Status 0 can retain its maximum period across a controller reopen.
+  // The only enabled frame may retain its maximum period across a reopen.
   auto deadline = std::chrono::steady_clock::now() +
                   std::chrono::milliseconds{MAX_STATUS_PERIOD_MS};
   int32_t lastStatus = HAL_ERR_CANSessionMux_MessageNotFound;
@@ -449,10 +464,12 @@ int32_t HAL_DetectA301DeviceId(int32_t busId, int32_t* status) {
     if ((readStatus == 0 ||
          readStatus == HAL_ERR_CANSessionMux_SessionOverrun) &&
         messagesRead == 1 &&
-        (message.messageId & ALL_EXCEPT_DEVICE_ID_MASK) == STATUS_0_ID &&
-        message.message.message.dataSize == 8) {
+        (message.messageId & STATUS_FILTER_MASK) == STATUS_0_ID) {
       int32_t deviceId = message.messageId & DEVICE_ID_MASK;
-      if (HAL_CheckA301DeviceId(deviceId)) {
+      auto frame = static_cast<HAL_A301PeriodicFrame>(
+          (message.messageId & STATUS_FRAME_MASK) / API_STRIDE);
+      if (HAL_CheckA301DeviceId(deviceId) &&
+          ValidStatusPacket(frame, message.message.message)) {
         HAL_CAN_CloseStreamSession(stream);
         return deviceId;
       }
@@ -514,11 +531,16 @@ HAL_A301Handle HAL_InitializeA301(int32_t busId, int32_t deviceId,
 
   HAL_CANMessage zero{};
   zero.dataSize = 8;
-  if (!can::ReplaceRepeatingPacket(a301->canHandle,
-                                   ApiId(DUTY_CYCLE_SETPOINT_ID), &zero,
-                                   CONTROL_PERIOD_MS, status) ||
-      *status < 0) {
+  // Keep the handle usable if the initial send fails. A scheduled timer
+  // will retry, and a later setpoint can start a timer if none was installed.
+  bool scheduled = can::ReplaceRepeatingPacket(
+      a301->canHandle, ApiId(DUTY_CYCLE_SETPOINT_ID), &zero, CONTROL_PERIOD_MS,
+      status);
+  if (*status == HAL_HANDLE_ERROR) {
     return HAL_INVALID_HANDLE;
+  }
+  if (!scheduled && *status == 0) {
+    *status = HAL_INCOMPATIBLE_STATE;
   }
 
   // Closing a host handle doesn't reset the controller or stop its status
@@ -561,6 +583,30 @@ int32_t HAL_GetA301BusId(HAL_A301Handle handle, int32_t* status) {
 int32_t HAL_GetA301DeviceId(HAL_A301Handle handle, int32_t* status) {
   auto a301 = GetA301(handle, status);
   return a301 ? a301->deviceId : -1;
+}
+
+HAL_Bool HAL_IsA301Connected(HAL_A301Handle handle, int32_t* status) {
+  auto a301 = GetA301(handle, status);
+  if (!a301) {
+    return false;
+  }
+  for (size_t i = 0; i < STATUS_IDS.size(); ++i) {
+    int32_t periodMs = a301->statusPeriods[i];
+    if (periodMs == 0) {
+      continue;
+    }
+    HAL_CANReceiveMessage message{};
+    int32_t readStatus = ReadPeriodicMessage(
+        *a301, static_cast<HAL_A301PeriodicFrame>(i), periodMs, &message);
+    if (readStatus == 0) {
+      return true;
+    }
+    if (readStatus == HAL_HANDLE_ERROR) {
+      *status = readStatus;
+      return false;
+    }
+  }
+  return false;
 }
 
 void HAL_GetA301FirmwareVersion(HAL_A301Handle handle,

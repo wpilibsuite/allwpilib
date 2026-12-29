@@ -7,6 +7,8 @@
 #include <format>
 #include <string>
 
+#include "wpi/hal/DriverStation.hpp"
+#include "wpi/hal/HAL.h"
 #include "wpi/hal/UsageReporting.hpp"
 #include "wpi/system/Errors.hpp"
 #include "wpi/util/StackTrace.hpp"
@@ -91,13 +93,20 @@ A301::A301(CANPort bus, int deviceId) {
     throw WPILIB_MakeError(status, "A301 bus {} device {}",
                            static_cast<int>(bus), deviceId);
   }
-  WPILIB_ReportError(status, "A301 bus {} device {}", static_cast<int>(bus),
-                     deviceId);
-
+  int32_t initialStatus = status;
   m_busId = HAL_GetA301BusId(m_handle, &status);
   WPILIB_CheckErrorStatus(status, "A301 bus ID");
   m_deviceId = HAL_GetA301DeviceId(m_handle, &status);
   WPILIB_CheckErrorStatus(status, "A301 device ID");
+
+  if (initialStatus != 0) {
+    const char* message = HAL_GetLastError(&initialStatus);
+    wpi::hal::SendError(
+        false, initialStatus,
+        std::format("A301 bus {} device {} initial zero-output command: {}",
+                    m_busId, m_deviceId, message),
+        "A301", stack, true);
+  }
 
   HAL_ReportUsage(std::format("A301[{}][{}]", m_busId, m_deviceId), "");
 }
@@ -108,6 +117,13 @@ int A301::GetBusId() const {
 
 int A301::GetDeviceId() const {
   return m_deviceId;
+}
+
+bool A301::IsConnected() const {
+  int32_t status = 0;
+  bool connected = HAL_IsA301Connected(m_handle, &status);
+  WPILIB_ReportError(status, "A301 connection");
+  return connected;
 }
 
 A301::FirmwareVersion A301::GetFirmwareVersion() const {

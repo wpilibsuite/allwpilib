@@ -23,6 +23,10 @@ namespace wpi {
  *
  * Velocity, position, and current control use the controller's built-in
  * closed-loop gains. This API does not expose gain adjustment.
+ *
+ * Motioncore device ID detection requires at least one enabled status frame.
+ * If the initial zero-output command fails, construction issues a warning
+ * and the next setpoint can start the repeating command.
  */
 class A301 final : public MotorController {
  public:
@@ -185,6 +189,15 @@ class A301 final : public MotorController {
 
   /** @return the resolved device ID */
   int GetDeviceId() const;
+
+  /**
+   * Checks for a recent, valid sample from any enabled periodic status frame.
+   * Each frame uses its telemetry freshness timeout. This sends no CAN
+   * requests and returns false if all status frames are disabled.
+   *
+   * @return true if at least one enabled frame is fresh
+   */
+  bool IsConnected() const;
 
   /** @return the controller firmware version */
   FirmwareVersion GetFirmwareVersion() const;
