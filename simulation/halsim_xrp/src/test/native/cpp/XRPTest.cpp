@@ -96,7 +96,7 @@ struct HALSimXRPTest {
 
   static void ExpireCommandDeadline(HALSimXRP& client) {
     client.m_pendingCommandDeadline =
-        std::chrono::steady_clock::time_point::min();
+        (std::chrono::steady_clock::time_point::min)();
   }
 };
 
