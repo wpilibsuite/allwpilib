@@ -179,7 +179,8 @@ class DataLogBackgroundWriter final : public DataLog {
 
   Request WaitForRequest();
   void SuspendFileLocked();
-  void StartLogFile(WriterThreadState& state, bool retry = false);
+  void StartLogFile(WriterThreadState& state, bool retry,
+                    std::string_view pendingRename = {});
   void UpdateLogFile(WriterThreadState& state, std::string_view filename);
   void TransferLogFile(WriterThreadState& state, std::string dir,
                        uint64_t maxSize);

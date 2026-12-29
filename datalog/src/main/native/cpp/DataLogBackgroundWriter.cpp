@@ -145,6 +145,9 @@ DataLogBackgroundWriter::~DataLogBackgroundWriter() {
 void DataLogBackgroundWriter::SetFilename(std::string_view filename) {
   {
     std::scoped_lock lock{m_mutex};
+    if (m_shutdown) {
+      return;
+    }
     m_pending.filename = filename;
   }
   m_cond.notify_one();
@@ -153,7 +156,7 @@ void DataLogBackgroundWriter::SetFilename(std::string_view filename) {
 void DataLogBackgroundWriter::SetDir(std::string_view dir, uint64_t maxSize) {
   {
     std::scoped_lock lock{m_mutex};
-    if (m_dir.empty() || m_state == State::STOPPED) {
+    if (m_shutdown || m_dir.empty() || m_state == State::STOPPED) {
       return;
     }
     m_pending.dir = dir.empty() ? "." : dir;
@@ -171,6 +174,9 @@ std::string DataLogBackgroundWriter::GetDir() const {
 void DataLogBackgroundWriter::Flush() {
   {
     std::scoped_lock lock{m_mutex};
+    if (m_shutdown) {
+      return;
+    }
     m_pending.flush = true;
   }
   m_cond.notify_one();
@@ -178,6 +184,10 @@ void DataLogBackgroundWriter::Flush() {
 
 void DataLogBackgroundWriter::Resume() {
   std::scoped_lock lock{m_mutex};
+  // A failure logger may call Resume() during the final drain.
+  if (m_shutdown) {
+    return;
+  }
   m_paused = false;
   if (m_state == State::RUNNING) {
     // An automatic retry may already be opening the file.
@@ -198,7 +208,7 @@ void DataLogBackgroundWriter::Resume() {
 
 void DataLogBackgroundWriter::Stop() {
   std::scoped_lock lock{m_mutex};
-  if (m_state == State::STOPPED) {
+  if (m_shutdown || m_state == State::STOPPED) {
     return;
   }
   m_paused = true;
@@ -206,8 +216,8 @@ void DataLogBackgroundWriter::Stop() {
     // The callback has one continuous stream and gets EOF only at shutdown.
     m_pending.flush = true;
   } else {
-    if (m_state == State::RETRYING && m_pending.flush) {
-      // Honor a flush requested before the stop, even if the worker is busy.
+    if (m_pending.flush) {
+      // An open may still be in flight. Retry only if it fails before CLOSE.
       m_requests.push({Request::RETRY, std::move(m_pending.filename)});
     }
     m_state = State::STOPPED;
@@ -254,8 +264,7 @@ static bool WriteToFile(fs::file_t f, std::span<const uint8_t> data,
 
 static std::string MakeRandomFilename() {
   // build random filename
-  static std::random_device dev;
-  static std::mt19937 rng(dev());
+  thread_local std::mt19937 rng{std::random_device{}()};
   std::uniform_int_distribution<int> dist(0, 15);
   const char* v = "0123456789abcdef";
   std::string filename = "wpilog_";
@@ -361,8 +370,8 @@ void DataLogBackgroundWriter::SuspendFileLocked() {
   m_blocked = true;
 }
 
-void DataLogBackgroundWriter::StartLogFile(WriterThreadState& state,
-                                           bool retry) {
+void DataLogBackgroundWriter::StartLogFile(WriterThreadState& state, bool retry,
+                                           std::string_view pendingRename) {
   std::error_code ec;
   state.checkExistCount = 0;
   state.written = 0;
@@ -372,7 +381,9 @@ void DataLogBackgroundWriter::StartLogFile(WriterThreadState& state,
   if (state.filename.empty()) {
     state.SetFilename(MakeRandomFilename());
   }
-  auto preferredFilename = state.filename;
+  // A failed rotation cannot perform the rename after opening the segment.
+  auto preferredFilename =
+      pendingRename.empty() ? state.filename : std::string{pendingRename};
 
   // get free space
   auto freeSpaceInfo = fs::space(state.dirPath, ec);
@@ -394,13 +405,15 @@ void DataLogBackgroundWriter::StartLogFile(WriterThreadState& state,
           fs::OpenFileForWrite(state.path, ec, fs::CD_CreateNew, fs::OF_Append);
 #endif
       if (ec) {
-        // Avoid repeating diagnostics and random-name attempts for a missing
-        // directory on every automatic retry.
-        if (retry && ec != std::errc::file_exists) {
-          break;
+        if (retry) {
+          // A new name can help with a bad filename even on a timed retry.
+          if (!fs::is_directory(state.dirPath, ec)) {
+            break;
+          }
+        } else {
+          WPI_ERROR(m_msglog, "Could not open log file '{}': {}",
+                    state.path.string(), ec.message());
         }
-        WPI_ERROR(m_msglog, "Could not open log file '{}': {}",
-                  state.path.string(), ec.message());
         // try again with random filename
         state.SetFilename(MakeRandomFilename());
       } else {
@@ -434,6 +447,9 @@ void DataLogBackgroundWriter::StartLogFile(WriterThreadState& state,
       if (m_pending.filename.empty()) {
         m_pending.filename = std::move(preferredFilename);
       }
+    } else if (auto& next = m_requests.front();
+               next.action == Request::RETRY && next.filename.empty()) {
+      next.filename = std::move(preferredFilename);
     }
   }
   if (retry) {
@@ -571,7 +587,7 @@ void DataLogBackgroundWriter::UpdateLogFile(WriterThreadState& state,
     WPI_INFO(m_msglog, "{}, starting new file '{}'",
              deleted ? "Log file deleted" : "Log file reached 1.8 GB",
              state.filename);
-    StartLogFile(state);
+    StartLogFile(state, false, filename);
   }
 
   if (filename.empty() || filename == state.filename ||
@@ -644,8 +660,12 @@ void DataLogBackgroundWriter::WriterThreadMain(
   for (;;) {
     auto request = WaitForRequest();
     switch (request.action) {
-      case Request::OPEN:
       case Request::RETRY:
+        if (file->f != WPI_INVALID_FILE) {
+          break;  // CLOSE will flush the successfully opened file.
+        }
+        [[fallthrough]];
+      case Request::OPEN:
         file->SetFilename(request.filename);
         StartLogFile(*file, request.action == Request::RETRY);
         break;

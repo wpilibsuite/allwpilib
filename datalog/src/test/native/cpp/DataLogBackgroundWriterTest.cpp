@@ -480,6 +480,75 @@ TEST_CASE("DataLogBackgroundWriterTest RotateWithPendingEntryChanges",
                                                 "", "value"});
 }
 
+TEST_CASE("DataLogBackgroundWriterTest FailedRotation",
+          "[datalog][background-writer]") {
+  TransferDirectories dirs;
+  bool shutdown = false;
+  SECTION("one rename survives a failed rotation") {}
+  SECTION("shutdown rejects retries from the failure logger") {
+    shutdown = true;
+  }
+  std::binary_semaphore renamed{0};
+  std::binary_semaphore failed{0};
+  int failures = 0;
+  wpi::log::DataLogBackgroundWriter* target = nullptr;
+  wpi::util::Logger logger{
+      [&](unsigned int, const char*, unsigned int, const char* message) {
+        std::string_view msg{message};
+        if (msg.starts_with("Renamed log file")) {
+          renamed.release();
+        } else if (msg == "Could not open log file, no log being saved") {
+          ++failures;
+          if (shutdown) {
+            // Bound the callback so a regression fails instead of hanging.
+            if (failures < 5) {
+              target->Resume();
+            }
+          } else {
+            failed.release();
+          }
+        }
+      }};
+  auto path = dirs.source / "requested.wpilog";
+  {
+    wpi::log::DataLogBackgroundWriter writer{logger, dirs.source.string(),
+                                             "first.wpilog", 30.0};
+    target = &writer;
+    int entry = writer.Start("value", "int64");
+    writer.AppendInteger(entry, 42, 0);
+    // Every tenth update checks for deletion. Wait for each rename so the
+    // worker cannot coalesce them, then trigger rotation with a single request.
+    for (int i = 1; i <= 9; ++i) {
+      writer.SetFilename(std::to_string(i) + ".wpilog");
+      REQUIRE(renamed.try_acquire_for(std::chrono::seconds{2}));
+    }
+    fs::rename(dirs.source / "9.wpilog", dirs.dest / "old.wpilog");
+    fs::rename(dirs.source, dirs.root / "away");
+    if (!shutdown) {
+      writer.SetFilename("requested.wpilog");
+      REQUIRE(failed.try_acquire_for(std::chrono::seconds{2}));
+      fs::create_directory(dirs.source);
+      writer.Flush();
+    }
+    // Otherwise the destructor's flush is the tenth update.
+  }
+  CHECK(failures == 1);
+  if (!shutdown) {
+    auto buffer = wpi::util::MemoryBuffer::GetFile(path.string());
+    REQUIRE(buffer);
+    wpi::log::DataLogReader reader{std::move(*buffer)};
+    REQUIRE(reader.IsValid());
+    std::vector<int64_t> values;
+    for (const auto& record : reader) {
+      int64_t value;
+      if (!record.IsControl() && record.GetInteger(&value)) {
+        values.push_back(value);
+      }
+    }
+    CHECK(values == std::vector<int64_t>{42});
+  }
+}
+
 TEST_CASE("DataLogBackgroundWriterTest ImmediateStopAndResume",
           "[datalog][background-writer]") {
   TransferDirectories dirs;
@@ -750,10 +819,17 @@ TEST_CASE("DataLogBackgroundWriterTest FlushAfterFailedOpen",
   auto path = dir / "first.wpilog";
   std::promise<void> queued;
   auto pending = queued.get_future().share();
+  std::binary_semaphore lastAttempt{0};
+  std::binary_semaphore release{0};
+  int attempts = 0;
   wpi::util::Logger logger{[&](unsigned int, const char*, unsigned int,
                                const char* message) {
     if (std::string_view{message}.starts_with("Could not open log file '")) {
       pending.wait();
+      if (++attempts == 5) {
+        lastAttempt.release();
+        release.acquire();
+      }
     }
   }};
   {
@@ -761,20 +837,30 @@ TEST_CASE("DataLogBackgroundWriterTest FlushAfterFailedOpen",
                                              "first.wpilog", 30.0};
     writer.AppendInteger(writer.Start("value", "int64"), 42, 0);
     queued.set_value();
-    REQUIRE(WaitFor([&] { return writer.GetBufferFreeSpace() == 0; }));
-    fs::create_directory(dir);
-    SECTION("explicit flush before the retry timeout") {
-      writer.Flush();
-      REQUIRE(WaitFor([&] {
-        std::error_code ec;
-        return fs::file_size(path, ec) > 12 && !ec;
-      }));
-    }
-    SECTION("flush followed by stop") {
+    SECTION("flush and stop before the worker publishes the failure") {
+      wpi::util::scope_exit unblock{[&] { release.release(); }};
+      REQUIRE(lastAttempt.try_acquire_for(std::chrono::seconds{2}));
+      fs::create_directory(dir);
       writer.Flush();
       writer.Stop();
     }
-    SECTION("shutdown before the retry timeout") {}
+    SECTION("after the failure is published") {
+      release.release();
+      REQUIRE(WaitFor([&] { return writer.GetBufferFreeSpace() == 0; }));
+      fs::create_directory(dir);
+      SECTION("explicit flush before the retry timeout") {
+        writer.Flush();
+        REQUIRE(WaitFor([&] {
+          std::error_code ec;
+          return fs::file_size(path, ec) > 12 && !ec;
+        }));
+      }
+      SECTION("flush followed by stop") {
+        writer.Flush();
+        writer.Stop();
+      }
+      SECTION("shutdown before the retry timeout") {}
+    }
   }
   auto buffer = wpi::util::MemoryBuffer::GetFile(path.string());
   REQUIRE(buffer);
@@ -901,6 +987,36 @@ TEST_CASE("DataLogBackgroundWriterTest ResumeAfterFailedOpen",
                             "raw", "finish", "structschema", "int32 x"});
   CHECK(events == std::vector<std::string_view>{"initial", "value", "latest",
                                                 "int32 x", "value", "done"});
+}
+
+TEST_CASE("DataLogBackgroundWriterTest RetryWithInvalidFilename",
+          "[datalog][background-writer]") {
+  TransferDirectories dirs;
+  auto dir = dirs.root / "missing";
+  MessageLog msglog;
+  bool flush = false;
+  SECTION("automatic retry") {}
+  SECTION("explicit flush") {
+    flush = true;
+  }
+  {
+    wpi::log::DataLogBackgroundWriter writer{msglog.logger, dir.string(),
+                                             std::string(300, 'x'),
+                                             flush ? 30.0 : 0.01};
+    REQUIRE(WaitFor([&] { return writer.GetBufferFreeSpace() == 0; }));
+    fs::create_directory(dir);
+    if (flush) {
+      writer.Flush();
+    }
+    REQUIRE(WaitFor([&] { return writer.GetBufferFreeSpace() != 0; }));
+    writer.AppendInteger(writer.Start("value", "int64"), 42, 0);
+  }
+  auto files = fs::directory_iterator{dir};
+  REQUIRE(files != fs::directory_iterator{});
+  auto path = files->path();
+  CHECK(path.filename().string().starts_with("wpilog_"));
+  CHECK(fs::file_size(path) > 12);
+  CHECK(++files == fs::directory_iterator{});
 }
 
 TEST_CASE("DataLogBackgroundWriterTest AutomaticOpenRetry",

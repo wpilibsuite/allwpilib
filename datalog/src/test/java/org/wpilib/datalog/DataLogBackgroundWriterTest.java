@@ -162,12 +162,14 @@ class DataLogBackgroundWriterTest {
     assertFalse(records.hasNext());
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
   @Timeout(5)
-  void retriesAutomaticallyWhenDirectoryAppears(@TempDir Path root)
+  void retriesAutomaticallyWhenDirectoryAppears(boolean overlong, @TempDir Path root)
       throws IOException, InterruptedException {
     Path dir = root.resolve("missing");
-    try (var log = new DataLogBackgroundWriter(dir.toString(), "first.wpilog", 0.01)) {
+    String filename = overlong ? "x".repeat(300) : "first.wpilog";
+    try (var log = new DataLogBackgroundWriter(dir.toString(), filename, 0.01)) {
       while (log.getBufferFreeSpace() != 0) {
         Thread.sleep(10);
       }
@@ -178,8 +180,18 @@ class DataLogBackgroundWriterTest {
       }
       log.appendInteger(entry, 42, 2000);
     }
-    var reader =
-        new DataLogReader(ByteBuffer.wrap(Files.readAllBytes(dir.resolve("first.wpilog"))));
+    Path path;
+    try (var files = Files.list(dir)) {
+      var logs = files.toList();
+      assertEquals(1, logs.size());
+      path = logs.get(0);
+    }
+    if (overlong) {
+      assertTrue(path.getFileName().toString().startsWith("wpilog_"));
+    } else {
+      assertEquals(dir.resolve(filename), path);
+    }
+    var reader = new DataLogReader(ByteBuffer.wrap(Files.readAllBytes(path)));
     assertTrue(reader.isValid());
     var records = reader.iterator();
     assertEquals("value", records.next().getStartData().name);

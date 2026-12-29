@@ -168,9 +168,13 @@ def test_background_flush_or_close_retries_failed_open(tmp_path: Path, flush: bo
     assert next(records, None) is None
 
 
-def test_background_retries_automatically_when_directory_appears(tmp_path: Path):
+@pytest.mark.parametrize("overlong", [False, True])
+def test_background_retries_automatically_when_directory_appears(
+    tmp_path: Path, overlong: bool
+):
     directory = tmp_path / "missing"
-    log = wpilog.DataLogBackgroundWriter(str(directory), "first.wpilog", 0.01)
+    filename = "x" * 300 if overlong else "first.wpilog"
+    log = wpilog.DataLogBackgroundWriter(str(directory), filename, 0.01)
     try:
         deadline = monotonic() + 2
         while log.get_buffer_free_space() != 0:
@@ -185,7 +189,12 @@ def test_background_retries_automatically_when_directory_appears(tmp_path: Path)
     finally:
         del log
 
-    reader = wpilog.DataLogReader(str(directory / "first.wpilog"))
+    (path,) = directory.iterdir()
+    if overlong:
+        assert path.name.startswith("wpilog_")
+    else:
+        assert path.name == filename
+    reader = wpilog.DataLogReader(str(path))
     assert reader.is_valid()
     records = iter(reader)
     assert next(records).get_start_data().name == "value"
