@@ -7,11 +7,47 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "wpi/hal/Errors.h"
+#include "wpi/hal/Notifier.h"
 #include "wpi/hal/Power.h"
+#include "wpi/hal/simulation/MockHooks.h"
+#include "wpi/util/Handle.hpp"
+#include "wpi/util/scope"
 
 namespace wpi::hal {
 TEST_CASE("HALTest RuntimeType", "[hal]") {
   CHECK(HAL_RuntimeType::HAL_RUNTIME_SIMULATION == HAL_GetRuntimeType());
+}
+
+TEST_CASE("HALTest ProgramStartRequiresNewAlarm", "[hal]") {
+  auto started = HALSIM_GetProgramStarted();
+  auto paused = HALSIM_IsTimingPaused();
+  HALSIM_PauseTiming();
+  HALSIM_SetProgramStarted(false);
+  wpi::util::scope_exit restore{[=] {
+    HALSIM_SetProgramStarted(started);
+    if (!paused) {
+      HALSIM_ResumeTiming();
+    }
+  }};
+
+  int32_t status = 0;
+  wpi::util::Handle<HAL_NotifierHandle, HAL_DestroyNotifier> notifier{
+      HAL_CreateNotifier(&status)};
+  REQUIRE(status == HAL_SUCCESS);
+  HAL_SetNotifierAlarm(notifier, 1000, 0, false, true, &status);
+  REQUIRE(status == HAL_SUCCESS);
+  CHECK_FALSE(HALSIM_IsProgramStartReady(false));
+
+  HALSIM_SetProgramStarted(true);
+  CHECK(HALSIM_IsProgramStartReady(false));
+  CHECK_FALSE(HALSIM_IsProgramStartReady(true));
+
+  // Even rearming the same alarm at the same timestamp counts as a new set.
+  HAL_SetNotifierAlarm(notifier, 1000, 0, false, true, &status);
+  REQUIRE(status == HAL_SUCCESS);
+  CHECK(HALSIM_IsProgramStartReady(true));
+  HALSIM_SetProgramStarted(false);
+  CHECK_FALSE(HALSIM_IsProgramStartReady(true));
 }
 
 TEST_CASE("HALTest SystemcoreGettersClearStatus", "[hal]") {
