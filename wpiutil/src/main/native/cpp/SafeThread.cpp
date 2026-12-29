@@ -111,8 +111,7 @@ void detail::SafeThreadOwnerBase::Join() {
   }
   // The thread can still be joinable after its SafeThread object is destroyed.
   if (stdThread.joinable()) {
-    detail::SignalWait();
-    stdThread.join();
+    detail::JoinThread(stdThread);
   }
 }
 

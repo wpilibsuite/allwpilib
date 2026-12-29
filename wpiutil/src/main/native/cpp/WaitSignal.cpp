@@ -11,6 +11,7 @@
 namespace wpi::util::detail {
 
 static thread_local std::binary_semaphore* gWaitSignal;
+static thread_local function_ref<void(std::thread&)> gThreadJoiner;
 
 bool ObserveWait(std::binary_semaphore& signal,
                  function_ref<void()> operation) {
@@ -26,6 +27,21 @@ bool ObserveWait(std::binary_semaphore& signal,
 void SignalWait() {
   if (auto signal = std::exchange(gWaitSignal, nullptr)) {
     signal->release();
+  }
+}
+
+void WithThreadJoiner(function_ref<void(std::thread&)> joiner,
+                      function_ref<void()> operation) {
+  auto previous = std::exchange(gThreadJoiner, joiner);
+  scope_exit restore{[previous] { gThreadJoiner = previous; }};
+  operation();
+}
+
+void JoinThread(std::thread& thread) {
+  if (gThreadJoiner) {
+    gThreadJoiner(thread);
+  } else {
+    thread.join();
   }
 }
 

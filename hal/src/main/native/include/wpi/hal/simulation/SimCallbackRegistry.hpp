@@ -187,15 +187,12 @@ class SimCallbackRegistryBase {
     };
     setWait(range);
     ++callbacks.waiters;
-    callbacks.finished.wait(lock, [&] {
-      bool drained = std::ranges::none_of(callbacks.active, [&](auto* call) {
+    wpi::util::detail::WaitSignalLock waitLock{lock};
+    callbacks.finished.wait(waitLock, [&] {
+      return std::ranges::none_of(callbacks.active, [&](auto* call) {
         return range.Contains(call->uid) && call->thread != current &&
                !onCurrentThread(call->waitingFor);
       });
-      if (!drained) {
-        wpi::util::detail::SignalWait();
-      }
-      return drained;
     });
     --callbacks.waiters;
     setWait({});

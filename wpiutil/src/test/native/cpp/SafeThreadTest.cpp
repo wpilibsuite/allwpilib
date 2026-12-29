@@ -4,7 +4,7 @@
 
 #include "wpi/util/SafeThread.hpp"
 
-#include <atomic>
+#include <chrono>
 #include <memory>
 #include <semaphore>
 #include <utility>
@@ -18,7 +18,7 @@ namespace {
 struct ExitState {
   std::binary_semaphore exiting{0};
   std::binary_semaphore finish{0};
-  std::atomic<bool> finished{false};
+  std::binary_semaphore finished{0};
 };
 
 class ExitingThread : public wpi::util::SafeThread {
@@ -33,7 +33,7 @@ class ExitingThread : public wpi::util::SafeThread {
       ~OnExit() {
         state->exiting.release();
         state->finish.acquire();
-        state->finished = true;
+        state->finished.release();
       }
     };
     // Thread-local destruction runs after the SafeThread object is destroyed.
@@ -51,15 +51,32 @@ TEST_CASE("SafeThreadTest JoinAfterThreadObjectDestruction", "[wpiutil]") {
   auto checkJoin = [&](auto join) {
     auto owner = std::make_unique<wpi::util::SafeThreadOwner<ExitingThread>>();
     owner->Start(state);
+    auto nativeHandle = owner->GetNativeThreadHandle();
     state->exiting.acquire();
     bool expired = !*owner;
-    // Join on this thread. On Windows the blocked TLS destructor holds the
-    // loader lock, so another thread could not start until we release it.
-    bool waited =
-        wpi::util::detail::ObserveWait(state->finish, [&] { join(owner); });
-    bool finished = state->finished;
+    bool joined = false;
+    bool joinable = false;
+    bool sameThread = false;
+    // Replace the join primitive itself. Detaching or skipping it cannot
+    // release the TLS destructor, even if the caller is descheduled.
+    wpi::util::detail::WithThreadJoiner(
+        [&](std::thread& thread) {
+          joinable = thread.joinable();
+          sameThread = thread.native_handle() == nativeHandle;
+          state->finish.release();
+          thread.join();
+          joined = true;
+        },
+        [&] { join(owner); });
+    bool finished = state->finished.try_acquire();
+    if (!joined) {
+      state->finish.release();
+      CHECK(state->finished.try_acquire_for(std::chrono::seconds{30}));
+    }
     CHECK(expired);
-    CHECK(waited);
+    CHECK(joined);
+    CHECK(joinable);
+    CHECK(sameThread);
     CHECK(finished);
   };
 

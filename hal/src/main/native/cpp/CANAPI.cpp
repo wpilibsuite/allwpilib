@@ -185,13 +185,8 @@ struct BusSends {
       can.cleanupPending = true;
       return false;
     }
-    changed.wait(lock, [&] {
-      if (can.activeSends) {
-        wpi::util::detail::SignalWait();
-        return false;
-      }
-      return true;
-    });
+    wpi::util::detail::WaitSignalLock waitLock{lock};
+    changed.wait(waitLock, [&] { return !can.activeSends; });
     return true;
   }
 
@@ -284,8 +279,8 @@ struct SendOperation {
         *status = HAL_INCOMPATIBLE_STATE;
         return false;
       }
-      wpi::util::detail::SignalWait();
-      bus.changed.wait(lock);
+      wpi::util::detail::WaitSignalLock waitLock{lock};
+      bus.changed.wait(waitLock);
     }
 
     auto& target = bus.frames[request.id];
@@ -479,8 +474,8 @@ void ReadPacket(HAL_CANHandle handle, int32_t apiId,
       *status = HAL_INCOMPATIBLE_STATE;
       return;
     }
-    wpi::util::detail::SignalWait();
-    can->receiveChanged.wait(lock);
+    wpi::util::detail::WaitSignalLock waitLock{lock};
+    can->receiveChanged.wait(waitLock);
   }
   auto sequence = ++can->sequence;
   *status = 0;

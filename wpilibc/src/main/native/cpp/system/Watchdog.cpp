@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <memory>
 #include <thread>
 #include <utility>
@@ -15,7 +16,6 @@
 #include "wpi/hal/Notifier.hpp"
 #include "wpi/system/Errors.hpp"
 #include "wpi/util/Synchronization.h"
-#include "wpi/util/condition_variable.hpp"
 #include "wpi/util/detail/WaitSignal.hpp"
 #include "wpi/util/mutex.hpp"
 #include "wpi/util/priority_queue.hpp"
@@ -53,7 +53,7 @@ class Watchdog::Impl {
   // reused or moved while a callback is running. A weak reference also covers
   // capture destruction without keeping the captures alive.
   std::weak_ptr<std::function<void()>> m_runningCallback;
-  wpi::util::condition_variable m_callbackDone;
+  std::condition_variable_any m_callbackDone;
 
   void Shutdown();
 
@@ -75,13 +75,10 @@ class Watchdog::Impl {
                        const Watchdog& watchdog,
                        const Watchdog* other = nullptr) {
     if (!RunningOnCallbackThread()) {
-      m_callbackDone.wait(lock, [&] {
-        if (IsCallbackRunning(watchdog) ||
-            (other && IsCallbackRunning(*other))) {
-          wpi::util::detail::SignalWait();
-          return false;
-        }
-        return true;
+      wpi::util::detail::WaitSignalLock waitLock{lock};
+      m_callbackDone.wait(waitLock, [&] {
+        return !IsCallbackRunning(watchdog) &&
+               (!other || !IsCallbackRunning(*other));
       });
     }
   }
