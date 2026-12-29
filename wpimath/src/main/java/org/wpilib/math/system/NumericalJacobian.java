@@ -55,12 +55,12 @@ public final class NumericalJacobian {
   /**
    * Returns numerical Jacobian with respect to x for f(x, u, ...).
    *
-   * @param <Rows> Number of rows in the result of f(x, u).
-   * @param <States> Number of rows in x.
-   * @param <Inputs> Number of rows in the second input to f.
-   * @param <Outputs> Num representing the rows in the output of f.
-   * @param rows Number of rows in the result of f(x, u).
-   * @param states Number of rows in x.
+   * @param <Rows> Number of rows in the Jacobian (rows in the output of f).
+   * @param <States> Number of columns in the Jacobian (rows in x).
+   * @param <Inputs> Number of rows in u.
+   * @param <Outputs> Num representing the number of rows in the output of f.
+   * @param rows Number of rows in the Jacobian (rows in the output of f).
+   * @param states Number of columns in the Jacobian (rows in x).
    * @param f Vector-valued function from which to compute Jacobian.
    * @param x State vector.
    * @param u Input vector.
@@ -79,11 +79,11 @@ public final class NumericalJacobian {
   /**
    * Returns the numerical Jacobian with respect to u for f(x, u).
    *
-   * @param <States> The states of the system.
-   * @param <Inputs> The inputs to the system.
-   * @param <Rows> Number of rows in the result of f(x, u).
-   * @param rows Number of rows in the result of f(x, u).
-   * @param inputs Number of rows in u.
+   * @param <States> Number of rows in x.
+   * @param <Inputs> Number of columns in the Jacobian (rows in u).
+   * @param <Rows> Number of rows in the Jacobian (rows in the output of f).
+   * @param rows Number of rows in the Jacobian (rows in the output of f).
+   * @param inputs Number of columns in the Jacobian (rows in u).
    * @param f Vector-valued function from which to compute the Jacobian.
    * @param x State vector.
    * @param u Input vector.
