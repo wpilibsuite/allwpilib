@@ -272,12 +272,17 @@ import pathlib
 import time
 
 
-def test_robot_failure(robot):
+def test_robot_failure(robot, request):
+    # Fixture teardown follows transmission of the failing call report.
+    request.addfinalizer(pathlib.Path("failure-reported").touch)
     assert False
 
 
 def test_plain_waits_for_failure():
-    time.sleep(1)
+    deadline = time.monotonic() + 30
+    while not pathlib.Path("failure-reported").exists():
+        assert time.monotonic() < deadline, "isolated failure was not reported"
+        time.sleep(0.01)
 
 
 def test_plain_must_not_run():
@@ -404,8 +409,7 @@ def test_state_transitions(robot, control):
 def test_unordered_tests_still_run_in_parallel(pytester, a_fixture, b_fixture):
     """
     Tests WITHOUT @pytest.mark.order must not be serialised by order-marker
-    support.  With parallelism=2, two 1.5 s tests must overlap in wall-clock
-    time.
+    support. Both tests must reach the rendezvous before either can finish.
 
     NR is the case collection order alone cannot deliver: the plain test is
     collected first, so following the given order would run it to completion
@@ -427,24 +431,21 @@ import pathlib
 import time
 
 
+def rendezvous(own, peer):
+    pathlib.Path(own).touch()
+    deadline = time.monotonic() + 30
+    while not pathlib.Path(peer).exists():
+        assert time.monotonic() < deadline, "peer did not start"
+        time.sleep(0.01)
+
+
 def test_a{params(a_fixture)}:
-    pathlib.Path("a_start.txt").write_text(str(time.monotonic()))
-    time.sleep(1.5)
-    pathlib.Path("a_end.txt").write_text(str(time.monotonic()))
+    rendezvous("a-started", "b-started")
 
 
 def test_b{params(b_fixture)}:
-    pathlib.Path("b_start.txt").write_text(str(time.monotonic()))
-    time.sleep(1.5)
-    pathlib.Path("b_end.txt").write_text(str(time.monotonic()))
+    rendezvous("b-started", "a-started")
 """)
 
     result = pytester.runpytest_subprocess("-vv")
     result.assert_outcomes(passed=2)
-
-    root = pathlib.Path(pytester.path)
-    a_end = float((root / "a_end.txt").read_text())
-    b_start = float((root / "b_start.txt").read_text())
-    assert (
-        b_start < a_end
-    ), f"Expected parallel: b_start={b_start:.3f} a_end={a_end:.3f}"

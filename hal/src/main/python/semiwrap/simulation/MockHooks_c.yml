@@ -11,6 +11,10 @@ functions:
     param_override:
       waitForFirstNotifier:
         default: "true"
+  HALSIM_IsProgramStartReady:
+    param_override:
+      waitForFirstNotifier:
+        default: "true"
   HALSIM_SetProgramStarted:
   HALSIM_GetProgramStarted:
   HALSIM_SetProgramState:
