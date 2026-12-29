@@ -134,6 +134,31 @@ class DataLogBackgroundWriterTest {
     assertEquals(42, records.get(2).getInteger());
   }
 
+  @Test
+  @Timeout(5)
+  void resumeDrainsRetainedHeader(@TempDir Path root) throws IOException, InterruptedException {
+    Path dir = root.resolve("missing");
+    Path path = dir.resolve("retry.wpilog");
+    // Trigger an automatic flush without filling the entire buffer.
+    String header = "h".repeat(600 * 1024);
+    try (var log = new DataLogBackgroundWriter(dir.toString(), "first.wpilog", 30.0, header)) {
+      log.stop();
+      log.resume();
+      while (log.getBufferFreeSpace() != 0) {
+        Thread.sleep(10);
+      }
+      Files.createDirectory(dir);
+      log.setFilename("retry.wpilog");
+      log.resume();
+      while (!Files.exists(path) || Files.size(path) < header.length()) {
+        Thread.sleep(10);
+      }
+    }
+    var reader = new DataLogReader(ByteBuffer.wrap(Files.readAllBytes(path)));
+    assertTrue(reader.isValid());
+    assertEquals(header.length(), reader.getExtraHeader().length());
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   @Timeout(5)

@@ -428,7 +428,10 @@ void DataLogBackgroundWriter::StartLogFile(WriterThreadState& state, bool retry,
           ResumeFileLocked();
           m_blocked = false;
         }
-        if (retry && m_requests.empty()) {
+        // Restoring buffered records can skip the half-full notification,
+        // and a failed open may already have consumed an earlier flush.
+        if (m_requests.empty() &&
+            (retry || m_outgoing.size() >= MAX_BUFFER_COUNT / 2)) {
           m_pending.flush = true;
         }
       }

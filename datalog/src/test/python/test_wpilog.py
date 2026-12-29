@@ -140,6 +140,33 @@ def test_background_retry_uses_latest_metadata_after_failed_open(tmp_path: Path)
     assert next(records, None) is None
 
 
+def test_background_resume_drains_retained_header(tmp_path: Path):
+    directory = tmp_path / "missing"
+    path = directory / "retry.wpilog"
+    # Trigger an automatic flush without filling the entire buffer.
+    header = "h" * (600 * 1024)
+    log = wpilog.DataLogBackgroundWriter(str(directory), "first.wpilog", 30.0, header)
+    try:
+        log.stop()
+        log.resume()
+        deadline = monotonic() + 2
+        while log.get_buffer_free_space() != 0:
+            assert monotonic() < deadline, "background open did not fail"
+            sleep(0.01)
+        directory.mkdir()
+        log.set_filename(path.name)
+        log.resume()
+        while not path.exists() or path.stat().st_size < len(header):
+            assert monotonic() < deadline, "resume did not drain the header"
+            sleep(0.01)
+    finally:
+        del log
+
+    reader = wpilog.DataLogReader(str(path))
+    assert reader.is_valid()
+    assert reader.get_extra_header() == header
+
+
 @pytest.mark.parametrize("flush", [True, False])
 def test_background_flush_or_close_retries_failed_open(tmp_path: Path, flush: bool):
     directory = tmp_path / "missing"
