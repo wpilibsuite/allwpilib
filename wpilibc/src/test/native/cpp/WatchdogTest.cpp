@@ -11,6 +11,7 @@
 #include <chrono>
 #include <latch>
 #include <memory>
+#include <optional>
 #include <semaphore>
 #include <thread>
 #include <utility>
@@ -273,6 +274,43 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest WaitsAfterMoveInCallback",
   returned.release();
   sim::StepTiming(0_s);
   CHECK_FALSE(returnedEarly);
+}
+
+TEST_CASE_METHOD(WatchdogTest, "WatchdogTest ReusesStorageInCallback",
+                 "[wpilibc]") {
+  bool reconstruct = false;
+  SECTION("Reconstruct") {
+    reconstruct = true;
+  }
+  SECTION("Replace") {}
+
+  std::binary_semaphore moved{0};
+  std::binary_semaphore destroyed{0};
+  bool blocked = false;
+  std::optional<Watchdog> watchdog;
+  std::optional<Watchdog> destination;
+  watchdog.emplace(0.2_s, [&] {
+    // Both paths replace the running watchdog at the same address.
+    if (reconstruct) {
+      watchdog.emplace(1_s, [] {});
+    } else {
+      *watchdog = Watchdog{1_s, [] {}};
+    }
+    destination.emplace(std::move(*watchdog));
+    moved.release();
+    blocked = !destroyed.try_acquire_for(std::chrono::milliseconds{100});
+  });
+  watchdog->SuppressTimeoutMessage(true);
+  watchdog->Enable();
+  sim::StepTimingAsync(0.2_s);
+  REQUIRE(moved.try_acquire_for(std::chrono::seconds{5}));
+
+  // This watchdog owns a different callback, so destroying it must not wait
+  // for the original callback to finish.
+  destination.reset();
+  destroyed.release();
+  sim::StepTiming(0_s);
+  CHECK_FALSE(blocked);
 }
 
 TEST_CASE_METHOD(WatchdogTest, "WatchdogTest DestroyInCallback", "[wpilibc]") {

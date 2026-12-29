@@ -133,6 +133,38 @@ class WatchdogTest {
 
   @Test
   @ResourceLock("timing")
+  void interruptedCallbackDoesNotStopSchedulerTest() throws InterruptedException {
+    for (boolean shouldThrow : new boolean[] {false, true}) {
+      var fired = new CountDownLatch(1);
+      try (var first =
+              new Watchdog(
+                  0.1,
+                  () -> {
+                    Thread.currentThread().interrupt();
+                    if (shouldThrow) {
+                      throw new IllegalStateException("Interrupted watchdog failure");
+                    }
+                  });
+          var second = new Watchdog(0.2, fired::countDown)) {
+        first.suppressTimeoutMessage(true);
+        second.suppressTimeoutMessage(true);
+        first.enable();
+        second.enable();
+
+        SimHooks.stepTiming(0.1);
+        assertTrue(first.isExpired());
+        // Avoid hanging here if the interrupt stopped the shared scheduler.
+        SimHooks.stepTimingAsync(0.1);
+        assertTrue(fired.await(5, TimeUnit.SECONDS), "Second watchdog didn't trigger");
+      }
+      Watchdog.disableAll();
+      // Cleanup must leave no pending alarm that blocks subsequent simulation.
+      SimHooks.stepTiming(0.1);
+    }
+  }
+
+  @Test
+  @ResourceLock("timing")
   void disableWithPendingAlarmTest() {
     var calls = new AtomicInteger();
     try (var other = new Watchdog(1.0, () -> {});

@@ -305,6 +305,32 @@ def test_destroy_from_callback():
     assert lifetime() is None
 
 
+def test_destroy_replacement_during_callback():
+    replaced = threading.Event()
+    destroyed = threading.Event()
+    destroyed_while_running = False
+    watchdog = None
+
+    def on_expire():
+        nonlocal watchdog, destroyed_while_running
+        watchdog = None
+        watchdog = Watchdog(1.0, lambda: None)
+        replaced.set()
+        destroyed_while_running = destroyed.wait(0.1)
+
+    watchdog = Watchdog(0.2, on_expire)
+    watchdog.suppress_timeout_message(True)
+    watchdog.enable()
+    step_timing_async(0.2)
+    assert replaced.wait(5)
+
+    # The replacement has a different callback and must not wait for this one.
+    watchdog = None
+    destroyed.set()
+    step_timing(0)
+    assert destroyed_while_running
+
+
 def test_mutable_callback_state():
     class Callback:
         count = 0

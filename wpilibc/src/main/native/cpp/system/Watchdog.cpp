@@ -48,9 +48,10 @@ class Watchdog::Impl {
                             DerefGreater<Watchdog*>>
       m_watchdogs;
 
-  // The owner of the running callback. This may dangle if the callback
-  // destroys its watchdog, so it must not be dereferenced.
-  Watchdog* m_running = nullptr;
+  // Track callback ownership independently of watchdog addresses, which can be
+  // reused or moved while a callback is running. A weak reference also covers
+  // capture destruction without keeping the captures alive.
+  std::weak_ptr<std::function<void()>> m_runningCallback;
   wpi::util::condition_variable m_callbackDone;
 
   void Shutdown();
@@ -61,6 +62,12 @@ class Watchdog::Impl {
 
   bool RunningOnCallbackThread() const {
     return std::this_thread::get_id() == m_thread.get_id();
+  }
+
+  bool IsCallbackRunning(const Watchdog& watchdog) const {
+    const auto& callback = watchdog.m_callback;
+    return callback && !m_runningCallback.owner_before(callback) &&
+           !callback.owner_before(m_runningCallback);
   }
 
  private:
@@ -149,7 +156,7 @@ void Watchdog::Impl::Main() {
 
     // A callback can destroy or move its own watchdog.
     auto callback = watchdog->m_callback;
-    m_running = watchdog;
+    m_runningCallback = callback;
     lock.unlock();
     if (callback) {
       (*callback)();
@@ -157,7 +164,7 @@ void Watchdog::Impl::Main() {
       callback.reset();
     }
     lock.lock();
-    m_running = nullptr;
+    m_runningCallback.reset();
     m_callbackDone.notify_all();
 
     UpdateAlarm(true);
@@ -174,8 +181,8 @@ Watchdog::~Watchdog() {
     std::unique_lock lock(m_impl->m_mutex);
     // Wait for the callback to finish, unless called from within a callback
     if (!m_impl->RunningOnCallbackThread()) {
-      m_impl->m_callbackDone.wait(lock,
-                                  [&] { return m_impl->m_running != this; });
+      m_impl->m_callbackDone.wait(
+          lock, [&] { return !m_impl->IsCallbackRunning(*this); });
     }
     if (m_impl->m_watchdogs.remove(this)) {
       m_impl->UpdateAlarm();
@@ -199,7 +206,8 @@ Watchdog& Watchdog::operator=(Watchdog&& rhs) {
   // Wait for both callbacks to finish, unless called from within a callback.
   if (!m_impl->RunningOnCallbackThread()) {
     m_impl->m_callbackDone.wait(lock, [&] {
-      return m_impl->m_running != this && m_impl->m_running != &rhs;
+      return !m_impl->IsCallbackRunning(*this) &&
+             !m_impl->IsCallbackRunning(rhs);
     });
   }
   if (m_impl->m_watchdogs.remove(this)) {
@@ -209,11 +217,6 @@ Watchdog& Watchdog::operator=(Watchdog&& rhs) {
   m_timeout = rhs.m_timeout;
   m_expirationTime = rhs.m_expirationTime;
   oldCallback = std::exchange(m_callback, std::move(rhs.m_callback));
-  // A callback can move its own watchdog. Other threads must then wait on
-  // the destination before destroying or replacing the running callback.
-  if (m_impl->m_running == &rhs) {
-    m_impl->m_running = this;
-  }
   m_lastTimeoutPrintTime = rhs.m_lastTimeoutPrintTime;
   m_suppressTimeoutMessage = rhs.m_suppressTimeoutMessage;
   m_tracer = std::move(rhs.m_tracer);
