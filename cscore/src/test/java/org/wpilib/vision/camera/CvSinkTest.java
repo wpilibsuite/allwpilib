@@ -8,14 +8,14 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.Random;
+import java.util.Arrays;
+import java.util.SplittableRandom;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfByte;
-import org.opencv.core.Scalar;
 import org.opencv.imgcodecs.Imgcodecs;
 import org.wpilib.util.PixelFormat;
 
@@ -29,13 +29,14 @@ class CvSinkTest {
       var encoded = new MatOfByte();
       try {
         byte[] noise = new byte[64 * 64 * 3];
-        new Random(42).nextBytes(noise);
+        new SplittableRandom(42).nextBytes(noise);
         pixels.put(0, 0, noise);
         assertTrue(Imgcodecs.imencode(".jpg", pixels, encoded));
         assertTrue(encoded.total() > pixels.total());
         checkFrame(source, sink, encoded);
 
-        pixels.setTo(Scalar.all(0));
+        Arrays.fill(noise, (byte) 0);
+        pixels.put(0, 0, noise);
         assertTrue(Imgcodecs.imencode(".jpg", pixels, encoded));
         assertTrue(encoded.total() < pixels.total());
         checkFrame(source, sink, encoded);
