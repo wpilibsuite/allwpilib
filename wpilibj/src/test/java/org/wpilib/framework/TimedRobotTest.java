@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
@@ -491,6 +492,18 @@ class TimedRobotTest {
             final T selected = getHandler.get();
             // Attempt replacement after reading the handler and before clearing it.
             replacementThread.start();
+            long start = System.nanoTime();
+            while (replacementThread.isAlive()
+                && replacementThread.getState() != Thread.State.BLOCKED) {
+              assertTrue(
+                  System.nanoTime() - start < TimeUnit.SECONDS.toNanos(30),
+                  "Replacement thread did not reach the registry");
+              Thread.onSpinWait();
+            }
+            assertEquals(
+                Thread.State.BLOCKED,
+                replacementThread.getState(),
+                "Replacement must contend for the registry monitor");
             assertTrue(Thread.holdsLock(registry), "Selection must hold the registry monitor");
             return selected;
           },
