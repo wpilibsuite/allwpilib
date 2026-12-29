@@ -22,13 +22,15 @@ import java.util.Arrays;
 public final class ClassPreloader {
   private ClassPreloader() {}
 
-  private static boolean preloadClass(String name) {
+  private static boolean preloadClass(String name, boolean reportMissing) {
     try {
       Class.forName(name);
       return true;
     } catch (ClassNotFoundException | NoClassDefFoundError e) {
       // A deployed JAR can contain classes that require an optional dependency.
-      System.out.println("Could not preload " + name + ": " + e);
+      if (reportMissing) {
+        System.out.println("Could not preload " + name + ": " + e);
+      }
       return false;
     }
   }
@@ -42,7 +44,7 @@ public final class ClassPreloader {
   public static int preload(Iterable<String> classNames) {
     int count = 0;
     for (String name : classNames) {
-      if (preloadClass(name)) {
+      if (preloadClass(name, true)) {
         count++;
       }
     }
@@ -67,11 +69,15 @@ public final class ClassPreloader {
    * @return Number of classes loaded.
    */
   public static int preload(BufferedReader reader) {
+    return preload(reader, true);
+  }
+
+  private static int preload(BufferedReader reader, boolean reportMissing) {
     int count = 0;
     try {
       String line;
       while ((line = reader.readLine()) != null) {
-        if (!line.isEmpty() && !line.startsWith(";") && preloadClass(line)) {
+        if (!line.isEmpty() && !line.startsWith(";") && preloadClass(line, reportMissing)) {
           count++;
         }
       }
@@ -100,9 +106,21 @@ public final class ClassPreloader {
    * @return Number of classes loaded.
    */
   public static int preloadFile(String filename) {
+    return preloadFile(filename, true);
+  }
+
+  /**
+   * Loads and initializes classes from a UTF-8 file, one class name per line. Blank lines and lines
+   * starting with a semicolon are ignored. File I/O errors are always reported.
+   *
+   * @param filename path to the preload list
+   * @param reportMissing whether to print a message for each missing class or dependency
+   * @return number of classes successfully loaded
+   */
+  public static int preloadFile(String filename, boolean reportMissing) {
     try (BufferedReader reader =
         Files.newBufferedReader(Paths.get(filename), StandardCharsets.UTF_8)) {
-      return preload(reader);
+      return preload(reader, reportMissing);
     } catch (NoSuchFileException e) {
       System.out.println("Could not open preload file " + filename + ": " + e);
     } catch (IOException e) {

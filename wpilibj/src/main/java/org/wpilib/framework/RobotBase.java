@@ -6,6 +6,7 @@ package org.wpilib.framework;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiConsumer;
@@ -526,7 +527,16 @@ public abstract class RobotBase implements AutoCloseable {
   static void preloadClasses() {
     String filename = System.getProperty("wpilib.preloadFile");
     if (filename != null && !filename.isBlank()) {
-      ClassPreloader.preloadFile(filename);
+      System.out.println("********** Preloading classes **********");
+      long start = System.nanoTime();
+      int count = ClassPreloader.preloadFile(filename, false);
+      long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+      System.out.println(
+          "********** Finished preloading classes ("
+              + count
+              + " loaded in "
+              + elapsedMs
+              + " ms) **********");
     }
   }
 
