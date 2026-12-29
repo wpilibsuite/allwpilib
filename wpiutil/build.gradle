@@ -206,6 +206,23 @@ model {
         }
     }
     testSuites {
+        wpiutilShutdownTest(GoogleTestTestSuiteSpec) {
+            testing $.components.wpiutil
+            sources {
+                cpp {
+                    source {
+                        srcDirs 'src/test/native/shutdown'
+                        include '*.cpp'
+                    }
+                }
+                synchronizationCpp(CppSourceSet) {
+                    source {
+                        srcDirs 'src/main/native/cpp'
+                        include 'Synchronization.cpp'
+                    }
+                }
+            }
+        }
         withType(GoogleTestTestSuiteSpec) {
             sources {
                 protobufGenCpp(CppSourceSet) {

@@ -32,7 +32,7 @@ class VideoListener {
                 int eventMask, bool immediateNotify) {
     CS_Status status = 0;
     m_handle = AddListener(
-        [=](const RawEvent& event) {
+        [callback = std::move(callback)](const RawEvent& event) {
           callback(static_cast<const VideoEvent&>(event));
         },
         eventMask, immediateNotify, &status);

@@ -5,7 +5,7 @@
 import json
 import time
 
-from ntcore import NetworkTableInstance
+from ntcore import NetworkTableInstance, ServerOptions
 
 
 def test_persistent_property_updates_saved_without_value_changes(tmp_path):
@@ -32,7 +32,13 @@ def test_persistent_property_updates_saved_without_value_changes(tmp_path):
         assert data == expected
 
     try:
-        server.start_server(str(persistent_file), "127.0.0.1", "", 0)
+        server.start_server(
+            ServerOptions(
+                persist_filename=str(persistent_file),
+                listen_address="127.0.0.1",
+                port=0,
+            )
+        )
         pub.set(42)
         topic.set_persistent(True)
         server.flush_local()

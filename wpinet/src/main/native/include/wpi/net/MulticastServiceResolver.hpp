@@ -4,8 +4,10 @@
 
 #pragma once
 
+#include <deque>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -40,12 +42,14 @@ class MulticastServiceResolver {
    * Set a copy callback to be called when a service is resolved.
    * Takes precedence over the move callback. Return true to
    * not send the data to the event queue.
+   * The callback can call GetData() to retrieve previously queued results.
    */
   bool SetCopyCallback(std::function<bool(const ServiceData&)> callback);
 
   /**
    * Set a move callback to be called when a service is resolved.
    * Data is moved into the function and cannot be added to the event queue.
+   * The callback can call GetData() to retrieve previously queued results.
    */
   bool SetMoveCallback(std::function<void(ServiceData&&)> callback);
 
@@ -97,23 +101,44 @@ class MulticastServiceResolver {
   friend class MulticastServiceResolverCTest;
 
   void PushData(ServiceData&& data) {
-    std::scoped_lock lock{mutex};
+    std::unique_lock lock{mutex};
+    if (!copyCallback && !moveCallback) {
+      queue.emplace_back(std::move(data));
+      event.Set();
+      return;
+    }
 
-    if (copyCallback) {
-      if (!copyCallback(data)) {
-        queue.emplace_back(std::forward<ServiceData>(data));
+    // Keep callbacks serialized if another result arrives during dispatch.
+    // Only the first producer drains pending results.
+    pending.emplace_back(std::move(data));
+    if (pending.size() != 1) {
+      return;
+    }
+    do {
+      auto& next = pending.front();
+      lock.unlock();
+      bool consumed = Dispatch(next);
+      lock.lock();
+      if (!consumed) {
+        queue.emplace_back(std::move(next));
         event.Set();
       }
-    } else if (moveCallback) {
-      moveCallback(std::move(data));
-    } else {
-      queue.emplace_back(std::forward<ServiceData>(data));
-      event.Set();
+      pending.pop_front();
+    } while (!pending.empty());
+  }
+
+  // The callback setters reject changes while the resolver is running.
+  bool Dispatch(ServiceData& data) {
+    if (copyCallback) {
+      return copyCallback(data);
     }
+    moveCallback(std::move(data));
+    return true;
   }
 
   wpi::util::Event event{true};
   std::vector<ServiceData> queue;
+  std::deque<ServiceData> pending;
   wpi::util::mutex mutex;
   std::function<bool(const ServiceData&)> copyCallback;
   std::function<void(ServiceData&&)> moveCallback;

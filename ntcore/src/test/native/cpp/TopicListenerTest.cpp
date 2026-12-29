@@ -53,8 +53,10 @@ class TopicListenerTest {
 };
 
 void TopicListenerTest::Connect(unsigned int port) {
-  wpi::nt::StartServer(m_serverInst, "topiclistenertest.json", "127.0.0.1", "",
-                       port);
+  wpi::nt::StartServer(m_serverInst,
+                       {.persistFilename = "topiclistenertest.json",
+                        .listenAddress = "127.0.0.1",
+                        .port = port});
   wpi::nt::StartClient(m_clientInst, "client");
   wpi::nt::SetServer(m_clientInst, "127.0.0.1", port);
 

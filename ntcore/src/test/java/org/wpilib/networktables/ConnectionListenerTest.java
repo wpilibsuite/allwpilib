@@ -39,7 +39,11 @@ class ConnectionListenerTest {
 
   /** Connect to the server. */
   private void connect(int port) {
-    m_serverInst.startServer("connectionlistenertest.json", "127.0.0.1", "", port);
+    var serverOptions = new ServerOptions();
+    serverOptions.persistFilename = "connectionlistenertest.json";
+    serverOptions.listenAddress = "127.0.0.1";
+    serverOptions.port = port;
+    m_serverInst.startServer(serverOptions);
     m_clientInst.startClient("client");
     m_clientInst.setServer("127.0.0.1", port);
   }
@@ -93,7 +97,11 @@ class ConnectionListenerTest {
   @ParameterizedTest
   @ValueSource(strings = {"127.0.0.1", "127.0.0.1 ", " 127.0.0.1 "})
   void testThreaded(String address) throws InterruptedException {
-    m_serverInst.startServer("connectionlistenertest.json", address, "", threadedPort);
+    var serverOptions = new ServerOptions();
+    serverOptions.persistFilename = "connectionlistenertest.json";
+    serverOptions.listenAddress = address;
+    serverOptions.port = threadedPort;
+    m_serverInst.startServer(serverOptions);
     var events = new LinkedBlockingQueue<NetworkTableEvent>();
     final int handle = m_serverInst.addConnectionListener(false, events::add);
 

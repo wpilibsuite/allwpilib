@@ -17,7 +17,7 @@ public class SwerveModuleAccelerationStruct implements Struct<SwerveModuleAccele
 
   @Override
   public String getTypeName() {
-    return "SwerveModuleAccelerations";
+    return "SwerveModuleAcceleration";
   }
 
   @Override

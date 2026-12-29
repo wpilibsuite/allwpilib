@@ -11,7 +11,13 @@ logger = logging.getLogger("conftest")
 
 import pytest
 
-from ntcore import NetworkTableInstance, MultiSubscriber, Event, EventFlags
+from ntcore import (
+    NetworkTableInstance,
+    MultiSubscriber,
+    Event,
+    EventFlags,
+    ServerOptions,
+)
 
 #
 # Fixtures for a usable in-memory version of networktables
@@ -130,7 +136,9 @@ def nt_server(request, cfg_logging):
             if self._test_saved_port is not None:
                 self.port = self._test_saved_port
 
-            self._impl.start_server(listen_address="127.0.0.1", port=self.port)
+            self._impl.start_server(
+                ServerOptions(listen_address="127.0.0.1", port=self.port)
+            )
 
             self._test_saved_port = self.port
 
