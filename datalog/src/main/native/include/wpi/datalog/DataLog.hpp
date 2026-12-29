@@ -532,7 +532,10 @@ class DataLog {
   void DoReleaseBufs(std::vector<Buffer>* bufs);
 
   mutable wpi::util::mutex m_mutex;
-  bool m_active = false;  // Emit control records for the current stream.
+  // A suspended stream retains its header and data across failed opens.
+  // Only an active stream emits control records as definitions change.
+  enum class StreamState { INACTIVE, ACTIVE, SUSPENDED };
+  StreamState m_streamState = StreamState::INACTIVE;
   bool m_paused = false;
   bool m_bufferFull = false;
   bool m_blocked = false;

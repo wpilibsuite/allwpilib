@@ -23,6 +23,7 @@
 #include <format>
 #include <random>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -152,7 +153,7 @@ void DataLogBackgroundWriter::SetFilename(std::string_view filename) {
 void DataLogBackgroundWriter::SetDir(std::string_view dir, uint64_t maxSize) {
   {
     std::scoped_lock lock{m_mutex};
-    if (m_dir.empty() || m_stopped) {
+    if (m_dir.empty() || m_state == State::STOPPED) {
       return;
     }
     m_pending.dir = dir.empty() ? "." : dir;
@@ -178,15 +179,18 @@ void DataLogBackgroundWriter::Flush() {
 void DataLogBackgroundWriter::Resume() {
   std::scoped_lock lock{m_mutex};
   m_paused = false;
-  if (!m_stopped) {
+  if (m_state == State::RUNNING) {
+    // An automatic retry may already be opening the file.
+    if (m_streamState == StreamState::SUSPENDED) {
+      m_blocked = false;
+    }
     return;
   }
-  m_stopped = false;
+  m_state = State::RUNNING;
   m_blocked = false;
-  // If the previous drain already finished, start the stream before any
-  // new appends. Otherwise the worker will do it at the drain boundary.
-  if (!m_active) {
-    ResumeFileLocked();
+  // A completed close needs a new header. A failed open still has one.
+  if (m_streamState == StreamState::INACTIVE) {
+    StartNewFileLocked();
   }
   m_requests.push({Request::OPEN, std::exchange(m_pending.filename, {})});
   m_cond.notify_one();
@@ -194,7 +198,7 @@ void DataLogBackgroundWriter::Resume() {
 
 void DataLogBackgroundWriter::Stop() {
   std::scoped_lock lock{m_mutex};
-  if (m_stopped) {
+  if (m_state == State::STOPPED) {
     return;
   }
   m_paused = true;
@@ -202,7 +206,7 @@ void DataLogBackgroundWriter::Stop() {
     // The callback has one continuous stream and gets EOF only at shutdown.
     m_pending.flush = true;
   } else {
-    m_stopped = true;
+    m_state = State::STOPPED;
     m_requests.push({Request::CLOSE});
     m_pending = {};
   }
@@ -261,7 +265,8 @@ static std::string MakeRandomFilename() {
 void DataLogBackgroundWriter::TransferLogFile(WriterThreadState& state,
                                               std::string dir,
                                               uint64_t maxSize) {
-  if (state.f == WPI_INVALID_FILE || state.dirPath == dir) {
+  // A failed drain may have left a partial record or even a partial header.
+  if (state.f == WPI_INVALID_FILE || state.blocked || state.dirPath == dir) {
     return;
   }
   std::error_code ec;
@@ -326,12 +331,10 @@ void DataLogBackgroundWriter::TransferLogFile(WriterThreadState& state,
   state.path = std::move(newPath);
   state.freeSpace = space.available - size;
   state.freeSpaceCount = 0;
-  state.blocked = false;
   WPI_INFO(m_msglog, "Transferred log to '{}'", state.path.string());
 
   std::scoped_lock lock{m_mutex};
   m_dir = std::move(dir);
-  m_blocked = false;
 }
 
 void DataLogBackgroundWriter::BufferHalfFull() {
@@ -346,15 +349,16 @@ bool DataLogBackgroundWriter::BufferFull() {
 }
 
 void DataLogBackgroundWriter::SuspendFileLocked() {
-  // Keep the buffered stream intact. While stopped only update the live
-  // definitions, so repeated control changes cannot grow the buffers.
-  *m_beforeChanges = m_entries;
-  m_active = false;
-  m_stopped = true;
+  // Repeated failed retries must retain the last definitions actually emitted.
+  if (m_streamState == StreamState::ACTIVE) {
+    *m_beforeChanges = m_entries;
+    m_streamState = StreamState::SUSPENDED;
+  }
   m_blocked = true;
 }
 
-void DataLogBackgroundWriter::StartLogFile(WriterThreadState& state) {
+void DataLogBackgroundWriter::StartLogFile(WriterThreadState& state,
+                                           bool retry) {
   std::error_code ec;
   state.checkExistCount = 0;
   state.written = 0;
@@ -364,6 +368,7 @@ void DataLogBackgroundWriter::StartLogFile(WriterThreadState& state) {
   if (state.filename.empty()) {
     state.SetFilename(MakeRandomFilename());
   }
+  auto preferredFilename = state.filename;
 
   // get free space
   auto freeSpaceInfo = fs::space(state.dirPath, ec);
@@ -385,6 +390,11 @@ void DataLogBackgroundWriter::StartLogFile(WriterThreadState& state) {
           fs::OpenFileForWrite(state.path, ec, fs::CD_CreateNew, fs::OF_Append);
 #endif
       if (ec) {
+        // Avoid repeating diagnostics and random-name attempts for a missing
+        // directory on every automatic retry.
+        if (retry && ec != std::errc::file_exists) {
+          break;
+        }
         WPI_ERROR(m_msglog, "Could not open log file '{}': {}",
                   state.path.string(), ec.message());
         // try again with random filename
@@ -395,6 +405,13 @@ void DataLogBackgroundWriter::StartLogFile(WriterThreadState& state) {
     }
 
     if (state.f != WPI_INVALID_FILE) {
+      {
+        std::scoped_lock lock{m_mutex};
+        if (m_streamState == StreamState::SUSPENDED) {
+          ResumeFileLocked();
+          m_blocked = false;
+        }
+      }
       WPI_INFO(m_msglog, "Logging to '{}' ({} free space)", state.path.string(),
                FormatBytesSize(state.freeSpace));
       return;
@@ -406,7 +423,14 @@ void DataLogBackgroundWriter::StartLogFile(WriterThreadState& state) {
     std::scoped_lock lock{m_mutex};
     if (m_requests.empty()) {
       SuspendFileLocked();
+      m_state = State::RETRYING;
+      if (m_pending.filename.empty()) {
+        m_pending.filename = std::move(preferredFilename);
+      }
     }
+  }
+  if (retry) {
+    return;
   }
   if (state.freeSpace < MIN_FREE_SPACE) {
     WPI_ERROR(m_msglog,
@@ -470,7 +494,7 @@ void DataLogBackgroundWriter::WriteBuffers(WriterThreadState& state,
 #endif
   if (state.blocked) {
     std::scoped_lock lock{m_mutex};
-    if (m_requests.empty() && !m_stopped) {
+    if (m_requests.empty() && m_state == State::RUNNING) {
       m_blocked = true;
     }
   }
@@ -479,11 +503,21 @@ void DataLogBackgroundWriter::WriteBuffers(WriterThreadState& state,
 DataLogBackgroundWriter::Request DataLogBackgroundWriter::WaitForRequest() {
   std::unique_lock lock{m_mutex};
   auto hasUpdate = [this] {
-    return !m_stopped && (m_pending.flush || !m_pending.filename.empty());
+    return m_state == State::RUNNING &&
+           (m_pending.flush || !m_pending.filename.empty());
   };
   auto ready = [&] { return !m_requests.empty() || hasUpdate() || m_shutdown; };
-  if (m_stopped) {
+  if (m_state == State::STOPPED) {
     m_cond.wait(lock, ready);
+  } else if (m_state == State::RETRYING) {
+    // Match the normal ten-period existence check, with a floor for writers
+    // configured to flush continuously.
+    auto delay = std::chrono::duration<double>{(std::max)(0.1, 10 * m_period)};
+    if (!m_cond.wait_for(lock, delay, ready)) {
+      m_state = State::RUNNING;
+      m_pending.flush = true;
+      return {Request::RETRY, std::exchange(m_pending.filename, {})};
+    }
   } else if (!m_cond.wait_for(lock, std::chrono::duration<double>{m_period},
                               ready)) {
     m_pending.flush = true;
@@ -571,7 +605,7 @@ void DataLogBackgroundWriter::WriterThreadMain(
       if (closing) {
         // Snapshot definitions at the same boundary as the data. If there's
         // no queued restart, Resume() will prepare the next header instead.
-        m_active = false;
+        m_streamState = StreamState::INACTIVE;
         if (!m_requests.empty()) {
           StartNewFileLocked();
         }
@@ -599,8 +633,9 @@ void DataLogBackgroundWriter::WriterThreadMain(
     auto request = WaitForRequest();
     switch (request.action) {
       case Request::OPEN:
+      case Request::RETRY:
         file->SetFilename(request.filename);
-        StartLogFile(*file);
+        StartLogFile(*file, request.action == Request::RETRY);
         break;
       case Request::CLOSE:
         drain(true);

@@ -25,7 +25,9 @@ namespace wpi::log {
 /**
  * A data log background writer that periodically flushes the data log on a
  * background thread. Construction starts the worker, which opens the file
- * asynchronously. The file may be renamed using SetFilename().
+ * asynchronously. If the file cannot be opened, the worker retries periodically
+ * until Stop() is called. Resume() requests an immediate retry. The file may
+ * be renamed using SetFilename().
  *
  * The lifetime of this object must be longer than any data log entry objects
  * that refer to it.
@@ -162,7 +164,7 @@ class DataLogBackgroundWriter final : public DataLog {
 
  private:
   struct Request {
-    enum Action { OPEN, CLOSE, UPDATE, SHUTDOWN };
+    enum Action { OPEN, RETRY, CLOSE, UPDATE, SHUTDOWN };
     Action action = UPDATE;
     std::string filename = {};  // An empty name on open selects a random one.
     std::string dir = {};
@@ -176,7 +178,7 @@ class DataLogBackgroundWriter final : public DataLog {
 
   Request WaitForRequest();
   void SuspendFileLocked();
-  void StartLogFile(WriterThreadState& state);
+  void StartLogFile(WriterThreadState& state, bool retry = false);
   void UpdateLogFile(WriterThreadState& state, std::string_view filename);
   void TransferLogFile(WriterThreadState& state, std::string dir,
                        uint64_t maxSize);
@@ -192,7 +194,8 @@ class DataLogBackgroundWriter final : public DataLog {
   // Renames, transfers, and flushes coalesce for the last requested file.
   std::queue<Request> m_requests;
   Request m_pending;
-  bool m_stopped = false;  // Stop requested, worker may still be draining.
+  enum class State { RUNNING, STOPPED, RETRYING };
+  State m_state = State::RUNNING;
   bool m_shutdown = false;
   std::string m_dir;
   std::thread m_thread;

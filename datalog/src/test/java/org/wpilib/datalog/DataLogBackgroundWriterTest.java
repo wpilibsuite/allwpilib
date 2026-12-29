@@ -108,6 +108,10 @@ class DataLogBackgroundWriterTest {
       for (int i = 0; i < 512; ++i) {
         log.setMetadata(entry, metadata);
       }
+      log.resume();
+      while (log.getBufferFreeSpace() != 0) {
+        Thread.sleep(10);
+      }
       log.setMetadata(entry, "latest");
       log.appendInteger(entry, -1, 1000);
       Files.createDirectory(dir);
@@ -123,6 +127,30 @@ class DataLogBackgroundWriterTest {
     assertEquals(2, records.size());
     assertEquals("latest", records.get(0).getStartData().metadata);
     assertEquals(42, records.get(1).getInteger());
+  }
+
+  @Test
+  @Timeout(5)
+  void retriesAutomaticallyWhenDirectoryAppears(@TempDir Path root)
+      throws IOException, InterruptedException {
+    Path dir = root.resolve("missing");
+    try (var log = new DataLogBackgroundWriter(dir.toString(), "first.wpilog", 0.01)) {
+      while (log.getBufferFreeSpace() != 0) {
+        Thread.sleep(10);
+      }
+      int entry = log.start("value", "int64");
+      Files.createDirectory(dir);
+      while (log.getBufferFreeSpace() == 0) {
+        Thread.sleep(10);
+      }
+      log.appendInteger(entry, 42, 2000);
+    }
+    var reader =
+        new DataLogReader(ByteBuffer.wrap(Files.readAllBytes(dir.resolve("first.wpilog"))));
+    assertTrue(reader.isValid());
+    var records = reader.iterator();
+    assertEquals("value", records.next().getStartData().name);
+    assertEquals(42, records.next().getInteger());
   }
 
   @Test

@@ -115,6 +115,10 @@ def test_background_retry_uses_latest_metadata_after_failed_open(tmp_path: Path)
         entry = log.start("value", "int64")
         for _ in range(512):
             log.set_metadata(entry, "x" * 4096)
+        log.resume()
+        while log.get_buffer_free_space() != 0:
+            assert monotonic() < deadline, "background retry did not fail"
+            sleep(0.01)
         log.set_metadata(entry, "latest")
         log.append_integer(entry, -1, 1000)
         directory.mkdir()
@@ -130,6 +134,30 @@ def test_background_retry_uses_latest_metadata_after_failed_open(tmp_path: Path)
     assert next(records).get_start_data().metadata == "latest"
     assert next(records).get_integer() == 42
     assert next(records, None) is None
+
+
+def test_background_retries_automatically_when_directory_appears(tmp_path: Path):
+    directory = tmp_path / "missing"
+    log = wpilog.DataLogBackgroundWriter(str(directory), "first.wpilog", 0.01)
+    try:
+        deadline = monotonic() + 2
+        while log.get_buffer_free_space() != 0:
+            assert monotonic() < deadline, "background open did not fail"
+            sleep(0.01)
+        entry = log.start("value", "int64")
+        directory.mkdir()
+        while log.get_buffer_free_space() == 0:
+            assert monotonic() < deadline, "background open did not recover"
+            sleep(0.01)
+        log.append_integer(entry, 42, 2000)
+    finally:
+        del log
+
+    reader = wpilog.DataLogReader(str(directory / "first.wpilog"))
+    assert reader.is_valid()
+    records = iter(reader)
+    assert next(records).get_start_data().name == "value"
+    assert next(records).get_integer() == 42
 
 
 def test_background_transfer_preserves_records(tmp_path: Path):

@@ -73,14 +73,14 @@ void DataLog::StartFile() {
     return;
   }
   std::scoped_lock lock{m_mutex};
-  if (!m_active) {
+  if (m_streamState == StreamState::INACTIVE) {
     StartNewFileLocked();
   }
 }
 
 void DataLog::StartNewFileLocked() {
   if (m_extraHeader.size() > UINT32_MAX) {
-    m_active = false;
+    m_streamState = StreamState::INACTIVE;
     return;
   }
 
@@ -127,18 +127,14 @@ void DataLog::StartNewFileLocked() {
     m_outgoing.emplace_back(std::move(buf));
   }
 
-  m_active = true;
+  m_streamState = StreamState::ACTIVE;
   m_blocked = false;
 }
 
 void DataLog::ResumeFileLocked() {
-  if (m_outgoing.empty()) {
-    StartNewFileLocked();
-    return;
-  }
-
   // A failed open left a complete header and possibly data in the buffers.
-  // Reconcile its last definitions before accepting any more data.
+  // Mark it active before emitting records, which also call StartRecord().
+  m_streamState = StreamState::ACTIVE;
   for (const auto& [name, id] : m_entryIds) {
     auto old = m_beforeChanges->find(id);
     auto current = m_entries.find(id);
@@ -165,7 +161,6 @@ void DataLog::ResumeFileLocked() {
     }
   }
   m_beforeChanges->clear();
-  m_active = true;
 }
 
 void DataLog::FlushBufs(std::vector<Buffer>* writeBufs) {
@@ -199,7 +194,7 @@ void DataLog::Resume() {
 
 void DataLog::Stop() {
   std::scoped_lock lock{m_mutex};
-  m_active = false;
+  m_streamState = StreamState::INACTIVE;
 }
 
 void DataLog::SetBlocked(bool blocked) {
@@ -209,8 +204,8 @@ void DataLog::SetBlocked(bool blocked) {
 
 size_t DataLog::GetBufferFreeSpace() const {
   std::scoped_lock lock{m_mutex};
-  if (!m_active || m_paused || m_bufferFull || m_blocked ||
-      m_outgoing.size() > MAX_BUFFER_COUNT) {
+  if (m_streamState == StreamState::INACTIVE || m_paused || m_bufferFull ||
+      m_blocked || m_outgoing.size() > MAX_BUFFER_COUNT) {
     return 0;
   }
   size_t freeBuffers = MAX_BUFFER_COUNT - m_outgoing.size();
@@ -242,7 +237,7 @@ void DataLog::AddSchema(std::string_view name, std::string_view type,
     [[unlikely]] return;  // should never happen, but check anyway
   }
   schemaInfo.id = entry;
-  if (!m_active) {
+  if (m_streamState != StreamState::ACTIVE) {
     [[unlikely]] return;
   }
   StartRecord(entry, timestamp, schema.size(), 0);
@@ -283,7 +278,7 @@ int DataLog::StartImpl(std::unique_lock<wpi::util::mutex>& lock,
   entry.type = type;
   entry.metadata = metadata;
   entry.count = 1;
-  if (m_active) {
+  if (m_streamState == StreamState::ACTIVE) {
     if (m_beforeChanges) {
       m_beforeChanges->try_emplace(id);
     }
@@ -327,11 +322,11 @@ void DataLog::Finish(int entry, int64_t timestamp) {
     --it->second.count;
     return;
   }
-  if (m_active && m_beforeChanges) {
+  if (m_streamState == StreamState::ACTIVE && m_beforeChanges) {
     m_beforeChanges->try_emplace(entry, std::move(it->second));
   }
   m_entries.erase(it);
-  if (m_active) {
+  if (m_streamState == StreamState::ACTIVE) {
     AppendFinishRecord(entry, timestamp);
   }
 }
@@ -352,11 +347,11 @@ void DataLog::SetMetadata(int entry, std::string_view metadata,
   if (it == m_entries.end()) {
     return;
   }
-  if (m_active && m_beforeChanges) {
+  if (m_streamState == StreamState::ACTIVE && m_beforeChanges) {
     m_beforeChanges->try_emplace(entry, it->second);
   }
   it->second.metadata = metadata;
-  if (m_active) {
+  if (m_streamState == StreamState::ACTIVE) {
     AppendMetadataRecord(entry, metadata, timestamp);
   }
 }
@@ -393,6 +388,11 @@ uint8_t* DataLog::Reserve(size_t size) {
 
 uint8_t* DataLog::StartRecord(uint32_t entry, int64_t timestamp,
                               uint32_t payloadSize, size_t reserveSize) {
+  // An explicit Resume() accepts data before the retry finishes. Emit the
+  // deferred definitions only when a record actually needs them.
+  if (m_streamState == StreamState::SUSPENDED) {
+    [[unlikely]] ResumeFileLocked();
+  }
   uint8_t* buf = Reserve(RECORD_MAX_HEADER_SIZE + reserveSize);
   auto headerLen = WriteRecordHeader(buf, entry, timestamp, payloadSize);
   m_outgoing.back().Unreserve(RECORD_MAX_HEADER_SIZE - headerLen);

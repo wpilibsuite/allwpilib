@@ -28,8 +28,9 @@ struct WPI_DataLog* WPI_DataLog_CreateWriter(
     const struct WPI_String* extraHeader);
 
 /**
- * Construct a new Data Log background writer.  The log will be initially
- * created with a temporary filename.
+ * Construct a new Data Log background writer. If the file cannot be opened,
+ * the worker retries periodically until WPI_DataLog_Stop() is called.
+ * WPI_DataLog_Resume() requests an immediate retry.
  *
  * @param dir directory to store the log
  * @param filename filename to use; if none provided, a random filename is
