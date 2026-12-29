@@ -2,7 +2,10 @@
 // Open Source Software; you can modify and/or share it under the terms of
 // the WPILib BSD license file in the root directory of this project.
 
+#include <stdint.h>
+
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -35,10 +38,18 @@ struct Result {
   std::string response;
 };
 
+struct ClientState {
+  std::atomic_bool receivedFrame{false};
+  std::atomic_bool disconnected{false};
+};
+
 class TestStream : public wpi::net::NetworkStream {
  public:
-  TestStream(std::string request, bool stalled)
-      : m_request{std::move(request)}, m_stalled{stalled} {}
+  TestStream(std::string request, bool stalled,
+             std::shared_ptr<ClientState> client)
+      : m_request{std::move(request)},
+        m_stalled{stalled},
+        m_client{std::move(client)} {}
 
   std::future<Result> GetResult() { return m_closed.get_future(); }
 
@@ -54,12 +65,19 @@ class TestStream : public wpi::net::NetworkStream {
 
   size_t send(const char* data, size_t len, Error* err) override {
     m_result.attemptedWrite = true;
+    if (m_client && m_client->disconnected) {
+      *err = Error::CONNECTION_CLOSED;
+      return 0;
+    }
     if (m_stalled) {
       *err = Error::WOULD_BLOCK;
       return 0;
     }
     size_t count = std::min(len, size_t{32});
     m_result.response.append(data, count);
+    if (m_client && m_result.response.ends_with("\xff\xd9")) {
+      m_client->receivedFrame = true;
+    }
     return count;
   }
 
@@ -76,6 +94,7 @@ class TestStream : public wpi::net::NetworkStream {
  private:
   std::string m_request;
   bool m_stalled;
+  std::shared_ptr<ClientState> m_client;
   Result m_result;
   std::promise<Result> m_closed;
 };
@@ -100,9 +119,11 @@ class TestAcceptor : public wpi::net::NetworkAcceptor {
     return stream;
   }
 
-  std::future<Result> Connect(std::string request, bool stalled = false) {
+  std::future<Result> Connect(std::string request, bool stalled = false,
+                              std::shared_ptr<ClientState> client = nullptr) {
     std::scoped_lock lock{m_mutex};
-    auto stream = std::make_unique<TestStream>(std::move(request), stalled);
+    auto stream = std::make_unique<TestStream>(std::move(request), stalled,
+                                               std::move(client));
     auto result = stream->GetResult();
     m_pending.emplace_back(std::move(stream));
     m_cv.notify_one();
@@ -186,6 +207,48 @@ TEST_CASE_METHOD(ServerTest, "MJPEG rejects invalid requested dimensions",
                           resolution + " HTTP/1.0\r\n\r\n");
     CHECK(result.response.starts_with("HTTP/1.0 400"));
   }
+}
+
+TEST_CASE_METHOD(ServerTest,
+                 "MJPEG detects disconnects when inherited dimensions exceed "
+                 "the pixel limit",
+                 "[cscore][mjpeg-server]") {
+  auto source = std::make_shared<RawSourceImpl>("test", logger, notifier,
+                                                telemetry, VideoMode{});
+  server.SetSource(source);
+  auto client = std::make_shared<ClientState>();
+  auto stream = clients.Connect(
+      "GET /stream.mjpg?resolution=8192x0 HTTP/1.0\r\n\r\n", false, client);
+
+  std::vector<uint8_t> pixels(2049);
+  WPI_RawFrame frame{};
+  frame.pixelFormat = WPI_PIXFMT_GRAY;
+  frame.data = pixels.data();
+  frame.width = 1;
+  frame.height = 1;
+  frame.size = 1;
+  auto deadline = std::chrono::steady_clock::now() + 5s;
+  while (!client->receivedFrame &&
+         std::chrono::steady_clock::now() < deadline) {
+    source->PutFrame(frame);
+    std::this_thread::sleep_for(5ms);
+  }
+  REQUIRE(client->receivedFrame.load());
+  REQUIRE(source->GetNumSinksEnabled() == 1);
+
+  // Keep valid source frames arriving so a timeout can't detect the disconnect.
+  // The requested output now exceeds the limit at 8192 x 2049.
+  frame.height = 2049;
+  frame.size = pixels.size();
+  client->disconnected = true;
+  deadline = std::chrono::steady_clock::now() + 5s;
+  while (stream.wait_for(5ms) != std::future_status::ready &&
+         std::chrono::steady_clock::now() < deadline) {
+    source->PutFrame(frame);
+  }
+  REQUIRE(stream.wait_for(0s) == std::future_status::ready);
+  CHECK(stream.get().response.starts_with("HTTP/1.0 200"));
+  CHECK(source->GetNumSinksEnabled() == 0);
 }
 
 TEST_CASE_METHOD(ServerTest,

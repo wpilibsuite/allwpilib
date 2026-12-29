@@ -791,7 +791,8 @@ void MjpegServerImpl::ConnThread::SendStream(ResponseStream& os) {
         width, height, m_compression,
         m_compression == -1 ? m_defaultCompression : m_compression);
     if (!image) {
-      // Shouldn't happen, but just in case...
+      // Repeated conversion failures must still let us detect a disconnect.
+      os << "\r\n";
       std::this_thread::sleep_for(std::chrono::milliseconds(20));
       continue;
     }
