@@ -18,6 +18,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class DataLogBackgroundWriterTest {
   @Test
@@ -117,6 +119,7 @@ class DataLogBackgroundWriterTest {
       Files.createDirectory(dir);
       log.setFilename("retry.wpilog");
       log.resume();
+      log.setMetadata(entry, "live", 1000);
       log.appendInteger(entry, 42, 2000);
     }
     var reader =
@@ -124,9 +127,39 @@ class DataLogBackgroundWriterTest {
     assertTrue(reader.isValid());
     var records = new ArrayList<DataLogRecord>();
     reader.forEach(records::add);
-    assertEquals(2, records.size());
+    assertEquals(3, records.size());
     assertEquals("latest", records.get(0).getStartData().metadata);
-    assertEquals(42, records.get(1).getInteger());
+    assertEquals("live", records.get(1).getSetMetadataData().metadata);
+    assertEquals(1000, records.get(1).getTimestamp());
+    assertEquals(42, records.get(2).getInteger());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @Timeout(5)
+  void flushOrCloseRetriesFailedOpen(boolean flush, @TempDir Path root)
+      throws IOException, InterruptedException {
+    Path dir = root.resolve("missing");
+    Path path = dir.resolve("first.wpilog");
+    try (var log = new DataLogBackgroundWriter(dir.toString(), "first.wpilog", 30.0)) {
+      while (log.getBufferFreeSpace() != 0) {
+        Thread.sleep(10);
+      }
+      log.addSchema("struct:Test", "structschema", "int32 x");
+      Files.createDirectory(dir);
+      if (flush) {
+        log.flush();
+        while (!Files.exists(path) || Files.size(path) <= 12) {
+          Thread.sleep(10);
+        }
+      }
+    }
+    var reader = new DataLogReader(ByteBuffer.wrap(Files.readAllBytes(path)));
+    assertTrue(reader.isValid());
+    var records = reader.iterator();
+    assertEquals("/.schema/struct:Test", records.next().getStartData().name);
+    assertEquals("int32 x", records.next().getString());
+    assertFalse(records.hasNext());
   }
 
   @Test

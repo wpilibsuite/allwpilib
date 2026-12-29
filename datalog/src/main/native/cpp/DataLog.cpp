@@ -116,7 +116,7 @@ void DataLog::StartNewFileLocked() {
 
   // Existing schema data records
   for (const auto& [name, schema] : m_schemas) {
-    if (getDefinition(schema.id)) {
+    if (auto* entry = getDefinition(schema.id); entry && entry->hasSchema) {
       StartRecord(schema.id, 0, schema.data.size(), 0);
       AppendImpl(schema.data);
     }
@@ -154,13 +154,23 @@ void DataLog::ResumeFileLocked() {
     }
   }
   for (const auto& [name, schema] : m_schemas) {
-    if (m_entries.contains(schema.id) &&
-        !m_beforeChanges->contains(schema.id)) {
+    auto current = m_entries.find(schema.id);
+    auto old = m_beforeChanges->find(schema.id);
+    if (current != m_entries.end() && current->second.hasSchema &&
+        (old == m_beforeChanges->end() || !old->second.hasSchema)) {
       StartRecord(schema.id, 0, schema.data.size(), 0);
       AppendImpl(schema.data);
     }
   }
   m_beforeChanges->clear();
+}
+
+void DataLog::PrepareRecordLocked() {
+  // Keep unsuccessful retries cheap. Once Resume() accepts records, reconcile
+  // the old definitions before the first data record or control change.
+  if (m_streamState == StreamState::SUSPENDED && !m_blocked) {
+    [[unlikely]] ResumeFileLocked();
+  }
 }
 
 void DataLog::FlushBufs(std::vector<Buffer>* writeBufs) {
@@ -227,6 +237,7 @@ void DataLog::AddSchema(std::string_view name, std::string_view type,
   if (schemaInfo.id != 0) {
     return;  // don't add duplicates
   }
+  PrepareRecordLocked();
   schemaInfo.data.assign(schema.begin(), schema.end());
   wpi::util::SmallString<128> fullName{"/.schema/"};
   fullName += name;
@@ -237,6 +248,11 @@ void DataLog::AddSchema(std::string_view name, std::string_view type,
     [[unlikely]] return;  // should never happen, but check anyway
   }
   schemaInfo.id = entry;
+  auto& definition = m_entries[entry];
+  if (m_streamState == StreamState::ACTIVE && m_beforeChanges) {
+    m_beforeChanges->try_emplace(entry, definition);
+  }
+  definition.hasSchema = true;
   if (m_streamState != StreamState::ACTIVE) {
     [[unlikely]] return;
   }
@@ -262,8 +278,8 @@ int DataLog::StartImpl(std::unique_lock<wpi::util::mutex>& lock,
   if (id == 0) {
     id = ++m_lastId;
   }
-  auto& entry = m_entries[id];
-  if (entry.count != 0) {
+  if (auto it = m_entries.find(id); it != m_entries.end()) {
+    auto& entry = it->second;
     if (entry.type != type) {
       auto previousType = entry.type;
       lock.unlock();
@@ -275,6 +291,8 @@ int DataLog::StartImpl(std::unique_lock<wpi::util::mutex>& lock,
     ++entry.count;
     return id;
   }
+  PrepareRecordLocked();
+  auto& entry = m_entries[id];
   entry.type = type;
   entry.metadata = metadata;
   entry.count = 1;
@@ -322,6 +340,7 @@ void DataLog::Finish(int entry, int64_t timestamp) {
     --it->second.count;
     return;
   }
+  PrepareRecordLocked();
   if (m_streamState == StreamState::ACTIVE && m_beforeChanges) {
     m_beforeChanges->try_emplace(entry, std::move(it->second));
   }
@@ -347,6 +366,7 @@ void DataLog::SetMetadata(int entry, std::string_view metadata,
   if (it == m_entries.end()) {
     return;
   }
+  PrepareRecordLocked();
   if (m_streamState == StreamState::ACTIVE && m_beforeChanges) {
     m_beforeChanges->try_emplace(entry, it->second);
   }
@@ -388,11 +408,7 @@ uint8_t* DataLog::Reserve(size_t size) {
 
 uint8_t* DataLog::StartRecord(uint32_t entry, int64_t timestamp,
                               uint32_t payloadSize, size_t reserveSize) {
-  // An explicit Resume() accepts data before the retry finishes. Emit the
-  // deferred definitions only when a record actually needs them.
-  if (m_streamState == StreamState::SUSPENDED) {
-    [[unlikely]] ResumeFileLocked();
-  }
+  PrepareRecordLocked();
   uint8_t* buf = Reserve(RECORD_MAX_HEADER_SIZE + reserveSize);
   auto headerLen = WriteRecordHeader(buf, entry, timestamp, payloadSize);
   m_outgoing.back().Unreserve(RECORD_MAX_HEADER_SIZE - headerLen);

@@ -30,7 +30,8 @@ struct WPI_DataLog* WPI_DataLog_CreateWriter(
 /**
  * Construct a new Data Log background writer. If the file cannot be opened,
  * the worker retries periodically until WPI_DataLog_Stop() is called.
- * WPI_DataLog_Resume() requests an immediate retry.
+ * WPI_DataLog_Flush() and WPI_DataLog_Resume() request an immediate retry.
+ * WPI_DataLog_Release() makes one final attempt if still retrying.
  *
  * @param dir directory to store the log
  * @param filename filename to use; if none provided, a random filename is

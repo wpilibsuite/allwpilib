@@ -710,7 +710,11 @@ TEST_CASE("DataLogBackgroundWriterTest RetryFromOpenFailureLogger",
           writer->SetFilename("retry.wpilog");
           writer->Resume();
           // The worker cannot open the file until this callback returns.
-          writer->AppendInteger(writer->Start("value", "int64"), 42, 0);
+          int transient = writer->Start("transient", "boolean", {}, 1000);
+          writer->Finish(transient, 2000);
+          int entry = writer->Start("value", "int64", "initial", 3000);
+          writer->SetMetadata(entry, "changed", 4000);
+          writer->AppendInteger(entry, 42, 5000);
           retried.set_value();
         }
       }};
@@ -723,6 +727,56 @@ TEST_CASE("DataLogBackgroundWriterTest RetryFromOpenFailureLogger",
   }
   auto buffer =
       wpi::util::MemoryBuffer::GetFile((dir / "retry.wpilog").string());
+  REQUIRE(buffer);
+  wpi::log::DataLogReader reader{std::move(*buffer)};
+  REQUIRE(reader.IsValid());
+  std::vector<int64_t> timestamps;
+  std::vector<int64_t> values;
+  for (const auto& record : reader) {
+    timestamps.push_back(record.GetTimestamp());
+    int64_t value;
+    if (!record.IsControl() && record.GetInteger(&value)) {
+      values.push_back(value);
+    }
+  }
+  CHECK(timestamps == std::vector<int64_t>{1000, 2000, 3000, 4000, 5000});
+  CHECK(values == std::vector<int64_t>{42});
+}
+
+TEST_CASE("DataLogBackgroundWriterTest FlushAfterFailedOpen",
+          "[datalog][background-writer]") {
+  TransferDirectories dirs;
+  auto dir = dirs.root / "missing";
+  auto path = dir / "first.wpilog";
+  std::promise<void> queued;
+  auto pending = queued.get_future().share();
+  wpi::util::Logger logger{[&](unsigned int, const char*, unsigned int,
+                               const char* message) {
+    if (std::string_view{message}.starts_with("Could not open log file '")) {
+      pending.wait();
+    }
+  }};
+  {
+    wpi::log::DataLogBackgroundWriter writer{logger, dir.string(),
+                                             "first.wpilog", 30.0};
+    writer.AppendInteger(writer.Start("value", "int64"), 42, 0);
+    queued.set_value();
+    REQUIRE(WaitFor([&] { return writer.GetBufferFreeSpace() == 0; }));
+    fs::create_directory(dir);
+    SECTION("explicit flush before the retry timeout") {
+      writer.Flush();
+      REQUIRE(WaitFor([&] {
+        std::error_code ec;
+        return fs::file_size(path, ec) > 12 && !ec;
+      }));
+    }
+    SECTION("flush followed by stop") {
+      writer.Flush();
+      writer.Stop();
+    }
+    SECTION("shutdown before the retry timeout") {}
+  }
+  auto buffer = wpi::util::MemoryBuffer::GetFile(path.string());
   REQUIRE(buffer);
   wpi::log::DataLogReader reader{std::move(*buffer)};
   REQUIRE(reader.IsValid());
@@ -742,6 +796,7 @@ TEST_CASE("DataLogBackgroundWriterTest ResumeAfterFailedOpen",
   auto missingDir = dirs.root / "missing";
   int entry;
   int other;
+  int schema;
   {
     std::promise<void> queued;
     auto pending = queued.get_future().share();
@@ -760,6 +815,7 @@ TEST_CASE("DataLogBackgroundWriterTest ResumeAfterFailedOpen",
     entry = writer.Start("value", "int64", "initial");
     writer.AppendInteger(entry, 21, 0);
     other = writer.Start("other", "boolean");
+    schema = writer.Start("/.schema/struct:Test", "raw");
     queued.set_value();
     REQUIRE(failed.try_acquire_for(std::chrono::seconds{2}));
     REQUIRE(writer.GetBufferFreeSpace() == 0);
@@ -782,6 +838,8 @@ TEST_CASE("DataLogBackgroundWriterTest ResumeAfterFailedOpen",
     writer.SetMetadata(entry, "latest");
     writer.Finish(other);
     REQUIRE(writer.Start("other", "string") == other);
+    // Register a new schema under a name already present in the retained log.
+    writer.Finish(schema);
     writer.AddSchema("struct:Test", "structschema", "int32 x");
     writer.AppendInteger(entry, -1, 0);
     fs::create_directory(missingDir);
@@ -800,6 +858,7 @@ TEST_CASE("DataLogBackgroundWriterTest ResumeAfterFailedOpen",
   std::vector<int64_t> values;
   std::vector<std::string_view> events;
   std::vector<std::string_view> otherEvents;
+  std::vector<std::string_view> schemaEvents;
   for (const auto& record : reader) {
     wpi::log::StartRecordData start;
     wpi::log::MetadataRecordData change;
@@ -810,10 +869,16 @@ TEST_CASE("DataLogBackgroundWriterTest ResumeAfterFailedOpen",
         events.push_back(start.metadata);
       } else if (start.entry == other) {
         otherEvents.push_back(start.type);
+      } else if (start.entry == schema) {
+        schemaEvents.push_back(start.type);
       }
     } else if (record.GetFinishEntry(&finished)) {
-      CHECK(finished == other);
-      otherEvents.push_back("finish");
+      if (finished == schema) {
+        schemaEvents.push_back("finish");
+      } else {
+        CHECK(finished == other);
+        otherEvents.push_back("finish");
+      }
     } else if (record.GetSetMetadataData(&change)) {
       CHECK(change.entry == entry);
       events.push_back(change.metadata);
@@ -823,12 +888,17 @@ TEST_CASE("DataLogBackgroundWriterTest ResumeAfterFailedOpen",
     } else if (!record.IsControl()) {
       std::string_view str;
       REQUIRE(record.GetString(&str));
+      if (record.GetEntry() == schema) {
+        schemaEvents.push_back(str);
+      }
       events.push_back(str);
     }
   }
   CHECK(values == std::vector<int64_t>{21, 42});
   CHECK(otherEvents ==
         std::vector<std::string_view>{"boolean", "finish", "string"});
+  CHECK(schemaEvents == std::vector<std::string_view>{
+                            "raw", "finish", "structschema", "int32 x"});
   CHECK(events == std::vector<std::string_view>{"initial", "value", "latest",
                                                 "int32 x", "value", "done"});
 }

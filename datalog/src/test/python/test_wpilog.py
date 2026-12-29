@@ -124,6 +124,7 @@ def test_background_retry_uses_latest_metadata_after_failed_open(tmp_path: Path)
         directory.mkdir()
         log.set_filename("retry.wpilog")
         log.resume()
+        log.set_metadata(entry, "live", 1000)
         log.append_integer(entry, 42, 2000)
     finally:
         del log
@@ -132,7 +133,38 @@ def test_background_retry_uses_latest_metadata_after_failed_open(tmp_path: Path)
     assert reader.is_valid()
     records = iter(reader)
     assert next(records).get_start_data().metadata == "latest"
+    change = next(records)
+    assert change.get_set_metadata_data().metadata == "live"
+    assert change.get_timestamp() == 1000
     assert next(records).get_integer() == 42
+    assert next(records, None) is None
+
+
+@pytest.mark.parametrize("flush", [True, False])
+def test_background_flush_or_close_retries_failed_open(tmp_path: Path, flush: bool):
+    directory = tmp_path / "missing"
+    path = directory / "first.wpilog"
+    log = wpilog.DataLogBackgroundWriter(str(directory), path.name, 30.0)
+    try:
+        deadline = monotonic() + 2
+        while log.get_buffer_free_space() != 0:
+            assert monotonic() < deadline, "background open did not fail"
+            sleep(0.01)
+        log.add_schema("struct:Test", "structschema", "int32 x")
+        directory.mkdir()
+        if flush:
+            log.flush()
+            while not path.exists() or path.stat().st_size <= 12:
+                assert monotonic() < deadline, "flush did not retry the open"
+                sleep(0.01)
+    finally:
+        del log
+
+    reader = wpilog.DataLogReader(str(path))
+    assert reader.is_valid()
+    records = iter(reader)
+    assert next(records).get_start_data().name == "/.schema/struct:Test"
+    assert next(records).get_raw() == b"int32 x"
     assert next(records, None) is None
 
 

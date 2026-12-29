@@ -8,7 +8,8 @@ package org.wpilib.datalog;
  * A data log background writer that opens the file and periodically flushes records on a background
  * thread. Construction returns without waiting for the file to open. The file may be renamed using
  * {@link #setFilename(String)}. If the file cannot be opened, the worker retries periodically until
- * {@link #stop()} is called. {@link #resume()} requests an immediate retry.
+ * {@link #stop()} is called. {@link #flush()} and {@link #resume()} request an immediate retry.
+ * {@link #close()} makes one final attempt if still retrying.
  *
  * <p>{@link #flush()} requests an immediate flush. {@link #stop()} stops accepting data records
  * until {@link #resume()} and requests a final flush and close. Both return without waiting for

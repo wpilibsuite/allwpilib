@@ -515,6 +515,7 @@ class DataLog {
   // must be called with m_mutex held
   void StartNewFileLocked();
   void ResumeFileLocked();
+  void PrepareRecordLocked();
   void FlushBufsLocked(std::vector<Buffer>* writeBufs);
   int StartImpl(std::unique_lock<wpi::util::mutex>& lock, std::string_view name,
                 std::string_view type, std::string_view metadata,
@@ -546,6 +547,8 @@ class DataLog {
     std::string type;
     std::string metadata;
     unsigned int count = 0;
+    // A name can be reused for a schema after an ordinary entry is finished.
+    bool hasSchema = false;
   };
   // Names retain their IDs after Finish(). Only open entries have definitions.
   wpi::util::StringMap<int> m_entryIds;

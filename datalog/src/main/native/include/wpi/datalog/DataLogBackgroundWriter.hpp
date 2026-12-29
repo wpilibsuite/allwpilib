@@ -26,8 +26,9 @@ namespace wpi::log {
  * A data log background writer that periodically flushes the data log on a
  * background thread. Construction starts the worker, which opens the file
  * asynchronously. If the file cannot be opened, the worker retries periodically
- * until Stop() is called. Resume() requests an immediate retry. The file may
- * be renamed using SetFilename().
+ * until Stop() is called. Flush() and Resume() request an immediate retry.
+ * Destruction makes one final attempt if still retrying. The file may be
+ * renamed using SetFilename().
  *
  * The lifetime of this object must be longer than any data log entry objects
  * that refer to it.

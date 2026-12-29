@@ -206,6 +206,10 @@ void DataLogBackgroundWriter::Stop() {
     // The callback has one continuous stream and gets EOF only at shutdown.
     m_pending.flush = true;
   } else {
+    if (m_state == State::RETRYING && m_pending.flush) {
+      // Honor a flush requested before the stop, even if the worker is busy.
+      m_requests.push({Request::RETRY, std::move(m_pending.filename)});
+    }
     m_state = State::STOPPED;
     m_requests.push({Request::CLOSE});
     m_pending = {};
@@ -411,6 +415,9 @@ void DataLogBackgroundWriter::StartLogFile(WriterThreadState& state,
           ResumeFileLocked();
           m_blocked = false;
         }
+        if (retry && m_requests.empty()) {
+          m_pending.flush = true;
+        }
       }
       WPI_INFO(m_msglog, "Logging to '{}' ({} free space)", state.path.string(),
                FormatBytesSize(state.freeSpace));
@@ -503,8 +510,8 @@ void DataLogBackgroundWriter::WriteBuffers(WriterThreadState& state,
 DataLogBackgroundWriter::Request DataLogBackgroundWriter::WaitForRequest() {
   std::unique_lock lock{m_mutex};
   auto hasUpdate = [this] {
-    return m_state == State::RUNNING &&
-           (m_pending.flush || !m_pending.filename.empty());
+    return (m_state != State::STOPPED && m_pending.flush) ||
+           (m_state == State::RUNNING && !m_pending.filename.empty());
   };
   auto ready = [&] { return !m_requests.empty() || hasUpdate() || m_shutdown; };
   if (m_state == State::STOPPED) {
@@ -514,9 +521,7 @@ DataLogBackgroundWriter::Request DataLogBackgroundWriter::WaitForRequest() {
     // configured to flush continuously.
     auto delay = std::chrono::duration<double>{(std::max)(0.1, 10 * m_period)};
     if (!m_cond.wait_for(lock, delay, ready)) {
-      m_state = State::RUNNING;
       m_pending.flush = true;
-      return {Request::RETRY, std::exchange(m_pending.filename, {})};
     }
   } else if (!m_cond.wait_for(lock, std::chrono::duration<double>{m_period},
                               ready)) {
@@ -530,6 +535,13 @@ DataLogBackgroundWriter::Request DataLogBackgroundWriter::WaitForRequest() {
     return request;
   }
   if (hasUpdate()) {
+    if (m_state == State::RETRYING) {
+      // Consume the flush before opening. Only success re-arms it, so a
+      // failed final attempt can go straight to shutdown.
+      m_state = State::RUNNING;
+      m_pending.flush = false;
+      return {Request::RETRY, std::exchange(m_pending.filename, {})};
+    }
     return std::exchange(m_pending, {});
   }
   return {Request::SHUTDOWN};
