@@ -12,8 +12,12 @@ import hal.simulation
 def test_periodic_callback_cancellation_releases_gil(action):
     # Run in a subprocess so a GIL deadlock cannot hang the test runner.
     code = textwrap.dedent("""
+        import faulthandler
         import sys
         import threading
+
+        # Dump both Python stacks before the parent's 60-second timeout.
+        faulthandler.dump_traceback_later(45)
 
         import hal
         import hal.simulation
