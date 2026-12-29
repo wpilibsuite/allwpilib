@@ -15,9 +15,11 @@ namespace wpi {
 /**
  * Driver for serial ports.
  *
- * If opening or configuring the port fails, construction leaves the port
- * closed. Use IsOpen() to check for success. While closed, reads and writes
- * transfer zero bytes and configuration calls have no effect.
+ * Invalid settings and attempts to open a port already in use by another
+ * SerialPort throw an exception. If the device is missing or the driver
+ * fails during setup, the port stays closed. Use IsOpen() to check for
+ * success. While closed, reads and writes transfer zero bytes and
+ * configuration calls have no effect.
  */
 class SerialPort {
  public:

@@ -1,4 +1,10 @@
+import pytest
 import wpilib
+
+
+def test_invalid_settings_throw_without_device(wpilib_state):
+    with pytest.raises(RuntimeError):
+        wpilib.SerialPort(115200, "/dev/wpilib-missing-serial-port", 9)
 
 
 def test_missing_port_stays_closed(wpilib_state):

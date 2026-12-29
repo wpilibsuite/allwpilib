@@ -4,19 +4,22 @@
 
 package org.wpilib.hardware.bus;
 
+import static org.wpilib.util.ErrorMessages.requireNonNullParam;
+
 import java.nio.charset.StandardCharsets;
 import org.wpilib.driverstation.DriverStationErrors;
+import org.wpilib.hardware.hal.HALUtil;
 import org.wpilib.hardware.hal.SerialPortJNI;
 import org.wpilib.hardware.hal.util.AllocationException;
-import org.wpilib.hardware.hal.util.HalHandleException;
 import org.wpilib.hardware.hal.util.UncleanStatusException;
 import org.wpilib.util.UsageReporting;
 
 /**
  * Driver for serial ports.
  *
- * <p>If opening or configuring the port fails, construction leaves the port closed. Use {@link
- * #isOpen()} to check for success. While closed, reads and writes transfer zero bytes and
+ * <p>Invalid settings and attempts to open a port already in use by another SerialPort throw an
+ * exception. If the device is missing or the driver fails during setup, the port stays closed. Use
+ * {@link #isOpen()} to check for success. While closed, reads and writes transfer zero bytes and
  * configuration calls have no effect.
  */
 public class SerialPort implements AutoCloseable {
@@ -103,9 +106,26 @@ public class SerialPort implements AutoCloseable {
    * @param dataBits The number of data bits per transfer. Valid values are between 5 and 8 bits.
    * @param parity Select the type of parity checking to use.
    * @param stopBits The number of stop bits to use as defined by the enum StopBits.
+   * @throws AllocationException if another SerialPort already owns the port
+   * @throws IllegalArgumentException if the serial settings are invalid
    */
   public SerialPort(
       final int baudRate, String portName, final int dataBits, Parity parity, StopBits stopBits) {
+    // Check arguments even when the device is absent or running in simulation.
+    requireNonNullParam(portName, "portName", "SerialPort");
+    requireNonNullParam(parity, "parity", "SerialPort");
+    requireNonNullParam(stopBits, "stopBits", "SerialPort");
+    if (baudRate < 0) {
+      throw new IllegalArgumentException("baudRate must be nonnegative, got " + baudRate);
+    }
+    if (dataBits < 5 || dataBits > 8) {
+      throw new IllegalArgumentException("dataBits must be between 5 and 8, got " + dataBits);
+    }
+    if ((stopBits == StopBits.ONE_POINT_FIVE && dataBits != 5)
+        || (stopBits == StopBits.TWO && dataBits == 5)) {
+      throw new IllegalArgumentException("Invalid stop bits for " + dataBits + " data bits");
+    }
+
     boolean initialized = false;
     try {
       m_portHandle = SerialPortJNI.serialInitializePort(portName);
@@ -126,7 +146,11 @@ public class SerialPort implements AutoCloseable {
 
       UsageReporting.reportUsage("SerialPort[" + portName + "]", "");
       initialized = true;
-    } catch (AllocationException | HalHandleException | UncleanStatusException e) {
+    } catch (UncleanStatusException e) {
+      if (e.getStatus() == HALUtil.PARAMETER_OUT_OF_RANGE
+          || e.getStatus() == HALUtil.NULL_PARAMETER) {
+        throw e;
+      }
       DriverStationErrors.reportError(
           "Failed to initialize serial port " + portName + ": " + e.getMessage(),
           e.getStackTrace());

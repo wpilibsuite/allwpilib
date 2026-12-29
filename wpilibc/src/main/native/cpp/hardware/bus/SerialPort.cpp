@@ -6,6 +6,7 @@
 
 #include <string>
 
+#include "wpi/hal/Errors.h"
 #include "wpi/hal/SerialPort.h"
 #include "wpi/system/Errors.hpp"
 #include "wpi/util/UsageReporting.hpp"
@@ -15,6 +16,22 @@ using namespace wpi;
 SerialPort::SerialPort(int baudRate, std::string_view portName, int dataBits,
                        SerialPort::Parity parity,
                        SerialPort::StopBits stopBits) {
+  // Check arguments even when the device is absent or running in simulation.
+  if (baudRate < 0) {
+    throw WPILIB_MakeError(err::ParameterOutOfRange,
+                           "baudRate must be nonnegative, got {}", baudRate);
+  }
+  if (dataBits < 5 || dataBits > 8) {
+    throw WPILIB_MakeError(err::ParameterOutOfRange,
+                           "dataBits must be between 5 and 8, got {}",
+                           dataBits);
+  }
+  if ((stopBits == StopBits::ONE_POINT_FIVE && dataBits != 5) ||
+      (stopBits == StopBits::TWO && dataBits == 5)) {
+    throw WPILIB_MakeError(err::InvalidParameter,
+                           "Invalid stop bits for {} data bits", dataBits);
+  }
+
   int32_t status = 0;
   std::string portNameString{portName};
 
@@ -45,6 +62,11 @@ SerialPort::SerialPort(int baudRate, std::string_view portName, int dataBits,
 
     DisableTermination();
   } catch (const RuntimeError& error) {
+    if (error.code() != HAL_SERIAL_PORT_NOT_FOUND &&
+        error.code() != HAL_SERIAL_PORT_OPEN_ERROR &&
+        error.code() != HAL_SERIAL_PORT_ERROR) {
+      throw;
+    }
     m_portHandle = HAL_INVALID_HANDLE;
     error.Report();
     return;
