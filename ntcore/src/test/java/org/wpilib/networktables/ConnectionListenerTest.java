@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import java.util.EnumSet;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -102,8 +103,10 @@ class ConnectionListenerTest {
     threadedPort++;
 
     assertFalse(WPIUtilJNI.waitForObjectTimeout(handle, 30.0));
+    // Wake the listener thread, then wait for the actual callback. A queue
+    // drain can complete on an earlier batch.
     assertTrue(m_serverInst.waitForListenerQueue(30.0));
-    NetworkTableEvent connected = events.poll();
+    NetworkTableEvent connected = events.poll(30, TimeUnit.SECONDS);
     assertNotNull(connected);
     assertEquals(handle, connected.listener);
     assertNotNull(connected.connInfo);
@@ -112,7 +115,7 @@ class ConnectionListenerTest {
     m_clientInst.stopClient();
     assertFalse(WPIUtilJNI.waitForObjectTimeout(handle, 30.0));
     assertTrue(m_serverInst.waitForListenerQueue(30.0));
-    NetworkTableEvent disconnected = events.poll();
+    NetworkTableEvent disconnected = events.poll(30, TimeUnit.SECONDS);
     assertNotNull(disconnected);
     assertEquals(handle, disconnected.listener);
     assertNotNull(disconnected.connInfo);
