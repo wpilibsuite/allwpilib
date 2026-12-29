@@ -16,6 +16,7 @@
 
 #include "Handle.hpp"
 #include "InstanceImpl.hpp"
+#include "ListenerStorage.hpp"
 #include "Log.hpp"
 #include "Types_internal.hpp"
 #include "wpi/nt/ntcore.h"
@@ -431,15 +432,15 @@ void UnsubscribeMultiple(NT_MultiSubscriber sub) {
 
 static void CleanupListeners(
     InstanceImpl& ii,
-    std::span<const std::pair<NT_Listener, unsigned int>> listeners) {
+    std::span<const ListenerStorage::RemovedListener> listeners) {
   bool updateMinLevel = false;
-  for (auto&& [listener, mask] : listeners) {
+  for (const auto& listener : listeners) {
     // connection doesn't need removal notification
-    if ((mask & (NT_EVENT_TOPIC | NT_EVENT_VALUE_ALL)) != 0) {
-      ii.localStorage.RemoveListener(listener, mask);
+    if ((listener.mask & (NT_EVENT_TOPIC | NT_EVENT_VALUE_ALL)) != 0) {
+      ii.localStorage.RemoveListener(listener.handle, listener.mask);
     }
-    if ((mask & NT_EVENT_LOG_MESSAGE) != 0) {
-      ii.logger_impl.RemoveListener(listener);
+    if ((listener.mask & NT_EVENT_LOG_MESSAGE) != 0) {
+      ii.logger_impl.RemoveListener(listener.handle);
       updateMinLevel = true;
     }
   }
