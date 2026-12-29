@@ -224,6 +224,69 @@ class DataLogBackgroundWriterTest {
   }
 
   @Test
+  @Timeout(5)
+  void transferAfterFailedRetryIncludesBufferedHeader(@TempDir Path root)
+      throws IOException, InterruptedException {
+    Path source = root.resolve("missing");
+    Path dest = Files.createDirectory(root.resolve("dest"));
+    Path renamed = source.resolve("renamed.wpilog");
+    try (var log = new DataLogBackgroundWriter(source.toString(), "first.wpilog", 30.0, "extra")) {
+      while (log.getBufferFreeSpace() != 0) {
+        Thread.sleep(10);
+      }
+      // Let the transfer's retry fail before resuming with a writable directory.
+      log.setDir(dest.toString(), 12);
+      Thread.sleep(100);
+      Files.createDirectory(source);
+      log.resume();
+      while (!Files.exists(source.resolve("first.wpilog"))) {
+        Thread.sleep(10);
+      }
+      log.setFilename("renamed.wpilog");
+      while (!Files.exists(renamed) && !Files.exists(dest.resolve("renamed.wpilog"))) {
+        Thread.sleep(10);
+      }
+    }
+    assertFalse(Files.exists(dest.resolve("renamed.wpilog")));
+    var reader = new DataLogReader(ByteBuffer.wrap(Files.readAllBytes(renamed)));
+    assertTrue(reader.isValid());
+    assertEquals("extra", reader.getExtraHeader());
+  }
+
+  @Test
+  @Timeout(5)
+  void rotationNumberAfterRetry(@TempDir Path root) throws IOException, InterruptedException {
+    Path dir = Files.createDirectory(root.resolve("logs"));
+    Path first = dir.resolve("Event_Q123.wpilog");
+    Path second = dir.resolve("Event_Q123.2.wpilog");
+    Path third = dir.resolve("Event_Q123.3.wpilog");
+    try (var log = new DataLogBackgroundWriter(dir.toString(), "Event_Q123.wpilog", 30.0)) {
+      while (!Files.exists(first)) {
+        Thread.sleep(10);
+      }
+      Files.move(first, root.resolve("first.wpilog"));
+      Files.move(dir, root.resolve("away"));
+      // Trigger the periodic deletion check while the directory is unavailable.
+      while (log.getBufferFreeSpace() != 0) {
+        log.flush();
+        Thread.sleep(10);
+      }
+      Files.createDirectory(dir);
+      log.resume();
+      while (!Files.exists(second)) {
+        Thread.sleep(10);
+      }
+      Files.move(second, root.resolve("second.wpilog"));
+      while (!Files.exists(third)) {
+        log.flush();
+        Thread.sleep(10);
+      }
+    }
+    assertFalse(Files.exists(dir.resolve("Event_Q123.2.2.wpilog")));
+    assertTrue(new DataLogReader(ByteBuffer.wrap(Files.readAllBytes(third))).isValid());
+  }
+
+  @Test
   void transferSizeLimit(@TempDir Path root) throws IOException {
     Path dest = Files.createDirectory(root.resolve("dest"));
     try (var log = new DataLogBackgroundWriter(root.toString(), "test.wpilog", 30.0)) {

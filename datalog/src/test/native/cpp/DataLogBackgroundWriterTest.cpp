@@ -21,6 +21,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "wpi/datalog/DataLogReader.hpp"
 #include "wpi/util/Logger.hpp"
@@ -139,21 +140,9 @@ TEST_CASE("DataLogBackgroundWriterTest TransferPreservesRecords",
   CHECK(timestamps == std::vector<int64_t>{2000, 3000, 4000});
 }
 
-TEST_CASE("DataLogBackgroundWriterTest FailedTransferKeepsOriginal",
-          "[datalog][background-writer]") {
-  TransferDirectories dirs;
-  uint64_t maxSize = 100000;
-  bool collision = false;
-  SECTION("size limit includes buffered records") {
-    maxSize = 12;
-  }
-  SECTION("missing destination") {
-    fs::remove(dirs.dest);
-  }
-  SECTION("existing destination") {
-    collision = true;
-    fs::ofstream{dirs.dest / "test.wpilog"} << "preserve me";
-  }
+static void CheckFailedTransfer(const TransferDirectories& dirs,
+                                uint64_t maxSize) {
+  bool collision = fs::exists(dirs.dest / "test.wpilog");
   MessageLog msglog;
   int entry;
   {
@@ -182,6 +171,57 @@ TEST_CASE("DataLogBackgroundWriterTest FailedTransferKeepsOriginal",
     CHECK(fs::file_size(dirs.dest / "test.wpilog") == 11);
   } else {
     CHECK_FALSE(fs::exists(dirs.dest / "test.wpilog"));
+  }
+}
+
+TEST_CASE("DataLogBackgroundWriterTest FailedTransferKeepsOriginal",
+          "[datalog][background-writer]") {
+  TransferDirectories dirs;
+  SECTION("size limit includes buffered records") {
+    CheckFailedTransfer(dirs, 12);
+  }
+  SECTION("missing destination") {
+    fs::remove(dirs.dest);
+    CheckFailedTransfer(dirs, 100000);
+  }
+  SECTION("existing destination") {
+    fs::ofstream{dirs.dest / "test.wpilog"} << "preserve me";
+    CheckFailedTransfer(dirs, 100000);
+  }
+}
+
+TEST_CASE("DataLogBackgroundWriterTest TransferAfterFailedRetry",
+          "[datalog][background-writer]") {
+  TransferDirectories dirs;
+  auto dir = dirs.root / "missing";
+  MessageLog messages;
+  bool fits = GENERATE(false, true);
+  CAPTURE(fits);
+  {
+    wpi::log::DataLogBackgroundWriter writer{messages.logger, dir.string(),
+                                             "first.wpilog", 30.0, "extra"};
+    REQUIRE(WaitFor([&] { return writer.GetBufferFreeSpace() == 0; }));
+    // Keep the directory unavailable through the transfer's silent retry.
+    writer.SetDir(dirs.dest.string(), fits ? 17 : 12);
+    std::this_thread::sleep_for(std::chrono::milliseconds{100});
+    fs::create_directory(dir);
+    writer.Resume();
+    if (fits) {
+      REQUIRE(WaitFor([&] { return writer.GetDir() == dirs.dest.string(); }));
+    } else {
+      REQUIRE(WaitFor([&] { return fs::exists(dir / "first.wpilog"); }));
+      writer.SetFilename("renamed.wpilog");
+      REQUIRE(WaitFor([&] {
+        return fs::exists(dir / "renamed.wpilog") ||
+               fs::exists(dirs.dest / "renamed.wpilog");
+      }));
+    }
+  }
+  if (fits) {
+    CHECK(fs::file_size(dirs.dest / "first.wpilog") == 17);
+  } else {
+    REQUIRE(fs::is_empty(dirs.dest));
+    CHECK(fs::file_size(dir / "renamed.wpilog") == 17);
   }
 }
 
@@ -554,6 +594,31 @@ TEST_CASE("DataLogBackgroundWriterTest FailedRotation",
     }
     CHECK(values == std::vector<int64_t>{42});
   }
+}
+
+TEST_CASE("DataLogBackgroundWriterTest RotationNumberAfterRetry",
+          "[datalog][background-writer]") {
+  TransferDirectories dirs;
+  MessageLog messages;
+  bool resume = GENERATE(false, true);
+  CAPTURE(resume);
+  wpi::log::DataLogBackgroundWriter writer{
+      messages.logger, dirs.source.string(), "Event_Q123.wpilog", 0.01};
+  auto first = dirs.source / "Event_Q123.wpilog";
+  auto second = dirs.source / "Event_Q123.2.wpilog";
+  auto third = dirs.source / "Event_Q123.3.wpilog";
+  REQUIRE(WaitFor([&] { return fs::exists(first); }));
+  fs::rename(first, dirs.dest / "first.wpilog");
+  fs::rename(dirs.source, dirs.root / "away");
+  REQUIRE(WaitFor([&] { return writer.GetBufferFreeSpace() == 0; }));
+  fs::create_directory(dirs.source);
+  if (resume) {
+    writer.Resume();
+  }
+  REQUIRE(WaitFor([&] { return fs::exists(second); }));
+  fs::rename(second, dirs.dest / "second.wpilog");
+  REQUIRE(WaitFor([&] { return fs::exists(third); }));
+  CHECK_FALSE(fs::exists(dirs.source / "Event_Q123.2.2.wpilog"));
 }
 
 TEST_CASE("DataLogBackgroundWriterTest ImmediateStopAndResume",
@@ -1066,8 +1131,7 @@ TEST_CASE("DataLogBackgroundWriterTest ResumeDrainsFullHeader",
   CHECK(values == std::vector<int64_t>{42});
 }
 
-TEST_CASE("DataLogBackgroundWriterTest AutomaticOpenRetry",
-          "[datalog][background-writer]") {
+static void CheckAutomaticOpenRetry(bool stop) {
   TransferDirectories dirs;
   auto dir = dirs.root / "missing";
   auto path = dir / "first.wpilog";
@@ -1077,11 +1141,7 @@ TEST_CASE("DataLogBackgroundWriterTest AutomaticOpenRetry",
                                              "first.wpilog", 0.01};
     REQUIRE(WaitFor([&] { return writer.GetBufferFreeSpace() == 0; }));
     int entry = writer.Start("value", "int64", "pending");
-    SECTION("directory becomes available") {
-      fs::create_directory(dir);
-      REQUIRE(WaitFor([&] { return writer.GetBufferFreeSpace() != 0; }));
-    }
-    SECTION("stop cancels retries until resumed") {
+    if (stop) {
       writer.Stop();
       fs::create_directory(dir);
       std::this_thread::sleep_for(std::chrono::milliseconds{300});
@@ -1089,6 +1149,9 @@ TEST_CASE("DataLogBackgroundWriterTest AutomaticOpenRetry",
       CHECK(writer.GetBufferFreeSpace() == 0);
       writer.SetFilename("first.wpilog");
       writer.Resume();
+    } else {
+      fs::create_directory(dir);
+      REQUIRE(WaitFor([&] { return writer.GetBufferFreeSpace() != 0; }));
     }
     writer.AppendInteger(entry, 42, 0);
   }
@@ -1107,11 +1170,19 @@ TEST_CASE("DataLogBackgroundWriterTest AutomaticOpenRetry",
   CHECK(value == 42);
 }
 
-#ifdef __linux__
-TEST_CASE("DataLogBackgroundWriterTest RestartDuringWriteFailure",
+TEST_CASE("DataLogBackgroundWriterTest AutomaticOpenRetry",
           "[datalog][background-writer]") {
+  SECTION("directory becomes available") {
+    CheckAutomaticOpenRetry(false);
+  }
+  SECTION("stop cancels retries until resumed") {
+    CheckAutomaticOpenRetry(true);
+  }
+}
+
+#ifdef __linux__
+static void CheckRestartDuringWriteFailure(bool fillBuffer, bool transfer) {
   TransferDirectories dirs;
-  bool fillBuffer = false;
   constexpr size_t PAYLOAD_SIZE = 1024 * 1024;
   std::promise<void> failed;
   std::promise<void> release;
@@ -1147,15 +1218,10 @@ TEST_CASE("DataLogBackgroundWriterTest RestartDuringWriteFailure",
       }};
       struct rlimit limit{4096, original.rlim_max};
       REQUIRE(setrlimit(RLIMIT_FSIZE, &limit) == 0);
-      SECTION("explicit flush") {
-        writer.Flush();
-      }
-      SECTION("restart drains a full retained buffer") {
-        fillBuffer = true;
-        writer.Flush();
-      }
-      SECTION("transfer must not copy a partial file or unblock writes") {
+      if (transfer) {
         writer.SetDir(dirs.dest.string(), 100000);
+      } else {
+        writer.Flush();
       }
       REQUIRE(failed.get_future().wait_for(std::chrono::seconds{2}) ==
               std::future_status::ready);
@@ -1204,6 +1270,19 @@ TEST_CASE("DataLogBackgroundWriterTest RestartDuringWriteFailure",
   }
   CHECK(payloadSize == (fillBuffer ? PAYLOAD_SIZE : 0));
   CHECK(values == std::vector<int64_t>{42, 43});
+}
+
+TEST_CASE("DataLogBackgroundWriterTest RestartDuringWriteFailure",
+          "[datalog][background-writer]") {
+  SECTION("explicit flush") {
+    CheckRestartDuringWriteFailure(false, false);
+  }
+  SECTION("restart drains a full retained buffer") {
+    CheckRestartDuringWriteFailure(true, false);
+  }
+  SECTION("transfer must not copy a partial file or unblock writes") {
+    CheckRestartDuringWriteFailure(false, true);
+  }
 }
 
 TEST_CASE("DataLogBackgroundWriterTest LowSpaceResume",

@@ -381,10 +381,6 @@ void DataLogBackgroundWriter::StartLogFile(WriterThreadState& state, bool retry,
   if (state.filename.empty()) {
     state.SetFilename(MakeRandomFilename());
   }
-  // A failed rotation cannot perform the rename after opening the segment.
-  auto preferredFilename =
-      pendingRename.empty() ? state.filename : std::string{pendingRename};
-
   // get free space
   auto freeSpaceInfo = fs::space(state.dirPath, ec);
   if (!ec) {
@@ -393,16 +389,16 @@ void DataLogBackgroundWriter::StartLogFile(WriterThreadState& state, bool retry,
     state.freeSpace = UINTMAX_MAX;
   }
   if (state.freeSpace >= MIN_FREE_SPACE) {
-    // try preferred filename, or randomize it a few times, before giving up
+    // A failed fallback must leave the segment name and counter intact.
+    auto path = state.path;
+    std::string fallback;
     for (int i = 0; i < 5; ++i) {
       // open file for append
 #ifdef _WIN32
       // WIN32 doesn't allow combination of CreateNew and Append
-      state.f =
-          fs::OpenFileForWrite(state.path, ec, fs::CD_CreateNew, fs::OF_None);
+      state.f = fs::OpenFileForWrite(path, ec, fs::CD_CreateNew, fs::OF_None);
 #else
-      state.f =
-          fs::OpenFileForWrite(state.path, ec, fs::CD_CreateNew, fs::OF_Append);
+      state.f = fs::OpenFileForWrite(path, ec, fs::CD_CreateNew, fs::OF_Append);
 #endif
       if (ec) {
         if (retry) {
@@ -411,12 +407,16 @@ void DataLogBackgroundWriter::StartLogFile(WriterThreadState& state, bool retry,
             break;
           }
         } else {
-          WPI_ERROR(m_msglog, "Could not open log file '{}': {}",
-                    state.path.string(), ec.message());
+          WPI_ERROR(m_msglog, "Could not open log file '{}': {}", path.string(),
+                    ec.message());
         }
         // try again with random filename
-        state.SetFilename(MakeRandomFilename());
+        fallback = MakeRandomFilename();
+        path = state.dirPath / fallback;
       } else {
+        if (!fallback.empty()) {
+          state.SetFilename(fallback);
+        }
         break;
       }
     }
@@ -441,18 +441,16 @@ void DataLogBackgroundWriter::StartLogFile(WriterThreadState& state, bool retry,
     }
   }
 
+  // A failed rotation cannot perform the rename after opening the segment.
+  if (!pendingRename.empty() && pendingRename != state.filename) {
+    state.SetFilename(pendingRename);
+  }
   // The logger may immediately request a retry.
   {
     std::scoped_lock lock{m_mutex};
     if (m_requests.empty()) {
       SuspendFileLocked();
       m_state = State::RETRYING;
-      if (m_pending.filename.empty()) {
-        m_pending.filename = std::move(preferredFilename);
-      }
-    } else if (auto& next = m_requests.front();
-               next.action == Request::RETRY && next.filename.empty()) {
-      next.filename = std::move(preferredFilename);
     }
   }
   if (retry) {
@@ -530,7 +528,8 @@ DataLogBackgroundWriter::Request DataLogBackgroundWriter::WaitForRequest() {
   std::unique_lock lock{m_mutex};
   auto hasUpdate = [this] {
     return (m_state != State::STOPPED && m_pending.flush) ||
-           (m_state == State::RUNNING && !m_pending.filename.empty());
+           (m_state == State::RUNNING &&
+            (!m_pending.filename.empty() || !m_pending.dir.empty()));
   };
   auto ready = [&] { return !m_requests.empty() || hasUpdate() || m_shutdown; };
   if (m_state == State::STOPPED) {
@@ -669,18 +668,23 @@ void DataLogBackgroundWriter::WriterThreadMain(
         }
         [[fallthrough]];
       case Request::OPEN:
-        file->SetFilename(request.filename);
+        // Keep the failed segment on a retry, including an explicit Resume().
+        if (!request.filename.empty() && request.filename != file->filename) {
+          file->SetFilename(request.filename);
+        }
         StartLogFile(*file, request.action == Request::RETRY);
         break;
       case Request::CLOSE:
         drain(true);
         file->Close();
+        file->SetFilename({});
         break;
       case Request::UPDATE:
         if (file) {
           UpdateLogFile(*file, request.filename);
         }
-        if (request.flush) {
+        // A retry may have consumed the transfer's original flush request.
+        if (request.flush || !request.dir.empty()) {
           drain(false);
         }
         if (file && !request.dir.empty()) {

@@ -167,7 +167,8 @@ class DataLogBackgroundWriter final : public DataLog {
   struct Request {
     enum Action { OPEN, RETRY, CLOSE, UPDATE, SHUTDOWN };
     Action action = UPDATE;
-    std::string filename = {};  // An empty name on open selects a random one.
+    // Empty keeps the failed segment on retry or starts a new random file.
+    std::string filename = {};
     std::string dir = {};
     uint64_t maxTransferSize = 0;
     bool flush = false;

@@ -228,6 +228,74 @@ def test_background_retries_automatically_when_directory_appears(
     assert next(records).get_integer() == 42
 
 
+def test_background_transfer_after_failed_retry_includes_buffered_header(
+    tmp_path: Path,
+):
+    source = tmp_path / "missing"
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    renamed = source / "renamed.wpilog"
+    log = wpilog.DataLogBackgroundWriter(str(source), "first.wpilog", 30.0, "extra")
+    try:
+        deadline = monotonic() + 2
+        while log.get_buffer_free_space() != 0:
+            assert monotonic() < deadline, "background open did not fail"
+            sleep(0.01)
+        # Let the transfer's retry fail before resuming with a writable directory.
+        log.set_dir(str(dest), 12)
+        sleep(0.1)
+        source.mkdir()
+        log.resume()
+        while not (source / "first.wpilog").exists():
+            assert monotonic() < deadline, "resume did not reopen the file"
+            sleep(0.01)
+        log.set_filename(renamed.name)
+        while not renamed.exists() and not (dest / renamed.name).exists():
+            assert monotonic() < deadline, "rename did not complete"
+            sleep(0.01)
+    finally:
+        del log
+    assert not (dest / renamed.name).exists()
+    reader = wpilog.DataLogReader(str(renamed))
+    assert reader.is_valid()
+    assert reader.get_extra_header() == "extra"
+
+
+def test_background_rotation_number_after_retry(tmp_path: Path):
+    directory = tmp_path / "logs"
+    directory.mkdir()
+    first = directory / "Event_Q123.wpilog"
+    second = directory / "Event_Q123.2.wpilog"
+    third = directory / "Event_Q123.3.wpilog"
+    log = wpilog.DataLogBackgroundWriter(str(directory), first.name, 30.0)
+    try:
+        deadline = monotonic() + 2
+        while not first.exists():
+            assert monotonic() < deadline, "initial open did not complete"
+            sleep(0.01)
+        first.rename(tmp_path / "first.wpilog")
+        directory.rename(tmp_path / "away")
+        # Trigger the periodic deletion check while the directory is unavailable.
+        while log.get_buffer_free_space() != 0:
+            assert monotonic() < deadline, "rotation did not fail"
+            log.flush()
+            sleep(0.01)
+        directory.mkdir()
+        log.resume()
+        while not second.exists():
+            assert monotonic() < deadline, "resume did not open the second segment"
+            sleep(0.01)
+        second.rename(tmp_path / "second.wpilog")
+        while not third.exists():
+            assert monotonic() < deadline, "rotation did not open the third segment"
+            log.flush()
+            sleep(0.01)
+    finally:
+        del log
+    assert not (directory / "Event_Q123.2.2.wpilog").exists()
+    assert wpilog.DataLogReader(str(third)).is_valid()
+
+
 def test_background_transfer_preserves_records(tmp_path: Path):
     source = tmp_path / "source"
     dest = tmp_path / "dest"
