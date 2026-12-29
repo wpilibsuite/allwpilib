@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "wpi/util/Compiler.hpp"
+#include "wpi/util/detail/WaitSignal.hpp"
 #include "wpi/util/scope"
 #include "wpi/util/spinlock.hpp"
 
@@ -187,10 +188,14 @@ class SimCallbackRegistryBase {
     setWait(range);
     ++callbacks.waiters;
     callbacks.finished.wait(lock, [&] {
-      return std::ranges::none_of(callbacks.active, [&](auto* call) {
+      bool drained = std::ranges::none_of(callbacks.active, [&](auto* call) {
         return range.Contains(call->uid) && call->thread != current &&
                !onCurrentThread(call->waitingFor);
       });
+      if (!drained) {
+        wpi::util::detail::SignalWait();
+      }
+      return drained;
     });
     --callbacks.waiters;
     setWait({});

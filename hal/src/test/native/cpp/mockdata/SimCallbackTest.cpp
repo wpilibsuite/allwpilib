@@ -22,6 +22,7 @@
 #include "wpi/hal/simulation/I2CData.h"
 #include "wpi/hal/simulation/MockHooks.h"
 #include "wpi/hal/simulation/SystemcoreData.h"
+#include "wpi/util/detail/WaitSignal.hpp"
 #include "wpi/util/string.hpp"
 
 namespace {
@@ -33,7 +34,7 @@ using namespace std::chrono_literals;
 struct Gate {
   std::binary_semaphore entered{0};
   std::binary_semaphore release{0};
-  bool completed = false;
+  std::atomic<bool> completed{false};
 
   void Wait(bool controlled = false) {
     entered.release();
@@ -385,7 +386,8 @@ TEST_CASE("Joystick registration sees reset data while old callbacks drain",
         if (axes->available) {
           s.notified = true;
         } else {
-          s.gate.Wait(true);
+          // A reset holding the joystick lock would block registration below.
+          s.gate.Wait();
         }
       },
       &state, false);
@@ -396,19 +398,18 @@ TEST_CASE("Joystick registration sees reset data while old callbacks drain",
     HALSIM_ResetDriverStationData();
     FAIL("The joystick callback did not start");
   }
-  std::binary_semaphore done{0};
+  std::binary_semaphore draining{0};
+  bool waited = false;
+  bool completedOnReturn = false;
   std::thread reset{[&] {
-    HALSIM_ResetDriverStationData();
-    done.release();
+    waited =
+        wpi::util::detail::ObserveWait(draining, HALSIM_ResetDriverStationData);
+    completedOnReturn = state.gate.completed;
   }};
 
-  // Probe for removal of the old listener without changing the axis value.
-  auto deadline = std::chrono::steady_clock::now() + 30s;
-  do {
-    std::this_thread::yield();
-    state.notified = false;
-    HALSIM_SetJoystickAxesAvailable(0, 1);
-  } while (state.notified && std::chrono::steady_clock::now() < deadline);
+  // The old listener must be detached while its invocation is still draining.
+  bool reachedDrain = draining.try_acquire_for(30s);
+  HALSIM_SetJoystickAxesAvailable(0, 1);
 
   float seen = -1;
   int uid = HALSIM_RegisterJoystickAxesCallback(
@@ -418,13 +419,13 @@ TEST_CASE("Joystick registration sees reset data while old callbacks drain",
       },
       &seen, true);
   float initial = seen;
-  bool returnedEarly = done.try_acquire();
   state.gate.release.release();
   writer.join();
   reset.join();
-  CHECK(state.gate.completed);
+  CHECK(reachedDrain);
+  CHECK(waited);
+  CHECK(completedOnReturn);
   CHECK_FALSE(state.notified);
-  CHECK_FALSE(returnedEarly);
   CHECK(initial == 0);
   HALSIM_SetJoystickAxis(0, 0, 0.5);
   CHECK(seen == 0.5f);
