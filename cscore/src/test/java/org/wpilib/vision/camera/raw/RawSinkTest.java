@@ -5,6 +5,7 @@
 package org.wpilib.vision.camera.raw;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -19,6 +20,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.wpilib.util.PixelFormat;
 import org.wpilib.util.RawFrame;
+import org.wpilib.util.WPIUtilJNI;
 
 class RawSinkTest {
   @Test
@@ -30,6 +32,31 @@ class RawSinkTest {
       assertEquals(0, sink.grabFrame(frame, 0.0));
       assertNull(frame.getData());
       assertEquals(0, frame.getSize());
+    }
+  }
+
+  @Test
+  void zeroTimestampDoesNotHideNextFrameBuffer() {
+    try (var source = new RawSource("source", PixelFormat.Y16, 2, 2, 30);
+        var sink = new RawSink("sink");
+        var frame = new RawFrame()) {
+      sink.setSource(source);
+      WPIUtilJNI.enableMockTime();
+      try {
+        WPIUtilJNI.setMockTime(0);
+        source.putFrame(ByteBuffer.allocateDirect(8), 2, 2, 4, PixelFormat.Y16);
+        assertEquals(0, source.getLastFrameTime());
+        assertEquals(0, sink.grabFrameNoTimeout(frame));
+        assertNull(frame.getData());
+      } finally {
+        WPIUtilJNI.disableMockTime();
+      }
+
+      // A successful grab of the same size must expose the native buffer to Java.
+      grabFrame(source, sink, frame, 2, true);
+      assertNotNull(frame.getData());
+      assertEquals(8, frame.getSize());
+      assertEquals(1234, frame.getData().order(ByteOrder.LITTLE_ENDIAN).getShort(0));
     }
   }
 
