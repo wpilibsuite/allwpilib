@@ -274,6 +274,26 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
   }
 
   @SuppressWarnings("PMD.AvoidCatchingGenericException")
+  private static void reportCallbackFailure(Throwable failure) {
+    String message;
+    StackTraceElement[] stackTrace = {};
+    try {
+      stackTrace = failure.getStackTrace();
+      message = failure.toString();
+    } catch (Throwable ignored) {
+      // User exceptions can override both methods. Keep any trace we already obtained.
+      message = failure.getClass().getName();
+    }
+
+    try {
+      DriverStationErrors.reportError(
+          "Unhandled exception in Watchdog callback: " + message, stackTrace);
+    } catch (Throwable ignored) {
+      // A reporting failure must not stop the shared scheduler.
+    }
+  }
+
+  @SuppressWarnings("PMD.AvoidCatchingGenericException")
   private static void schedulerFunc() {
     while (!Thread.currentThread().isInterrupted()) {
       try {
@@ -314,9 +334,7 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
         try {
           watchdog.runCallback();
         } catch (Throwable throwable) {
-          // All watchdogs share this thread. An escaping callback would strand later alarms.
-          DriverStationErrors.reportError(
-              "Unhandled exception in Watchdog callback: " + throwable, throwable.getStackTrace());
+          reportCallbackFailure(throwable);
         } finally {
           // User callbacks share this thread and must not interrupt the scheduler.
           Thread.interrupted();

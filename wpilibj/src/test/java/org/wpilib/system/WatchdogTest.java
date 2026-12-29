@@ -108,13 +108,29 @@ class WatchdogTest {
   @Test
   @ResourceLock("timing")
   void throwingCallbackDoesNotStopSchedulerTest() throws InterruptedException {
+    checkSchedulerContinuesAfter(
+        () -> {
+          throw new IllegalStateException("Test watchdog failure");
+        });
+  }
+
+  @Test
+  @ResourceLock("timing")
+  void throwingExceptionMessageDoesNotStopSchedulerTest() throws InterruptedException {
+    checkSchedulerContinuesAfter(
+        () -> {
+          throw new IllegalStateException() {
+            @Override
+            public String getMessage() {
+              throw new IllegalStateException("Cannot format callback failure");
+            }
+          };
+        });
+  }
+
+  private static void checkSchedulerContinuesAfter(Runnable callback) throws InterruptedException {
     var fired = new CountDownLatch(1);
-    try (var first =
-            new Watchdog(
-                0.1,
-                () -> {
-                  throw new IllegalStateException("Test watchdog failure");
-                });
+    try (var first = new Watchdog(0.1, callback);
         var second = new Watchdog(0.2, fired::countDown)) {
       first.suppressTimeoutMessage(true);
       second.suppressTimeoutMessage(true);
