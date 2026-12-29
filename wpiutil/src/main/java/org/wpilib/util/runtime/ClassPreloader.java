@@ -12,14 +12,26 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Paths;
+import java.util.Arrays;
 
 /**
- * Loads classes by name. Can be used at any time, but is most commonly used to preload classes at
- * the start of the program to avoid unpredictable delays due to lazy classloading later in program
- * execution.
+ * Loads and initializes classes by name. Can be used at any time, but is most commonly used to
+ * preload classes at the start of the program to avoid unpredictable delays due to lazy
+ * classloading later in program execution.
  */
 public final class ClassPreloader {
   private ClassPreloader() {}
+
+  private static boolean preloadClass(String name) {
+    try {
+      Class.forName(name);
+      return true;
+    } catch (ClassNotFoundException | NoClassDefFoundError e) {
+      // A deployed JAR can contain classes that require an optional dependency.
+      System.out.println("Could not preload " + name + ": " + e);
+      return false;
+    }
+  }
 
   /**
    * Loads classes from an iterable.
@@ -29,12 +41,9 @@ public final class ClassPreloader {
    */
   public static int preload(Iterable<String> classNames) {
     int count = 0;
-    for (String i : classNames) {
-      try {
-        Class.forName(i);
+    for (String name : classNames) {
+      if (preloadClass(name)) {
         count++;
-      } catch (ClassNotFoundException e) {
-        System.out.println("Could not preload " + i);
       }
     }
     return count;
@@ -47,16 +56,7 @@ public final class ClassPreloader {
    * @return Number of classes loaded.
    */
   public static int preload(String... classNames) {
-    int count = 0;
-    for (String i : classNames) {
-      try {
-        Class.forName(i);
-        count++;
-      } catch (ClassNotFoundException e) {
-        System.out.println("Could not preload " + i);
-      }
-    }
-    return count;
+    return preload(Arrays.asList(classNames));
   }
 
   /**
@@ -69,17 +69,11 @@ public final class ClassPreloader {
   public static int preload(BufferedReader reader) {
     int count = 0;
     try {
-      String line = reader.readLine();
-      while (line != null) {
-        if (!line.isEmpty() && !line.startsWith(";")) {
-          try {
-            Class.forName(line);
-            count++;
-          } catch (ClassNotFoundException e) {
-            System.out.println("Could not preload " + line);
-          }
+      String line;
+      while ((line = reader.readLine()) != null) {
+        if (!line.isEmpty() && !line.startsWith(";") && preloadClass(line)) {
+          count++;
         }
-        line = reader.readLine();
       }
     } catch (IOException e) {
       System.out.println("Error when reading preload file: " + e);

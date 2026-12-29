@@ -41,6 +41,7 @@ import org.wpilib.units.Unit;
 import org.wpilib.util.Alert;
 import org.wpilib.util.UsageReporting;
 import org.wpilib.util.WPIUtilJNI;
+import org.wpilib.util.runtime.ClassPreloader;
 
 /**
  * Implement a Robot Program framework. The RobotBase class is intended to be subclassed to create a
@@ -521,6 +522,14 @@ public abstract class RobotBase implements AutoCloseable {
     return "Unknown";
   }
 
+  // GradleRIO supplies this property only for deployments with class preloading enabled.
+  static void preloadClasses() {
+    String filename = System.getProperty("wpilib.preloadFile");
+    if (filename != null && !filename.isBlank()) {
+      ClassPreloader.preloadFile(filename);
+    }
+  }
+
   /** Run the robot main loop. */
   @SuppressWarnings("PMD.AvoidCatchingGenericException")
   private static <T extends RobotBase> void runRobot(Supplier<T> robotConstructor) {
@@ -528,6 +537,8 @@ public abstract class RobotBase implements AutoCloseable {
 
     T robot;
     try {
+      // Static initializers can call HAL. Run them on the robot thread after HAL initialization.
+      preloadClasses();
       robot = robotConstructor.get();
     } catch (Throwable throwable) {
       Throwable cause = throwable.getCause();
@@ -604,6 +615,9 @@ public abstract class RobotBase implements AutoCloseable {
 
   /**
    * Starting point for the applications.
+   *
+   * <p>With GradleRIO's {@code wpi.java.preloadClasses} enabled, deployed classes are initialized
+   * after HAL starts and before the robot is constructed.
    *
    * @param <T> Robot subclass.
    * @param robotConstructor Robot constructor.
