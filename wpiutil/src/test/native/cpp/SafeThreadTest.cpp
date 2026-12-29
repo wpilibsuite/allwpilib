@@ -47,29 +47,35 @@ class ExitingThread : public wpi::util::SafeThread {
 
 TEST_CASE("SafeThreadTest JoinAfterThreadObjectDestruction", "[wpiutil]") {
   auto state = std::make_shared<ExitState>();
-  auto owner = std::make_unique<wpi::util::SafeThreadOwner<ExitingThread>>();
-  owner->Start(state);
-  state->exiting.acquire();
-  CHECK_FALSE(*owner);
-
-  std::binary_semaphore joining{0};
-  std::future<void> joined;
-  SECTION("Explicit join") {
-    joined = std::async(std::launch::async, [&] {
+  auto checkJoin = [&](auto join) {
+    // Windows runs thread-local destructors under the loader lock. Start the
+    // joining thread before the destructor blocks so it can enter the join.
+    std::binary_semaphore joining{0};
+    auto joined = std::async(std::launch::async, [&] {
+      auto owner =
+          std::make_unique<wpi::util::SafeThreadOwner<ExitingThread>>();
+      owner->Start(state);
+      state->exiting.acquire();
+      bool expired = !*owner;
       joining.release();
-      owner->Join();
+      join(owner);
+      return expired;
     });
+
+    // Joining must wait for thread-local destruction, even with an expired
+    // owner.
+    joining.acquire();
+    auto status = joined.wait_for(10ms);
+    state->finish.release();
+    bool expired = joined.get();
+    CHECK(expired);
+    CHECK(status == std::future_status::timeout);
+  };
+
+  SECTION("Explicit join") {
+    checkJoin([](auto& owner) { owner->Join(); });
   }
   SECTION("Owner destruction") {
-    joined = std::async(std::launch::async, [&] {
-      joining.release();
-      owner.reset();
-    });
+    checkJoin([](auto& owner) { owner.reset(); });
   }
-
-  // Joining must wait for thread-local destruction, even with an expired owner.
-  joining.acquire();
-  CHECK(joined.wait_for(10ms) == std::future_status::timeout);
-  state->finish.release();
-  joined.get();
 }
