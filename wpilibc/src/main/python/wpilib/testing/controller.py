@@ -7,12 +7,11 @@ import pytest
 from .. import RobotBase
 from ..simulation import (
     DriverStationSim,
-    get_program_started,
     step_timing,
     step_timing_async,
-    wait_for_program_start,
 )
 from hal import RobotMode, opmode_get_robot_mode
+from hal.simulation import is_program_start_ready
 
 from . import OpMode
 
@@ -62,30 +61,18 @@ class RobotTestController:
         )
         th.start()
 
-        # A robot that failed in simulation_start will never signal HAL. Observe
-        # thread exit as well so we can propagate the startup exception immediately.
+        # The robot can fail before signaling HAL or before arming its first
+        # notifier. Observe thread exit throughout both startup phases.
         deadline = time.monotonic() + _ROBOT_TIMEOUT
-        while not get_program_started() and th.is_alive():
-            if time.monotonic() >= deadline:
-                break
-            th.join(timeout=0.01)
+        while th.is_alive() and not is_program_start_ready():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise AssertionError("robot never started")
+            th.join(timeout=min(0.01, remaining))
         error = self._reraise.exception
         if error is not None:
             raise error
-
-        # Wait for a notifier armed after program start, using the same budget.
-        remaining = deadline - time.monotonic()
-        assert remaining > 0 and th.is_alive(), "robot never started"
-        try:
-            wait_for_program_start(timeout=remaining)
-        except TimeoutError:
-            error = self._reraise.exception
-            if error is not None:
-                raise error
-            assert False, "robot never started"
-        error = self._reraise.exception
-        if error is not None:
-            raise error
+        assert th.is_alive(), "robot never started"
 
         try:
             # in this block you should tell the sim to do sim things
