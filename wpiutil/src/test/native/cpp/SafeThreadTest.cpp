@@ -4,21 +4,21 @@
 
 #include "wpi/util/SafeThread.hpp"
 
-#include <chrono>
-#include <future>
+#include <atomic>
 #include <memory>
 #include <semaphore>
 #include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 
-using namespace std::chrono_literals;
+#include "wpi/util/detail/WaitSignal.hpp"
 
 namespace {
 
 struct ExitState {
   std::binary_semaphore exiting{0};
   std::binary_semaphore finish{0};
+  std::atomic<bool> finished{false};
 };
 
 class ExitingThread : public wpi::util::SafeThread {
@@ -33,6 +33,7 @@ class ExitingThread : public wpi::util::SafeThread {
       ~OnExit() {
         state->exiting.release();
         state->finish.acquire();
+        state->finished = true;
       }
     };
     // Thread-local destruction runs after the SafeThread object is destroyed.
@@ -48,28 +49,18 @@ class ExitingThread : public wpi::util::SafeThread {
 TEST_CASE("SafeThreadTest JoinAfterThreadObjectDestruction", "[wpiutil]") {
   auto state = std::make_shared<ExitState>();
   auto checkJoin = [&](auto join) {
-    // Windows runs thread-local destructors under the loader lock. Start the
-    // joining thread before the destructor blocks so it can enter the join.
-    std::binary_semaphore joining{0};
-    auto joined = std::async(std::launch::async, [&] {
-      auto owner =
-          std::make_unique<wpi::util::SafeThreadOwner<ExitingThread>>();
-      owner->Start(state);
-      state->exiting.acquire();
-      bool expired = !*owner;
-      joining.release();
-      join(owner);
-      return expired;
-    });
-
-    // Joining must wait for thread-local destruction, even with an expired
-    // owner.
-    joining.acquire();
-    auto status = joined.wait_for(10ms);
-    state->finish.release();
-    bool expired = joined.get();
+    auto owner = std::make_unique<wpi::util::SafeThreadOwner<ExitingThread>>();
+    owner->Start(state);
+    state->exiting.acquire();
+    bool expired = !*owner;
+    // Join on this thread. On Windows the blocked TLS destructor holds the
+    // loader lock, so another thread could not start until we release it.
+    bool waited =
+        wpi::util::detail::ObserveWait(state->finish, [&] { join(owner); });
+    bool finished = state->finished;
     CHECK(expired);
-    CHECK(status == std::future_status::timeout);
+    CHECK(waited);
+    CHECK(finished);
   };
 
   SECTION("Explicit join") {
