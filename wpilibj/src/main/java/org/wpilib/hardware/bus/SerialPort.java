@@ -121,8 +121,8 @@ public class SerialPort implements AutoCloseable {
     if (dataBits < 5 || dataBits > 8) {
       throw new IllegalArgumentException("dataBits must be between 5 and 8, got " + dataBits);
     }
-    if ((stopBits == StopBits.ONE_POINT_FIVE && dataBits != 5)
-        || (stopBits == StopBits.TWO && dataBits == 5)) {
+    if (stopBits == StopBits.ONE_POINT_FIVE && dataBits != 5
+        || stopBits == StopBits.TWO && dataBits == 5) {
       throw new IllegalArgumentException("Invalid stop bits for " + dataBits + " data bits");
     }
 

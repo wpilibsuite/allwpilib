@@ -26,6 +26,16 @@ SerialPort::SerialPort(int baudRate, std::string_view portName, int dataBits,
                            "dataBits must be between 5 and 8, got {}",
                            dataBits);
   }
+  if (parity < Parity::NONE || parity > Parity::SPACE) {
+    throw WPILIB_MakeError(err::ParameterOutOfRange, "Invalid parity value {}",
+                           static_cast<int>(parity));
+  }
+  if (stopBits != StopBits::ONE && stopBits != StopBits::ONE_POINT_FIVE &&
+      stopBits != StopBits::TWO) {
+    throw WPILIB_MakeError(err::ParameterOutOfRange,
+                           "Invalid stop bits value {}",
+                           static_cast<int>(stopBits));
+  }
   if ((stopBits == StopBits::ONE_POINT_FIVE && dataBits != 5) ||
       (stopBits == StopBits::TWO && dataBits == 5)) {
     throw WPILIB_MakeError(err::InvalidParameter,

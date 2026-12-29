@@ -23,6 +23,11 @@ TEST_CASE("SerialPort rejects invalid settings even without a device",
   constexpr auto name = "/dev/wpilib-missing-serial-port";
   CHECK_THROWS_AS(Port(-1, name), wpi::RuntimeError);
   CHECK_THROWS_AS(Port(115200, name, 9), wpi::RuntimeError);
+  CHECK_THROWS_AS(Port(115200, name, 8, Port::Parity{5}), wpi::RuntimeError);
+  CHECK_THROWS_AS(Port(115200, name, 8, Port::Parity::NONE, Port::StopBits{}),
+                  wpi::RuntimeError);
+  CHECK_THROWS_AS(Port(115200, name, 8, Port::Parity::NONE, Port::StopBits{12}),
+                  wpi::RuntimeError);
   CHECK_THROWS_AS(
       Port(115200, name, 8, Port::Parity::NONE, Port::StopBits::ONE_POINT_FIVE),
       wpi::RuntimeError);
