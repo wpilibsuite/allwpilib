@@ -1620,13 +1620,14 @@ Java_org_wpilib_vision_camera_CameraServerJNI_grabRawSinkFrame
 {
   auto* frame = reinterpret_cast<wpi::util::RawFrame*>(framePtr);
   auto origData = frame->data;
+  auto origSize = frame->size;
   CS_Status status = 0;
   auto rv = wpi::cs::GrabSinkFrame(static_cast<CS_Sink>(sink), *frame, &status);
   if (!CheckStatus(env, status)) {
     return 0;
   }
   wpi::util::SetFrameData(env, rawFrameCls, frameObj, *frame,
-                          origData != frame->data);
+                          origData != frame->data || origSize != frame->size);
   return rv;
 }
 
@@ -1642,6 +1643,7 @@ Java_org_wpilib_vision_camera_CameraServerJNI_grabRawSinkFrameTimeout
 {
   auto* frame = reinterpret_cast<wpi::util::RawFrame*>(framePtr);
   auto origData = frame->data;
+  auto origSize = frame->size;
   CS_Status status = 0;
   auto rv = wpi::cs::GrabSinkFrameTimeout(static_cast<CS_Sink>(sink), *frame,
                                           timeout, &status);
@@ -1649,7 +1651,7 @@ Java_org_wpilib_vision_camera_CameraServerJNI_grabRawSinkFrameTimeout
     return 0;
   }
   wpi::util::SetFrameData(env, rawFrameCls, frameObj, *frame,
-                          origData != frame->data);
+                          origData != frame->data || origSize != frame->size);
   return rv;
 }
 

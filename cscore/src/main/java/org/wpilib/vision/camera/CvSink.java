@@ -14,6 +14,9 @@ import org.wpilib.util.TimestampSource;
 /**
  * A sink for user code to accept video frames as OpenCV images. These sinks require the WPILib
  * OpenCV builds. For an alternate OpenCV, see the documentation how to build your own with RawSink.
+ *
+ * <p>With {@link PixelFormat#UNKNOWN}, MJPEG frames are returned as single-column CV_8UC1 matrices
+ * with one row per encoded byte.
  */
 public class CvSink extends ImageSink {
   private final RawFrame m_frame = new RawFrame();
@@ -21,6 +24,7 @@ public class CvSink extends ImageSink {
   private ByteBuffer m_origByteBuffer;
   private int m_width;
   private int m_height;
+  private final PixelFormat m_requestedPixelFormat;
   private PixelFormat m_pixelFormat;
 
   @Override
@@ -50,7 +54,7 @@ public class CvSink extends ImageSink {
    */
   public CvSink(String name, PixelFormat pixelFormat) {
     super(CameraServerJNI.createRawSink(name, true));
-    m_pixelFormat = pixelFormat;
+    m_requestedPixelFormat = pixelFormat;
     OpenCvLoader.forceStaticLoad();
   }
 
@@ -142,39 +146,12 @@ public class CvSink extends ImageSink {
    * @return Frame time, or 0 on error (call GetError() to obtain the error message); the frame time
    *     is in 1 ns increments.
    */
-  @SuppressWarnings("PMD.CompareObjectsWithEquals")
   public long grabFrameDirect(double timeout) {
-    m_frame.setInfo(0, 0, 0, m_pixelFormat);
+    m_frame.setInfo(0, 0, 0, m_requestedPixelFormat);
     long rv =
         CameraServerJNI.grabRawSinkFrameTimeout(m_handle, m_frame, m_frame.getNativeObj(), timeout);
-    if (rv <= 0) {
-      return rv;
-    }
-
-    if (m_frame.getData() != m_origByteBuffer
-        || m_width != m_frame.getWidth()
-        || m_height != m_frame.getHeight()
-        || m_pixelFormat != m_frame.getPixelFormat()) {
-      m_origByteBuffer = m_frame.getData();
-      m_height = m_frame.getHeight();
-      m_width = m_frame.getWidth();
-      m_pixelFormat = m_frame.getPixelFormat();
-      if (m_frame.getStride() == 0) {
-        m_tmpMat =
-            new Mat(
-                m_frame.getHeight(),
-                m_frame.getWidth(),
-                getCVFormat(m_pixelFormat),
-                m_origByteBuffer);
-      } else {
-        m_tmpMat =
-            new Mat(
-                m_frame.getHeight(),
-                m_frame.getWidth(),
-                getCVFormat(m_pixelFormat),
-                m_origByteBuffer,
-                m_frame.getStride());
-      }
+    if (rv > 0) {
+      updateMat();
     }
     return rv;
   }
@@ -186,40 +163,38 @@ public class CvSink extends ImageSink {
    * @return Frame time, or 0 on error (call GetError() to obtain the error message); the frame time
    *     is in 1 ns increments.
    */
-  @SuppressWarnings("PMD.CompareObjectsWithEquals")
   public long grabFrameNoTimeoutDirect() {
-    m_frame.setInfo(0, 0, 0, m_pixelFormat);
+    m_frame.setInfo(0, 0, 0, m_requestedPixelFormat);
     long rv = CameraServerJNI.grabRawSinkFrame(m_handle, m_frame, m_frame.getNativeObj());
-    if (rv <= 0) {
-      return rv;
-    }
-
-    if (m_frame.getData() != m_origByteBuffer
-        || m_width != m_frame.getWidth()
-        || m_height != m_frame.getHeight()
-        || m_pixelFormat != m_frame.getPixelFormat()) {
-      m_origByteBuffer = m_frame.getData();
-      m_height = m_frame.getHeight();
-      m_width = m_frame.getWidth();
-      m_pixelFormat = m_frame.getPixelFormat();
-      if (m_frame.getStride() == 0) {
-        m_tmpMat =
-            new Mat(
-                m_frame.getHeight(),
-                m_frame.getWidth(),
-                getCVFormat(m_pixelFormat),
-                m_origByteBuffer);
-      } else {
-        m_tmpMat =
-            new Mat(
-                m_frame.getHeight(),
-                m_frame.getWidth(),
-                getCVFormat(m_pixelFormat),
-                m_origByteBuffer,
-                m_frame.getStride());
-      }
+    if (rv > 0) {
+      updateMat();
     }
     return rv;
+  }
+
+  @SuppressWarnings("PMD.CompareObjectsWithEquals")
+  private void updateMat() {
+    var format = m_frame.getPixelFormat();
+    int width = format == PixelFormat.MJPEG ? 1 : m_frame.getWidth();
+    int height = format == PixelFormat.MJPEG ? m_frame.getSize() : m_frame.getHeight();
+    if (m_frame.getData() != m_origByteBuffer
+        || m_width != width
+        || m_height != height
+        || m_pixelFormat != format) {
+      if (m_tmpMat != null) {
+        m_tmpMat.release();
+      }
+      m_origByteBuffer = m_frame.getData();
+      m_height = height;
+      m_width = width;
+      m_pixelFormat = format;
+      if (m_frame.getStride() == 0) {
+        m_tmpMat = new Mat(height, width, getCVFormat(format), m_origByteBuffer);
+      } else {
+        m_tmpMat =
+            new Mat(height, width, getCVFormat(format), m_origByteBuffer, m_frame.getStride());
+      }
+    }
   }
 
   /**
