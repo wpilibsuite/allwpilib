@@ -7,5 +7,10 @@ functions:
     ignore: true
 classes:
   wpi::sim::CallbackStore:
-    # Bound in simulation.cpp to release the GIL before destruction.
-    ignore: true
+    # The destructor waits for callbacks that may still need the GIL.
+    release_gil_before_calling_cpp_dtor: true
+    methods:
+      CallbackStore:
+        # The cancellation functions are raw function pointers.
+        ignore: true
+      SetUid:

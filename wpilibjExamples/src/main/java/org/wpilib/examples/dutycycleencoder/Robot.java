@@ -19,7 +19,7 @@ public class Robot extends TimedRobot {
   public Robot() {
     // 2nd parameter is the range of values. This sensor will output between
     // 0 and the passed in value.
-    // 3rd parameter is the the physical value where you want "0" to be. How
+    // 3rd parameter is the physical value where you want "0" to be. How
     // to measure this is fairly easy. Set the value to 0, place the mechanism
     // where you want "0" to be, and observe the value on the dashboard, That
     // is the value to enter for the 3rd parameter.

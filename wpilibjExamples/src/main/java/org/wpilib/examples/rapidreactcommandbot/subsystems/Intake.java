@@ -19,11 +19,11 @@ import org.wpilib.hardware.pneumatic.PneumaticsModuleType;
 public class Intake extends SubsystemBase {
   private final PWMSparkMax motor = new PWMSparkMax(IntakeConstants.MOTOR_PORT);
 
-  // Double solenoid connected to two channels of a PCM with the default CAN ID
+  // Double solenoid connected to two channels of a PH with the default CAN ID
   private final DoubleSolenoid pistons =
       new DoubleSolenoid(
           CANPort.CAN_S0,
-          PneumaticsModuleType.CTRE_PCM,
+          PneumaticsModuleType.REV_PH,
           IntakeConstants.SOLENOID_PORTS[0],
           IntakeConstants.SOLENOID_PORTS[1]);
 

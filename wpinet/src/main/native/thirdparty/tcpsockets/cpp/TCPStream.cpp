@@ -207,6 +207,7 @@ bool TCPStream::setBlocking(bool enabled) {
     return false;
   }
 #endif
+  m_blocking = enabled;
   return true;
 }
 

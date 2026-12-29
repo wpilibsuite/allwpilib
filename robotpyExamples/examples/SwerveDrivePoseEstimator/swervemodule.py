@@ -72,7 +72,7 @@ class SwerveModule:
         )
 
         # Set the distance (in this case, angle) in radians per pulse for the turning encoder.
-        # This is the the angle through an entire rotation (2 * pi) divided by the
+        # This is the angle through an entire rotation (2 * pi) divided by the
         # encoder resolution.
         self.turning_encoder.set_distance_per_pulse(math.tau / ENCODER_RESOLUTION)
 

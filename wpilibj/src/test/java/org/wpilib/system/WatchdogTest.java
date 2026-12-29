@@ -7,7 +7,11 @@ package org.wpilib.system;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -98,6 +102,128 @@ class WatchdogTest {
 
       assertEquals(
           1, watchdogCounter.get(), "Watchdog either didn't trigger or triggered more than once");
+    }
+  }
+
+  @Test
+  @ResourceLock("timing")
+  void throwingCallbackDoesNotStopSchedulerTest() throws InterruptedException {
+    checkSchedulerContinuesAfter(
+        () -> {
+          throw new IllegalStateException("Test watchdog failure");
+        });
+  }
+
+  @Test
+  @ResourceLock("timing")
+  void throwingExceptionMessageDoesNotStopSchedulerTest() throws InterruptedException {
+    checkSchedulerContinuesAfter(
+        () -> {
+          throw new IllegalStateException() {
+            @Override
+            public String getMessage() {
+              throw new IllegalStateException("Cannot format callback failure");
+            }
+          };
+        });
+  }
+
+  private static void checkSchedulerContinuesAfter(Runnable callback) throws InterruptedException {
+    var fired = new CountDownLatch(1);
+    try (var first = new Watchdog(0.1, callback);
+        var second = new Watchdog(0.2, fired::countDown)) {
+      first.suppressTimeoutMessage(true);
+      second.suppressTimeoutMessage(true);
+      first.enable();
+      second.enable();
+
+      SimHooks.stepTiming(0.1);
+      assertTrue(first.isExpired());
+      // A synchronous step would hang if the first callback killed the scheduler.
+      SimHooks.stepTimingAsync(0.1);
+      assertTrue(fired.await(5, TimeUnit.SECONDS), "Second watchdog didn't trigger");
+    }
+    // Closing the watchdogs must leave no unacknowledged alarm.
+    SimHooks.stepTiming(0);
+  }
+
+  @Test
+  @ResourceLock("timing")
+  void interruptedCallbackDoesNotStopSchedulerTest() throws InterruptedException {
+    for (boolean shouldThrow : new boolean[] {false, true}) {
+      var fired = new CountDownLatch(1);
+      try (var first =
+              new Watchdog(
+                  0.1,
+                  () -> {
+                    Thread.currentThread().interrupt();
+                    if (shouldThrow) {
+                      throw new IllegalStateException("Interrupted watchdog failure");
+                    }
+                  });
+          var second = new Watchdog(0.2, fired::countDown)) {
+        first.suppressTimeoutMessage(true);
+        second.suppressTimeoutMessage(true);
+        first.enable();
+        second.enable();
+
+        SimHooks.stepTiming(0.1);
+        assertTrue(first.isExpired());
+        // Avoid hanging here if the interrupt stopped the shared scheduler.
+        SimHooks.stepTimingAsync(0.1);
+        assertTrue(fired.await(5, TimeUnit.SECONDS), "Second watchdog didn't trigger");
+      }
+      Watchdog.disableAll();
+      // Cleanup must leave no pending alarm that blocks subsequent simulation.
+      SimHooks.stepTiming(0.1);
+    }
+  }
+
+  @Test
+  @ResourceLock("timing")
+  void disableWithPendingAlarmTest() {
+    var calls = new AtomicInteger();
+    try (var other = new Watchdog(1.0, () -> {});
+        var watchdog = new Watchdog(0.2, calls::incrementAndGet)) {
+      watchdog.suppressTimeoutMessage(true);
+
+      // Race the scheduler for the queue lock after signaling the shared notifier.
+      for (int i = 1; i <= 50; ++i) {
+        other.enable();
+        watchdog.enable();
+        SimHooks.stepTimingAsync(0.2);
+        other.disable();
+        // Wait for the pending alarm without triggering a replacement alarm.
+        SimHooks.stepTiming(0);
+        assertEquals(i, calls.get());
+      }
+    }
+  }
+
+  @Test
+  @ResourceLock("timing")
+  void disableDuringCallbackTest() {
+    var stepReturned = new CountDownLatch(1);
+    var finishedBeforeReturn = new AtomicBoolean();
+    try (var other = new Watchdog(1.0, () -> {});
+        var watchdog =
+            new Watchdog(
+                0.4,
+                () -> {
+                  other.disable();
+                  // Changing the queue must not let stepTiming finish mid-callback.
+                  try {
+                    finishedBeforeReturn.set(!stepReturned.await(50, TimeUnit.MILLISECONDS));
+                  } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                  }
+                })) {
+      watchdog.suppressTimeoutMessage(true);
+      other.enable();
+      watchdog.enable();
+      SimHooks.stepTiming(0.4);
+      stepReturned.countDown();
+      assertTrue(finishedBeforeReturn.get());
     }
   }
 
@@ -248,5 +374,35 @@ class WatchdogTest {
           1, watchdogCounter1.get(), "Watchdog either didn't trigger or triggered more than once");
       assertEquals(0, watchdogCounter2.get(), "Watchdog triggered early");
     }
+  }
+
+  @Test
+  @ResourceLock("timing")
+  void closeWaitsForRunningCallbackTest() throws InterruptedException {
+    final CountDownLatch started = new CountDownLatch(1);
+    final AtomicBoolean finished = new AtomicBoolean();
+
+    try (Watchdog watchdog =
+        new Watchdog(
+            0.4,
+            () -> {
+              started.countDown();
+              Timer.delay(0.1);
+              finished.set(true);
+            })) {
+      watchdog.enable();
+      SimHooks.stepTimingAsync(0.4);
+      assertTrue(started.await(5, TimeUnit.SECONDS), "Watchdog didn't trigger");
+    }
+
+    assertTrue(finished.get(), "close() returned while the callback was running");
+  }
+
+  @Test
+  void closeSkipsPendingCallbackTest() {
+    // The scheduler thread may have already dequeued the watchdog when close() is called
+    Watchdog watchdog = new Watchdog(0.4, () -> fail("Callback ran after close()"));
+    watchdog.close();
+    watchdog.runCallback();
   }
 }

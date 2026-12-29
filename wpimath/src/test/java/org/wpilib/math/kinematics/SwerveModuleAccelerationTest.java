@@ -18,41 +18,41 @@ class SwerveModuleAccelerationTest {
 
   @Test
   void testDefaultConstructor() {
-    var moduleAccelerations = new SwerveModuleAcceleration();
+    var moduleAcceleration = new SwerveModuleAcceleration();
 
     assertAll(
-        () -> assertEquals(0.0, moduleAccelerations.acceleration, EPSILON),
-        () -> assertEquals(0.0, moduleAccelerations.angle.getRadians(), EPSILON));
+        () -> assertEquals(0.0, moduleAcceleration.acceleration, EPSILON),
+        () -> assertEquals(0.0, moduleAcceleration.angle.getRadians(), EPSILON));
   }
 
   @Test
   void testParameterizedConstructor() {
-    var moduleAccelerations = new SwerveModuleAcceleration(2.5, new Rotation2d(1.5));
+    var moduleAcceleration = new SwerveModuleAcceleration(2.5, new Rotation2d(1.5));
 
     assertAll(
-        () -> assertEquals(2.5, moduleAccelerations.acceleration, EPSILON),
-        () -> assertEquals(1.5, moduleAccelerations.angle.getRadians(), EPSILON));
+        () -> assertEquals(2.5, moduleAcceleration.acceleration, EPSILON),
+        () -> assertEquals(1.5, moduleAcceleration.angle.getRadians(), EPSILON));
   }
 
   @Test
   void testMeasureConstructor() {
     var acceleration = MetersPerSecondPerSecond.of(3.0);
     var angle = new Rotation2d(2.0);
-    var moduleAccelerations = new SwerveModuleAcceleration(acceleration, angle);
+    var moduleAcceleration = new SwerveModuleAcceleration(acceleration, angle);
 
     assertAll(
-        () -> assertEquals(3.0, moduleAccelerations.acceleration, EPSILON),
-        () -> assertEquals(2.0, moduleAccelerations.angle.getRadians(), EPSILON));
+        () -> assertEquals(3.0, moduleAcceleration.acceleration, EPSILON),
+        () -> assertEquals(2.0, moduleAcceleration.angle.getRadians(), EPSILON));
   }
 
   @Test
   void testEquals() {
-    var moduleAccelerations1 = new SwerveModuleAcceleration(2.0, new Rotation2d(1.5));
-    var moduleAccelerations2 = new SwerveModuleAcceleration(2.0, new Rotation2d(1.5));
-    var moduleAccelerations3 = new SwerveModuleAcceleration(2.1, new Rotation2d(1.5));
+    var moduleAcceleration1 = new SwerveModuleAcceleration(2.0, new Rotation2d(1.5));
+    var moduleAcceleration2 = new SwerveModuleAcceleration(2.0, new Rotation2d(1.5));
+    var moduleAcceleration3 = new SwerveModuleAcceleration(2.1, new Rotation2d(1.5));
 
-    assertEquals(moduleAccelerations1, moduleAccelerations2);
-    assertNotEquals(moduleAccelerations1, moduleAccelerations3);
+    assertEquals(moduleAcceleration1, moduleAcceleration2);
+    assertNotEquals(moduleAcceleration1, moduleAcceleration3);
   }
 
   @Test

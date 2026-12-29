@@ -7,14 +7,24 @@ package org.wpilib.hardware.imu;
 import static org.wpilib.units.Units.Radians;
 
 import org.wpilib.hardware.hal.IMUJNI;
+import org.wpilib.internal.UnitTelemetry;
 import org.wpilib.math.geometry.Quaternion;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.telemetry.TelemetryLoggable;
+import org.wpilib.telemetry.TelemetryTable;
 import org.wpilib.units.measure.Angle;
 import org.wpilib.util.UsageReporting;
 
-/** Systemcore onboard IMU. */
-public class OnboardIMU {
+/**
+ * Onboard IMU for Systemcore, Romi, and XRP.
+ *
+ * <p>For Romi and XRP, use {@link MountOrientation#FLAT}. Sensor axes follow the firmware's
+ * convention, with yaw taken from the continuous Z angle. The simulation extension supplies the
+ * sensor data; no separate gyro object is required. Acceleration is in meters per second squared,
+ * including gravity.
+ */
+public class OnboardIMU implements TelemetryLoggable {
   /** A mount orientation of Systemcore. */
   public enum MountOrientation {
     /** Flat (mounted parallel to the ground). */
@@ -26,9 +36,10 @@ public class OnboardIMU {
   }
 
   /**
-   * Constructs a handle to the Systemcore onboard IMU.
+   * Constructs a handle to the onboard IMU.
    *
-   * @param mountOrientation the mount orientation of Systemcore to determine yaw.
+   * @param mountOrientation the mount orientation of Systemcore to determine yaw; use FLAT for Romi
+   *     and XRP.
    */
   public OnboardIMU(MountOrientation mountOrientation) {
     m_mountOrientation = mountOrientation;
@@ -164,21 +175,31 @@ public class OnboardIMU {
   }
 
   /**
-   * Get the acceleration along the X axis of the IMU in meters per second squared.
+   * Get the acceleration along the Y axis of the IMU in meters per second squared.
    *
-   * @return acceleration along the X axis in meters per second squared
+   * @return acceleration along the Y axis in meters per second squared
    */
   public double getAccelY() {
     return getRawAccels()[1];
   }
 
   /**
-   * Get the acceleration along the X axis of the IMU in meters per second squared.
+   * Get the acceleration along the Z axis of the IMU in meters per second squared.
    *
-   * @return acceleration along the X axis in meters per second squared
+   * @return acceleration along the Z axis in meters per second squared
    */
   public double getAccelZ() {
     return getRawAccels()[2];
+  }
+
+  @Override
+  public void logTo(TelemetryTable table) {
+    UnitTelemetry.log(table, "Value", Math.toDegrees(getYawRadians()), "deg");
+  }
+
+  @Override
+  public String getTelemetryType() {
+    return "Gyro";
   }
 
   private double[] getRawEulerAngles() {

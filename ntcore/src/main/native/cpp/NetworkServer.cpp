@@ -245,9 +245,7 @@ void NetworkServer::ServerConnection4::ProcessWsUpgrade() {
   });
 }
 
-NetworkServer::NetworkServer(std::string_view persistentFilename,
-                             std::string_view listenAddress,
-                             std::string_view mdnsService, unsigned int port,
+NetworkServer::NetworkServer(const ServerOptions& options,
                              net::ILocalStorage& localStorage,
                              IConnectionList& connList,
                              wpi::util::Logger& logger,
@@ -256,10 +254,10 @@ NetworkServer::NetworkServer(std::string_view persistentFilename,
       m_connList{connList},
       m_logger{logger},
       m_initDone{std::move(initDone)},
-      m_persistentFilename{persistentFilename},
-      m_listenAddress{wpi::util::trim(listenAddress)},
-      m_mdnsService{wpi::util::trim(mdnsService)},
-      m_port{port},
+      m_persistentFilename{options.persistFilename},
+      m_listenAddress{wpi::util::trim(options.listenAddress)},
+      m_mdnsService{wpi::util::trim(options.mdnsService)},
+      m_port{options.port},
       m_serverImpl{logger},
       m_localQueue{logger},
       m_loop(*m_loopRunner.GetLoop()) {

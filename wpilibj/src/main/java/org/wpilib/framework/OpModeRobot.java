@@ -984,7 +984,9 @@ public abstract class OpModeRobot extends RobotBase {
 
   @Override
   public void close() {
+    m_watchdog.close();
     m_loopOverrunAlert.close();
+    m_opModeWatchdog.close();
     m_opModePeriodicOverrunAlert.close();
     NotifierJNI.destroyNotifier(m_notifier);
     super.close();

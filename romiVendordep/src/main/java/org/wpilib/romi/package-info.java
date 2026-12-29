@@ -4,7 +4,6 @@
 
 /**
  * Hardware APIs for controlling the Romi robot through WPILib, including {@link
- * org.wpilib.romi.RomiMotor}, {@link org.wpilib.romi.RomiServo}, {@link org.wpilib.romi.RomiGyro},
- * and its onboard I/O.
+ * org.wpilib.romi.RomiMotor}, {@link org.wpilib.romi.RomiServo}, and its onboard I/O.
  */
 package org.wpilib.romi;

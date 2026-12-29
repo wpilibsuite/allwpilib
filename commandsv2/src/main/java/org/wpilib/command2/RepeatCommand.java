@@ -14,7 +14,7 @@ import org.wpilib.telemetry.TelemetryTable;
  * scheduled individually.
  *
  * <p>The rules for command compositions apply: command instances that are passed to it cannot be
- * added to any other composition or scheduled individually,and the composition requires all
+ * added to any other composition or scheduled individually, and the composition requires all
  * subsystems its components require.
  *
  * <p>This class is provided by the Commands v2 VendorDep

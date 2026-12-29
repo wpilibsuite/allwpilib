@@ -98,8 +98,8 @@ public class AprilTagDetection {
   }
 
   /**
-   * Gets a corner of the tag in image pixel coordinates. These always wrap counter-clock wise
-   * around the tag. Index 0 is the bottom left corner.
+   * Gets a corner of the tag in image pixel coordinates. These always wrap counter-clockwise around
+   * the tag. Index 0 is the bottom left corner.
    *
    * @param ndx Corner index (range is 0-3, inclusive)
    * @return Corner point X coordinate
@@ -109,8 +109,8 @@ public class AprilTagDetection {
   }
 
   /**
-   * Gets a corner of the tag in image pixel coordinates. These always wrap counter-clock wise
-   * around the tag. Index 0 is the bottom left corner.
+   * Gets a corner of the tag in image pixel coordinates. These always wrap counter-clockwise around
+   * the tag. Index 0 is the bottom left corner.
    *
    * @param ndx Corner index (range is 0-3, inclusive)
    * @return Corner point Y coordinate
@@ -120,7 +120,7 @@ public class AprilTagDetection {
   }
 
   /**
-   * Gets the corners of the tag in image pixel coordinates. These always wrap counter-clock wise
+   * Gets the corners of the tag in image pixel coordinates. These always wrap counter-clockwise
    * around the tag. The first set of corner coordinates are the coordinates for the bottom left
    * corner.
    *

@@ -1761,6 +1761,35 @@ def select_teleop(enabled: bool):
     sim.notify_new_data()
 
 
+def test_factory_can_remove_itself_on_reselection():
+    wsim.DriverStationSim.reset_data()
+    robot = MockRobot()
+    calls = 0
+
+    def factory():
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            robot.remove_opmode(RobotMode.TELEOPERATED, "test")
+        return ListenerOpMode()
+
+    robot.add_opmode_factory(RobotMode.TELEOPERATED, "test", factory)
+    robot.publish_opmodes()
+    try:
+        select_teleop(False)
+        robot._loop_func()
+        wsim.DriverStationSim.set_opmode(0)
+        wsim.DriverStationSim.notify_new_data()
+        robot._loop_func()
+        select_teleop(False)
+        robot._loop_func()
+        assert calls == 2
+        robot.publish_opmodes()
+        assert not wsim.DriverStationSim.get_opmode_options()
+    finally:
+        robot.end_competition()
+
+
 @pytest.fixture
 def listener_robot():
     class ListenerRobot(MockRobot):

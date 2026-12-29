@@ -14,8 +14,8 @@
  *
  * Quadrature Encoders are digital sensors which can detect the amount the
  * encoder has rotated since starting as well as the direction in which the
- * encoder shaft is rotating. However, encoders can not tell you the absolute
- * position of the encoder shaft (ie, it considers where it starts to be the
+ * encoder shaft is rotating. However, encoders cannot tell you the absolute
+ * position of the encoder shaft (i.e., it considers where it starts to be the
  * zero position, no matter where it starts), and so can only tell you how much
  * the encoder has rotated since starting.
  *

@@ -286,8 +286,8 @@ class RobotBase {
    * completion before Autonomous is entered.
    *
    * This must be used to ensure that the communications code starts. In the
-   * future it would be nice to put this code into it's own task that loads on
-   * boot so ensure that it runs.
+   * future it would be nice to put this code into its own task that loads on
+   * boot to ensure that it runs.
    */
   RobotBase();
 

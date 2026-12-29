@@ -46,6 +46,11 @@ bool MulticastServiceResolver::HasImplementation() const {
 
 bool MulticastServiceResolver::SetCopyCallback(
     std::function<bool(const ServiceData&)> callback) {
+  if (!pImpl->table.IsValid()) {
+    std::scoped_lock lock{mutex};
+    copyCallback = std::move(callback);
+    return true;
+  }
   std::scoped_lock lock{*pImpl->thread};
   if (pImpl->client) {
     return false;
@@ -56,6 +61,11 @@ bool MulticastServiceResolver::SetCopyCallback(
 
 bool MulticastServiceResolver::SetMoveCallback(
     std::function<void(ServiceData&&)> callback) {
+  if (!pImpl->table.IsValid()) {
+    std::scoped_lock lock{mutex};
+    moveCallback = std::move(callback);
+    return true;
+  }
   std::scoped_lock lock{*pImpl->thread};
   if (pImpl->client) {
     return false;

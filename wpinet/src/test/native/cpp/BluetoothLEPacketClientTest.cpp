@@ -39,6 +39,46 @@ TEST_CASE("Bluetooth service data UUIDs are in little-endian wire order",
         "7d2ea28a-f7bd-485d-9d6a-2c3f0b214a3f");
 }
 
+TEST_CASE("Bluetooth Service Data expands short UUIDs", "[bluetooth]") {
+  constexpr uint8_t bytes[] = {0x0d, 0x18, 0x34, 0x12};
+  CHECK(detail::ServiceDataUuid(std::span{bytes}.first(2)) ==
+        "0000180d-0000-1000-8000-00805f9b34fb");
+  CHECK(detail::ServiceDataUuid(bytes) ==
+        "1234180d-0000-1000-8000-00805f9b34fb");
+  CHECK(detail::ServiceDataUuid(std::span{bytes}.first(3)).empty());
+}
+
+TEST_CASE("Bluetooth scan responses merge values by canonical UUID",
+          "[bluetooth]") {
+  BluetoothLEDeviceInfo device;
+  constexpr auto HEART = "0000180d-0000-1000-8000-00805f9b34fb";
+  constexpr uint8_t primary[] = {0x0d, 0x18, 1};
+  constexpr uint8_t response[] = {0x0d, 0x18, 0, 0, 2, 3};
+  constexpr uint8_t xrp[] = {0x3f, 0x4a, 0x21, 0x0b, 0x3f, 0x2c,
+                             0x6a, 0x9d, 0x5d, 0x48, 0xbd, 0xf7,
+                             0x8a, 0xa2, 0x2e, 0x7d, 4};
+  detail::MergeServiceData(device, 0x16, primary);
+  CHECK(device.serviceData.at(HEART) == std::vector<uint8_t>{1});
+  detail::MergeServiceData(device, 0x21, xrp);
+  detail::MergeServiceData(device, 0x20, response);
+  detail::MergeServiceData(device, 0x21, primary);
+  detail::MergeServiceData(device, 0xff, primary);
+  CHECK(device.serviceData.size() == 2);
+  CHECK(device.serviceData.at(HEART) == std::vector<uint8_t>{2, 3});
+  CHECK(device.serviceData.at("7d2ea28a-f7bd-485d-9d6a-2c3f0b214a3f") ==
+        std::vector<uint8_t>{4});
+}
+
+TEST_CASE("GATT capacity is independent of outgoing packet limits",
+          "[bluetooth]") {
+  CHECK(detail::GattValueCapacity(0) == 0);
+  CHECK(detail::GattValueCapacity(23) == 20);
+  CHECK(detail::GattValueCapacity(95) == 92);
+  CHECK(detail::GattValueCapacity(247) == 244);
+  CHECK(detail::GattValueCapacity(515) == 512);
+  CHECK(detail::GattValueCapacity(517) == 512);
+}
+
 TEST_CASE("Bluetooth discovery extracts addresses from Windows device IDs",
           "[bluetooth]") {
   CHECK(detail::ExtractBluetoothAddress("id#0123456789ab") ==

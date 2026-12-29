@@ -236,7 +236,7 @@ public class DifferentialDrivetrainSim {
    * positive value corresponds to torque output in the positive (forward) direction, while a
    * negative value corresponds to torque output in the negative (reverse) direction.
    *
-   * @return The left drivetrain motors current draw, in amps.
+   * @return The left drivetrain motors' current draw, in amps.
    */
   public double getLeftMotorCurrent() {
     return m_motor.getCurrent(
@@ -248,7 +248,7 @@ public class DifferentialDrivetrainSim {
    * positive value corresponds to torque output in the positive (forward) direction, while a
    * negative value corresponds to torque output in the negative (reverse) direction.
    *
-   * @return The right drivetrain motors current draw, in amps.
+   * @return The right drivetrain motors' current draw, in amps.
    */
   public double getRightMotorCurrent() {
     return m_motor.getCurrent(
@@ -260,7 +260,7 @@ public class DifferentialDrivetrainSim {
    * value corresponds to current being drawn from the battery, while a negative value corresponds
    * to current being regenerated into the battery.
    *
-   * @return The drivetrain motor controllers current draw in amps.
+   * @return The drivetrain motor controllers' current draw in amps.
    */
   public double getSupplyCurrent() {
     // I_supply = I_stator * duty cycle

@@ -31,6 +31,7 @@ classes:
         inline_code: |
           .value("STARTING", (wpi::nt::NetworkTableInstance::NetworkMode)NT_NET_MODE_STARTING)
       LogLevel:
+        arithmetic: true
         value_prefix: LEVEL_
     methods:
       NetworkTableInstance:
@@ -118,11 +119,10 @@ classes:
       StopLocal:
       StartServer:
         cpp_code: |
-          [](NetworkTableInstance * self, std::string_view persist_filename,  std::string_view listen_address,
-             std::string_view mdns_service, unsigned int port) {
+          [](NetworkTableInstance * self, wpi::nt::ServerOptions options) {
             pyntcore::onInstanceStart(self);
             py::gil_scoped_release release;
-            self->StartServer(persist_filename, listen_address, mdns_service, port);
+            self->StartServer(options);
           }
       StopServer:
       StopClient:
@@ -164,6 +164,11 @@ classes:
         ignore: true
       operator==:
       StartClient:
+        cpp_code: |
+          [](NetworkTableInstance * self, std::string_view identity, wpi::nt::ClientOptions options) {
+            py::gil_scoped_release release;
+            self->StartClient(identity, options);
+          }
     inline_code: |
       .def("config_python_logging", [](NetworkTableInstance * self,
         NetworkTableInstance::LogLevel min_level, NetworkTableInstance::LogLevel max_level, py::str log_name) {

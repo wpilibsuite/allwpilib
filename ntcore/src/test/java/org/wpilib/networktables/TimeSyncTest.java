@@ -37,7 +37,11 @@ class TimeSyncTest {
     try (var poller = new NetworkTableListenerPoller(m_inst)) {
       poller.addTimeSyncListener(false);
 
-      m_inst.startServer("timesynctest.json", "127.0.0.1", "", 10030);
+      var serverOptions = new ServerOptions();
+      serverOptions.persistFilename = "timesynctest.json";
+      serverOptions.listenAddress = "127.0.0.1";
+      serverOptions.port = 10030;
+      m_inst.startServer(serverOptions);
       var offset = m_inst.getServerTimeOffset();
       assertTrue(offset.isPresent());
       assertEquals(0L, offset.getAsLong());
@@ -62,7 +66,7 @@ class TimeSyncTest {
 
   @Test
   void testClient() {
-    m_inst.startClient("client");
+    m_inst.startClient("client", new ClientOptions());
     var offset = m_inst.getServerTimeOffset();
     assertFalse(offset.isPresent());
 

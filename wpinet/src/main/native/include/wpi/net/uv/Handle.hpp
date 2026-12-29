@@ -117,7 +117,7 @@ class Handle : public std::enable_shared_from_this<Handle> {
    *
    * The handle will emit closed() when finished.
    */
-  void Close() noexcept;
+  virtual void Close() noexcept;
 
   /**
    * Set if the loop is closing.

@@ -4,9 +4,13 @@
 
 #pragma once
 
+#include <atomic>
 #include <format>
 #include <functional>
+#include <memory>
 #include <utility>
+
+#include "wpi/util/mutex.hpp"
 
 namespace wpi::util {
 
@@ -22,17 +26,62 @@ enum LogLevel {
   WPI_LOG_DEBUG4 = 6
 };
 
+/**
+ * A logger with a replaceable callback and a minimum logging level.
+ *
+ * Copies share the installed callback and its captured state. Replacing the
+ * callback or changing the minimum level affects only that logger.
+ */
 class Logger {
  public:
   using LogFunc = std::function<void(unsigned int level, const char* file,
                                      unsigned int line, const char* msg)>;
 
   Logger() = default;
-  explicit Logger(LogFunc func) : m_func(std::move(func)) {}
+  explicit Logger(LogFunc func) : Logger(std::move(func), WPI_LOG_INFO) {}
   Logger(LogFunc func, unsigned int min_level)
-      : m_func(std::move(func)), m_min_level(min_level) {}
+      : m_func(func ? std::make_shared<LogFunc>(std::move(func)) : nullptr),
+        m_min_level(min_level) {}
 
-  void SetLogger(LogFunc func) { m_func = func; }
+  /**
+   * Copies the minimum level and shares the callback with another logger.
+   *
+   * @param other Logger to copy.
+   */
+  Logger(const Logger& other);
+
+  /**
+   * Moves a logger, leaving the source without a callback.
+   *
+   * @param other Logger to move from.
+   */
+  Logger(Logger&& other) noexcept;
+
+  /**
+   * Copies the minimum level and shares the callback with another logger.
+   *
+   * @param other Logger to copy.
+   * @return This logger.
+   */
+  Logger& operator=(const Logger& other);
+
+  /**
+   * Transfers the callback and minimum level from another logger.
+   *
+   * @param other Logger to move from.
+   * @return This logger.
+   */
+  Logger& operator=(Logger&& other) noexcept;
+
+  /**
+   * Replaces the callback without interrupting calls already in progress.
+   * Multiple threads, including calls through logger copies, can invoke the
+   * same callback concurrently. The callback must synchronize access to mutable
+   * state.
+   *
+   * @param func Callback to invoke, or null to disable logging.
+   */
+  void SetLogger(LogFunc func);
 
   void set_min_level(unsigned int level) { m_min_level = level; }
   unsigned int min_level() const { return m_min_level; }
@@ -46,16 +95,20 @@ class Logger {
   template <typename... Args>
   void Log(unsigned int level, const char* file, unsigned int line,
            std::string_view format, Args&&... args) {
-    if (m_func && level >= m_min_level) {
+    if (level >= min_level()) {
       LogV(level, file, line, format, std::make_format_args(args...));
     }
   }
 
-  bool HasLogger() const { return m_func != nullptr; }
+  /** Returns whether a callback is installed. */
+  bool HasLogger() const;
 
  private:
-  LogFunc m_func;
-  unsigned int m_min_level = 20;
+  std::shared_ptr<LogFunc> GetLogger(unsigned int level) const;
+
+  mutable wpi::util::mutex m_mutex;
+  std::shared_ptr<LogFunc> m_func;
+  std::atomic<unsigned int> m_min_level{WPI_LOG_INFO};
 };
 
 // C++20 relaxed the number of arguments to variadics, but Apple Clang's
@@ -65,7 +118,7 @@ class Logger {
 #endif
 
 #define WPI_LOG(logger_inst, level, format, ...)                            \
-  if ((logger_inst).HasLogger() && level >= (logger_inst).min_level()) {    \
+  if (level >= (logger_inst).min_level() && (logger_inst).HasLogger()) {    \
     (logger_inst)                                                           \
         .Log(level, __FILE__, __LINE__, format __VA_OPT__(, ) __VA_ARGS__); \
   }
