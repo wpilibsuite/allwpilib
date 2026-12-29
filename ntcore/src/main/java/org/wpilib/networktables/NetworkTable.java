@@ -42,7 +42,7 @@ public final class NetworkTable {
   }
 
   /**
-   * Normalizes an network table key to contain no consecutive slashes and optionally start with a
+   * Normalizes a network table key to contain no consecutive slashes and optionally start with a
    * leading slash. For example:
    *
    * <pre><code>

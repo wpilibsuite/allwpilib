@@ -120,7 +120,7 @@ final class ProblemJNI extends WPIMathJNI {
    *     again. This is useful when parts of the problem are ill-conditioned in infeasible regions
    *     (e.g., square root of a negative value). This can slow or prevent progress toward a
    *     solution though, so only enable it if necessary.
-   * @param diagnnostics Enables diagnostic prints.
+   * @param diagnostics Enables diagnostic prints.
    * @return The solver status.
    */
   static native int solve(

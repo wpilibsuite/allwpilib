@@ -191,14 +191,13 @@ classes:
         return py::str("<Event listener={} flags={} data={}>")
           .format(self.listener, self.flags, self.data);
       })
-  wpi::nt::PubSubOptions:
+  wpi::nt::PubSubOptions1:
+    rename: PubSubOptions
     # Used as a default argument; field reprs are not valid stub expressions.
     auto_repr: false
     force_no_default_constructor: true
     attributes:
       DEFAULT_PERIODIC:
-      structSize:
-        ignore: true
       pollStorage:
       periodic:
       excludePublisher:

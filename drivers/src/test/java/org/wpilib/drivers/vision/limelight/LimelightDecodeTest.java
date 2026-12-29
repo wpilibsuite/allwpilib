@@ -186,7 +186,7 @@ class LimelightDecodeTest {
         () -> assertEquals(9, results.imu.yawOffsetDegrees, EPSILON),
         () -> assertEquals(1, results.imu.rollDegrees, EPSILON),
         () -> assertEquals(6, results.imu.gyroZDegreesPerSecond, EPSILON),
-        () -> assertEquals(9, results.imu.accelZ, EPSILON),
+        () -> assertEquals(9, results.imu.accelZMetersPerSecondSquared, EPSILON),
         () -> assertEquals(54.5, results.hardware.cpuTempCelsius, EPSILON),
         () -> assertTrue(results.hardware.accelPresent),
         () -> assertEquals("HAILO8", results.hardware.accelType),

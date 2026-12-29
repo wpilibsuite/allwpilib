@@ -297,6 +297,37 @@ TEST_CASE_METHOD(SelectableFixture,
   CHECK(chooser.GetSelected() == 0);
 }
 
+TEST_CASE_METHOD(SelectableFixture, "SelectableTest ListenerCanReplaceItself",
+                 "[tunable][selectable]") {
+  wpi::tunables::Selectable<int> chooser;
+  chooser.Add("one", 1);
+  chooser.Add("two", 2);
+  auto token = std::make_shared<int>();
+  std::weak_ptr<int> lifetime = token;
+  std::vector<int> calls;
+  auto replace = [&] {
+    chooser.OnChange([&](std::string, int val) {
+      calls.push_back(val * 10);
+      chooser.OnChange(nullptr);
+    });
+    CHECK_FALSE(lifetime.expired());
+  };
+  chooser.OnChange([&, token = std::move(token)](std::string, int val) {
+    calls.push_back(val);
+    replace();
+  });
+
+  wpi::tunables::Publish("Chooser", chooser);
+  backend->SetString("/Chooser/selected", "one");
+  wpi::tunables::TunableRegistry::Update();
+  CHECK(lifetime.expired());
+  backend->SetString("/Chooser/selected", "two");
+  wpi::tunables::TunableRegistry::Update();
+  backend->SetString("/Chooser/selected", "one");
+  wpi::tunables::TunableRegistry::Update();
+  CHECK(calls == std::vector<int>{1, 20});
+}
+
 TEST_CASE_METHOD(SelectableFixture,
                  "SelectableTest ListenerReplacementUsesLatestListener",
                  "[tunable][selectable]") {

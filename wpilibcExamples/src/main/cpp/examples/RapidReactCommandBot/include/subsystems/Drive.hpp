@@ -41,8 +41,8 @@ class Drive : public wpi::cmd::SubsystemBase {
                                             double velocity);
 
   /**
-   * Returns a command that turns to robot to the specified angle using a motion
-   * profile and PID controller.
+   * Returns a command that turns the robot to the specified angle using a
+   * motion profile and PID controller.
    *
    * @param angle The angle to turn to
    */

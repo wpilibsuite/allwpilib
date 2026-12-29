@@ -23,13 +23,13 @@ public class EpilogueConfiguration {
 
   /**
    * The period Epilogue will log at. By default this is the period that the robot runs at. This is
-   * the field used by bind to configure speed when adding the periodic logging function
+   * the field used by bind to configure speed when adding the periodic logging function.
    */
   public Time loggingPeriod;
 
   /**
    * The offset from the periodic run that Epilogue will log at. By default this will be half of the
-   * robots period. This is the field used by bind when adding the periodic logging function
+   * robot's period. This is the field used by bind when adding the periodic logging function.
    */
   public Time loggingPeriodOffset;
 

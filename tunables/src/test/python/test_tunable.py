@@ -220,6 +220,22 @@ def test_backend_updates_tunables(backend):
     tunables.remove("value")
 
 
+def test_replaced_warning_handler_can_report_during_cleanup(backend):
+    warnings = []
+
+    def handler(msg):
+        warnings.append(("old", msg))
+
+    registry = tunables.TunableRegistry
+    registry.set_report_warning(handler)
+    cleanup = weakref.finalize(handler, registry.report_warning, "cleanup")
+    del handler
+    registry.set_report_warning(lambda msg: warnings.append(("new", msg)))
+
+    assert not cleanup.alive
+    assert warnings == [("new", "cleanup")]
+
+
 def test_report_warning_allows_reentry(backend):
     warnings = []
 
@@ -2600,6 +2616,25 @@ def test_selectable_listener_is_not_called_for_unknown_selection(
     assert chooser.get_selected_name() is None
     assert chooser.get_selected() is None
     tunables.remove("UnknownSelectionChooser")
+
+
+def test_selectable_listener_can_replace_itself(backend: tunables.MockTunableBackend):
+    chooser = tunables.Selectable()
+    chooser.add("one", 1)
+    chooser.add("two", 2)
+    calls = []
+
+    def first(key, val):
+        calls.append(val)
+        chooser.on_change(lambda key, val: calls.append(val * 10))
+
+    chooser.on_change(first)
+    tunables.publish("Chooser", chooser)
+    for selection in ("one", "two"):
+        backend.set_string("/Chooser/selected", selection)
+        tunables.TunableRegistry.update()
+    assert calls == [1, 20]
+    tunables.remove("Chooser")
 
 
 def test_selectable_listener_replacement_uses_latest_listener(

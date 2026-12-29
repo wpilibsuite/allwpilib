@@ -310,7 +310,7 @@ public final class DriverStation {
   // returns the currently selected opmode for the currently selected robot mode;
   // this works even when the robot is disabled
   public static String getOpMode() {...}
-  // returns the opmode ID instead of the the string name
+  // returns the opmode ID instead of the string name
   public static long getOpModeId() {...}
 
   // returns true if the opmode is the provided ID/name
@@ -479,7 +479,7 @@ Key differences from 2025 FRC:
 
 Key differences from 2025 FTC:
 - There is no hardware map.  Hardware objects are instead directly instantiated inside a top-level Robot class.  This Robot class is provided as a parameter to the opmode constructor.
-- Init is integrated into the opmode constructor.  There is no equivalent to the the enabled init step; the opmode constructor is run as soon as the opmode is selected on the DS, while the robot is still disabled.  Match periods will start as soon as the robot is enabled.
+- Init is integrated into the opmode constructor.  There is no equivalent to the enabled init step; the opmode constructor is run as soon as the opmode is selected on the DS, while the robot is still disabled.  Match periods will start as soon as the robot is enabled.
 - There is no `@Disabled` annotation for opmodes; the opmode annotation can simply be commented out to achieve the same result.
 - Opmodes are all periodic. While it may be possible to create linear-like behavior, there is no equivalent of the FTC SDK's `LinearOpMode` class.
 

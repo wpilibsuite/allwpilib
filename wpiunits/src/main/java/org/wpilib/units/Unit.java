@@ -121,8 +121,7 @@ public abstract class Unit {
    * the unit will be returned.
    *
    * <p><strong>NOTE:</strong> Subclasses <strong>must</strong> override this method to provide the
-   * correct return type. Failing to do say will make unit combinations that use it break at
-   * runtime!
+   * correct return type. Failing to do so will make unit combinations that use it break at runtime!
    *
    * <pre><code>
    *   Unit baseUnit = new Unit(null, ...);
