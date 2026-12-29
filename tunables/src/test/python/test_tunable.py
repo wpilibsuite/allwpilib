@@ -452,45 +452,18 @@ def test_update_mutex_rejects_obsolete_callback_form():
 
 def test_update_mutex_is_held_through_with_body():
     code = """
-import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import tunables
+from tunables import _tunables
 
 
-holder_entered = threading.Event()
-waiter_attempted = threading.Event()
-waiter_entered = threading.Event()
-errors = []
-
-
-def holder():
-    try:
-        with tunables.TunableRegistry.with_update_mutex():
-            holder_entered.set()
-            waiter_attempted.wait()
-            assert not waiter_entered.is_set(), "waiter entered before holder exited"
-    except BaseException as exc:
-        errors.append(exc)
-
-
-def waiter():
-    try:
-        waiter_attempted.set()
-        with tunables.TunableRegistry.with_update_mutex():
-            waiter_entered.set()
-    except BaseException as exc:
-        errors.append(exc)
-
-
-holder_thread = threading.Thread(target=holder)
-holder_thread.start()
-holder_entered.wait()
-waiter_thread = threading.Thread(target=waiter)
-waiter_thread.start()
-holder_thread.join()
-waiter_thread.join()
-assert waiter_entered.is_set(), "waiter did not acquire after holder exited"
-assert errors == []
+# The mutex is recursive. Probe it on a different thread and keep the
+# context open until that thread has actually tried to acquire it.
+with ThreadPoolExecutor(max_workers=1) as worker:
+    with tunables.TunableRegistry.with_update_mutex():
+        assert not worker.submit(_tunables._try_update_mutex).result()
+    assert worker.submit(_tunables._try_update_mutex).result()
 """
     subprocess.run([sys.executable, "-c", code], check=True, timeout=60)
 

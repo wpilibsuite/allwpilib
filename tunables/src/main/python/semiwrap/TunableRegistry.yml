@@ -2,6 +2,7 @@ defaults:
   default_args_as_kw_only: true
 
 extra_includes:
+- mutex
 - optional
 - utility
 - rpy/TunableRegistryFunctions.h
@@ -96,6 +97,11 @@ classes:
                   py::arg("path"))
       .def_static("normalize_name", &wpi::tunables::python::NormalizeName,
                   py::arg("path"));
+      m.def("_try_update_mutex", [] {
+        std::unique_lock lock{wpi::tunables::TunableRegistry::GetUpdateMutex(),
+                              std::try_to_lock};
+        return lock.owns_lock();
+      }, "Test whether this thread can acquire the update mutex without blocking.");
       py::class_<wpi::tunables::python::UpdateMutexContext>(
           m, "_UpdateMutexContext")
           .def("__enter__",
