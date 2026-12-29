@@ -14,6 +14,10 @@ namespace wpi {
 
 /**
  * Driver for serial ports.
+ *
+ * If opening or configuring the port fails, construction leaves the port
+ * closed. Use IsOpen() to check for success. While closed, reads and writes
+ * transfer zero bytes and configuration calls have no effect.
  */
 class SerialPort {
  public:
@@ -84,6 +88,15 @@ class SerialPort {
 
   SerialPort(SerialPort&& rhs) = default;
   SerialPort& operator=(SerialPort&& rhs) = default;
+
+  /**
+   * Returns whether the port was opened and configured successfully.
+   *
+   * This does not check whether the device is still connected.
+   *
+   * @return True if this object owns an open port.
+   */
+  bool IsOpen() const { return m_portHandle != HAL_INVALID_HANDLE; }
 
   /**
    * Set the type of flow control to enable on this port.
