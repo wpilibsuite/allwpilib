@@ -5,7 +5,6 @@
 #pragma once
 
 #include <functional>
-#include <semaphore>
 
 #include "wpi/hal/CANAPITypes.h"
 
@@ -13,9 +12,6 @@ namespace wpi::hal::can {
 #ifndef __FIRST_SYSTEMCORE__
 int32_t GetCANModuleFromHandle(HAL_CANHandle handle, int32_t* status);
 bool IsInMessageCallback();
-
-/** Signals when the calling simulation thread next waits on a busy CAN ID. */
-void SignalNextWait(std::binary_semaphore& signal);
 #else
 constexpr bool IsInMessageCallback() {
   return false;

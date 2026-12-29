@@ -12,7 +12,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <semaphore>
 #include <thread>
 #include <unordered_map>
 #include <utility>
@@ -24,6 +23,7 @@
 #include "wpi/hal/handles/HandlesInternal.hpp"
 #include "wpi/util/DenseMap.hpp"
 #include "wpi/util/SmallVector.hpp"
+#include "wpi/util/detail/WaitSignal.hpp"
 #include "wpi/util/mutex.hpp"
 #include "wpi/util/scope"
 #include "wpi/util/timestamp.hpp"
@@ -49,23 +49,7 @@
 
 using namespace wpi::hal;
 
-#ifndef __FIRST_SYSTEMCORE__
-static thread_local std::binary_semaphore* gWaitSignal;
-
-void wpi::hal::can::SignalNextWait(std::binary_semaphore& signal) {
-  gWaitSignal = &signal;
-}
-#endif
-
 namespace {
-
-void SignalWait() {
-#ifndef __FIRST_SYSTEMCORE__
-  if (auto signal = std::exchange(gWaitSignal, nullptr)) {
-    signal->release();
-  }
-#endif
-}
 
 struct Sample {
   HAL_CANReceiveMessage packet;
@@ -201,7 +185,13 @@ struct BusSends {
       can.cleanupPending = true;
       return false;
     }
-    changed.wait(lock, [&] { return !can.activeSends; });
+    changed.wait(lock, [&] {
+      if (can.activeSends) {
+        wpi::util::detail::SignalWait();
+        return false;
+      }
+      return true;
+    });
     return true;
   }
 
@@ -294,7 +284,7 @@ struct SendOperation {
         *status = HAL_INCOMPATIBLE_STATE;
         return false;
       }
-      SignalWait();
+      wpi::util::detail::SignalWait();
       bus.changed.wait(lock);
     }
 
@@ -489,7 +479,7 @@ void ReadPacket(HAL_CANHandle handle, int32_t apiId,
       *status = HAL_INCOMPATIBLE_STATE;
       return;
     }
-    SignalWait();
+    wpi::util::detail::SignalWait();
     can->receiveChanged.wait(lock);
   }
   auto sequence = ++can->sequence;
