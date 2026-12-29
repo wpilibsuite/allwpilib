@@ -646,11 +646,9 @@ void StopLocal(NT_Inst inst) {
   }
 }
 
-void StartServer(NT_Inst inst, std::string_view persist_filename,
-                 std::string_view listen_address, std::string_view mdns_service,
-                 unsigned int port) {
+void StartServer(NT_Inst inst, const ServerOptions& options) {
   if (auto ii = InstanceImpl::GetTyped(inst, Handle::INSTANCE)) {
-    ii->StartServer(persist_filename, listen_address, mdns_service, port);
+    ii->StartServer(options);
   }
 }
 
@@ -660,7 +658,8 @@ void StopServer(NT_Inst inst) {
   }
 }
 
-void StartClient(NT_Inst inst, std::string_view identity) {
+void StartClient(NT_Inst inst, std::string_view identity,
+                 const ClientOptions&) {
   if (auto ii = InstanceImpl::GetTyped(inst, Handle::INSTANCE)) {
     ii->StartClient(identity);
   }
