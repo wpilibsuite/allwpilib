@@ -106,8 +106,7 @@ class KalmanFilter {
       throw std::invalid_argument(msg);
     } else if (P.error() == DAREError::ABNotStabilizable) {
       std::string msg = std::format(
-          "The (A, C) pair is not detectable.\n\nA =\n{}\nC =\n{}\n",
-          to_string(P.error()), discA, C);
+          "The (A, C) pair is not detectable.\n\nA =\n{}\nC =\n{}\n", discA, C);
 
       wpi::math::MathSharedStore::ReportError(msg);
       throw std::invalid_argument(msg);
