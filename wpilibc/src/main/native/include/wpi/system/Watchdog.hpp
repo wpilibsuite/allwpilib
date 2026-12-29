@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <string_view>
 #include <utility>
 
@@ -142,7 +143,7 @@ class Watchdog {
   std::chrono::nanoseconds m_startTime{0};
   wpi::units::second_t m_timeout;
   std::chrono::nanoseconds m_expirationTime{0};
-  std::function<void()> m_callback;
+  std::shared_ptr<std::function<void()>> m_callback;
   std::chrono::nanoseconds m_lastTimeoutPrintTime{0};
 
   Tracer m_tracer;

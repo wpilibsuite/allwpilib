@@ -22,6 +22,9 @@ import org.wpilib.util.WPIUtilJNI;
  * callback is invoked.
  *
  * <p>The watchdog is initialized disabled, so the user needs to call enable() before use.
+ *
+ * <p>Callback failures are reported to the Driver Station so other watchdogs can keep running.
+ * Interrupt status set by callbacks is cleared before dispatching other watchdogs.
  */
 public class Watchdog implements Closeable, Comparable<Watchdog> {
   // Used for timeout print rate-limiting
@@ -130,7 +133,7 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
       m_watchdogs.removeIf(watchdog -> watchdog == this);
       m_expirationTime = m_startTime + Math.round(m_timeout * 1e9);
       m_watchdogs.add(this);
-      updateAlarm();
+      updateAlarm(false);
     } finally {
       m_queueMutex.unlock();
     }
@@ -205,7 +208,7 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
       m_watchdogs.removeIf(watchdog -> watchdog == this);
       m_expirationTime = m_startTime + Math.round(m_timeout * 1e9);
       m_watchdogs.add(this);
-      updateAlarm();
+      updateAlarm(false);
     } finally {
       m_queueMutex.unlock();
     }
@@ -217,7 +220,7 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
     m_queueMutex.lock();
     try {
       m_watchdogs.removeIf(watchdog -> watchdog == this);
-      updateAlarm();
+      updateAlarm(false);
     } finally {
       m_queueMutex.unlock();
     }
@@ -228,7 +231,7 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
     m_queueMutex.lock();
     try {
       m_watchdogs.clear();
-      updateAlarm();
+      updateAlarm(false);
     } finally {
       m_queueMutex.unlock();
     }
@@ -252,12 +255,14 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
     }
   }
 
+  // Only the scheduler may acknowledge an alarm. A queue update can race with the
+  // scheduler even before it takes the lock to dispatch the callback.
   @SuppressWarnings("resource")
-  private static void updateAlarm() {
+  private static void updateAlarm(boolean ack) {
     if (m_watchdogs.isEmpty()) {
-      NotifierJNI.cancelNotifierAlarm(m_notifier, true);
+      NotifierJNI.cancelNotifierAlarm(m_notifier, ack);
     } else {
-      NotifierJNI.setNotifierAlarm(m_notifier, m_watchdogs.peek().m_expirationTime, 0, true, true);
+      NotifierJNI.setNotifierAlarm(m_notifier, m_watchdogs.peek().m_expirationTime, 0, true, ack);
     }
   }
 
@@ -268,6 +273,27 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
     return inst;
   }
 
+  @SuppressWarnings("PMD.AvoidCatchingGenericException")
+  private static void reportCallbackFailure(Throwable failure) {
+    String message;
+    StackTraceElement[] stackTrace = {};
+    try {
+      stackTrace = failure.getStackTrace();
+      message = failure.toString();
+    } catch (Throwable ignored) {
+      // User exceptions can override both methods. Keep any trace we already obtained.
+      message = failure.getClass().getName();
+    }
+
+    try {
+      DriverStationErrors.reportError(
+          "Unhandled exception in Watchdog callback: " + message, stackTrace);
+    } catch (Throwable ignored) {
+      // A reporting failure must not stop the shared scheduler.
+    }
+  }
+
+  @SuppressWarnings("PMD.AvoidCatchingGenericException")
   private static void schedulerFunc() {
     while (!Thread.currentThread().isInterrupted()) {
       try {
@@ -283,7 +309,7 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
         // The watchdog that triggered the alarm may have been removed or fed while this thread was
         // waiting for the mutex. Simulated time can also move backward, so rearm the alarm.
         if (m_watchdogs.isEmpty() || m_watchdogs.peek().m_expirationTime > curTime) {
-          updateAlarm();
+          updateAlarm(true);
           continue;
         }
 
@@ -307,11 +333,14 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
         m_queueMutex.unlock();
         try {
           watchdog.runCallback();
+        } catch (Throwable throwable) {
+          reportCallbackFailure(throwable);
         } finally {
+          // User callbacks share this thread and must not interrupt the scheduler.
+          Thread.interrupted();
           m_queueMutex.lock();
+          updateAlarm(true);
         }
-
-        updateAlarm();
       } finally {
         m_queueMutex.unlock();
       }
