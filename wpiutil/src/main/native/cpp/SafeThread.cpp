@@ -8,6 +8,8 @@
 #include <memory>
 #include <utility>
 
+#include "wpi/util/detail/WaitSignal.hpp"
+
 using namespace wpi::util;
 
 // thread start/stop notifications for bindings that need to set up
@@ -109,7 +111,7 @@ void detail::SafeThreadOwnerBase::Join() {
   }
   // The thread can still be joinable after its SafeThread object is destroyed.
   if (stdThread.joinable()) {
-    stdThread.join();
+    detail::JoinThread(stdThread);
   }
 }
 
