@@ -30,11 +30,17 @@ public class A301JNI extends JNIWrapper {
   /** Unknown gearbox speed variant. */
   public static final int GEARBOX_RPM_UNKNOWN = 0;
 
-  /** 215 RPM gearbox speed variant. */
-  public static final int GEARBOX_RPM_215 = 1;
+  /** 200 RPM gearbox speed variant. */
+  public static final int GEARBOX_RPM_200 = 1;
 
   /** 500 RPM gearbox speed variant. */
   public static final int GEARBOX_RPM_500 = 2;
+
+  /** 1500 RPM gearbox speed variant. */
+  public static final int GEARBOX_RPM_1500 = 3;
+
+  /** 5000 RPM gearbox speed variant. */
+  public static final int GEARBOX_RPM_5000 = 4;
 
   /** Coast idle mode. */
   public static final int IDLE_MODE_COAST = 0;
@@ -269,6 +275,22 @@ public class A301JNI extends JNIWrapper {
    * @return HAL status code
    */
   public static native int clearFaults(int handle);
+
+  /**
+   * Restores defaults except for the CAN ID, idle mode and Hall calibration.
+   *
+   * @param handle native A301 handle
+   * @return HAL status code
+   */
+  public static native int resetSafeParameters(int handle);
+
+  /**
+   * Restores all defaults including the CAN ID, preserving Hall calibration.
+   *
+   * @param handle native A301 handle
+   * @return HAL status code
+   */
+  public static native int completeFactoryReset(int handle);
 
   /**
    * Sets a periodic status frame period.

@@ -24,11 +24,27 @@ class A301Test {
   }
 
   @Test
-  void mapsUnrecognizedGearboxesToUnknown() {
-    assertEquals(A301.GearboxRPM.RPM_215, A301.GearboxRPM.fromId(A301JNI.GEARBOX_RPM_215));
+  void mapsGearboxIds() {
+    assertEquals(A301.GearboxRPM.RPM_200, A301.GearboxRPM.fromId(A301JNI.GEARBOX_RPM_200));
     assertEquals(A301.GearboxRPM.RPM_500, A301.GearboxRPM.fromId(A301JNI.GEARBOX_RPM_500));
+    assertEquals(A301.GearboxRPM.RPM_1500, A301.GearboxRPM.fromId(A301JNI.GEARBOX_RPM_1500));
+    assertEquals(A301.GearboxRPM.RPM_5000, A301.GearboxRPM.fromId(A301JNI.GEARBOX_RPM_5000));
     assertEquals(A301.GearboxRPM.UNKNOWN, A301.GearboxRPM.fromId(A301JNI.GEARBOX_RPM_UNKNOWN));
     assertEquals(A301.GearboxRPM.UNKNOWN, A301.GearboxRPM.fromId(15));
+  }
+
+  @Test
+  void resetsSimulatedStatusPeriods() {
+    try (var motor = new A301(CANPort.CAN_S0)) {
+      motor.busVoltagePeriodMs(0);
+      assertEquals(0, motor.getAppliedOutputPeriodMs());
+      assertEquals(A301Error.SUCCESS, motor.resetSafeParameters());
+      assertEquals(10, motor.getBusVoltagePeriodMs());
+      motor.faultsPeriodMs(2000);
+      assertEquals(1000, motor.getWarningsPeriodMs());
+      assertEquals(A301Error.SUCCESS, motor.completeFactoryReset());
+      assertEquals(50, motor.getFaultsPeriodMs());
+    }
   }
 
   @Test
@@ -130,11 +146,14 @@ class A301Test {
     assertEquals(A301Error.TIMEOUT, voltage.getError());
     assertEquals(A301Error.TIMEOUT, a301.getFaults().getError());
 
-    a301.setThrottle(0.0);
+    a301.stopMotor();
     assertEquals(0.0, a301.getThrottle());
     a301.close();
     a301.close();
     assertThrows(IllegalStateException.class, a301::isConnected);
     assertThrows(IllegalStateException.class, a301::getThrottle);
+    assertThrows(IllegalStateException.class, a301::stopMotor);
+    assertThrows(IllegalStateException.class, a301::resetSafeParameters);
+    assertThrows(IllegalStateException.class, a301::completeFactoryReset);
   }
 }

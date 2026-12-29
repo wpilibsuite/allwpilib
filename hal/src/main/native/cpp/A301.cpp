@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <format>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -26,6 +27,7 @@
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/Ports.h"
 #include "wpi/hal/handles/HandlesInternal.hpp"
+#include "wpi/hal/simulation/SimDeviceData.h"
 #include "wpi/util/mutex.hpp"
 #include "wpi/util/scope"
 
@@ -33,7 +35,7 @@ using namespace wpi::hal;
 
 namespace {
 
-// FIRST A301 frame IDs from REVLib CANA301Frames.h (ac6c5356).
+// FIRST A301 frame IDs from REVLib CANA301Frames.h (a2491c62).
 constexpr uint32_t VELOCITY_SETPOINT_ID = 0x02030000;
 constexpr uint32_t DUTY_CYCLE_SETPOINT_ID = 0x02030080;
 constexpr uint32_t RELATIVE_POSITION_SETPOINT_ID = 0x02030100;
@@ -42,6 +44,10 @@ constexpr uint32_t ABSOLUTE_POSITION_SETPOINT_ID = 0x02030200;
 constexpr uint32_t CLEAR_FAULTS_ID = 0x02031b80;
 constexpr uint32_t SET_RELATIVE_ENCODER_POSITION_ID = 0x02032800;
 constexpr uint32_t SET_ABSOLUTE_ENCODER_POSITION_ID = 0x02032840;
+constexpr uint32_t RESET_SAFE_PARAMETERS_RESPONSE_ID = 0x02033040;
+constexpr uint32_t COMPLETE_FACTORY_RESET_RESPONSE_ID = 0x02033080;
+constexpr uint32_t RESET_SAFE_PARAMETERS_ID = 0x02033440;
+constexpr uint32_t COMPLETE_FACTORY_RESET_ID = 0x02033480;
 constexpr uint32_t GET_FIRMWARE_VERSION_ID = 0x02033800;
 constexpr uint32_t GET_STATUS_0_PERIOD_RESPONSE_ID = 0x02034000;
 constexpr uint32_t GET_STATUS_0_PERIOD_ID = 0x02034400;
@@ -78,6 +84,7 @@ constexpr int32_t MAX_READ_RETRIES = 5;
 constexpr int32_t MINIMUM_PERIODIC_TIMEOUT_MS = 500;
 constexpr int32_t MAX_STATUS_PERIOD_MS = 1000;
 constexpr int32_t FIRST_MOTIONCORE_BUS = 5;
+constexpr std::array<int32_t, 4> DEFAULT_STATUS_PERIODS_MS{10, 50, 20, 20};
 
 constexpr std::array<uint32_t, 5> CONTROL_IDS{
     DUTY_CYCLE_SETPOINT_ID, VELOCITY_SETPOINT_ID, RELATIVE_POSITION_SETPOINT_ID,
@@ -93,8 +100,18 @@ struct A301Obj {
   int32_t busId;
   int32_t deviceId;
   std::string allocationLocation;
+  bool simulateConfiguration = false;
   std::atomic<double> throttle{0.0};
-  std::array<std::atomic<int32_t>, 4> statusPeriods{10, 50, 20, 20};
+  std::array<std::atomic<int32_t>, DEFAULT_STATUS_PERIODS_MS.size()>
+      statusPeriods;
+
+  A301Obj() { ResetStatusPeriods(); }
+
+  void ResetStatusPeriods() {
+    for (size_t i = 0; i < statusPeriods.size(); ++i) {
+      statusPeriods[i] = DEFAULT_STATUS_PERIODS_MS[i];
+    }
+  }
 
   // Reuse the CAN allocation ID, which is never recycled, even on reset.
   HAL_A301Handle Handle() const {
@@ -129,6 +146,10 @@ DeviceRegistry& GetDeviceRegistry() {
 std::shared_ptr<A301Obj> AllocateA301(int32_t busId, int32_t deviceId,
                                       const char* allocationLocation,
                                       int32_t* status) {
+  // Match REVLib's per-device simulation name. CAN-backed simulators can
+  // disable local A301 simulation before opening the controller.
+  bool simulateConfiguration = HALSIM_IsSimDeviceEnabled(
+      std::format("A301 [{},{}]", busId, deviceId).c_str());
   auto& registry = GetDeviceRegistry();
   std::scoped_lock lock{registry.mutex};
   for (const auto& [handle, device] : registry.devices) {
@@ -142,6 +163,7 @@ std::shared_ptr<A301Obj> AllocateA301(int32_t busId, int32_t deviceId,
   auto a301 = std::make_shared<A301Obj>();
   a301->busId = busId;
   a301->deviceId = deviceId;
+  a301->simulateConfiguration = simulateConfiguration;
   a301->allocationLocation = allocationLocation ? allocationLocation : "";
   a301->canHandle = can::InitializeCAN(busId, HAL_CAN_MAN_FIRST, deviceId,
                                        HAL_CAN_DEV_MOTOR_CONTROLLER, status,
@@ -326,6 +348,35 @@ std::array<uint8_t, Size> ReadConfiguration(A301Obj& a301, uint32_t requestId,
   return data;
 }
 
+void ResetParameters(HAL_A301Handle handle, uint32_t requestId,
+                     uint32_t responseId, uint16_t magic, int32_t* status) {
+  auto a301 = GetA301(handle, status);
+  if (!a301 || !a301->BeginConfiguration(status)) {
+    return;
+  }
+  wpi::util::scope_exit finish{[&] { a301->configuration.release(); }};
+  if (!a301->simulateConfiguration) {
+    HAL_CANMessage request{};
+    request.dataSize = 2;
+    request.data[0] = magic & 0xff;
+    request.data[1] = magic >> 8;
+    // A lost acknowledgement may mean the controller has already reset
+    // and changed CAN IDs. Never repeat a reset automatically.
+    auto response =
+        WriteAndReadPacket<1>(*a301, requestId, request, responseId, status,
+                              CONFIGURATION_READ_TIMEOUT_MS, 0);
+    if (*status != 0) {
+      return;
+    }
+    // The controller rejects resets while enabled or running.
+    if (response.message.data[0] != 0) {
+      *status = HAL_INCOMPATIBLE_STATE;
+      return;
+    }
+  }
+  a301->ResetStatusPeriods();
+}
+
 // Validate the unsigned wire value before narrowing it or changing the
 // freshness window for the last good sample.
 int32_t DecodeStatusPeriod(const uint8_t* data, int32_t* status) {
@@ -366,6 +417,9 @@ int32_t ReadStatusPeriod(A301Obj& a301, int32_t frameIndex, int32_t* status,
     return 0;
   }
   wpi::util::scope_exit finish{[&] { a301.configuration.release(); }};
+  if (a301.simulateConfiguration) {
+    return a301.statusPeriods[frameIndex];
+  }
   int32_t period = QueryStatusPeriod(
       a301, frameIndex, status,
       startup ? INITIAL_PERIOD_TIMEOUT_MS : CONFIGURATION_READ_TIMEOUT_MS,
@@ -944,6 +998,16 @@ void HAL_ClearA301Faults(HAL_A301Handle handle, int32_t* status) {
   HAL_WriteCANPacket(a301->canHandle, ApiId(CLEAR_FAULTS_ID), &message, status);
 }
 
+void HAL_ResetA301SafeParameters(HAL_A301Handle handle, int32_t* status) {
+  ResetParameters(handle, RESET_SAFE_PARAMETERS_ID,
+                  RESET_SAFE_PARAMETERS_RESPONSE_ID, 0x8dc4, status);
+}
+
+void HAL_CompleteA301FactoryReset(HAL_A301Handle handle, int32_t* status) {
+  ResetParameters(handle, COMPLETE_FACTORY_RESET_ID,
+                  COMPLETE_FACTORY_RESET_RESPONSE_ID, 0x742d, status);
+}
+
 void HAL_SetA301StatusFramePeriod(HAL_A301Handle handle,
                                   HAL_A301PeriodicFrame frame, int32_t periodMs,
                                   int32_t* status) {
@@ -964,6 +1028,10 @@ void HAL_SetA301StatusFramePeriod(HAL_A301Handle handle,
     return;
   }
   wpi::util::scope_exit finish{[&] { a301->configuration.release(); }};
+  if (a301->simulateConfiguration) {
+    a301->statusPeriods[frameIndex] = periodMs;
+    return;
+  }
   HAL_CANMessage request{};
   request.dataSize = 4;
   StoreU32LE(request.data, periodMs);

@@ -46,10 +46,14 @@ HAL_ENUM(HAL_A301PeriodicFrame) {
 HAL_ENUM(HAL_A301GearboxRPM) {
   /** The gearbox speed is unknown. */
   HAL_A301_GEARBOX_RPM_UNKNOWN = 0,
-  /** 215 RPM gearbox. */
-  HAL_A301_GEARBOX_RPM_215 = 1,
+  /** 200 RPM gearbox. */
+  HAL_A301_GEARBOX_RPM_200 = 1,
   /** 500 RPM gearbox. */
   HAL_A301_GEARBOX_RPM_500 = 2,
+  /** 1500 RPM gearbox. */
+  HAL_A301_GEARBOX_RPM_1500 = 3,
+  /** 5000 RPM gearbox. */
+  HAL_A301_GEARBOX_RPM_5000 = 4,
 };
 
 /** A301 idle modes. */
@@ -183,6 +187,10 @@ int32_t HAL_DetectA301DeviceId(int32_t busId, int32_t* status);
  * Attempts to start a repeating zero-output command and queries all four
  * status periods on every open. Unanswered queries use the default period
  * until the next successful period read or write.
+ *
+ * In simulation, status periods and resets use local defaults. To exercise
+ * the CAN protocol instead, call HALSIM_SetSimDeviceEnabled("A301", false)
+ * before opening the controller.
  *
  * @param busId the CAN bus ID
  * @param deviceId the requested device ID
@@ -428,6 +436,25 @@ HAL_Bool HAL_GetA301Inverted(HAL_A301Handle handle, int32_t* status);
  * @param status error status variable; 0 on success
  */
 void HAL_ClearA301Faults(HAL_A301Handle handle, int32_t* status);
+
+/**
+ * Restores defaults except for the CAN ID, idle mode and Hall calibration.
+ * The motor must be disabled and stopped.
+ *
+ * @param handle A301 handle
+ * @param status error status variable; 0 on success
+ */
+void HAL_ResetA301SafeParameters(HAL_A301Handle handle, int32_t* status);
+
+/**
+ * Restores all defaults including the CAN ID, preserving Hall calibration.
+ * The motor must be disabled and stopped. If the CAN ID changes, free the
+ * handle and reopen the device at its default ID.
+ *
+ * @param handle A301 handle
+ * @param status error status variable; 0 on success
+ */
+void HAL_CompleteA301FactoryReset(HAL_A301Handle handle, int32_t* status);
 
 /**
  * Sets an A301 periodic status frame period in milliseconds. A period of

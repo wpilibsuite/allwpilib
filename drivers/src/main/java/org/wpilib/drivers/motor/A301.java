@@ -25,6 +25,9 @@ import org.wpilib.hardware.motor.MotorController;
  * <p>Motioncore device ID detection requires at least one enabled status frame. If the initial
  * zero-output command fails, construction issues a warning and the next setpoint can start the
  * repeating command.
+ *
+ * <p>By default, simulation stores status periods locally. Both reset commands restore those
+ * periods without changing the simulation's CAN ID.
  */
 public class A301 implements MotorController, AutoCloseable {
   /** The factory-default A301 device ID. */
@@ -69,10 +72,14 @@ public class A301 implements MotorController, AutoCloseable {
   public enum GearboxRPM {
     /** The gearbox speed is unknown. */
     UNKNOWN,
-    /** 215 RPM gearbox. */
-    RPM_215,
+    /** 200 RPM gearbox. */
+    RPM_200,
     /** 500 RPM gearbox. */
-    RPM_500;
+    RPM_500,
+    /** 1500 RPM gearbox. */
+    RPM_1500,
+    /** 5000 RPM gearbox. */
+    RPM_5000;
 
     /**
      * Returns the gearbox variant corresponding to a HAL value.
@@ -82,8 +89,10 @@ public class A301 implements MotorController, AutoCloseable {
      */
     public static GearboxRPM fromId(int id) {
       return switch (id) {
-        case A301JNI.GEARBOX_RPM_215 -> RPM_215;
+        case A301JNI.GEARBOX_RPM_200 -> RPM_200;
         case A301JNI.GEARBOX_RPM_500 -> RPM_500;
+        case A301JNI.GEARBOX_RPM_1500 -> RPM_1500;
+        case A301JNI.GEARBOX_RPM_5000 -> RPM_5000;
         default -> UNKNOWN;
       };
     }
@@ -418,6 +427,29 @@ public class A301 implements MotorController, AutoCloseable {
   }
 
   /**
+   * Restores defaults except for the CAN ID, idle mode and Hall calibration. The motor must be
+   * disabled and stopped.
+   *
+   * @return command status
+   */
+  public A301Error resetSafeParameters() {
+    throwIfClosed();
+    return A301Error.fromHalStatus(A301JNI.resetSafeParameters(m_handle));
+  }
+
+  /**
+   * Restores all defaults including the CAN ID, preserving Hall calibration. The motor must be
+   * disabled and stopped. If the CAN ID changes, close this object and reopen the controller at
+   * {@link #DEFAULT_DEVICE_ID}.
+   *
+   * @return command status
+   */
+  public A301Error completeFactoryReset() {
+    throwIfClosed();
+    return A301Error.fromHalStatus(A301JNI.completeFactoryReset(m_handle));
+  }
+
+  /**
    * Returns the controller input voltage in volts.
    *
    * @return bus-voltage signal
@@ -656,6 +688,11 @@ public class A301 implements MotorController, AutoCloseable {
   @Override
   public void setThrottle(double throttle) {
     setSetpoint(ControlType.DUTY_CYCLE, throttle);
+  }
+
+  /** Commands zero throttle until a new setpoint is sent. */
+  public void stopMotor() {
+    setThrottle(0.0);
   }
 
   /**

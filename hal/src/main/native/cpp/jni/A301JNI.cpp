@@ -27,10 +27,14 @@ static_assert(org_wpilib_hardware_hal_A301JNI_STATUS_2 == HAL_A301_STATUS_2);
 static_assert(org_wpilib_hardware_hal_A301JNI_STATUS_3 == HAL_A301_STATUS_3);
 static_assert(org_wpilib_hardware_hal_A301JNI_GEARBOX_RPM_UNKNOWN ==
               HAL_A301_GEARBOX_RPM_UNKNOWN);
-static_assert(org_wpilib_hardware_hal_A301JNI_GEARBOX_RPM_215 ==
-              HAL_A301_GEARBOX_RPM_215);
+static_assert(org_wpilib_hardware_hal_A301JNI_GEARBOX_RPM_200 ==
+              HAL_A301_GEARBOX_RPM_200);
 static_assert(org_wpilib_hardware_hal_A301JNI_GEARBOX_RPM_500 ==
               HAL_A301_GEARBOX_RPM_500);
+static_assert(org_wpilib_hardware_hal_A301JNI_GEARBOX_RPM_1500 ==
+              HAL_A301_GEARBOX_RPM_1500);
+static_assert(org_wpilib_hardware_hal_A301JNI_GEARBOX_RPM_5000 ==
+              HAL_A301_GEARBOX_RPM_5000);
 static_assert(org_wpilib_hardware_hal_A301JNI_IDLE_MODE_COAST ==
               HAL_A301_IDLE_MODE_COAST);
 static_assert(org_wpilib_hardware_hal_A301JNI_IDLE_MODE_BRAKE ==
@@ -541,6 +545,34 @@ Java_org_wpilib_hardware_hal_A301JNI_clearFaults
 {
   int32_t status = 0;
   HAL_ClearA301Faults(handle, &status);
+  return status;
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_A301JNI
+ * Method:    resetSafeParameters
+ * Signature: (I)I
+ */
+JNIEXPORT jint JNICALL
+Java_org_wpilib_hardware_hal_A301JNI_resetSafeParameters
+  (JNIEnv*, jclass, jint handle)
+{
+  int32_t status = 0;
+  HAL_ResetA301SafeParameters(handle, &status);
+  return status;
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_A301JNI
+ * Method:    completeFactoryReset
+ * Signature: (I)I
+ */
+JNIEXPORT jint JNICALL
+Java_org_wpilib_hardware_hal_A301JNI_completeFactoryReset
+  (JNIEnv*, jclass, jint handle)
+{
+  int32_t status = 0;
+  HAL_CompleteA301FactoryReset(handle, &status);
   return status;
 }
 

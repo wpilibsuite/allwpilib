@@ -27,6 +27,9 @@ namespace wpi {
  * Motioncore device ID detection requires at least one enabled status frame.
  * If the initial zero-output command fails, construction issues a warning
  * and the next setpoint can start the repeating command.
+ *
+ * By default, simulation stores status periods locally. Both reset commands
+ * restore those periods without changing the simulation's CAN ID.
  */
 class A301 final : public MotorController {
  public:
@@ -49,10 +52,14 @@ class A301 final : public MotorController {
   enum class GearboxRPM {
     /** The gearbox speed is unknown. */
     UNKNOWN = HAL_A301_GEARBOX_RPM_UNKNOWN,
-    /** 215 RPM gearbox. */
-    RPM_215 = HAL_A301_GEARBOX_RPM_215,
+    /** 200 RPM gearbox. */
+    RPM_200 = HAL_A301_GEARBOX_RPM_200,
     /** 500 RPM gearbox. */
     RPM_500 = HAL_A301_GEARBOX_RPM_500,
+    /** 1500 RPM gearbox. */
+    RPM_1500 = HAL_A301_GEARBOX_RPM_1500,
+    /** 5000 RPM gearbox. */
+    RPM_5000 = HAL_A301_GEARBOX_RPM_5000,
   };
 
   /** Neutral behavior when the controller output is zero. */
@@ -236,6 +243,23 @@ class A301 final : public MotorController {
    */
   A301Error ClearFaults();
 
+  /**
+   * Restores defaults except for the CAN ID, idle mode and Hall calibration.
+   * The motor must be disabled and stopped.
+   *
+   * @return command status
+   */
+  A301Error ResetSafeParameters();
+
+  /**
+   * Restores all defaults including the CAN ID, preserving Hall calibration.
+   * The motor must be disabled and stopped. If the CAN ID changes, destroy
+   * this object and reopen the controller at DEFAULT_DEVICE_ID.
+   *
+   * @return command status
+   */
+  A301Error CompleteFactoryReset();
+
   /** @return the controller input-voltage signal, in volts */
   DoubleStatusSignal GetBusVoltage() const;
 
@@ -375,6 +399,9 @@ class A301 final : public MotorController {
    * @param throttle duty cycle, conventionally from -1.0 to 1.0
    */
   void SetThrottle(double throttle) override;
+
+  /** Commands zero throttle until a new setpoint is sent. */
+  void StopMotor();
 
   /** @return the last accepted duty cycle or voltage normalized to 12 V */
   double GetThrottle() const override;

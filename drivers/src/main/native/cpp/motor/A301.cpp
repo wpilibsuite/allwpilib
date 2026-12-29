@@ -194,6 +194,18 @@ A301Error A301::ClearFaults() {
   return detail::A301ErrorFromHalStatus(status);
 }
 
+A301Error A301::ResetSafeParameters() {
+  int32_t status = 0;
+  HAL_ResetA301SafeParameters(m_handle, &status);
+  return detail::A301ErrorFromHalStatus(status);
+}
+
+A301Error A301::CompleteFactoryReset() {
+  int32_t status = 0;
+  HAL_CompleteA301FactoryReset(m_handle, &status);
+  return detail::A301ErrorFromHalStatus(status);
+}
+
 A301::DoubleStatusSignal A301::GetBusVoltage() const {
   return GetPeriodicStatus0().Map(&HAL_A301PeriodicStatus0::voltage);
 }
@@ -214,10 +226,14 @@ A301::DoubleStatusSignal A301::GetMotorTemperature() const {
 A301::GearboxRPMStatusSignal A301::GetGearboxRPM() const {
   return GetPeriodicStatus0().Map([](const auto& frame) {
     switch (frame.gearboxRPM) {
-      case HAL_A301_GEARBOX_RPM_215:
-        return GearboxRPM::RPM_215;
+      case HAL_A301_GEARBOX_RPM_200:
+        return GearboxRPM::RPM_200;
       case HAL_A301_GEARBOX_RPM_500:
         return GearboxRPM::RPM_500;
+      case HAL_A301_GEARBOX_RPM_1500:
+        return GearboxRPM::RPM_1500;
+      case HAL_A301_GEARBOX_RPM_5000:
+        return GearboxRPM::RPM_5000;
       default:
         return GearboxRPM::UNKNOWN;
     }
@@ -323,6 +339,10 @@ double A301::GetAbsoluteEncoderRangeOffset() const {
 
 void A301::SetThrottle(double throttle) {
   SetSetpoint(HAL_A301_CONTROL_TYPE_DUTY_CYCLE, throttle);
+}
+
+void A301::StopMotor() {
+  SetThrottle(0.0);
 }
 
 double A301::GetThrottle() const {

@@ -20,6 +20,8 @@ classes:
       GetWarnings:
       GetStickyWarnings:
       ClearFaults:
+      ResetSafeParameters:
+      CompleteFactoryReset:
       GetBusVoltage:
       GetAppliedOutput:
       GetMotorCurrent:
@@ -44,6 +46,7 @@ classes:
       SetAbsoluteEncoderRangeOffset:
       GetAbsoluteEncoderRangeOffset:
       SetThrottle:
+      StopMotor:
       GetThrottle:
       SetVoltage:
       SetInverted:

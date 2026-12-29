@@ -52,6 +52,26 @@ def test_a301_motioncore_fallback():
     assert motor.get_device_id() == 42
 
 
+def test_a301_gearbox_ids():
+    gearbox = wpilib_drivers.A301.GearboxRPM
+    assert gearbox.RPM_200.value == 1
+    assert gearbox.RPM_500.value == 2
+    assert gearbox.RPM_1500.value == 3
+    assert gearbox.RPM_5000.value == 4
+
+
+def test_a301_simulated_status_periods():
+    motor = wpilib_drivers.A301(wpilib.CANPort.CAN_S0)
+    motor.bus_voltage_period_ms(0)
+    assert motor.get_applied_output_period_ms() == 0
+    assert motor.reset_safe_parameters() == wpilib_drivers.A301Error.SUCCESS
+    assert motor.get_bus_voltage_period_ms() == 10
+    motor.faults_period_ms(75)
+    assert motor.get_warnings_period_ms() == 75
+    assert motor.complete_factory_reset() == wpilib_drivers.A301Error.SUCCESS
+    assert motor.get_faults_period_ms() == 50
+
+
 def test_a301_high_level_api():
     a301 = wpilib_drivers.A301(wpilib.CANPort.CAN_S0, 31)
 
@@ -107,5 +127,5 @@ def test_a301_high_level_api():
     assert voltage.get_error() == wpilib_drivers.A301Error.TIMEOUT
     assert voltage.get(-1.0) == -1.0
 
-    a301.set_throttle(0.0)
+    a301.stop_motor()
     assert a301.get_throttle() == pytest.approx(0.0)

@@ -86,8 +86,33 @@ TEST_CASE("A301 high-level API", "[drivers][a301]") {
   CHECK_FALSE(voltage.IsValid());
   CHECK(voltage.GetError() == A301Error::TIMEOUT);
 
-  a301.SetThrottle(0.0);
+  a301.StopMotor();
   CHECK(a301.GetThrottle() == Catch::Approx(0.0));
+  CHECK(a301.ResetSafeParameters() == A301Error::SUCCESS);
+  CHECK(a301.CompleteFactoryReset() == A301Error::SUCCESS);
+}
+
+TEST_CASE("A301 reports the gearbox from Status 0", "[drivers][a301]") {
+  A301 motor{CANPort::CAN_S0, 31};
+  int id = GENERATE(0, 1, 2, 3, 4, 15);
+  auto callback = HALSIM_RegisterCanReceiveMessageCallback(
+      [](const char*, void* param, int32_t, uint32_t messageId,
+         HAL_CANReceiveMessage* message, int32_t*) {
+        if (messageId == (0x0203b800u | 31)) {
+          message->timeStamp = wpi::util::Now();
+          message->message.dataSize = 8;
+          message->message.data[6] = *static_cast<int*>(param) << 1;
+        }
+      },
+      &id);
+  wpi::util::scope_exit cancel{
+      [&] { HALSIM_CancelCanReceiveMessageCallback(callback); }};
+  auto gearbox = motor.GetGearboxRPM();
+  REQUIRE(gearbox.IsValid());
+  using RPM = A301::GearboxRPM;
+  constexpr RPM speeds[]{RPM::UNKNOWN, RPM::RPM_200, RPM::RPM_500,
+                         RPM::RPM_1500, RPM::RPM_5000};
+  CHECK(gearbox.Get() == (id <= 4 ? speeds[id] : RPM::UNKNOWN));
 }
 
 TEST_CASE("A301 warns on initial zero failures and accepts later commands",
