@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <future>
 #include <latch>
 #include <memory>
 #include <optional>
@@ -22,6 +21,7 @@
 #include "wpi/hal/HAL.h"
 #include "wpi/hal/simulation/MockHooks.h"
 #include "wpi/simulation/SimHooks.hpp"
+#include "wpi/util/detail/WaitSignal.hpp"
 
 using namespace wpi;
 
@@ -214,12 +214,13 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest MultiWatchdog", "[wpilibc]") {
 
 TEST_CASE_METHOD(WatchdogTest, "WatchdogTest WaitsForRunningCallback",
                  "[wpilibc]") {
-  std::latch started{1}, teardown{1}, finish{1};
+  std::latch started{1};
+  std::binary_semaphore finish{0};
   std::atomic<bool> finished = false;
 
   auto watchdog = std::make_unique<Watchdog>(0.2_s, [&] {
     started.count_down();
-    finish.wait();
+    finish.acquire();
     finished = true;
   });
   Watchdog other{0.2_s, [] {}};
@@ -230,16 +231,12 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest WaitsForRunningCallback",
     wpi::sim::StepTimingAsync(0.2_s);
     started.wait();
 
-    auto result = std::async(std::launch::async, [&] {
-      teardown.count_down();
-      operation();
-      return finished.load();
-    });
-    teardown.wait();
-    auto status = result.wait_for(std::chrono::milliseconds{10});
-    finish.count_down();
-    CHECK(status == std::future_status::timeout);
-    CHECK(result.get());
+    // Release the callback only when the operation sees it running.
+    bool waited = wpi::util::detail::ObserveWait(finish, operation);
+    bool finishedOnReturn = finished;
+    sim::StepTiming(0_s);
+    CHECK(waited);
+    CHECK(finishedOnReturn);
   };
   SECTION("Destroy") {
     run([&] { watchdog.reset(); });
@@ -395,14 +392,15 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest MoveAssign", "[wpilibc]") {
 
 TEST_CASE_METHOD(WatchdogTest, "WatchdogTest MoveAssignEnabledByCallback",
                  "[wpilibc]") {
-  std::latch started{1}, moving{1}, finish{1};
+  std::latch started{1};
+  std::binary_semaphore finish{0};
   uint32_t watchdogCounter = 0;
 
   Watchdog watchdog1(0.2_s, [] {});
   Watchdog watchdog2(0.2_s, [&] {
     if (++watchdogCounter == 1) {
       started.count_down();
-      finish.wait();
+      finish.acquire();
       watchdog1.Enable();
       watchdog2.Enable();
     }
@@ -411,15 +409,9 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest MoveAssignEnabledByCallback",
   watchdog2.Enable();
   wpi::sim::StepTimingAsync(0.2_s);
   started.wait();
-  auto move = std::async(std::launch::async, [&] {
-    moving.count_down();
-    watchdog1 = std::move(watchdog2);
-  });
-  moving.wait();
-  auto status = move.wait_for(std::chrono::milliseconds{10});
-  finish.count_down();
-  move.get();
-  CHECK(status == std::future_status::timeout);
+  bool waited = wpi::util::detail::ObserveWait(
+      finish, [&] { watchdog1 = std::move(watchdog2); });
+  CHECK(waited);
 
   // The moved watchdog must only be queued once
   wpi::sim::StepTiming(1_s);
