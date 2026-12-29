@@ -37,34 +37,32 @@ public class RawFrame implements AutoCloseable {
   }
 
   /**
-   * Called from JNI to set data in class.
+   * Updates the frame data and metadata from JNI.
    *
-   * @param data A native ByteBuffer pointing to the frame data.
+   * @param data A new buffer, or null to reuse the current buffer
+   * @param size The number of valid bytes in this frame
    * @param width The width of the frame, in pixels
    * @param height The height of the frame, in pixels
    * @param stride The number of bytes in each row of image data
    * @param pixelFormat The PixelFormat of the frame
+   * @param time The frame timestamp in nanoseconds
+   * @param timeSrc The source of the timestamp
    */
   void setDataJNI(
-      ByteBuffer data, int width, int height, int stride, int pixelFormat, long time, int timeSrc) {
-    m_data = data;
-    m_width = width;
-    m_height = height;
-    m_stride = stride;
-    m_pixelFormat = PixelFormat.getFromInt(pixelFormat);
-    m_time = time;
-    m_timeSource = TimestampSource.getFromInt(timeSrc);
-  }
-
-  /**
-   * Called from JNI to set info in class.
-   *
-   * @param width The width of the frame, in pixels
-   * @param height The height of the frame, in pixels
-   * @param stride The number of bytes in each row of image data
-   * @param pixelFormat The PixelFormat of the frame
-   */
-  void setInfoJNI(int width, int height, int stride, int pixelFormat, long time, int timeSrc) {
+      ByteBuffer data,
+      int size,
+      int width,
+      int height,
+      int stride,
+      int pixelFormat,
+      long time,
+      int timeSrc) {
+    if (data != null) {
+      m_data = data;
+    }
+    if (m_data != null) {
+      m_data.limit(size);
+    }
     m_width = width;
     m_height = height;
     m_stride = stride;
@@ -141,8 +139,8 @@ public class RawFrame implements AutoCloseable {
 
   /**
    * Get a ByteBuffer pointing to the frame data. This ByteBuffer is backed by the frame directly.
-   * Its lifetime is controlled by the frame. If a new frame gets read, it will overwrite the
-   * current one.
+   * Its limit is the size of the current frame. Reading a new frame overwrites the data and may
+   * replace the buffer if more capacity is needed.
    *
    * @return A ByteBuffer pointing to the frame data.
    */

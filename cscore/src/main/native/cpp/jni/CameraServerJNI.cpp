@@ -1620,13 +1620,15 @@ Java_org_wpilib_vision_camera_CameraServerJNI_grabRawSinkFrame
 {
   auto* frame = reinterpret_cast<wpi::util::RawFrame*>(framePtr);
   auto origData = frame->data;
+  auto origCapacity = frame->capacity;
   CS_Status status = 0;
   auto rv = wpi::cs::GrabSinkFrame(static_cast<CS_Sink>(sink), *frame, &status);
-  if (!CheckStatus(env, status)) {
+  if (!CheckStatus(env, status) || rv == 0) {
     return 0;
   }
-  wpi::util::SetFrameData(env, rawFrameCls, frameObj, *frame,
-                          origData != frame->data);
+  wpi::util::SetFrameData(
+      env, rawFrameCls, frameObj, *frame,
+      origData != frame->data || origCapacity != frame->capacity);
   return rv;
 }
 
@@ -1642,14 +1644,16 @@ Java_org_wpilib_vision_camera_CameraServerJNI_grabRawSinkFrameTimeout
 {
   auto* frame = reinterpret_cast<wpi::util::RawFrame*>(framePtr);
   auto origData = frame->data;
+  auto origCapacity = frame->capacity;
   CS_Status status = 0;
   auto rv = wpi::cs::GrabSinkFrameTimeout(static_cast<CS_Sink>(sink), *frame,
                                           timeout, &status);
-  if (!CheckStatus(env, status)) {
+  if (!CheckStatus(env, status) || rv == 0) {
     return 0;
   }
-  wpi::util::SetFrameData(env, rawFrameCls, frameObj, *frame,
-                          origData != frame->data);
+  wpi::util::SetFrameData(
+      env, rawFrameCls, frameObj, *frame,
+      origData != frame->data || origCapacity != frame->capacity);
   return rv;
 }
 
