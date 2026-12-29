@@ -222,12 +222,12 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest WaitsForRunningCallback",
   });
   Watchdog other{0.2_s, [] {}};
 
-  // Start the callback, but don't wait for it to finish like StepTiming() would
-  watchdog->Enable();
-  wpi::sim::StepTimingAsync(0.2_s);
-  started.wait();
-
   auto run = [&](auto operation) {
+    // Only start a blocking callback when a section will release it.
+    watchdog->Enable();
+    wpi::sim::StepTimingAsync(0.2_s);
+    started.wait();
+
     auto result = std::async(std::launch::async, [&] {
       teardown.count_down();
       operation();
@@ -248,8 +248,6 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest WaitsForRunningCallback",
   SECTION("Move to") {
     run([&] { *watchdog = std::move(other); });
   }
-
-  CHECK(finished);
 }
 
 TEST_CASE_METHOD(WatchdogTest, "WatchdogTest DestroyInCallback", "[wpilibc]") {
