@@ -225,6 +225,15 @@ static void UpdateFields() {
   }
 }
 
+// The reader builds its schema databases after indexing the entire log.
+static bool AreInputsReady() {
+  return std::ranges::all_of(gInputFiles, [](const auto& file) {
+    return !file.second->datalog ||
+           (file.second->datalog->IsDone() &&
+            (!gExpandFields || file.second->fields.has_value()));
+  });
+}
+
 InputFile::InputFile(wpi::log::DataLogReader reader)
     : filename{reader.GetBufferIdentifier()},
       stem{fs::path{filename}.stem().string()} {
@@ -538,6 +547,8 @@ void DisplayEntries() {
     ImGui::TableSetupColumn("Metadata");
     ImGui::TableHeadersRow();
     RefreshIfChanged();
+    // A group may gain more descendants until every log has been scanned.
+    ImGui::BeginDisabled(gExpandFields && !AreInputsReady());
     if (treeView) {
       EmitEntryTree(gEntryTree);
     } else {
@@ -545,6 +556,7 @@ void DisplayEntries() {
         EmitEntry(kv.first, *kv.second);
       }
     }
+    ImGui::EndDisabled();
     RefreshIfChanged();
     ImGui::EndTable();
   }
@@ -557,6 +569,9 @@ static std::atomic_int gExportCount{0};
 
 // Snapshot the selection and keep the log buffers alive for the worker.
 static std::vector<ExportFile> GetExportFiles() {
+  // Inputs can change while the Entries window is collapsed.
+  std::scoped_lock lock{gEntriesMutex};
+  RefreshIfChanged();
   std::vector<ExportFile> files;
   for (auto& [stem, input] : gInputFiles) {
     auto& file = files.emplace_back(stem, input->datalog);
@@ -673,17 +688,11 @@ void DisplayOutput(wpi::glass::Storage& storage) {
 
     static std::future<void> exporter;
     static int exportTotal = 0;
-    // The reader builds the schema databases after scanning the entire log.
-    bool ready = std::ranges::all_of(gInputFiles, [](const auto& file) {
-      return !file.second->datalog ||
-             (file.second->datalog->IsDone() &&
-              (!gExpandFields || file.second->fields.has_value()));
-    });
     bool showExport = !gInputFiles.empty() && !outputFolder.empty();
     if (style == 1 && showExport) {
       ImGui::SameLine();
     }
-    ImGui::BeginDisabled(!ready || gExportCount != exportTotal);
+    ImGui::BeginDisabled(!AreInputsReady() || gExportCount != exportTotal);
     if (showExport && ImGui::Button("Export CSV")) {
       exportTotal = static_cast<int>(gInputFiles.size());
       gExportCount = 0;

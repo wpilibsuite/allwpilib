@@ -170,6 +170,14 @@ void RegisterDatalogToolGuiTests(ImGuiTestEngine* engine) {
                         R"(Timestamp,"/.schema/struct:Point","point.x")"));
     IM_CHECK(waitForRow("mixed.csv", "1,,1"));
     toggleTree();
+
+    // Closing the only input with a selected sample field must also
+    // deselect the whole entry while the Entries window is collapsed.
+    ctx->SetRef("Entries/Entries");
+    ctx->ItemOpen("sample");
+    ctx->ItemUncheck("sample/y");
+    ctx->WindowCollapse("//Entries", true);
+    ctx->SetRef("Output");
     ctx->ItemUncheck(EXPAND);
     ctx->ComboClick("Style/List");
 
@@ -181,11 +189,20 @@ void RegisterDatalogToolGuiTests(ImGuiTestEngine* engine) {
     IM_CHECK(ctx->ItemExists("startup second/X"));
     ctx->SetRef("Output");
     ctx->ComboClick("Style/Table");
+    dir /= "collapsed";
+    std::filesystem::create_directory(dir);
+    storage.GetString("outputFolder") = dir.string();
+    ctx->ItemClick("Export CSV");
+    IM_CHECK(waitForRow(
+        "startup second.csv",
+        R"(Timestamp,"/.schema/proto:test.proto","/.schema/struct:Sample")"));
+    ctx->WindowCollapse("//Entries", false);
     ctx->ItemCheck(EXPAND);
     ctx->Yield(2);
     ctx->SetRef("Entries/Entries");
     IM_CHECK(!ctx->ItemExists("sample/x"));
-    IM_CHECK(ctx->ItemIsChecked("sample/y"));
+    IM_CHECK(ctx->ItemExists("sample/y"));
+    IM_CHECK(!ctx->ItemIsChecked("sample/y"));
     ctx->SetRef("Output");
     ctx->ItemUncheck(EXPAND);
     ctx->ComboClick("Style/List");

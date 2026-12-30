@@ -31,9 +31,10 @@ A partially filled checkbox means only some descendants are selected.
 Field choices are retained when you switch modes.
 
 The tool scans each open log for fields, including those that only appear in
-later samples. The tree shows fields from all open logs. Each CSV includes
-only the selected fields found in that log. Nested field names use dots and
-array indices start at zero, as in `pose.translation.x` and
+later samples. Field selection becomes available when all scans finish.
+The tree shows fields from all open logs. Each CSV includes only the
+selected fields found in that log. Nested field names use dots and array
+indices start at zero, as in `pose.translation.x` and
 `Scheduler.running_commands[0].name`. Missing values leave blank cells.
 When timestamp fuzziness groups several samples of an entry, the last sample
 supplies all its fields.
