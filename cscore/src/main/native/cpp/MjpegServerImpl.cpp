@@ -708,8 +708,6 @@ void MjpegServerImpl::Stop() {
 
 // Send HTTP response and a stream of JPG-frames
 void MjpegServerImpl::ConnThread::SendStream(ResponseStream& os) {
-  // Concurrent requests can make a semaphore's try_acquire() fail even when
-  // slots are available. Only reject a stream when the count reaches zero.
   int slots = m_streamSlots.load();
   while (slots > 0 && !m_streamSlots.compare_exchange_weak(slots, slots - 1)) {
   }
