@@ -29,6 +29,10 @@ struct TopicClientData {
   wpi::util::SmallPtrSet<ServerSubscriber*, 2> subscribers;
   net::ValueSendMode sendMode = net::ValueSendMode::DISABLED;
   bool announced = false;
+  bool initialPending = false;
+  bool creationPending = false;
+  bool liveValuePending = false;
+  bool eventsPending = false;
 
   bool AddSubscriber(ServerSubscriber* sub) {
     bool added = subscribers.insert(sub).second;

@@ -181,21 +181,24 @@ void ServerImpl::UpdateMetaClients(const std::vector<ConnectionInfo>& conns) {
   }
 }
 
-void ServerImpl::SendAllOutgoing(uint64_t curTimeMs, bool flush) {
+bool ServerImpl::SendAllOutgoing(uint64_t curTimeMs, bool flush) {
   auto guard = DeferClientChanges();
+  bool resume = false;
   for (size_t i = 0, count = m_clients.size(); i < count; ++i) {
     auto client = m_clients[i].get();
-    if (client) {
-      client->SendOutgoing(curTimeMs, flush);
+    if (client && client->SendOutgoing(curTimeMs, flush)) {
+      resume = true;
     }
   }
+  return resume;
 }
 
-void ServerImpl::SendOutgoing(int clientId, uint64_t curTimeMs) {
+bool ServerImpl::SendOutgoing(int clientId, uint64_t curTimeMs) {
   auto guard = DeferClientChanges();
   if (auto client = m_clients[clientId].get()) {
-    client->SendOutgoing(curTimeMs, false);
+    return client->SendOutgoing(curTimeMs, false);
   }
+  return false;
 }
 
 void ServerImpl::SetLocal(net::ServerMessageHandler* local,

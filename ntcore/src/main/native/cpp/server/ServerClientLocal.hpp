@@ -33,7 +33,7 @@ class ServerClientLocal final : public ServerClient4Base {
   void SendUnannounce(ServerTopic* topic) final;
   void SendPropertiesUpdate(ServerTopic* topic, const wpi::util::json& update,
                             bool ack) final;
-  void SendOutgoing(uint64_t curTimeMs, bool flush) final {}
+  bool SendOutgoing(uint64_t curTimeMs, bool flush) final { return false; }
   void Flush() final {}
 
   void SetLocal(net::ServerMessageHandler* local,

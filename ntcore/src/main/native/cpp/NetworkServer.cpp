@@ -93,8 +93,10 @@ class NetworkServer::ServerConnection4 final
 void NetworkServer::ServerConnection::SetupOutgoingTimer() {
   m_outgoingTimer = uv::Timer::Create(m_server.m_loop);
   m_outgoingTimer->timeout.connect([this] {
-    m_server.m_serverImpl.SendOutgoing(m_clientId,
-                                       m_server.m_loop.Now().count());
+    if (m_server.m_serverImpl.SendOutgoing(m_clientId,
+                                           m_server.m_loop.Now().count())) {
+      m_server.m_idle->Start();
+    }
   });
 }
 
@@ -409,7 +411,9 @@ void NetworkServer::Init() {
   if (m_flush) {
     m_flush->wakeup.connect([this] {
       ProcessAllLocal();
-      m_serverImpl.SendAllOutgoing(m_loop.Now().count(), true);
+      if (m_serverImpl.SendAllOutgoing(m_loop.Now().count(), true)) {
+        m_idle->Start();
+      }
     });
   }
   m_flushAtomic = m_flush.get();

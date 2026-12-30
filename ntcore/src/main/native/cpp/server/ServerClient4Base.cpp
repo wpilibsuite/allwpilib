@@ -164,8 +164,9 @@ void ServerClient4Base::ClientSubscribe(int subuid,
 
     // announce topic to client if not previously announced
     if (added && !removed && !wasSubscribed) {
-      DEBUG4("client {}: announce {}", m_id, topic->name);
-      SendAnnounce(topic, std::nullopt);
+      if (!SendInitialAnnounce(topic)) {
+        return;
+      }
     }
 
     // send last value
@@ -176,9 +177,18 @@ void ServerClient4Base::ClientSubscribe(int subuid,
   });
 
   for (auto topic : dataToSend) {
-    DEBUG4("send last value for {} to client {}", topic->name, m_id);
-    SendValue(topic, topic->lastValue, net::ValueSendMode::ALL);
+    SendInitialValue(topic);
   }
+}
+
+bool ServerClient4Base::SendInitialAnnounce(ServerTopic* topic) {
+  SendAnnounce(topic, std::nullopt);
+  return true;
+}
+
+bool ServerClient4Base::SendInitialValue(ServerTopic* topic) {
+  SendValue(topic, topic->lastValue, net::ValueSendMode::ALL);
+  return true;
 }
 
 void ServerClient4Base::ClientUnsubscribe(int subuid) {
@@ -222,6 +232,16 @@ void ServerClient4Base::ClientSetValue(int pubuid, const Value& value) {
     return;  // ignore unrecognized pubuids
   }
   auto topic = publisherIt->getSecond().get()->GetTopic();
+  auto& data = topic->clients[this];
+  if (data.initialPending && data.sendMode != net::ValueSendMode::DISABLED) {
+    // Stage the previous value within the snapshot budget before this
+    // publisher replaces it. Never send the publisher its own write.
+    if (topic->lastValue && !SendInitialValue(topic)) {
+      m_waitingForInitial = topic->id;
+      return;
+    }
+    data.initialPending = false;
+  }
   m_storage.SetValue(this, topic, value);
 }
 
@@ -229,8 +249,12 @@ bool ServerClient4Base::DoProcessIncomingMessages(
     net::ClientMessageQueue& queue, size_t max) {
   DEBUG4("ProcessIncomingMessage()");
   max = (std::min)(m_msgsBuf.size(), max);
-  std::span<net::ClientMessage> msgs =
-      queue.ReadQueue(wpi::util::take_front(std::span{m_msgsBuf}, max));
+  bool resumed = !m_remaining.empty();
+  if (!resumed) {
+    m_remaining =
+        queue.ReadQueue(wpi::util::take_front(std::span{m_msgsBuf}, max));
+  }
+  auto msgs = wpi::util::take_front(m_remaining, max);
 
   // just map as a normal client into client=0 calls
   bool updatepub = false;
@@ -242,7 +266,13 @@ bool ServerClient4Base::DoProcessIncomingMessages(
     // common case is value, so check that first
     if (auto msg = std::get_if<net::ClientValueMsg>(&elem.contents)) {
       ClientSetValue(msg->pubuid, msg->value);
+      if (m_waitingForInitial) {
+        break;
+      }
     } else if (auto msg = std::get_if<net::PublishMsg>(&elem.contents)) {
+      if (!CanProcessPublish(msg->name)) {
+        break;
+      }
       ClientPublish(msg->pubuid, msg->name, msg->typeStr, msg->properties,
                     msg->options);
       updatepub = true;
@@ -258,6 +288,7 @@ bool ServerClient4Base::DoProcessIncomingMessages(
       ClientUnsubscribe(msg->subuid);
       updatesub = true;
     }
+    m_remaining = m_remaining.subspan(1);
   }
   if (updatepub && !m_disconnected) {
     UpdateMetaClientPub();
@@ -266,5 +297,5 @@ bool ServerClient4Base::DoProcessIncomingMessages(
     UpdateMetaClientSub();
   }
 
-  return msgs.size() == max;  // don't know for sure, but there might be more
+  return !m_remaining.empty() || resumed || msgs.size() == max;
 }

@@ -43,8 +43,23 @@ class ServerImpl final {
  public:
   explicit ServerImpl(wpi::util::Logger& logger);
 
-  void SendAllOutgoing(uint64_t curTimeMs, bool flush);
-  void SendOutgoing(int clientId, uint64_t curTimeMs);
+  /**
+   * Sends pending messages to all clients.
+   *
+   * @param curTimeMs current time in milliseconds
+   * @param flush send even if a transmission period has not elapsed
+   * @return True if any client needs incoming message processing to resume.
+   */
+  bool SendAllOutgoing(uint64_t curTimeMs, bool flush);
+
+  /**
+   * Sends a client's pending messages on its periodic timer.
+   *
+   * @param clientId client to service
+   * @param curTimeMs current time in milliseconds
+   * @return True if incoming message processing should resume.
+   */
+  bool SendOutgoing(int clientId, uint64_t curTimeMs);
 
   void SetLocal(net::ServerMessageHandler* local,
                 net::ClientMessageQueue* queue);

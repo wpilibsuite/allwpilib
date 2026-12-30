@@ -5,6 +5,8 @@
 #pragma once
 
 #include <array>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -38,6 +40,15 @@ class ServerClient4Base : public ServerClient,
   void ClientSetValue(int pubuid, const Value& value) final;
 
   bool DoProcessIncomingMessages(net::ClientMessageQueue& queue, size_t max);
+
+  // WebSocket clients can resume a large initial subscription as writes drain.
+  virtual bool SendInitialAnnounce(ServerTopic* topic);
+  virtual bool SendInitialValue(ServerTopic* topic);
+  virtual bool CanProcessPublish(std::string_view) { return true; }
+
+  std::optional<unsigned int> m_waitingForInitial;
+  // Unprocessed suffix of m_msgsBuf when a message has to wait for space.
+  std::span<net::ClientMessage> m_remaining;
 
  private:
   std::array<net::ClientMessage, 16> m_msgsBuf;

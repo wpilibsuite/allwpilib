@@ -6,6 +6,7 @@
 
 #include <format>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -82,9 +83,11 @@ void ServerStorage::DeleteTopic(ServerTopic* topic) {
     DeleteTopic(topic->metaSub);
   }
 
-  // Publishers and former subscribers also know this topic ID.
+  // Publishers and former subscribers also know this topic ID. Cancel any
+  // events waiting for a deferred announcement before the ID is reused.
   for (auto&& tcd : topic->clients) {
-    if (tcd.second.announced) {
+    if (tcd.second.announced || tcd.second.initialPending ||
+        tcd.second.eventsPending) {
       tcd.first->SendUnannounce(topic);
     }
   }
@@ -125,12 +128,14 @@ void ServerStorage::SetFlags(ServerClient* client, ServerTopic* topic,
 
 void ServerStorage::SetValue(ServerClient* client, ServerTopic* topic,
                              const Value& value) {
+  std::optional<Value> replaced;
   // update retained value if from same client or timestamp newer
   if (topic->cached && (!topic->lastValue || topic->lastValueClient == client ||
                         topic->lastValue.time() == 0 ||
                         value.time() >= topic->lastValue.time())) {
     DEBUG4("updating '{}' last value (time was {} is {})", topic->name,
            topic->lastValue.time(), value.time());
+    replaced.emplace(std::move(topic->lastValue));
     topic->lastValue = value;
     topic->lastValueClient = client;
 
@@ -140,11 +145,32 @@ void ServerStorage::SetValue(ServerClient* client, ServerTopic* topic,
     }
   }
 
-  for (auto&& tcd : topic->clients) {
-    if (tcd.first != client &&
-        tcd.second.sendMode != net::ValueSendMode::DISABLED) {
-      tcd.first->SendValue(topic, value, tcd.second.sendMode);
+  for (auto&& [subscriber, data] : topic->clients) {
+    if (subscriber == client || data.sendMode == net::ValueSendMode::DISABLED) {
+      continue;
     }
+    // An older event must leave the cache unchanged. Its snapshot and the
+    // event need separate queue entries while a loopback write is pending.
+    auto mode = data.sendMode;
+    if (data.initialPending && mode == net::ValueSendMode::ALL && !replaced &&
+        topic->cached && subscriber->IsLocal()) {
+      mode = net::ValueSendMode::IMM;
+    }
+    // A deferred sendAll subscriber needs the snapshot before the first
+    // live change. Keep the old value only for this dispatch.
+    if (data.initialPending && data.sendMode == net::ValueSendMode::ALL) {
+      const auto& initial = replaced ? *replaced : topic->lastValue;
+      if (initial) {
+        subscriber->SendValue(topic, initial, mode);
+        // A loopback write can keep the entire snapshot in flight. Keep
+        // the new cached value on the same retry cursor if the first write
+        // filled the batch. Held events already have their own ordering.
+        if (replaced && subscriber->IsLocal() && !data.eventsPending) {
+          data.initialPending = true;
+        }
+      }
+    }
+    subscriber->SendValue(topic, value, mode);
   }
 }
 
