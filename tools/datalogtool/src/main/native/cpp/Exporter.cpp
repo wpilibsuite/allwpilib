@@ -186,6 +186,13 @@ void Entry::RebuildFields() {
     }
   }
 
+  // When the last structured input closes, only a whole-entry selection
+  // carries over to the remaining plain values.
+  if (fieldSelection.empty() && !previous.empty()) {
+    selected = std::ranges::all_of(
+        previous, [](const auto& field) { return field.second; });
+  }
+
   // Paths are sorted, so a common prefix is always the last child.
   for (auto& [path, checked] : fieldSelection) {
     auto* nodes = &fields;

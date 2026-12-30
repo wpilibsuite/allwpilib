@@ -98,9 +98,9 @@ void RegisterDatalogToolGuiTests(ImGuiTestEngine* engine) {
         R"("robot/events.values[0]","robot/events.values[1]","sample.y")"));
     IM_CHECK(waitForRow("startup second.csv", "1,,,5,7,8,6,3,4,255"));
     // A whole entry keeps its single column when the type changes.
-    IM_CHECK(waitForRow("mixed.csv",
-                        R"(Timestamp,"/.schema/struct:Point","point")"));
-    IM_CHECK(waitForRow("mixed.csv", R"(2,,"other data")"));
+    IM_CHECK(waitForRow(
+        "mixed.csv", R"(Timestamp,"/.schema/struct:Point","coords","point")"));
+    IM_CHECK(waitForRow("mixed.csv", R"(2,,"plain","other data")"));
 
     ctx->SetRef("Entries/Entries");
     // $$0 matches the integer ID separating each level of the tree.
@@ -228,10 +228,15 @@ void RegisterDatalogToolGuiTests(ImGuiTestEngine* engine) {
     IM_CHECK(waitForRow(
         "startup second.csv",
         R"(Timestamp,"/.schema/proto:test.proto","/.schema/struct:Sample")"));
+    // Closing the only log with coords.pos.x must not select the plain
+    // coords entry in the remaining log.
+    IM_CHECK(waitForRow("mixed.csv",
+                        R"(Timestamp,"/.schema/struct:Point","point")"));
     ctx->WindowCollapse("//Entries", false);
     ctx->ItemCheck(EXPAND);
     ctx->Yield(2);
     ctx->SetRef("Entries/Entries");
+    IM_CHECK(!ctx->ItemIsChecked("coords"));
     IM_CHECK(!ctx->ItemExists("sample/$$0/x"));
     IM_CHECK(ctx->ItemExists("sample/$$0/y"));
     IM_CHECK(!ctx->ItemIsChecked("sample/$$0/y"));
@@ -325,6 +330,8 @@ void RunApplicationWithFiles(std::string_view saveDir) {
     if (filename == mixed) {
       writer.Finish(point);
       writer.AppendString(writer.Start("point", "string"), "other data",
+                          2'000'000'000);
+      writer.AppendString(writer.Start("coords", "string"), "plain",
                           2'000'000'000);
     } else {
       const uint8_t b[] = {3, 4};
