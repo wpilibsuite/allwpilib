@@ -188,9 +188,11 @@ int32_t HAL_DetectA301DeviceId(int32_t busId, int32_t* status);
  * status periods on every open. Unanswered queries use the default period
  * until the next successful period read or write.
  *
- * By default, simulation stores inversion and status periods locally.
- * Both resets restore their defaults. To exercise the CAN protocol instead,
- * call HALSIM_SetSimDeviceEnabled("A301", false) before opening the controller.
+ * By default, simulation stores idle mode, inversion, continuous input,
+ * absolute encoder range offset and status periods locally. Both resets
+ * preserve the simulated CAN ID. A safe reset also preserves idle mode.
+ * For CAN-backed simulation, call HALSIM_SetSimDeviceEnabled("A301", false)
+ * before opening the controller.
  *
  * @param busId the CAN bus ID
  * @param deviceId the requested device ID
@@ -458,8 +460,9 @@ void HAL_CompleteA301FactoryReset(HAL_A301Handle handle, int32_t* status);
 
 /**
  * Sets an A301 periodic status frame period in milliseconds. A period of
- * zero disables the frame. Reads of a disabled frame report HAL_CAN_TIMEOUT
- * for a cached sample and preserve its value and timestamp.
+ * zero disables the frame. Reads preserve the last sample and its timestamp
+ * and report HAL_CAN_TIMEOUT for that sample until the frame is re-enabled
+ * and a new valid packet arrives.
  *
  * If the controller acknowledges a different period, the driver reads it
  * back once. The readback must match the request or the latest acknowledged

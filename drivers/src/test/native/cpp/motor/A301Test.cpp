@@ -103,6 +103,19 @@ TEST_CASE("A301 disabling Status 2 invalidates the cached encoder signal",
   CHECK(disabled.Get(-1.0) == -1.0);
   CHECK(disabled.Get() == sample.Get());
   CHECK(disabled.GetTimestamp() == sample.GetTimestamp());
+
+  SECTION("re-enable") {
+    motor.EncoderVelocityPeriodMs(20);
+  }
+  SECTION("reset") {
+    REQUIRE(motor.ResetSafeParameters() == A301Error::SUCCESS);
+  }
+  CHECK_FALSE(motor.IsConnected());
+  auto waiting = motor.GetEncoderVelocity();
+  CHECK_FALSE(waiting.IsValid());
+  CHECK(waiting.GetError() == A301Error::TIMEOUT);
+  CHECK(waiting.Get() == sample.Get());
+  CHECK(waiting.GetTimestamp() == sample.GetTimestamp());
 }
 
 TEST_CASE("A301 reports the gearbox from Status 0", "[drivers][a301]") {

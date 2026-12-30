@@ -26,8 +26,9 @@ import org.wpilib.hardware.motor.MotorController;
  * zero-output command fails, construction issues a warning and the next setpoint can start the
  * repeating command.
  *
- * <p>By default, simulation stores inversion and status periods locally. Both reset commands
- * restore their defaults without changing the simulated CAN ID.
+ * <p>By default, simulation stores idle mode, inversion, continuous input, absolute encoder range
+ * offset and status periods locally. Both resets preserve the simulated CAN ID. A safe reset also
+ * preserves idle mode.
  */
 public class A301 implements MotorController, AutoCloseable {
   /** The factory-default A301 device ID. */
@@ -743,9 +744,10 @@ public class A301 implements MotorController, AutoCloseable {
   /**
    * Sets a periodic status frame period.
    *
-   * <p>A period of zero disables the frame. While disabled, its signals read as invalid but retain
-   * the last value and timestamp. The controller may adjust the requested period. Use {@link
-   * #getStatusFramePeriod} to retrieve the effective value.
+   * <p>A period of zero disables the frame. Its signals retain the last value and timestamp and
+   * remain invalid until a new valid packet arrives after re-enabling the frame. The controller
+   * may adjust the requested period. Use {@link #getStatusFramePeriod} to retrieve the effective
+   * value.
    *
    * @param frame periodic status frame
    * @param periodMs requested period in milliseconds, from 0 to 1000

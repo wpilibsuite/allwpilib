@@ -506,6 +506,8 @@ TEST_CASE("A301 connection follows fresh enabled status frames",
     PendingReply pending;
     uint32_t nextId = 0;
     uint8_t size = 8;
+    uint32_t period = 0;
+    int64_t age = 0;
   } controller;
   CallbackHandle receive{
       HALSIM_RegisterCanReceiveMessageCallback(
@@ -514,12 +516,16 @@ TEST_CASE("A301 connection follows fresh enabled status frames",
             auto& c = *static_cast<Controller*>(param);
             if (id == c.nextId) {
               c.nextId = 0;
-              message->timeStamp = wpi::util::Now();
+              message->timeStamp = wpi::util::Now() - c.age;
               message->message.dataSize = c.size;
             } else if ((id & ~0xffu) == 0x02034800 && c.pending.Take(id)) {
-              // Acknowledge disabling the requested frame.
               message->timeStamp = wpi::util::Now();
               message->message.dataSize = 5;
+              StoreU32LE(message->message.data + 1, c.period);
+            } else if (id == 0x020340c5 && c.pending.Take(id)) {
+              message->timeStamp = wpi::util::Now();
+              message->message.dataSize = 4;
+              StoreU32LE(message->message.data, c.period);
             }
           },
           &controller),
@@ -564,6 +570,43 @@ TEST_CASE("A301 connection follows fresh enabled status frames",
   }
   HAL_GetA301PeriodicStatus3(motor.handle, &frame, &status);
   CHECK(status == HAL_CAN_TIMEOUT);
+  CHECK(frame.timestamp == wpi::util::Now());
+
+  auto stoppedAt = frame.timestamp;
+  controller.period = 20;
+  SECTION("re-enabled by a write") {
+    HAL_SetA301StatusFramePeriod(motor.handle, HAL_A301_STATUS_3, 20, &status);
+    REQUIRE(status == 0);
+  }
+  SECTION("re-enabled by a readback") {
+    // The next delivery can be newer than the cache but predate re-enable.
+    HALSIM_StepTiming(2);
+    REQUIRE(HAL_GetA301StatusFramePeriod(motor.handle, HAL_A301_STATUS_3,
+                                         &status) == 20);
+    REQUIRE(status == 0);
+  }
+  CHECK_FALSE(HAL_IsA301Connected(motor.handle, &status));
+  HAL_GetA301PeriodicStatus3(motor.handle, &frame, &status);
+  CHECK(status == HAL_CAN_TIMEOUT);
+  CHECK(frame.timestamp == stoppedAt);
+  controller.nextId = 0x0203b8c5;
+  controller.age = 1;
+  CHECK_FALSE(HAL_IsA301Connected(motor.handle, &status));
+  HAL_GetA301PeriodicStatus3(motor.handle, &frame, &status);
+  CHECK(status == HAL_CAN_TIMEOUT);
+  CHECK(frame.timestamp == stoppedAt);
+  controller.age = 0;
+  controller.size = 4;
+  controller.nextId = 0x0203b8c5;
+  HAL_GetA301PeriodicStatus3(motor.handle, &frame, &status);
+  CHECK(status == HAL_ERR_CANSessionMux_InvalidBuffer);
+  CHECK_FALSE(HAL_IsA301Connected(motor.handle, &status));
+  // A new delivery can have the same payload and timestamp with time paused.
+  controller.size = 8;
+  controller.nextId = 0x0203b8c5;
+  CHECK(HAL_IsA301Connected(motor.handle, &status));
+  HAL_GetA301PeriodicStatus3(motor.handle, &frame, &status);
+  CHECK(status == 0);
   CHECK(frame.timestamp == wpi::util::Now());
   CHECK_FALSE(HAL_IsA301Connected(HAL_INVALID_HANDLE, &status));
   CHECK(status == HAL_HANDLE_ERROR);
@@ -1393,7 +1436,52 @@ TEST_CASE("A301 configuration retries share one timeout", "[hal][a301]") {
   CHECK(elapsed < std::chrono::seconds{1});
 }
 
-TEST_CASE("A301 simulation remembers successful inversion writes per motor",
+TEST_CASE("A301 configuration timeout includes waiting for another request",
+          "[hal][a301]") {
+  HAL_Initialize();
+  auto can = UseA301CAN();
+  auto timing = PauseTimingIf(true);
+  int32_t status = 0;
+  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  REQUIRE(status == 0);
+  struct Requests {
+    std::binary_semaphore started{0};
+    std::binary_semaphore finish{0};
+    bool released = false;
+    int otherSends = 0;
+  } requests;
+  CallbackHandle callback{
+      HALSIM_RegisterCanSendMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t id,
+             const HAL_CANMessage*, int32_t, int32_t*) {
+            auto& r = *static_cast<Requests*>(param);
+            if (id == 0x02035405) {
+              r.started.release();
+              r.released = r.finish.try_acquire_for(std::chrono::seconds{2});
+            } else {
+              ++r.otherSends;
+            }
+          },
+          &requests),
+      HALSIM_CancelCanSendMessageCallback};
+  int32_t firstStatus = 0;
+  std::thread first{[&] { HAL_GetA301IdleMode(motor.handle, &firstStatus); }};
+  bool started = requests.started.try_acquire_for(std::chrono::seconds{2});
+  auto start = std::chrono::steady_clock::now();
+  HAL_GetA301Inverted(motor.handle, &status);
+  auto elapsed = std::chrono::steady_clock::now() - start;
+  requests.finish.release();
+  first.join();
+  REQUIRE(started);
+  CHECK(firstStatus == HAL_CAN_TIMEOUT);
+  CHECK(status == HAL_CAN_TIMEOUT);
+  CHECK(elapsed >= std::chrono::milliseconds{450});
+  CHECK(elapsed < std::chrono::seconds{1});
+  CHECK(requests.released);
+  CHECK(requests.otherSends == 0);
+}
+
+TEST_CASE("A301 simulation remembers successful configuration writes per motor",
           "[hal][a301]") {
   HAL_Initialize();
   int32_t status = 0;
@@ -1403,12 +1491,29 @@ TEST_CASE("A301 simulation remembers successful inversion writes per motor",
   REQUIRE(status == 0);
   HAL_SetA301Inverted(motor.handle, true, &status);
   REQUIRE(status == 0);
+  HAL_SetA301IdleMode(motor.handle, HAL_A301_IDLE_MODE_BRAKE, &status);
+  REQUIRE(status == 0);
+  HAL_SetA301AbsolutePositionContinuousInput(motor.handle, true, &status);
+  REQUIRE(status == 0);
+  HAL_SetA301AbsoluteEncoderRangeOffset(motor.handle, 0.125, &status);
+  REQUIRE(status == 0);
   std::vector<SentFrame> sent;
   auto record = RecordSentFrames(sent);
-  REQUIRE(HAL_GetA301Inverted(motor.handle, &status));
-  CHECK(status == 0);
-  CHECK_FALSE(HAL_GetA301Inverted(other.handle, &status));
-  CHECK(status == 0);
+  auto checkConfig = [&](HAL_A301Handle handle, HAL_A301IdleMode idle,
+                         HAL_Bool inverted, HAL_Bool continuous,
+                         double offset) {
+    CHECK(HAL_GetA301IdleMode(handle, &status) == idle);
+    CHECK(status == 0);
+    CHECK(HAL_GetA301Inverted(handle, &status) == inverted);
+    CHECK(status == 0);
+    CHECK(HAL_GetA301AbsolutePositionContinuousInput(handle, &status) ==
+          continuous);
+    CHECK(status == 0);
+    CHECK(HAL_GetA301AbsoluteEncoderRangeOffset(handle, &status) == offset);
+    CHECK(status == 0);
+  };
+  checkConfig(motor.handle, HAL_A301_IDLE_MODE_BRAKE, true, true, 0.125);
+  checkConfig(other.handle, HAL_A301_IDLE_MODE_COAST, false, false, 0.0);
   CHECK(sent.empty());
 
   SECTION("failed write") {
@@ -1420,16 +1525,24 @@ TEST_CASE("A301 simulation remembers successful inversion writes per motor",
         HALSIM_CancelCanSendMessageCallback};
     HAL_SetA301Inverted(motor.handle, false, &status);
     CHECK(status == HAL_CAN_BUFFER_OVERRUN);
-    CHECK(HAL_GetA301Inverted(motor.handle, &status));
-    CHECK(status == 0);
+    HAL_SetA301IdleMode(motor.handle, HAL_A301_IDLE_MODE_COAST, &status);
+    CHECK(status == HAL_CAN_BUFFER_OVERRUN);
+    HAL_SetA301AbsolutePositionContinuousInput(motor.handle, false, &status);
+    CHECK(status == HAL_CAN_BUFFER_OVERRUN);
+    HAL_SetA301AbsoluteEncoderRangeOffset(motor.handle, 0.25, &status);
+    CHECK(status == HAL_CAN_BUFFER_OVERRUN);
+    checkConfig(motor.handle, HAL_A301_IDLE_MODE_BRAKE, true, true, 0.125);
   }
   SECTION("reset") {
     auto reset =
         GENERATE(HAL_ResetA301SafeParameters, HAL_CompleteA301FactoryReset);
     reset(motor.handle, &status);
     REQUIRE(status == 0);
-    CHECK_FALSE(HAL_GetA301Inverted(motor.handle, &status));
-    CHECK(status == 0);
+    checkConfig(motor.handle,
+                reset == HAL_ResetA301SafeParameters ? HAL_A301_IDLE_MODE_BRAKE
+                                                     : HAL_A301_IDLE_MODE_COAST,
+                false, false, 0.0);
+    CHECK(sent.empty());
   }
 }
 
