@@ -239,9 +239,11 @@ void InstanceImpl::Reset() {
   // that callback completes.
   listenerStorage.Reset();
 
+  // Network shutdown can wait for callbacks that acquire m_mutex.
+  StopClient();
+  StopServer();
+
   std::scoped_lock lock{m_mutex};
-  m_networkServer.reset();
-  m_networkClient.reset();
   m_servers.clear();
   m_serverResolver.reset();
   networkMode = NT_NET_MODE_NONE;

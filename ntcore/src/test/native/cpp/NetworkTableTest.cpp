@@ -106,3 +106,21 @@ TEST_CASE("NetworkTableTest ResetInstance", "[ntcore][network-table]") {
   REQUIRE_FALSE(nt->ContainsKey("testkey"));
   wpi::nt::NetworkTableInstance::Destroy(inst);
 }
+
+TEST_CASE("ResetInstance can stop networking during startup",
+          "[ntcore][network-table]") {
+  auto inst = wpi::nt::NetworkTableInstance::Create();
+  SECTION("server") {
+    // Reset without waiting for the server's initialization callback.
+    inst.StartServer({.persistFilename = "", .port = 0});
+  }
+  SECTION("client") {
+    inst.StartClient("reset");
+  }
+  wpi::nt::ResetInstance(inst.GetHandle());
+  CHECK(inst.GetNetworkMode() == NT_NET_MODE_NONE);
+  CHECK_FALSE(inst.GetServerTimeOffset().has_value());
+  inst.StartLocal();
+  CHECK(inst.GetNetworkMode() == NT_NET_MODE_LOCAL);
+  wpi::nt::NetworkTableInstance::Destroy(inst);
+}
