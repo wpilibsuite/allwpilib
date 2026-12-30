@@ -41,7 +41,7 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
 
   boolean m_isExpired;
 
-  boolean m_suppressTimeoutMessage;
+  private volatile boolean m_suppressTimeoutMessage;
 
   private final Tracer m_tracer;
 
@@ -248,6 +248,12 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
     m_suppressTimeoutMessage = suppress;
   }
 
+  // Package-private so tests can block the reporter without intercepting Driver Station output.
+  void reportTimeout(double timeout) {
+    DriverStationErrors.reportWarning(
+        String.format("Watchdog not fed within %.6fs\n", timeout), false);
+  }
+
   // Run the user's callback routine. Package-private for testing.
   void runCallback() {
     synchronized (m_callbackMutex) {
@@ -313,25 +319,27 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
           continue;
         }
 
-        // If the condition variable timed out, that means a Watchdog timeout
-        // has occurred, so call its timeout function.
         Watchdog watchdog = m_watchdogs.poll();
-
-        if (curTime - watchdog.m_lastTimeoutPrint > MIN_PRINT_PERIOD) {
-          watchdog.m_lastTimeoutPrint = curTime;
-          if (!watchdog.m_suppressTimeoutMessage) {
-            DriverStationErrors.reportWarning(
-                String.format("Watchdog not fed within %.6fs\n", watchdog.m_timeout), false);
-          }
-        }
-
-        // Set expiration flag before calling the callback so any
-        // manipulation of the flag in the callback (e.g., calling
-        // Disable()) isn't clobbered.
         watchdog.m_isExpired = true;
 
+        // Capture this expiration's timeout before another thread can rearm the watchdog.
+        double timeout = watchdog.m_timeout;
+        boolean reportTimeout = false;
+        if (curTime - watchdog.m_lastTimeoutPrint > MIN_PRINT_PERIOD) {
+          watchdog.m_lastTimeoutPrint = curTime;
+          reportTimeout = !watchdog.m_suppressTimeoutMessage;
+        }
+
+        // Formatting and sending the warning must not block other watchdog operations.
         m_queueMutex.unlock();
         try {
+          if (reportTimeout) {
+            try {
+              watchdog.reportTimeout(timeout);
+            } catch (Throwable ignored) {
+              // A reporting failure must not skip the callback or stop the shared scheduler.
+            }
+          }
           watchdog.runCallback();
         } catch (Throwable throwable) {
           reportCallbackFailure(throwable);
