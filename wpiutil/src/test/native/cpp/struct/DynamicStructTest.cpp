@@ -534,11 +534,8 @@ TEST_CASE("DynamicStructTest ArrayDeclarationIdentity", "[wpiutil][struct]") {
     REQUIRE(scalar);
     REQUIRE(samples);
     REQUIRE(pair);
-    CHECK_FALSE(scalar->IsArrayDeclared());
-    CHECK(samples->IsArrayDeclared());
-    CHECK(pair->IsArrayDeclared());
     CHECK_FALSE(scalar->IsArray());
-    CHECK_FALSE(samples->IsArray());
+    CHECK(samples->IsArray());
     CHECK(pair->IsArray());
     CHECK(scalar->GetArraySize() == 1u);
     CHECK(samples->GetArraySize() == 1u);
@@ -595,18 +592,15 @@ TEST_CASE("DynamicStructTest NestedArrayDeclarationIdentity",
     REQUIRE(scalar);
     REQUIRE(children);
     REQUIRE(pair);
-    CHECK_FALSE(scalar->IsArrayDeclared());
-    CHECK(children->IsArrayDeclared());
-    CHECK(pair->IsArrayDeclared());
+    CHECK_FALSE(scalar->IsArray());
+    CHECK(children->IsArray());
+    CHECK(pair->IsArray());
     if (deferred) {
       REQUIRE(db.Add("Inner", "uint16 value", &err));
     }
     REQUIRE(desc->IsValid());
-    CHECK_FALSE(scalar->IsArrayDeclared());
-    CHECK(children->IsArrayDeclared());
-    CHECK(pair->IsArrayDeclared());
     CHECK_FALSE(scalar->IsArray());
-    CHECK_FALSE(children->IsArray());
+    CHECK(children->IsArray());
     CHECK(pair->IsArray());
     CHECK(scalar->GetArraySize() == 1u);
     CHECK(children->GetArraySize() == 1u);

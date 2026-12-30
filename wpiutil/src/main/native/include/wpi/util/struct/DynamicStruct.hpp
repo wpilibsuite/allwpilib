@@ -164,22 +164,12 @@ class StructFieldDescriptor {
   unsigned int GetBitShift() const { return m_bitShift; }
 
   /**
-   * Returns whether the field has more than one element.
-   *
-   * For compatibility, this returns false for explicitly declared singleton
-   * arrays. Use IsArrayDeclared() to query declaration identity instead.
-   *
-   * @return true if the array size is greater than 1
-   */
-  bool IsArray() const { return m_arraySize > 1; }
-
-  /**
-   * Returns whether the field was declared with array brackets, including [1].
-   * This metadata does not affect the binary layout or indexed codec access.
+   * Returns whether the field was declared as an array, including arrays of
+   * length one.
    *
    * @return true if declared as an array
    */
-  bool IsArrayDeclared() const { return m_isArray; }
+  bool IsArray() const { return m_isArray; }
 
   /**
    * Gets the array size. Returns 1 if non-array.

@@ -232,7 +232,7 @@ const StructDescriptor* StructDescriptorDatabase::Add(std::string_view name,
       }
 
       // cannot combine array and bitfield (shouldn't parse, but double-check)
-      if (decl.arraySize > 1) {
+      if (decl.isArray) {
         *err = std::format("field {}: cannot combine array and bitfield",
                            decl.name);
         [[unlikely]] return nullptr;
