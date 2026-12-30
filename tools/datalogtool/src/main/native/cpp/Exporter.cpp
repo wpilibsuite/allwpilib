@@ -55,8 +55,8 @@ struct InputFile {
   std::shared_ptr<wpi::log::DataLogReaderThread> datalog;
   // Declared before the future so the flag outlives the discovery worker.
   std::atomic_bool cancelDiscovery{false};
-  std::future<dlt::CsvFieldMap> discovery;
-  std::optional<dlt::CsvFieldMap> fields;
+  std::future<dlt::CsvFieldDiscovery> discovery;
+  std::optional<dlt::CsvFieldDiscovery> fields;
   std::string status;
   bool highlight = false;
 };
@@ -178,7 +178,7 @@ void Entry::RebuildFields() {
     if (it == file->fields->end()) {
       continue;
     }
-    for (const auto& path : it->second) {
+    for (const auto& path : it->second.paths) {
       auto old = previous.find(path);
       fieldSelection.emplace(path,
                              old == previous.end() ? selected : old->second);
@@ -569,13 +569,19 @@ static std::vector<ExportFile> GetExportFiles() {
         return;
       }
       file.names.emplace_back(entry.name);
-      if (!gExpandFields) {
+      if (!gExpandFields || it->second->fields.empty()) {
         return;
       }
       auto found = input->fields->find(entry.name);
+      // Only a whole-entry selection can fall back to a single column.
+      // A partial selection may have no matching fields in this file.
+      if (it->second->selection.all &&
+          (found == input->fields->end() || found->second.hasPlainValues)) {
+        return;
+      }
+      auto& selected = file.fields[entry.name];
       if (found != input->fields->end()) {
-        auto& selected = file.fields[entry.name];
-        for (const auto& path : found->second) {
+        for (const auto& path : found->second.paths) {
           if (it->second->fieldSelection.at(path)) {
             selected.emplace(path);
           }

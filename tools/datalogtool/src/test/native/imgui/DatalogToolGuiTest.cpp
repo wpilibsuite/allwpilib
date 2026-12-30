@@ -90,6 +90,10 @@ void RegisterDatalogToolGuiTests(ImGuiTestEngine* engine) {
         "startup second.csv",
         R"(Timestamp,"/.schema/proto:test.proto","/.schema/struct:Sample","robot/events.values[0]","robot/events.values[1]","sample.y")"));
     IM_CHECK(waitForRow("startup second.csv", "1,,,3,4,255"));
+    // A whole entry keeps its single column when the type changes.
+    IM_CHECK(waitForRow("mixed.csv",
+                        R"(Timestamp,"/.schema/struct:Point","point")"));
+    IM_CHECK(waitForRow("mixed.csv", R"(2,,"other data")"));
 
     ctx->SetRef("Entries/Entries");
     ctx->ItemOpen("sample");
@@ -162,6 +166,9 @@ void RegisterDatalogToolGuiTests(ImGuiTestEngine* engine) {
         "flat.csv",
         R"(Timestamp,"/.schema/struct:Point","point.x","point/.x","point/.y")"));
     IM_CHECK(waitForRow("flat.csv", "1,,1,3,4"));
+    IM_CHECK(waitForRow("mixed.csv",
+                        R"(Timestamp,"/.schema/struct:Point","point.x")"));
+    IM_CHECK(waitForRow("mixed.csv", "1,,1"));
     toggleTree();
     ctx->ItemUncheck(EXPAND);
     ctx->ComboClick("Style/List");
@@ -237,21 +244,30 @@ void RunApplicationWithFiles(std::string_view saveDir) {
   }
 
   auto flat = (std::filesystem::path{saveDir} / "flat.wpilog").string();
-  {
+  auto mixed = (std::filesystem::path{saveDir} / "mixed.wpilog").string();
+  for (const auto& filename : {flat, mixed}) {
     std::error_code ec;
-    wpi::log::DataLogWriter writer{flat, ec};
+    wpi::log::DataLogWriter writer{filename, ec};
     if (ec) {
       throw std::system_error{ec};
     }
     writer.AddSchema("struct:Point", "structschema", "uint8 x; uint8 y");
     const uint8_t a[] = {1, 2};
-    const uint8_t b[] = {3, 4};
-    writer.AppendRaw(writer.Start("point", "struct:Point"), a, 1'000'000'000);
-    writer.AppendRaw(writer.Start("point/", "struct:Point"), b, 1'000'000'000);
+    int point = writer.Start("point", "struct:Point");
+    writer.AppendRaw(point, a, 1'000'000'000);
+    if (filename == mixed) {
+      writer.Finish(point);
+      writer.AppendString(writer.Start("point", "string"), "other data",
+                          2'000'000'000);
+    } else {
+      const uint8_t b[] = {3, 4};
+      writer.AppendRaw(writer.Start("point/", "struct:Point"), b,
+                       1'000'000'000);
+    }
     writer.Flush();
   }
-  std::array<std::string_view, 5> filenames{first, second, missing, first,
-                                            flat};
+  std::array<std::string_view, 6> filenames{first, second, missing,
+                                            first, flat,   mixed};
   Application(saveDir, filenames);
 }
 }  // namespace

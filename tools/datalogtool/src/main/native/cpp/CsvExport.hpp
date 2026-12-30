@@ -32,6 +32,12 @@ using CsvFieldPath = std::vector<CsvFieldPart>;
 using CsvFields = std::set<CsvFieldPath>;
 using CsvFieldMap = std::unordered_map<std::string_view, CsvFields>;
 
+struct CsvEntryFields {
+  CsvFields paths;
+  bool hasPlainValues = false;
+};
+using CsvFieldDiscovery = std::unordered_map<std::string_view, CsvEntryFields>;
+
 /**
  * Gets the display label for a field name, map key or array index.
  *
@@ -45,11 +51,12 @@ std::string CsvFieldLabel(const CsvFieldPart& part);
  *
  * @param log Log with its schema databases populated.
  * @param cancel Optional flag to set to true to cancel the scan.
- * @return Expandable entries and their field paths. Entry names refer to
- *     the log buffer, which must outlive the result. Empty if canceled.
+ * @return Observed field paths and whether each entry also has plain samples.
+ *     Entry names refer to the log buffer, which must outlive the result.
+ *     Empty if canceled.
  */
-CsvFieldMap DiscoverCsvFields(wpi::log::DataLogReaderThread& log,
-                              const std::atomic_bool* cancel = nullptr);
+CsvFieldDiscovery DiscoverCsvFields(wpi::log::DataLogReaderThread& log,
+                                    const std::atomic_bool* cancel = nullptr);
 
 /**
  * Exports selected entries from a fully indexed log as CSV.
@@ -60,7 +67,8 @@ CsvFieldMap DiscoverCsvFields(wpi::log::DataLogReaderThread& log,
  * @param tableStyle True for a table, false for a list of changes.
  * @param timestampFuzziness Maximum time span of a table row in nanoseconds.
  * @param fields In table mode, selected paths for each expanded entry.
- *     An empty set omits the entry. Other entries use a single column.
+ *     Expanded entries skip plain samples. An empty set omits the entry.
+ *     Other entries use a single column.
  */
 void ExportCsvFile(wpi::log::DataLogReaderThread& log,
                    wpi::util::raw_ostream& os,

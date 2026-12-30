@@ -38,6 +38,10 @@ array indices start at zero, as in `pose.translation.x` and
 When timestamp fuzziness groups several samples of an entry, the last sample
 supplies all its fields.
 
+If an entry changes between structured and plain values in a log, selecting
+the whole entry keeps both types in one column. Selecting only some fields
+exports those fields and skips plain samples in every log.
+
 DataLog Tool uses the schemas embedded in each log, even when you deselect
 the `.schema` entries. If you export the schemas themselves, struct schemas
 appear as text and binary protobuf descriptors as Base64. Values that cannot

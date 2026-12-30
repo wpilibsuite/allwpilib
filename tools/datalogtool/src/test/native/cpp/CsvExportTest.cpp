@@ -64,7 +64,11 @@ class CsvExportTest {
     wpi::util::raw_string_ostream os{csv};
     dlt::CsvFieldMap fields;
     if (expandFields) {
-      fields = dlt::DiscoverCsvFields(*reader);
+      for (auto& [name, entry] : dlt::DiscoverCsvFields(*reader)) {
+        if (!entry.hasPlainValues) {
+          fields.emplace(name, std::move(entry.paths));
+        }
+      }
       if (select) {
         select(fields);
       }
@@ -177,6 +181,26 @@ TEST_CASE_METHOD(CsvExportTest, "Expanded tables export only selected fields",
   CHECK(Export({"points", "count"}, true, true, 0,
                [](dlt::CsvFieldMap& fields) { fields.at("points").clear(); }) ==
         "Timestamp,\"count\"\n2,2\n");
+}
+
+TEST_CASE_METHOD(CsvExportTest,
+                 "Field selection skips plain samples of a restarted entry",
+                 "[datalogtool]") {
+  writer.AddSchema("struct:Point", "structschema", "uint8 x; uint8 y");
+  int plain = writer.Start("point", "string");
+  writer.AppendString(plain, "other data", 1'000'000'000);
+  writer.Finish(plain);
+  const uint8_t point[] = {10, 12};
+  writer.AppendRaw(writer.Start("point", "struct:Point"), point, 2'000'000'000);
+
+  auto reader = ReadLog();
+  auto fields = dlt::DiscoverCsvFields(*reader);
+  REQUIRE(fields.contains("point"));
+  CHECK(fields.at("point").hasPlainValues);
+  CHECK(fields.at("point").paths == dlt::CsvFields{{"x"}, {"y"}});
+  CHECK(Export({"point"}, true, true, 0, [](dlt::CsvFieldMap& selected) {
+          selected["point"] = {{"x"}};
+        }) == "Timestamp,\"point.x\"\n2,10\n");
 }
 
 TEST_CASE_METHOD(CsvExportTest,

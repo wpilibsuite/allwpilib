@@ -427,8 +427,8 @@ void CollectFields(const json& value, CsvFieldPath& path, CsvFields& fields) {
 
 }  // namespace
 
-CsvFieldMap DiscoverCsvFields(wpi::log::DataLogReaderThread& log,
-                              const std::atomic_bool* cancel) {
+CsvFieldDiscovery DiscoverCsvFields(wpi::log::DataLogReaderThread& log,
+                                    const std::atomic_bool* cancel) {
   ColumnMap columns;
   // A name can be restarted with a different type, so inspect all starts.
   log.ForEachEntryName(
@@ -444,15 +444,9 @@ CsvFieldMap DiscoverCsvFields(wpi::log::DataLogReaderThread& log,
       log, columns,
       [&](CsvEntry& entry, const wpi::log::DataLogRecord& record) {
         auto& layout = *entry.columns;
-        if (layout.hasPlainValues) {
-          return;
-        }
         if (!entry.structDesc && !entry.messageDef) {
-          // An entry name can be restarted with a different type. Keep one
-          // column if any of its samples require the ordinary CSV
-          // representation.
+          // Preserve the paths from other starts of this entry name.
           layout.hasPlainValues = true;
-          layout.fields.clear();
           return;
         }
         // A struct has a fixed layout. Only a longer top-level array can add
@@ -466,13 +460,14 @@ CsvFieldMap DiscoverCsvFields(wpi::log::DataLogReaderThread& log,
         }
       },
       cancel);
-  CsvFieldMap result;
+  CsvFieldDiscovery result;
   for (auto& [name, layout] : columns) {
     if (cancel && cancel->load(std::memory_order_relaxed)) {
       return {};
     }
     if (!layout.fields.empty()) {
-      result.emplace(name, std::move(layout.fields));
+      result.emplace(name, CsvEntryFields{std::move(layout.fields),
+                                          layout.hasPlainValues});
     }
   }
   return result;
@@ -529,6 +524,9 @@ void AddTableSample(CsvTable& table, const CsvEntry& entry,
   if (layout.fields.empty()) {
     ValueToCsv(stream, entry, record);
     table.Add(record.GetTimestamp(), column, cell);
+    return;
+  }
+  if (!entry.structDesc && !entry.messageDef) {
     return;
   }
 
