@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.wpilib.util.test.GcAssertions.assertCollected;
 
 import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
@@ -411,6 +412,18 @@ class TunableTest {
     assertEquals(List.of("second"), warnings);
   }
 
+  private WeakReference<TunableInt> createRemovedTunedTunableReference() {
+    TunableInt tunable = TunableInt.create(1);
+    Tunables.publish("collectedRevision", tunable);
+
+    m_mock.setInt("/collectedRevision", 2);
+    TunableRegistry.update();
+    assertEquals(1, TunableRegistry.getTuneRevision(tunable));
+
+    Tunables.remove("collectedRevision");
+    return new WeakReference<>(tunable);
+  }
+
   @Test
   void testIntTunable() {
     TunableInt tunable = TunableInt.create();
@@ -519,33 +532,8 @@ class TunableTest {
   }
 
   @Test
-  @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
-  void testTuneRevisionDoesNotRetainRemovedTunable() throws ReflectiveOperationException {
-    TunableInt tunable = TunableInt.create(1);
-    Tunables.publish("collectedRevision", tunable);
-
-    m_mock.setInt("/collectedRevision", 2);
-    TunableRegistry.update();
-    assertEquals(1, TunableRegistry.getTuneRevision(tunable));
-
-    Tunables.remove("collectedRevision");
-
-    // Simulate collection of the revision key and exercise reference queue cleanup.
-    var revisions = TunableRegistry.class.getDeclaredField("s_tuneRevisions");
-    revisions.setAccessible(true);
-    Object map = revisions.get(null);
-    var values = map.getClass().getDeclaredField("m_values");
-    values.setAccessible(true);
-    var entries = (Map<?, ?>) values.get(map);
-    var key =
-        entries.keySet().stream()
-            .map(k -> (WeakReference<?>) k)
-            .filter(k -> tunable.equals(k.get()))
-            .findFirst()
-            .orElseThrow();
-    assertTrue(key.enqueue());
-    assertEquals(0, TunableRegistry.getTuneRevision(tunable));
-    assertFalse(entries.containsKey(key));
+  void testTuneRevisionDoesNotRetainRemovedTunable() {
+    assertCollected(createRemovedTunedTunableReference());
   }
 
   @Test
