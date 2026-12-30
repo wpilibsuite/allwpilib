@@ -7,12 +7,12 @@
 #include <stdint.h>
 
 #include <algorithm>
-#include <cassert>
 #include <concepts>
 #include <numeric>
 #include <optional>
 #include <span>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "Message.hpp"
@@ -113,90 +113,71 @@ class NetworkOutgoingQueue {
 
   template <typename T>
   void SendMessage(int id, T&& msg) {
+    if (m_wire.OutgoingOverflow()) {
+      return;
+    }
+    auto encode = [&](auto& os) {
+      if (!WireEncodeText(os, MessageType{std::forward<T>(msg)})) {
+        os << "{}";
+      }
+    };
     if (m_local) {
-      m_wire.SendText([&](auto& os) {
-        if (!WireEncodeText(os, MessageType{std::forward<T>(msg)})) {
-          os << "{}";
-        }
-      });
-    } else {
-      m_queues[GetInfo(id).queueIndex].Append(id, std::forward<T>(msg));
-      m_totalSize += sizeof(Message);
+      m_wire.SendText(encode);
+      return;
     }
 
-    if (m_local) {
-      // local connections should never have outgoing messages queued
-      assert(m_totalSize == 0);
+    // Store exactly what will be sent, including all strings and JSON. Keep
+    // control messages ordered, since updates can carry acknowledgements.
+    std::vector<char> text;
+    wpi::util::raw_vector_ostream os{text};
+    encode(os);
+    if (m_wire.ReserveOutgoing(sizeof(Message) + text.capacity())) {
+      m_queues[GetInfo(id).queueIndex].msgs.emplace_back(std::move(text), id);
     }
   }
 
   void SendValue(int id, const Value& value, ValueSendMode mode) {
-    if (m_local) {
-      mode = ValueSendMode::IMM;  // always send local immediately
+    if (m_wire.OutgoingOverflow()) {
+      return;
     }
-    // backpressure by stopping sending all if the buffer is too full
-    if (mode == ValueSendMode::ALL && m_totalSize >= OUTGOING_LIMIT) {
-      mode = ValueSendMode::NORMAL;
+    if (m_local || mode == ValueSendMode::IMM) {
+      m_wire.SendBinary([&](auto& os) { EncodeValue(os, id, value); });
+      return;
     }
-    switch (mode) {
-      case ValueSendMode::DISABLED:  // do nothing
-        break;
-      case ValueSendMode::IMM:  // send immediately
-        m_wire.SendBinary([&](auto& os) { EncodeValue(os, id, value); });
-        break;
-      case ValueSendMode::ALL: {  // append to outgoing
-        auto& info = GetInfo(id);
-        auto& queue = m_queues[info.queueIndex];
-        info.valuePos = queue.msgs.size();
-        queue.Append(id, ValueMsg{id, value});
-        m_totalSize += sizeof(Message) + value.size();
-        break;
-      }
-      case ValueSendMode::NORMAL: {
-        // replace, or append if not present
-        auto& info = GetInfo(id);
-        auto& queue = m_queues[info.queueIndex];
-        if (info.valuePos != -1 &&
-            static_cast<unsigned int>(info.valuePos) < queue.msgs.size()) {
-          auto& elem = queue.msgs[info.valuePos];
-          if (auto m = std::get_if<ValueMsg>(&elem.msg.contents)) {
-            // double-check handle, and only replace if timestamp newer
-            if (elem.id == id) {
-              if (m->value.time() == 0 || value.time() >= m->value.time()) {
-                size_t oldSize = m->value.size();
-                size_t newSize = value.size();
-                m->value = value;
-                AdjustValueSize(oldSize, newSize);
-              }
-              return;
-            }
-          }
+    if (mode == ValueSendMode::DISABLED) {
+      return;
+    }
+
+    auto& info = GetInfo(id);
+    auto& msgs = m_queues[info.queueIndex].msgs;
+    // Coalesce values under backpressure before reaching the hard limit.
+    if ((mode == ValueSendMode::NORMAL ||
+         m_wire.GetOutgoingSize() >= COALESCE_THRESHOLD) &&
+        info.valuePos != -1 &&
+        static_cast<unsigned int>(info.valuePos) < msgs.size()) {
+      auto& elem = msgs[info.valuePos];
+      auto old = std::get_if<Value>(&elem.msg);
+      if (old && elem.id == id) {
+        if ((old->time() == 0 || value.time() >= old->time()) &&
+            m_wire.ReserveOutgoing(value.size(), old->size())) {
+          *old = value;
         }
-        info.valuePos = queue.msgs.size();
-        queue.Append(id, ValueMsg{id, value});
-        m_totalSize += sizeof(Message) + value.size();
-        break;
+        return;
       }
     }
-    if (m_local) {
-      // local connections should never have outgoing messages queued
-      assert(m_totalSize == 0);
+    if (m_wire.ReserveOutgoing(sizeof(Message) + value.size())) {
+      info.valuePos = msgs.size();
+      msgs.emplace_back(value, id);
     }
   }
 
   void SendOutgoing(uint64_t curTimeMs, bool flush) {
-    if (m_local) {
-      // local connections should never have outgoing messages queued
-      assert(m_totalSize == 0);
+    if (m_local || m_wire.OutgoingOverflow() || m_wire.GetOutgoingSize() == 0) {
       return;
     }
 
-    if (m_totalSize == 0) {
-      return;  // nothing to do
-    }
-
     // rate limit frequency of transmissions for remote connections
-    if (!m_local && curTimeMs < (m_lastSendMs + MIN_PERIOD_MS)) {
+    if (curTimeMs < (m_lastSendMs + MIN_PERIOD_MS)) {
       return;
     }
 
@@ -230,15 +211,13 @@ class NetworkOutgoingQueue {
       auto end = msgs.end();
       int unsent = 0;
       for (; it != end && unsent == 0; ++it) {
-        if (auto m = std::get_if<ValueMsg>(&it->msg.contents)) {
+        if (auto value = std::get_if<Value>(&it->msg)) {
           unsent = m_wire.WriteBinary(
-              [&](auto& os) { EncodeValue(os, it->id, m->value); });
+              [&](auto& os) { EncodeValue(os, it->id, *value); });
         } else {
-          unsent = m_wire.WriteText([&](auto& os) {
-            if (!WireEncodeText(os, it->msg)) {
-              os << "{}";
-            }
-          });
+          auto& text = std::get<std::vector<char>>(it->msg);
+          unsent = m_wire.WriteText(
+              [&](auto& os) { os.write(text.data(), text.size()); });
         }
       }
       if (unsent < 0) {
@@ -253,11 +232,11 @@ class NetworkOutgoingQueue {
       }
       int delta = it - msgs.begin() - unsent;
       for (auto&& msg : std::span{msgs}.subspan(0, delta)) {
-        if (auto m = std::get_if<ValueMsg>(&msg.msg.contents)) {
-          DecreaseTotalSize(sizeof(Message) + m->value.size());
-        } else {
-          DecreaseTotalSize(sizeof(Message));
-        }
+        auto value = std::get_if<Value>(&msg.msg);
+        m_wire.ReleaseOutgoing(
+            sizeof(Message) +
+            (value ? value->size()
+                   : std::get<std::vector<char>>(msg.msg).capacity()));
       }
       msgs.erase(msgs.begin(), it - unsent);
       m_idMap.remove_if([&](auto& kv) {
@@ -293,22 +272,6 @@ class NetworkOutgoingQueue {
  private:
   using ValueMsg = typename MessageType::ValueMsg;
 
-  void DecreaseTotalSize(size_t size) {
-    if (size >= m_totalSize) {
-      m_totalSize = 0;
-    } else {
-      m_totalSize -= size;
-    }
-  }
-
-  void AdjustValueSize(size_t oldSize, size_t newSize) {
-    if (newSize >= oldSize) {
-      m_totalSize += newSize - oldSize;
-    } else {
-      DecreaseTotalSize(oldSize - newSize);
-    }
-  }
-
   void EncodeValue(wpi::util::raw_ostream& os, int id, const Value& value) {
     int64_t time = value.time();
     if constexpr (std::same_as<ValueMsg, ClientValueMsg>) {
@@ -328,16 +291,12 @@ class NetworkOutgoingQueue {
     template <typename T>
     Message(T&& msg, int id) : msg{std::forward<T>(msg)}, id{id} {}
 
-    MessageType msg;
+    std::variant<Value, std::vector<char>> msg;
     int id;
   };
 
   struct Queue {
     explicit Queue(uint32_t periodMs) : periodMs{periodMs} {}
-    template <typename T>
-    void Append(NT_Handle handle, T&& msg) {
-      msgs.emplace_back(std::forward<T>(msg), handle);
-    }
     std::vector<Message> msgs;
     uint64_t nextSendMs = 0;
     uint32_t periodMs;
@@ -402,15 +361,13 @@ class NetworkOutgoingQueue {
   }
 
   wpi::util::DenseMap<int, HandleInfo> m_idMap;
-  size_t m_totalSize{0};
   uint64_t m_lastSendMs{0};
   int64_t m_timeOffsetNs{0};
   unsigned int m_lastSetPeriodQueueIndex = 0;
   unsigned int m_lastSetPeriod = 100;
   bool m_local;
 
-  // maximum total size of outgoing queues in bytes (approximate)
-  static constexpr size_t OUTGOING_LIMIT = 1024 * 1024;
+  static constexpr size_t COALESCE_THRESHOLD = 1024 * 1024;
 };
 
 }  // namespace wpi::nt::net

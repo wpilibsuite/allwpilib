@@ -13,6 +13,18 @@ using namespace wpi::net::detail;
 static constexpr uint8_t FLAG_MASKING = 0x80;
 static constexpr size_t WRITE_ALLOC_SIZE = 4096;
 
+static size_t HeaderSize(uint64_t size) {
+  return size < 126 ? 2 : (size <= 0xffff ? 4 : 10);
+}
+
+size_t wpi::net::WebSocket::GetFrameAllocationSize(size_t payloadSize) const {
+  if (m_server) {
+    return WRITE_ALLOC_SIZE;
+  }
+  // Clients mask into a contiguous copy with a header and a 4-byte key.
+  return HeaderSize(payloadSize) + 4 + payloadSize;
+}
+
 static std::span<uint8_t> BuildHeader(std::span<uint8_t, 10> header,
                                       bool server,
                                       const wpi::net::WebSocket::Frame& frame) {
@@ -26,9 +38,10 @@ static std::span<uint8_t> BuildHeader(std::span<uint8_t, 10> header,
   for (auto&& buf : frame.data) {
     size += buf.len;
   }
-  if (size < 126) {
+  size_t headerSize = HeaderSize(size);
+  if (headerSize == 2) {
     *pHeader++ = (server ? 0x00 : FLAG_MASKING) | size;
-  } else if (size <= 0xffff) {
+  } else if (headerSize == 4) {
     *pHeader++ = (server ? 0x00 : FLAG_MASKING) | 126;
     *pHeader++ = (size >> 8) & 0xff;
     *pHeader++ = size & 0xff;

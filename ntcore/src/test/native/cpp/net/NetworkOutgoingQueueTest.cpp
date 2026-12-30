@@ -678,4 +678,45 @@ TEST_CASE("NetworkOutgoingQueueTest ReusedPublisherIdKeepsUnpublishFirst",
   CHECK(wire.textWrites[2].contains("\"new\""));
 }
 
+TEST_CASE("NetworkOutgoingQueueTest ChargesControlPayloadUntilSent",
+          "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  NetworkOutgoingQueue<ClientMessage> queue{wire, false};
+  queue.SendMessage(1, Publish(1, "first"));
+  std::string name(8192, 'x');
+  queue.SendMessage(2, SubscribeMsg{2, {name, name}, {}});
+  CHECK(wire.GetOutgoingSize() >= 2 * name.size());
+
+  wire.flushReturns = {1};
+  queue.SendOutgoing(5, true);
+  CHECK(wire.GetOutgoingSize() >= 2 * name.size());
+  queue.SendOutgoing(10, true);
+  CHECK(wire.GetOutgoingSize() == 0);
+  REQUIRE(wire.textWrites.size() == 3);
+  CHECK(wire.textWrites[1] == wire.textWrites[2]);
+  CHECK(wire.disconnectReason.empty());
+}
+
+TEST_CASE("NetworkOutgoingQueueTest ReplacementSharesBudgetWithImmediateWrites",
+          "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  NetworkOutgoingQueue<ServerMessage> queue{wire, false};
+  auto value = Value::MakeRaw(std::vector<uint8_t>(1024, 0), 10);
+  queue.SendValue(1, value, ValueSendMode::NORMAL);
+  auto remaining = WireConnection::MAX_OUTGOING_BYTES - wire.GetOutgoingSize();
+  REQUIRE(wire.ReserveOutgoing(remaining));
+  queue.SendValue(1, value, ValueSendMode::NORMAL);
+  CHECK(wire.disconnectReason.empty());
+  queue.SendValue(1, Value::MakeRaw(std::vector<uint8_t>(1025, 0), 20),
+                  ValueSendMode::NORMAL);
+  CHECK_FALSE(wire.disconnectReason.empty());
+  wire.ReleaseOutgoing(remaining);
+  auto afterDisconnect = wire.GetOutgoingSize();
+  queue.SendMessage(1, UnannounceMsg{"topic", 1});
+  queue.SendOutgoing(100, true);
+  CHECK(wire.GetOutgoingSize() == afterDisconnect);
+  CHECK(wire.textWrites.empty());
+  CHECK(wire.binaryWrites.empty());
+}
+
 }  // namespace wpi::nt::net

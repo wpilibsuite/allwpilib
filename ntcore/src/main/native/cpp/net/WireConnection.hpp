@@ -4,8 +4,10 @@
 
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
+#include <cassert>
 #include <string_view>
 
 #include "wpi/util/function_ref.hpp"
@@ -22,9 +24,44 @@ class WireConnection {
 
   virtual unsigned int GetVersion() const = 0;
 
+  /** Returns whether the outgoing budget has room for a heartbeat. */
+  virtual bool CanSendPing() const { return true; }
+
   virtual void SendPing(uint64_t time) = 0;
 
   virtual bool Ready() const = 0;
+
+  // A maximum-size client send needs both the original 2 MiB payload and
+  // its masked copy. Allow another 4 KiB for buffer rounding and framing.
+  static constexpr size_t MAX_OUTGOING_BYTES = 4 * 1024 * 1024 + 4096;
+
+  /** Reserves outgoing bytes, crediting a replaced payload before checking. */
+  [[nodiscard]]
+  bool ReserveOutgoing(size_t bytes, size_t replaced = 0) {
+    assert(replaced <= m_outgoingBytes);
+    if (m_overflow) {
+      return false;
+    }
+    if (bytes > MAX_OUTGOING_BYTES - (m_outgoingBytes - replaced)) {
+      m_overflow = true;
+      Disconnect("outgoing queue full");
+      return false;
+    }
+    m_outgoingBytes = m_outgoingBytes - replaced + bytes;
+    return true;
+  }
+
+  /** Releases the bytes of messages accepted by the transport. */
+  void ReleaseOutgoing(size_t bytes) {
+    assert(bytes <= m_outgoingBytes);
+    m_outgoingBytes -= bytes;
+  }
+
+  /** Returns the number of outstanding bytes charged to this connection. */
+  size_t GetOutgoingSize() const { return m_outgoingBytes; }
+
+  /** Returns whether the outgoing limit forced a disconnect. */
+  bool OutgoingOverflow() const { return m_overflow; }
 
   // These return <0 on error, 0 on success. On buffer full, a positive number
   // is is returned indicating the number of previous messages (including this
@@ -58,6 +95,10 @@ class WireConnection {
   virtual void StartRead() = 0;
 
   virtual void Disconnect(std::string_view reason) = 0;
+
+ private:
+  size_t m_outgoingBytes = 0;
+  bool m_overflow = false;
 };
 
 }  // namespace wpi::nt::net

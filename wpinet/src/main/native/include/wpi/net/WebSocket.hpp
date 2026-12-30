@@ -391,6 +391,15 @@ class WebSocket : public std::enable_shared_from_this<WebSocket> {
   }
 
   /**
+   * Returns the additional buffer space the serializer allocates for a
+   * single frame sent in its own request, excluding the caller's buffers.
+   *
+   * @param payloadSize Number of payload bytes in the frame.
+   * @return Allocated buffer size in bytes.
+   */
+  size_t GetFrameAllocationSize(size_t payloadSize) const;
+
+  /**
    * Send multiple frames.
    *
    * @param frames Frame type/data pairs
