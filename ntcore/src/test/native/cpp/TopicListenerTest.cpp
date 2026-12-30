@@ -175,16 +175,21 @@ TEST_CASE_METHOD(TopicListenerTest, "TopicListenerTest TopicUnpublishLocal",
 TEST_CASE_METHOD(TopicListenerTest, "TopicListenerTest TopicUnpublishRemote",
                  "[ntcore][topic-listener][.]") {
   Connect(10010);
+  auto topic = wpi::nt::GetTopic(m_serverInst, "/foo");
   auto poller = wpi::nt::CreateListenerPoller(m_serverInst);
-  auto handle = wpi::nt::AddPolledListener(
-      poller, wpi::nt::GetTopic(m_serverInst, "/foo"),
-      wpi::nt::EventFlags::PUBLISH | wpi::nt::EventFlags::UNPUBLISH);
+  auto handle =
+      wpi::nt::AddPolledListener(poller, topic, wpi::nt::EventFlags::UNPUBLISH);
+
+  // Wait for the server to see the publication without widening the filter.
+  auto publishPoller = wpi::nt::CreateListenerPoller(m_serverInst);
+  auto publishHandle = wpi::nt::AddPolledListener(publishPoller, topic,
+                                                  wpi::nt::EventFlags::PUBLISH);
 
   auto pub = wpi::nt::Publish(wpi::nt::GetTopic(m_clientInst, "/foo"),
                               NT_DOUBLE, "double");
   wpi::nt::Flush(m_clientInst);
-  REQUIRE(wpi::util::WaitForObject(poller, 30.0, nullptr));
-  CheckEvents(wpi::nt::ReadListenerQueue(poller), handle,
+  REQUIRE(wpi::util::WaitForObject(publishPoller, 30.0, nullptr));
+  CheckEvents(wpi::nt::ReadListenerQueue(publishPoller), publishHandle,
               wpi::nt::EventFlags::PUBLISH, "/foo");
 
   wpi::nt::Unpublish(pub);
