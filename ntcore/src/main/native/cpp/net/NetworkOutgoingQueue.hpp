@@ -112,7 +112,7 @@ class NetworkOutgoingQueue {
   }
 
   template <typename T>
-  void SendMessageToServer(int id, T&& msg) {
+  void SendMessage(int id, T&& msg) {
     if (m_local) {
       m_wire.SendText([&](auto& os) {
         if (!WireEncodeText(os, MessageType{std::forward<T>(msg)})) {

@@ -184,7 +184,7 @@ TEST_CASE(
   RecordingWireConnection wire;
   NetworkOutgoingQueue<ClientMessage> queue{wire, false};
 
-  queue.SendMessageToServer(5, Publish(5, "test"));
+  queue.SendMessage(5, Publish(5, "test"));
 
   queue.SendOutgoing(4, false);
   CHECK(wire.textWrites.empty());
@@ -210,11 +210,11 @@ TEST_CASE("NetworkOutgoingQueueTest FlushWaitsForMinimumPeriod",
   RecordingWireConnection wire;
   NetworkOutgoingQueue<ClientMessage> queue{wire, false};
 
-  queue.SendMessageToServer(1, Publish(1, "first"));
+  queue.SendMessage(1, Publish(1, "first"));
   queue.SendOutgoing(5, false);
   REQUIRE(wire.textWrites.size() == 1u);
 
-  queue.SendMessageToServer(2, Publish(2, "second"));
+  queue.SendMessage(2, Publish(2, "second"));
   queue.SendOutgoing(6, true);
   REQUIRE(wire.textWrites.size() == 1u);
 
@@ -455,12 +455,12 @@ TEST_CASE(
   NetworkOutgoingQueue<ClientMessage> queue{wire, false};
 
   queue.SetPeriod(1, 100);
-  queue.SendMessageToServer(1, Publish(1, "first"));
+  queue.SendMessage(1, Publish(1, "first"));
   queue.SendValue(1, Value::MakeDouble(1.0, 10'000), ValueSendMode::ALL);
-  queue.SendMessageToServer(1, Publish(1, "second"));
+  queue.SendMessage(1, Publish(1, "second"));
 
   queue.SetPeriod(2, 50);
-  queue.SendMessageToServer(2, Publish(2, "dest"));
+  queue.SendMessage(2, Publish(2, "dest"));
 
   queue.SetPeriod(1, 50);
   queue.SendValue(1, Value::MakeDouble(2.0, 20'000), ValueSendMode::NORMAL);
@@ -589,7 +589,7 @@ TEST_CASE("NetworkOutgoingQueueTest LocalQueueSendsImmediately",
   RecordingWireConnection wire;
   NetworkOutgoingQueue<ClientMessage> queue{wire, true};
 
-  queue.SendMessageToServer(5, Publish(5, "local"));
+  queue.SendMessage(5, Publish(5, "local"));
   queue.SendValue(5, Value::MakeDouble(1.0, 10), ValueSendMode::NORMAL);
   queue.SendOutgoing(5, true);
 
