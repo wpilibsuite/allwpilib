@@ -475,7 +475,8 @@ CsvFieldDiscovery DiscoverCsvFields(wpi::log::DataLogReaderThread& log,
 
 std::string CsvFieldLabel(const CsvFieldPart& part) {
   if (auto* key = std::get_if<std::string>(&part)) {
-    if (key->empty() || key->find_first_of(".[]") != std::string::npos) {
+    if (key->empty() || key->contains('\0') ||
+        key->find_first_of(".[]") != std::string::npos) {
       return "[" + json{*key}.to_string() + "]";
     }
     return *key;

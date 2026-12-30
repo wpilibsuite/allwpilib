@@ -448,7 +448,7 @@ static bool EmitGroup(const std::string& name, Selection selection,
                            name.c_str());
 }
 
-static void EmitEntryTree(std::vector<EntryTreeNode>& tree);
+static void EmitChildren(std::vector<EntryTreeNode>& children);
 
 static void EmitEntry(const std::string& name, Entry& entry) {
   ImGui::TableNextColumn();
@@ -499,8 +499,7 @@ static void EmitEntry(const std::string& name, Entry& entry) {
     ImGui::TextUnformatted(entry.metadata.c_str());
   }
   if (open) {
-    EmitEntryTree(entry.fields);
-    ImGui::TreePop();
+    EmitChildren(entry.fields);
   }
 }
 
@@ -520,21 +519,29 @@ static void EmitEntryTree(std::vector<EntryTreeNode>& tree) {
     if (!node.children.empty()) {
       // A log entry and a group of other entries may share a name.
       if (node.entry || node.field) {
-        ImGui::PushID("children");
+        ImGui::PushID(1);
       }
       ImGui::TableNextColumn();
       bool open = EmitGroup(node.name, node.selection, node.children);
       ImGui::TableNextColumn();
       ImGui::TableNextColumn();
       if (open) {
-        EmitEntryTree(node.children);
-        ImGui::TreePop();
+        EmitChildren(node.children);
       }
       if (node.entry || node.field) {
         ImGui::PopID();
       }
     }
   }
+}
+
+static void EmitChildren(std::vector<EntryTreeNode>& children) {
+  // ImGui hashes successive labels as concatenated text. Separate path
+  // components with a binary zero so pos.x and posx have distinct IDs.
+  ImGui::PushID(0);
+  EmitEntryTree(children);
+  ImGui::PopID();
+  ImGui::TreePop();
 }
 
 static void RefreshIfChanged() {
