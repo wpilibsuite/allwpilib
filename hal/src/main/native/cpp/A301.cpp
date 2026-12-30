@@ -107,11 +107,12 @@ constexpr uint8_t ParameterSize(Parameter param) {
 }
 
 struct StatusFrame {
+  wpi::util::recursive_mutex readMutex;
   int32_t periodMs = -1;  // The initial default is not a re-enable.
   std::optional<int64_t> waitingSince;
   std::array<uint8_t, 8> data{};
   std::optional<int64_t> timestamp;
-  uint64_t lastRead = 0;
+  uint64_t revision = 0;
 };
 
 struct A301Obj {
@@ -125,7 +126,6 @@ struct A301Obj {
   std::atomic<double> throttle{0.0};
   wpi::util::mutex statusMutex;
   std::array<StatusFrame, STATUS_IDS.size()> frames;
-  uint64_t readSequence = 0;
 
   A301Obj() { ResetStatusPeriods(); }
 
@@ -140,7 +140,7 @@ struct A301Obj {
     auto& frame = frames[index];
     if (frame.periodMs == 0 && periodMs != 0) {
       frame.waitingSince = wpi::util::Now();
-      frame.lastRead = readSequence;  // Ignore reads already in flight.
+      ++frame.revision;  // Ignore reads already in flight.
     }
     frame.periodMs = periodMs;
   }
@@ -506,11 +506,19 @@ std::array<uint8_t, 8> ReadPeriodicPacket(A301Obj& a301,
                                           HAL_A301PeriodicFrame frame,
                                           int64_t* timestamp, int32_t* status) {
   auto& cached = a301.frames[frame];
+  // Serialize receipt through publication for just this frame. A CAN callback
+  // may read recursively, but must never wait for another thread's receive.
+  std::unique_lock readLock{cached.readMutex, std::defer_lock};
+  if (!can::IsInMessageCallback()) {
+    readLock.lock();
+  } else if (!readLock.try_lock()) {
+    *status = HAL_INCOMPATIBLE_STATE;
+    return {};
+  }
+
   std::unique_lock lock{a301.statusMutex};
   if (cached.periodMs != 0) {
-    // A cached CAN packet and a new delivery can have identical timestamps
-    // when time is paused. Only a new, valid packet can end the wait.
-    auto read = ++a301.readSequence;
+    auto revision = cached.revision;
     lock.unlock();
     HAL_CANReceiveMessage message{};
     HAL_ReadCANPacketNew(a301.canHandle, ApiId(STATUS_IDS[frame]), &message,
@@ -522,13 +530,14 @@ std::array<uint8_t, 8> ReadPeriodicPacket(A301Obj& a301,
       return {};
     }
     lock.lock();
-    // A nested read may have published a newer packet during the callback.
+    // A nested read or re-enable supersedes this delivery even when
+    // timestamps tie with the simulation clock paused.
     auto oldest = cached.waitingSince ? cached.waitingSince : cached.timestamp;
-    if (*status == 0 && cached.periodMs != 0 && read > cached.lastRead &&
+    if (*status == 0 && cached.periodMs != 0 && revision == cached.revision &&
         (!oldest || message.timeStamp >= *oldest)) {
       std::memcpy(cached.data.data(), message.message.data, cached.data.size());
       cached.timestamp = message.timeStamp;
-      cached.lastRead = read;
+      ++cached.revision;
       cached.waitingSince.reset();
     }
   }

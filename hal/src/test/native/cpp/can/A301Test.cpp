@@ -494,6 +494,161 @@ TEST_CASE("A301 rejects short status frames without losing the valid sample",
   CHECK(frame.encoderVelocity == 80.0);
 }
 
+TEST_CASE("A301 concurrent status reads cache the last delivery",
+          "[hal][a301]") {
+  HAL_Initialize();
+  auto timing = PauseTimingIf(true);
+  int32_t status = 0;
+  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  REQUIRE(status == 0);
+  struct Controller {
+    int delivery = 0;
+    bool tied;
+  } controller{0, GENERATE(false, true)};
+  CAPTURE(controller.tied);
+  CallbackHandle receive{
+      HALSIM_RegisterCanReceiveMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t id,
+             HAL_CANReceiveMessage* message, int32_t*) {
+            auto& c = *static_cast<Controller*>(param);
+            if (id != 0x0203b885 || c.delivery == 2) {
+              return;
+            }
+            bool first = ++c.delivery == 1;
+            message->timeStamp = wpi::util::Now() - (first && !c.tied ? 1 : 0);
+            message->message.dataSize = 8;
+            StoreFloatLE(message->message.data, first ? 40.f : 125.f);
+          },
+          &controller),
+      HALSIM_CancelCanReceiveMessageCallback};
+
+  constexpr int iterations = 1000;
+  std::array<int32_t, 2> results{};
+  std::barrier sync{3};
+  auto read = [&](int index) {
+    for (int i = 0; i < iterations; ++i) {
+      HAL_A301PeriodicStatus2 frame{};
+      sync.arrive_and_wait();
+      HAL_GetA301PeriodicStatus2(motor.handle, &frame, &results[index]);
+      sync.arrive_and_wait();
+    }
+  };
+  std::thread first{read, 0};
+  std::thread second{read, 1};
+  int mismatches = 0;
+  for (int i = 0; i < iterations; ++i) {
+    controller.delivery = 0;
+    HALSIM_StepTiming(2);
+    sync.arrive_and_wait();
+    sync.arrive_and_wait();
+    // Inspect the cache after both reads, without delivering a third packet.
+    HAL_A301PeriodicStatus2 frame{};
+    HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
+    if (results[0] || results[1] || status || controller.delivery != 2 ||
+        frame.encoderVelocity != 125.0 || frame.timestamp != wpi::util::Now()) {
+      ++mismatches;
+    }
+  }
+  first.join();
+  second.join();
+  CHECK(mismatches == 0);
+}
+
+TEST_CASE("A301 nested status reads keep the newer delivery", "[hal][a301]") {
+  HAL_Initialize();
+  auto timing = PauseTimingIf(true);
+  int32_t status = 0;
+  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  REQUIRE(status == 0);
+  struct Controller {
+    HAL_A301Handle handle;
+    int delivery = 0;
+    HAL_A301PeriodicStatus2 nested{};
+    int32_t nestedStatus = 0;
+  } controller{motor.handle};
+  CallbackHandle receive{
+      HALSIM_RegisterCanReceiveMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t id,
+             HAL_CANReceiveMessage* message, int32_t*) {
+            auto& c = *static_cast<Controller*>(param);
+            if (id != 0x0203b885 || c.delivery == 2) {
+              return;
+            }
+            bool first = ++c.delivery == 1;
+            message->timeStamp = wpi::util::Now();
+            message->message.dataSize = 8;
+            StoreFloatLE(message->message.data, first ? 40.f : 125.f);
+            if (first) {
+              HAL_GetA301PeriodicStatus2(c.handle, &c.nested, &c.nestedStatus);
+            }
+          },
+          &controller),
+      HALSIM_CancelCanReceiveMessageCallback};
+
+  HAL_A301PeriodicStatus2 frame{};
+  HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
+  CHECK(controller.nestedStatus == 0);
+  CHECK(controller.nested.encoderVelocity == 125.0);
+  CHECK(status == 0);
+  CHECK(frame.encoderVelocity == 125.0);
+  HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
+  CHECK(status == 0);
+  CHECK(frame.encoderVelocity == 125.0);
+}
+
+TEST_CASE("A301 busy status reads allow other frames and period changes",
+          "[hal][a301]") {
+  HAL_Initialize();
+  auto timing = PauseTimingIf(true);
+  int32_t status = 0;
+  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  REQUIRE(status == 0);
+  struct Controller {
+    HAL_A301Handle handle;
+    std::binary_semaphore reading{0};
+    std::binary_semaphore resume{0};
+    bool resumed = false;
+    int32_t nestedStatus = 0;
+  } controller{motor.handle};
+  CallbackHandle receive{
+      HALSIM_RegisterCanReceiveMessageCallback(
+          [](const char*, void* param, int32_t, uint32_t id,
+             HAL_CANReceiveMessage* message, int32_t*) {
+            auto& c = *static_cast<Controller*>(param);
+            message->timeStamp = wpi::util::Now();
+            message->message.dataSize = 8;
+            if (id == 0x0203b885) {
+              c.reading.release();
+              c.resumed = c.resume.try_acquire_for(std::chrono::seconds{2});
+            } else if (id == 0x0203b8c5) {
+              HAL_A301PeriodicStatus2 nested{};
+              HAL_GetA301PeriodicStatus2(c.handle, &nested, &c.nestedStatus);
+            }
+          },
+          &controller),
+      HALSIM_CancelCanReceiveMessageCallback};
+
+  int32_t readStatus = 0;
+  std::jthread reader{[&] {
+    HAL_A301PeriodicStatus2 frame{};
+    HAL_GetA301PeriodicStatus2(motor.handle, &frame, &readStatus);
+  }};
+  REQUIRE(controller.reading.try_acquire_for(std::chrono::seconds{2}));
+  HAL_A301PeriodicStatus3 frame{};
+  HAL_GetA301PeriodicStatus3(motor.handle, &frame, &status);
+  CHECK(status == 0);
+  CHECK(controller.nestedStatus == HAL_INCOMPATIBLE_STATE);
+  // The packet already in flight cannot satisfy the re-enabled frame.
+  HAL_SetA301StatusFramePeriod(motor.handle, HAL_A301_STATUS_2, 0, &status);
+  CHECK(status == 0);
+  HAL_SetA301StatusFramePeriod(motor.handle, HAL_A301_STATUS_2, 20, &status);
+  CHECK(status == 0);
+  controller.resume.release();
+  reader.join();
+  CHECK(controller.resumed);
+  CHECK(readStatus == HAL_ERR_CANSessionMux_MessageNotFound);
+}
+
 TEST_CASE("A301 connection follows fresh enabled status frames",
           "[hal][a301]") {
   HAL_Initialize();
