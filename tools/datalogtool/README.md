@@ -27,10 +27,9 @@ JSON arrays.
 In **Table** mode, check **Expand struct and protobuf fields** to give each
 field its own column. Open an entry in **Entries** to select individual
 fields or array elements. Checking a parent selects all its descendants.
-A partially filled entry checkbox means you selected individual fields.
-Closing a log keeps that choice even if all remaining fields are checked.
-Check the entry itself to select the whole entry. Field choices are
-retained when you switch modes.
+A partially filled entry checkbox means you selected individual fields,
+even if you checked every field. Check the entry itself to select the
+whole entry. Closing a log or switching modes preserves that distinction.
 
 The tool scans each open log for fields, including those that only appear in
 later samples. Field selection becomes available when all scans finish.
@@ -42,7 +41,7 @@ When timestamp fuzziness groups several samples of an entry, the last sample
 supplies all its fields.
 
 If an entry changes between structured and plain values in a log, selecting
-the whole entry keeps both types in one column. Selecting only some fields
+the whole entry keeps both types in one column. Selecting fields individually
 exports those fields and skips plain samples in every log.
 
 DataLog Tool uses the schemas embedded in each log, even when you deselect

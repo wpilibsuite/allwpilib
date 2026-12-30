@@ -102,7 +102,7 @@ struct Entry {
   bool metadataConflict = false;
   std::map<dlt::CsvFieldPath, bool> fieldSelection;
   std::vector<EntryTreeNode> fields;
-  // Only a user selection can change whether the whole entry is selected.
+  // Whole-entry selections include plain values and newly discovered fields.
   Selection selection{true, true};
 
   void SetSelected(bool checked);
@@ -443,14 +443,14 @@ static bool EmitCheckbox(const std::string& name, bool* checked) {
   return changed;
 }
 
-static bool EmitGroup(const std::string& name, Selection selection,
+static bool EmitGroup(const std::string& name, Selection& selection,
                       std::vector<EntryTreeNode>& children, bool& changed) {
   auto id = name.contains("##") ? LiteralId(name) : name;
   auto label = std::format("##check_{}", id);
   bool checked = selection.all;
   ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, selection.any && !checked);
   if (ImGui::Checkbox(label.c_str(), &checked)) {
-    RefreshSelection(children, checked);
+    selection = RefreshSelection(children, checked);
     changed = true;
   }
   ImGui::PopItemFlag();
@@ -464,9 +464,8 @@ static void EmitChildren(std::vector<EntryTreeNode>& children, bool& changed);
 static void EmitEntry(const std::string& name, Entry& entry, bool& changed) {
   ImGui::TableNextColumn();
   bool open = false;
-  bool fieldsChanged = false;
   if (gExpandFields && !entry.fields.empty()) {
-    open = EmitGroup(name, entry.selection, entry.fields, fieldsChanged);
+    open = EmitGroup(name, entry.selection, entry.fields, changed);
   } else if (EmitCheckbox(name, &entry.selection.any)) {
     entry.SetSelected(entry.selection.any);
     changed = true;
@@ -511,11 +510,13 @@ static void EmitEntry(const std::string& name, Entry& entry, bool& changed) {
     ImGui::TextUnformatted(entry.metadata.c_str());
   }
   if (open) {
+    bool fieldsChanged = false;
     EmitChildren(entry.fields, fieldsChanged);
-  }
-  if (fieldsChanged) {
-    entry.selection = RefreshSelection(entry.fields);
-    changed = true;
+    if (fieldsChanged) {
+      // Checking every field individually still selects only those fields.
+      entry.selection = {RefreshSelection(entry.fields).any, false};
+      changed = true;
+    }
   }
 }
 

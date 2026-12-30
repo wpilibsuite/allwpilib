@@ -266,6 +266,13 @@ void RegisterDatalogToolGuiTests(ImGuiTestEngine* engine) {
     ctx->ItemOpen("right");
     ctx->ItemUncheck("right/$$0/x");
 
+    // Selecting the only field must still exclude plain samples.
+    ctx->ItemUncheck("##check_single");
+    ctx->ItemOpen("single");
+    ctx->ItemCheck("single/$$0/x");
+    ctx->ItemUncheck("##check_whole");
+    ctx->ItemCheck("##check_whole");
+
     // Left loses its unchecked field first, right its checked field.
     // Left must keep its field column even though the log also has strings.
     ctx->WindowCollapse("//Entries", true);
@@ -273,10 +280,10 @@ void RegisterDatalogToolGuiTests(ImGuiTestEngine* engine) {
     ctx->ItemClick("fields y/X");
     ctx->SetRef("Output");
     ctx->ItemClick("Export CSV");
-    IM_CHECK(
-        WaitForRow(ctx, dir / "fields x.csv",
-                   R"(Timestamp,"/.schema/struct:Axis","left.x","whole.x")"));
-    IM_CHECK(WaitForRow(ctx, dir / "fields x.csv", "1,,17,17"));
+    IM_CHECK(WaitForRow(
+        ctx, dir / "fields x.csv",
+        R"(Timestamp,"/.schema/struct:Axis","left.x","single.x","whole.x")"));
+    IM_CHECK(WaitForRow(ctx, dir / "fields x.csv", "1,,17,17,17"));
     IM_CHECK(WaitForRow(ctx, dir / "strings.csv", R"(Timestamp,"whole")"));
 
     // Only the whole-entry selection survives both closures.
@@ -286,6 +293,7 @@ void RegisterDatalogToolGuiTests(ImGuiTestEngine* engine) {
     ctx->SetRef("Entries/Entries");
     IM_CHECK(!ctx->ItemIsChecked("left"));
     IM_CHECK(!ctx->ItemIsChecked("right"));
+    IM_CHECK(!ctx->ItemIsChecked("single"));
     IM_CHECK(ctx->ItemIsChecked("whole"));
     ctx->SetRef("Output");
     ctx->ItemUncheck("Expand struct and protobuf fields");
@@ -400,14 +408,18 @@ void RunApplicationWithFiles(std::string_view saveDir) {
       writer.AddSchema("struct:Axis", "structschema",
                        filename == x ? "uint8 x" : "uint8 y");
     }
-    for (std::string_view name : {"left", "right", "whole"}) {
+    for (std::string_view name : {"left", "right", "single", "whole"}) {
+      if (name == "single" && filename == y) {
+        continue;
+      }
       if (filename != strings) {
         int entry = writer.Start(name, "struct:Axis");
         const uint8_t data[] = {17};
         writer.AppendRaw(entry, data, 1'000'000'000);
         writer.Finish(entry);
       }
-      if (filename == strings || (filename == x && name == "left")) {
+      if (filename == strings ||
+          (filename == x && (name == "left" || name == "single"))) {
         writer.AppendString(writer.Start(name, "string"), "plain",
                             2'000'000'000);
       }
