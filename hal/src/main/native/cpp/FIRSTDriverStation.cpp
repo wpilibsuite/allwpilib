@@ -10,6 +10,7 @@
 #include <functional>
 #include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "wpi/hal/DashboardOpMode.hpp"
@@ -45,11 +46,51 @@ ErrorReportingState& GetErrorReportingState() {
   static ErrorReportingState state;
   return state;
 }
+
+struct DriverStationShutdownCallbacks {
+  wpi::util::mutex mutex;
+  std::vector<std::function<void()>> callbacks;
+  bool shutdown = false;
+};
+
+DriverStationShutdownCallbacks& GetDriverStationShutdownCallbacks() {
+  static DriverStationShutdownCallbacks callbacks;
+  return callbacks;
+}
+
+struct DriverStationShutdown {
+  ~DriverStationShutdown() { wpi::hal::ShutdownDriverStation(); }
+};
 }  // namespace
 
 namespace wpi::hal {
 void InitializeErrorReporting() {
   GetErrorReportingState();
+}
+
+void RegisterDriverStationShutdownCallback(std::function<void()> callback) {
+  auto& state = GetDriverStationShutdownCallbacks();
+  {
+    std::scoped_lock lock{state.mutex};
+    if (!state.shutdown) {
+      state.callbacks.emplace_back(std::move(callback));
+      return;
+    }
+  }
+  callback();
+}
+
+void ShutdownDriverStation() {
+  auto& state = GetDriverStationShutdownCallbacks();
+  std::vector<std::function<void()>> callbacks;
+  {
+    std::scoped_lock lock{state.mutex};
+    state.shutdown = true;
+    callbacks = state.callbacks;
+  }
+  for (auto& callback : callbacks) {
+    callback();
+  }
 }
 
 int32_t DefaultSendErrorImpl(bool isError, int32_t errorCode,
@@ -327,6 +368,10 @@ namespace wpi::hal {
 void InitializeDriverStation() {
   InitializeDashboardOpMode();
   mrcLibDs = wpi::hal::GetDefaultDriverStationImpl();
+  // Register teardown after the backend and callback storage so callbacks run
+  // while both are still alive, regardless of when a reporter was constructed.
+  GetDriverStationShutdownCallbacks();
+  static DriverStationShutdown shutdown;
 }
 
 void ForceDsInstance(MrcLibDs* ds) {

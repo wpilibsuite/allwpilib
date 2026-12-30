@@ -90,3 +90,60 @@ def test_shutdown_during_report():
         text=True,
     )
     assert "report finished True" in result.stdout
+
+
+def test_hal_shutdown_from_report():
+    # Exercise shutdown from the output hook while another thread also joins it.
+    code = textwrap.dedent("""
+        import hal
+        import io
+        import sys
+        import threading
+
+        from wpilib import Tracer
+        from wpilib.simulation import pause_timing, step_timing
+
+        started = threading.Event()
+        release = threading.Event()
+        stopping = threading.Event()
+        done = threading.Event()
+
+        class Output(io.StringIO):
+            def write(self, message):
+                if "TracerTestHalShutdown" in message:
+                    started.set()
+                    assert release.wait(5)
+                    hal.shutdown()
+                    done.set()
+                return super().write(message)
+
+        pause_timing()
+        step_timing(1.1)
+        sys.stderr = Output()
+        tracer = Tracer()
+        tracer.add_epoch("TracerTestHalShutdown")
+        tracer.print_epochs()
+        assert started.wait(5)
+
+        def shutdown():
+            stopping.set()
+            hal.shutdown()
+
+        thread = threading.Thread(target=shutdown)
+        thread.start()
+        assert stopping.wait(5)
+        release.set()
+        thread.join(5)
+        assert not thread.is_alive()
+        assert done.is_set()
+        hal.shutdown()
+        print("report shutdown finished")
+        """)
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        check=True,
+        timeout=15,
+        capture_output=True,
+        text=True,
+    )
+    assert "report shutdown finished" in result.stdout

@@ -7,8 +7,10 @@
 #include <chrono>
 #include <cstddef>
 #include <format>
+#include <memory>
 #include <mutex>
 #include <queue>
+#include <thread>
 #include <utility>
 
 #include "wpi/hal/DriverStation.hpp"
@@ -62,25 +64,68 @@ class EpochReporter : public wpi::util::SafeThread {
   }
 };
 
-wpi::util::SafeThreadOwner<EpochReporter>& GetReporter() {
-  // The owner's destructor must join before HAL's error cache is destroyed.
-  wpi::hal::InitializeErrorReporting();
-  static wpi::util::SafeThreadOwner<EpochReporter> reporter;
-  return reporter;
-}
+class EpochReporterOwner : public wpi::util::SafeThreadOwner<EpochReporter> {
+ public:
+  void Start() {
+    std::call_once(m_start, [this] {
+      wpi::util::SafeThreadOwner<EpochReporter>::Start();
+      m_threadId = GetThreadSharedPtr()->m_threadId;
+    });
+  }
 
-std::once_flag startReporter;
+  void Shutdown() {
+    // Also prevents a tracer constructed after HAL shutdown from starting work.
+    std::call_once(m_start, [] {});
+    if (m_threadId == std::this_thread::get_id()) {
+      // An output hook can request shutdown from the reporter itself.
+      if (auto thread = GetThreadSharedPtr()) {
+        thread->Stop();
+      }
+      return;
+    }
+    std::call_once(m_join, [this] { Join(); });
+  }
+
+ private:
+  std::once_flag m_start;
+  std::once_flag m_join;
+  std::thread::id m_threadId;
+};
+
+struct EpochReporterLifetime {
+  EpochReporterLifetime() {
+    // The owner's destructor must join before HAL's error cache is destroyed.
+    wpi::hal::InitializeErrorReporting();
+    owner = std::make_shared<EpochReporterOwner>();
+    wpi::hal::RegisterDriverStationShutdownCallback(
+        [weakOwner = std::weak_ptr{owner}] {
+          if (auto owner = weakOwner.lock()) {
+            owner->Shutdown();
+          }
+        });
+  }
+
+  ~EpochReporterLifetime() {
+    // A shutdown callback can still hold another reference to the owner.
+    owner->Shutdown();
+  }
+
+  std::shared_ptr<EpochReporterOwner> owner;
+};
+
+EpochReporterOwner& GetReporter() {
+  static EpochReporterLifetime reporter;
+  return *reporter.owner;
+}
 }  // namespace
 
 void wpi::impl::ShutdownEpochReporter() {
-  // Don't start a worker during shutdown, even if no tracer was created.
-  std::call_once(startReporter, [] {});
-  GetReporter().Join();
+  GetReporter().Shutdown();
 }
 
 Tracer::Tracer() {
   // Avoid starting a thread in a loop that has already overrun.
-  std::call_once(startReporter, [] { GetReporter().Start(); });
+  GetReporter().Start();
   ResetTimer();
 }
 
