@@ -9,10 +9,12 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string>
 #include <thread>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <upb/mem/arena.h>
 
 #include "wpi/datalog/DataLogReader.hpp"
 #include "wpi/datalog/DataLogWriter.hpp"
@@ -67,6 +69,40 @@ TEST_CASE("DataLogReaderThreadTest MalformedProtobufDescriptor",
       wpi::util::MemoryBuffer::GetMemBufferCopy(output, "malformed-proto")}};
   REQUIRE(WaitForDone(thread, std::chrono::seconds{2}));
   CHECK(thread.GetProtobufDatabase().Find("x") == nullptr);
+}
+
+TEST_CASE("DataLogReaderThreadTest ReversedProtobufImports",
+          "[datalog][reader-thread]") {
+  auto readChain = [](bool reversed) {
+    std::vector<uint8_t> output;
+    wpi::log::DataLogWriter writer{
+        std::make_unique<wpi::util::raw_uvector_ostream>(output)};
+    for (int i = 0; i < 26; ++i) {
+      char name = static_cast<char>(reversed ? 'Z' - i : 'A' + i);
+      // FileDescriptorProto for an empty message named after its file.
+      // Each file after A imports the preceding file.
+      std::string descriptor = std::string{"\x0a\x01"} + name;
+      if (name != 'A') {
+        descriptor += "\x1a\x01";
+        descriptor += static_cast<char>(name - 1);
+      }
+      descriptor += "\x22\x03\x0a\x01";
+      descriptor += name;
+      writer.AddSchema(std::string{"proto:"} + name,
+                       "proto:FileDescriptorProto", descriptor);
+    }
+    writer.Flush();
+    wpi::log::DataLogReaderThread thread{wpi::log::DataLogReader{
+        wpi::util::MemoryBuffer::GetMemBufferCopy(output, "proto-chain")}};
+    REQUIRE(WaitForDone(thread, std::chrono::seconds{2}));
+    auto& db = thread.GetProtobufDatabase();
+    REQUIRE(db.Find("Z"));
+    return upb_Arena_SpaceAllocated(db.GetArena(), nullptr);
+  };
+  // Registration retries must not retain extra copies in the reader.
+  auto ordered = readChain(false);
+  auto reversed = readChain(true);
+  CHECK(reversed == ordered);
 }
 
 TEST_CASE("DataLogReaderThreadTest SchemaSurvivesEntryIdReuse",

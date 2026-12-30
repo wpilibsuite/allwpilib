@@ -18,13 +18,16 @@ ProtobufMessageDatabase::~ProtobufMessageDatabase() {
 }
 
 bool ProtobufMessageDatabase::Add(std::span<const uint8_t> data) {
-  // protobuf descriptor handling
-  if (!m_protoPool || !m_arena) {
+  if (!m_arena) {
     return false;
   }
-  auto* descriptor = google_protobuf_FileDescriptorProto_parse(
-      reinterpret_cast<const char*>(data.data()), data.size(), m_arena);
-  if (!descriptor) {
+  return AddFile(google_protobuf_FileDescriptorProto_parse(
+      reinterpret_cast<const char*>(data.data()), data.size(), m_arena));
+}
+
+bool ProtobufMessageDatabase::AddFile(
+    const google_protobuf_FileDescriptorProto* descriptor) {
+  if (!m_protoPool || !descriptor) {
     return false;
   }
   upb_Status status;

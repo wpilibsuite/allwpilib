@@ -4,10 +4,14 @@
 
 #include "wpi/datalog/DataLogReaderThread.hpp"
 
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include <upb/mem/arena.h>
+#include <upb/reflection/def.h>
 
 #include "wpi/util/StringExtras.hpp"
 #include "wpi/util/print.hpp"
@@ -100,7 +104,15 @@ void DataLogReaderThread::ReadMain() {
   }
 
   // build schema databases
-  std::vector<Schema> protos;
+  struct Proto {
+    std::string_view name;
+    const google_protobuf_FileDescriptorProto* descriptor;
+  };
+  std::vector<Proto> protos;
+  // The definition pool copies registered files. Keep parsed descriptors
+  // only for the duration of import resolution.
+  std::unique_ptr<upb_Arena, decltype(&upb_Arena_Free)> arena{upb_Arena_New(),
+                                                              upb_Arena_Free};
   for (auto [name, data] : schemas) {
     // A zero-length struct schema is valid. Skip only entries with no sample.
     if (!data.data()) {
@@ -119,14 +131,22 @@ void DataLogReaderThread::ReadMain() {
                          schema, err);
       }
     } else if (name.starts_with("/.schema/proto:")) {
-      protos.push_back({name, data});
+      auto* descriptor = arena ? google_protobuf_FileDescriptorProto_parse(
+                                     reinterpret_cast<const char*>(data.data()),
+                                     data.size(), arena.get())
+                               : nullptr;
+      if (descriptor) {
+        protos.push_back({name, descriptor});
+      } else {
+        wpi::util::print("could not decode protobuf '{}'\n", name);
+      }
     }
   }
 
   // upb requires imports to be loaded first, even for out-of-order logs.
   while (!protos.empty()) {
-    if (std::erase_if(protos, [this](const Schema& proto) {
-          return m_protoDb.Add(proto.data);
+    if (std::erase_if(protos, [this](const Proto& proto) {
+          return m_protoDb.AddFile(proto.descriptor);
         }) == 0) {
       break;
     }
