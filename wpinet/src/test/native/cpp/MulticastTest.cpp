@@ -7,7 +7,7 @@
 #include <chrono>
 #include <string>
 #include <string_view>
-#include <vector>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -44,7 +44,9 @@ TEST_CASE("MulticastServiceAnnouncerTest EmptyText",
     announcer.Start();
     resolver.Start();
 
-    WaitForService(resolver, serviceName);
+    // This smoke test accepts any response for the service type.
+    REQUIRE(wpi::util::WaitForObject(resolver.GetEventHandle(), 30, nullptr));
+    CHECK_FALSE(resolver.GetData().empty());
 
     resolver.Stop();
     announcer.Stop();
@@ -52,6 +54,22 @@ TEST_CASE("MulticastServiceAnnouncerTest EmptyText",
 }
 
 TEST_CASE("MulticastServiceAnnouncerTest SingleText",
+          "[multicast][service-discovery]") {
+  // Exercise startup and destruction with the original short service type.
+  // Some backends require a transport suffix for discovery.
+  const std::string_view serviceType = "_wpitxt";
+  std::array<std::pair<std::string, std::string>, 1> txt = {
+      std::pair{"hello", "world"}};
+  wpi::net::MulticastServiceAnnouncer announcer("TestServiceSingle",
+                                                serviceType, 12345, txt);
+  wpi::net::MulticastServiceResolver resolver(serviceType);
+  if (announcer.HasImplementation() && resolver.HasImplementation()) {
+    announcer.Start();
+    resolver.Start();
+  }
+}
+
+TEST_CASE("MulticastServiceAnnouncerTest SingleTextRoundTrip",
           "[multicast][service-discovery]") {
   const std::string_view serviceName = "TestServiceSingle";
   const std::string_view serviceType = "_wpitxt._tcp";

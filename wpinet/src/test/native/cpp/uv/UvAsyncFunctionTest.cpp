@@ -10,9 +10,12 @@
 #include <chrono>
 #include <future>
 #include <memory>
+#include <semaphore>
 #include <thread>
+#include <type_traits>
 #include <utility>
 
+#include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
@@ -343,6 +346,44 @@ TEST_CASE("UvAsyncFunctionTest VoidWaitFor", "[uv][async-function]") {
   CHECK_FALSE(pending.wait_for(std::chrono::milliseconds{10}));
   loop->Run();
   REQUIRE(pending.is_ready());
+}
+
+TEMPLATE_TEST_CASE("UvAsyncFunctionTest WaitForDuringCallback",
+                   "[uv][async-function]", int, void) {
+  auto loop = Loop::Create();
+  auto async = AsyncFunction<TestType()>::Create(loop);
+  auto prepare = Prepare::Create(loop);
+  std::binary_semaphore running{0}, entered{0}, finish{0};
+  bool released = false;
+  prepare->prepare.connect([&] {
+    prepare->Close();
+    running.release();
+  });
+  prepare->Start();
+  async->wakeup = [&](wpi::util::promise<TestType> out) {
+    async->Close();
+    entered.release();
+    released = finish.try_acquire_for(std::chrono::seconds{30});
+    if constexpr (std::is_void_v<TestType>) {
+      out.set_value();
+    } else {
+      out.set_value(1);
+    }
+  };
+
+  std::thread runner{[&] { loop->Run(); }};
+  running.acquire();
+  bool ready;
+  {
+    auto pending = async->Call();
+    entered.acquire();
+    // Time out and discard the future while its callback is still running.
+    ready = pending.wait_for(std::chrono::milliseconds{10});
+  }
+  finish.release();
+  runner.join();
+  CHECK_FALSE(ready);
+  CHECK(released);
 }
 
 }  // namespace wpi::net::uv
