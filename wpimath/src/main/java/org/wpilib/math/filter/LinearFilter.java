@@ -290,7 +290,7 @@ public class LinearFilter {
     }
 
     // The last element of outputBuffer is the most recent output
-    m_lastOutput = outputBuffer.length > 0 ? outputBuffer[outputBuffer.length - 1] : 0.0;
+    m_lastOutput = outputBuffer.length == 0 ? 0.0 : outputBuffer[outputBuffer.length - 1];
   }
 
   /**
