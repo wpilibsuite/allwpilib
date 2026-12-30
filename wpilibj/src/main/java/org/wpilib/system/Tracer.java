@@ -49,7 +49,7 @@ public class Tracer {
 
   /** Tracer constructor. */
   public Tracer() {
-    this(message -> DriverStationErrors.reportWarning(message, false));
+    this(Tracer::reportEpochsToDriverStation);
   }
 
   Tracer(Consumer<String> reporter) {
@@ -109,6 +109,10 @@ public class Tracer {
     if (shouldPrint()) {
       output.accept(formatEpochs(m_epochs));
     }
+  }
+
+  private static void reportEpochsToDriverStation(String message) {
+    DriverStationErrors.reportWarning(message, false);
   }
 
   @SuppressWarnings("PMD.AvoidCatchingGenericException")
