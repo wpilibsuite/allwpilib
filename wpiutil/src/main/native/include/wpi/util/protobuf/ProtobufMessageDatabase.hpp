@@ -17,7 +17,8 @@ namespace wpi::util {
  */
 class ProtobufMessageDatabase {
  public:
-  ProtobufMessageDatabase() {}
+  /** Constructs an empty protobuf message database. */
+  ProtobufMessageDatabase();
   ~ProtobufMessageDatabase();
   ProtobufMessageDatabase(const ProtobufMessageDatabase&) = delete;
   ProtobufMessageDatabase& operator=(const ProtobufMessageDatabase&) = delete;
@@ -67,7 +68,7 @@ class ProtobufMessageDatabase {
   upb_Arena* GetArena() { return m_arena; };
 
  private:
-  upb_DefPool* m_protoPool = upb_DefPool_New();
+  upb_DefPool* m_protoPool;
   upb_Arena* m_arena = upb_Arena_New();
 };
 }  // namespace wpi::util
