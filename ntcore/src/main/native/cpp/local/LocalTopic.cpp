@@ -190,35 +190,19 @@ void LocalTopic::ResetIfDoesNotExist() {
 }
 
 void LocalTopic::RefreshFlags() {
-  if (auto persistent = properties.lookup("persistent")) {
-    if (persistent->is_bool()) {
-      if (persistent->get_bool()) {
-        m_flags |= NT_PERSISTENT;
-      } else {
-        m_flags &= ~NT_PERSISTENT;
-      }
-    }
+  // Rebuild all flags so removed properties revert to their defaults.
+  m_flags = 0;
+  if (auto prop = properties.lookup("persistent");
+      prop && prop->is_bool() && prop->get_bool()) {
+    m_flags |= NT_PERSISTENT;
   }
-  if (auto retained = properties.lookup("retained")) {
-    if (retained->is_bool()) {
-      if (retained->get_bool()) {
-        m_flags |= NT_RETAINED;
-      } else {
-        m_flags &= ~NT_RETAINED;
-      }
-    }
+  if (auto prop = properties.lookup("retained");
+      prop && prop->is_bool() && prop->get_bool()) {
+    m_flags |= NT_RETAINED;
   }
-  if (auto cached = properties.lookup("cached")) {
-    if (cached->is_bool()) {
-      if (cached->get_bool()) {
-        m_flags &= ~NT_UNCACHED;
-      } else {
-        m_flags |= NT_UNCACHED;
-      }
-    }
-  }
-
-  if ((m_flags & NT_UNCACHED) != 0) {
+  if (auto prop = properties.lookup("cached");
+      prop && prop->is_bool() && !prop->get_bool()) {
+    m_flags |= NT_UNCACHED;
     lastValue = {};
     lastValueNetwork = {};
     lastValueFromNetwork = false;
