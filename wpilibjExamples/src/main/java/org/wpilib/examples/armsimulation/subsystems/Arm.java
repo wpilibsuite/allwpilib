@@ -52,9 +52,8 @@ public class Arm implements AutoCloseable {
           Constants.MAX_ANGLE_RADS,
           true,
           0,
-          Constants.ARM_ENCODER_DIST_PER_PULSE,
-          0.0 // Add noise with a std-dev of 1 tick
-          );
+          Constants.ARM_ENCODER_DIST_PER_PULSE, // Add noise with a std-dev of 1 tick
+          0.0);
   private final QuadratureEncoderSim encoderSim = new QuadratureEncoderSim(encoder);
 
   // Create a Mechanism2d display of an Arm with a fixed ArmTower and moving Arm.

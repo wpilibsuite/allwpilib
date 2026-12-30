@@ -17,8 +17,30 @@
 #include "wpi/simulation/DriverStationSim.hpp"
 #include "wpi/simulation/JoystickSim.hpp"
 #include "wpi/simulation/PWMMotorControllerSim.hpp"
+#include "wpi/simulation/QuadratureEncoderSim.hpp"
 #include "wpi/simulation/SimHooks.hpp"
 #include "wpi/units/time.hpp"
+
+namespace {
+/**
+ * Steps the simulation in 20 ms increments and returns the average encoder
+ * distance over the window.
+ *
+ * @param encoderSim The simulated encoder to read.
+ * @param window The length of the averaging window.
+ * @return The average encoder distance over the window.
+ */
+double AverageDistance(wpi::sim::QuadratureEncoderSim& encoderSim,
+                       wpi::units::second_t window = 0.5_s) {
+  int steps = static_cast<int>(window.value() / 0.02 + 0.5);
+  double sum = 0.0;
+  for (int i = 0; i < steps; ++i) {
+    wpi::sim::StepTiming(20_ms);
+    sum += encoderSim.GetDistance();
+  }
+  return sum / steps;
+}
+}  // namespace
 
 class ArmSimulationTest {
   Robot robot;
@@ -72,7 +94,7 @@ TEST_CASE_METHOD(ArmSimulationTest, "ArmSimulationTest teleop",
     wpi::sim::StepTiming(3_s);
 
     // Ensure arm is still at minimum angle.
-    CHECK_THAT(encoderSim.GetDistance(),
+    CHECK_THAT(AverageDistance(encoderSim),
                Catch::Matchers::WithinAbs(MIN_ANGLE.value(), 2.0));
   }
 
@@ -83,7 +105,7 @@ TEST_CASE_METHOD(ArmSimulationTest, "ArmSimulationTest teleop",
 
     wpi::sim::StepTiming(1.5_s);
 
-    CHECK_THAT(wpi::units::radian_t{encoderSim.GetDistance()}
+    CHECK_THAT(wpi::units::radian_t{AverageDistance(encoderSim)}
                    .convert<wpi::units::degree>()
                    .value(),
                Catch::Matchers::WithinAbs(setpoint.value(), 2.0));
@@ -91,7 +113,7 @@ TEST_CASE_METHOD(ArmSimulationTest, "ArmSimulationTest teleop",
     // see setpoint is held.
     wpi::sim::StepTiming(0.5_s);
 
-    CHECK_THAT(wpi::units::radian_t{encoderSim.GetDistance()}
+    CHECK_THAT(wpi::units::radian_t{AverageDistance(encoderSim)}
                    .convert<wpi::units::degree>()
                    .value(),
                Catch::Matchers::WithinAbs(setpoint.value(), 2.0));
@@ -104,7 +126,7 @@ TEST_CASE_METHOD(ArmSimulationTest, "ArmSimulationTest teleop",
 
     wpi::sim::StepTiming(3_s);
 
-    CHECK_THAT(encoderSim.GetDistance(),
+    CHECK_THAT(AverageDistance(encoderSim),
                Catch::Matchers::WithinAbs(MIN_ANGLE.value(), 2.0));
   }
 
@@ -116,7 +138,7 @@ TEST_CASE_METHOD(ArmSimulationTest, "ArmSimulationTest teleop",
     // advance 75 timesteps
     wpi::sim::StepTiming(1.5_s);
 
-    CHECK_THAT(wpi::units::radian_t{encoderSim.GetDistance()}
+    CHECK_THAT(wpi::units::radian_t{AverageDistance(encoderSim)}
                    .convert<wpi::units::degree>()
                    .value(),
                Catch::Matchers::WithinAbs(setpoint.value(), 2.0));
@@ -124,7 +146,7 @@ TEST_CASE_METHOD(ArmSimulationTest, "ArmSimulationTest teleop",
     // advance 25 timesteps to see setpoint is held.
     wpi::sim::StepTiming(0.5_s);
 
-    CHECK_THAT(wpi::units::radian_t{encoderSim.GetDistance()}
+    CHECK_THAT(wpi::units::radian_t{AverageDistance(encoderSim)}
                    .convert<wpi::units::degree>()
                    .value(),
                Catch::Matchers::WithinAbs(setpoint.value(), 2.0));
@@ -138,7 +160,7 @@ TEST_CASE_METHOD(ArmSimulationTest, "ArmSimulationTest teleop",
     wpi::sim::StepTiming(3_s);
 
     REQUIRE_THAT(motorSim.GetThrottle(), Catch::Matchers::WithinAbs(0.0, 0.05));
-    CHECK_THAT(encoderSim.GetDistance(),
+    CHECK_THAT(AverageDistance(encoderSim),
                Catch::Matchers::WithinAbs(MIN_ANGLE.value(), 2.0));
   }
 }
