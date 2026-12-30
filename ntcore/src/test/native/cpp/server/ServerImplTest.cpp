@@ -1314,4 +1314,47 @@ TEST_CASE_METHOD(ServerImplTest, "ServerImplTest BoundsPendingPropertyReplies",
   CHECK(wire.writeTextCalls.empty());
 }
 
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest CompactArrayFrame",
+                 "[ntcore][server]") {
+  net::MockWireConnection publisher, subscriber;
+  publisher.version = subscriber.version = 0x0400;
+  auto pubId =
+      server.AddClient("pub", "", false, publisher, [](uint32_t) {}).second;
+  auto subId =
+      server.AddClient("sub", "", false, subscriber, [](uint32_t) {}).second;
+  // Each decoded array fits individually, but the three together exceed
+  // the outgoing budget even though they arrived in one small frame.
+  constexpr int COUNT = 200'000;
+  static_assert(3 * COUNT * sizeof(int64_t) >
+                net::WireConnection::MAX_OUTGOING_BYTES);
+  std::vector<net::ClientMessage> pubs, changes;
+  for (int i = 1; i <= 3; ++i) {
+    pubs.emplace_back(
+        net::ClientMessage{net::PublishMsg{i,
+                                           "data/" + std::to_string(i),
+                                           "int[]",
+                                           wpi::util::json::object(),
+                                           {}}});
+    changes.emplace_back(net::ClientMessage{net::ClientValueMsg{
+        i, Value::MakeIntegerArray(std::vector<int64_t>(COUNT, i), 10'000)}});
+  }
+  server.ProcessIncomingText(pubId, EncodeText(pubs));
+  ProcessSubscribe(server, subId, 1, {"data/"}, {.prefixMatch = true});
+  server.SendOutgoing(subId, 100);
+  REQUIRE(subscriber.writeTextCalls.size() == 3);
+  auto frame = EncodeServerBinary(changes);
+  REQUIRE(frame.size() < 2 * 1024 * 1024);
+  server.ProcessIncomingBinary(pubId, frame);
+  server.SendOutgoing(subId, 200);
+  CHECK(subscriber.disconnectCalls.empty());
+  REQUIRE(subscriber.writeBinaryCalls.size() == 3);
+  for (int i = 0; i < 3; ++i) {
+    auto [topic, value] = DecodeServerBinary1(subscriber.writeBinaryCalls[i]);
+    CHECK(value.time() == 10'000);
+    REQUIRE(value.GetIntegerArray().size() == COUNT);
+    CHECK(value.GetIntegerArray().front() == i + 1);
+  }
+  CHECK(subscriber.GetOutgoingSize() == 0);
+}
+
 }  // namespace wpi::nt

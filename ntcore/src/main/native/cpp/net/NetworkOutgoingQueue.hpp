@@ -66,7 +66,12 @@ enum class ValueSendMode { DISABLED = 0, ALL, NORMAL, IMM };
 
 template <NetworkMessage MessageType>
 class NetworkOutgoingQueue {
+  struct Message;
+
  public:
+  // Keep the same representation and byte charge while an announcement waits.
+  using DeferredValue = Message;
+
   NetworkOutgoingQueue(WireConnection& wire, bool local)
       : m_wire{wire}, m_local{local} {
     m_queues.emplace_back(100);  // default queue is 100 ms period
@@ -111,19 +116,24 @@ class NetworkOutgoingQueue {
     info.pendingErase = true;
   }
 
+  /**
+   * Sends a control message, returning false if the encoded message must
+   * wait for the current batch to drain.
+   */
   template <typename T>
-  void SendMessage(int id, T&& msg) {
+  bool SendMessage(int id, T&& msg, size_t batchLimit = SIZE_MAX) {
     if (m_wire.OutgoingOverflow()) {
-      return;
+      return true;
     }
     auto encode = [&](auto& os) {
       if (!WireEncodeText(os, MessageType{std::forward<T>(msg)})) {
         os << "{}";
       }
     };
-    if (m_local) {
+    size_t queued = m_wire.GetOutgoingSize();
+    if (m_local && Empty() && batchLimit == SIZE_MAX) {
       m_wire.SendText(encode);
-      return;
+      return true;
     }
 
     // Store exactly what will be sent, including all strings and JSON. Keep
@@ -131,53 +141,165 @@ class NetworkOutgoingQueue {
     std::vector<char> text;
     wpi::util::raw_vector_ostream os{text};
     encode(os);
-    if (m_wire.ReserveOutgoing(sizeof(Message) + text.capacity())) {
-      m_queues[GetInfo(id).queueIndex].msgs.emplace_back(std::move(text), id);
+    // A large announcement's spare capacity can consume the next batch.
+    if (text.capacity() > COALESCE_THRESHOLD ||
+        queued + sizeof(Message) + text.capacity() > batchLimit) {
+      text.shrink_to_fit();
     }
+    if (queued && queued + sizeof(Message) + text.capacity() > batchLimit) {
+      return false;
+    }
+    Message message{std::move(text), id};
+    if (m_wire.ReserveOutgoing(message.Size())) {
+      auto& info = GetInfo(id);
+      // A later value must remain after this control message.
+      info.valuePos = -1;
+      m_queues[info.queueIndex].msgs.emplace_back(std::move(message));
+    }
+    return true;
   }
 
-  void SendValue(int id, const Value& value, ValueSendMode mode) {
+  /**
+   * Returns whether to replace a queued value for this delivery mode.
+   *
+   * @param mode requested value delivery mode
+   * @return True for latest-value delivery or under backpressure.
+   */
+  bool ShouldCoalesce(ValueSendMode mode) const {
+    return mode == ValueSendMode::NORMAL ||
+           (mode != ValueSendMode::IMM &&
+            m_wire.GetOutgoingSize() >= COALESCE_THRESHOLD);
+  }
+
+  /**
+   * Sends a value, returning false if it should be retried after a batch
+   * drains. The soft limit applies to the representation actually queued.
+   * The hard connection limit still applies to the first value in a batch.
+   */
+  bool SendValue(int id, const Value& value, ValueSendMode mode,
+                 size_t batchLimit = SIZE_MAX) {
     if (m_wire.OutgoingOverflow()) {
-      return;
+      return true;
     }
-    if (m_local || mode == ValueSendMode::IMM) {
-      m_wire.SendBinary([&](auto& os) { EncodeValue(os, id, value); });
-      return;
+    if ((m_local && Empty()) || (!m_local && mode == ValueSendMode::IMM)) {
+      size_t queued = m_wire.GetOutgoingSize();
+      if (queued && queued + value.size() > batchLimit) {
+        return false;
+      }
+      auto encode = [&](auto& os) { EncodeValue(os, id, value); };
+      if (batchLimit == SIZE_MAX) {
+        m_wire.SendBinary(encode);
+        return true;
+      }
+      // Snapshots can retry. Use the same nonblocking write as a remote
+      // batch so a large loopback frame and its serializer buffers don't
+      // consume the space reserved for an immediate live update.
+      if (!m_wire.Ready()) {
+        return false;
+      }
+      int unsent = m_wire.WriteBinary(encode);
+      if (unsent == 0) {
+        unsent = m_wire.Flush();
+      }
+      return unsent == 0;
     }
     if (mode == ValueSendMode::DISABLED) {
-      return;
+      return true;
     }
 
     auto& info = GetInfo(id);
     auto& msgs = m_queues[info.queueIndex].msgs;
+    Message* replace = nullptr;
     // Coalesce values under backpressure before reaching the hard limit.
-    if ((mode == ValueSendMode::NORMAL ||
-         m_wire.GetOutgoingSize() >= COALESCE_THRESHOLD) &&
-        info.valuePos != -1 &&
+    if (ShouldCoalesce(mode) && info.valuePos != -1 &&
         static_cast<unsigned int>(info.valuePos) < msgs.size()) {
       auto& elem = msgs[info.valuePos];
-      auto old = std::get_if<Value>(&elem.msg);
-      if (old && elem.id == id) {
-        if ((old->time() == 0 || value.time() >= old->time()) &&
-            m_wire.ReserveOutgoing(value.size(), old->size())) {
-          *old = value;
+      if (auto time = elem.ValueTime(); time && elem.id == id) {
+        if (*time != 0 && value.time() < *time) {
+          return true;
         }
-        return;
+        replace = &elem;
       }
     }
-    if (m_wire.ReserveOutgoing(sizeof(Message) + value.size())) {
+    size_t replaced = replace ? replace->Size() : 0;
+    size_t queued = m_wire.GetOutgoingSize() - replaced;
+    Message message{value, id, queued};
+    if (queued && queued + message.Size() > batchLimit) {
+      return false;
+    }
+    if (!m_wire.ReserveOutgoing(message.Size(), replaced)) {
+      return true;
+    }
+    if (replace) {
+      *replace = std::move(message);
+    } else {
       info.valuePos = msgs.size();
-      msgs.emplace_back(value, id);
+      msgs.emplace_back(std::move(message));
+    }
+    return true;
+  }
+
+  /**
+   * Transfers a previously reserved value after its announcement. Deferred
+   * values have already been coalesced and charged to this connection.
+   *
+   * @param message the pending value to send
+   */
+  void SendDeferred(DeferredValue&& message) {
+    if (m_wire.OutgoingOverflow()) {
+      m_wire.ReleaseOutgoing(message.Size());
+      return;
+    }
+    auto& info = GetInfo(message.id);
+    auto& msgs = m_queues[info.queueIndex].msgs;
+    info.valuePos = msgs.size();
+    msgs.emplace_back(std::move(message));
+  }
+
+  /**
+   * Queues a pending snapshot without replacing an earlier snapshot.
+   *
+   * Subsequent control messages must remain behind this value, including
+   * on a loopback connection whose transport is still busy.
+   *
+   * @param id topic or publisher ID
+   * @param value pending value
+   */
+  void QueueValue(int id, const Value& value) {
+    Message message{value, id, m_wire.GetOutgoingSize()};
+    if (m_wire.ReserveOutgoing(message.Size())) {
+      auto& info = GetInfo(id);
+      m_queues[info.queueIndex].msgs.emplace_back(std::move(message));
+      info.valuePos = -1;
     }
   }
 
   void SendOutgoing(uint64_t curTimeMs, bool flush) {
-    if (m_local || m_wire.OutgoingOverflow() || m_wire.GetOutgoingSize() == 0) {
+    SendQueued(curTimeMs, flush);
+  }
+
+  /** Returns whether all queued messages have been accepted by the wire. */
+  bool Empty() const {
+    return std::all_of(m_queues.begin(), m_queues.end(),
+                       [](const auto& queue) { return queue.msgs.empty(); });
+  }
+
+  /** Tries to free space immediately without changing periodic deadlines. */
+  void Drain() { SendQueued(std::nullopt, true); }
+
+  void SetTimeOffset(int64_t offsetNs) { m_timeOffsetNs = offsetNs; }
+  int64_t GetTimeOffset() const { return m_timeOffsetNs; }
+
+  WireConnection& m_wire;
+
+ private:
+  void SendQueued(std::optional<uint64_t> curTimeMs, bool flush) {
+    if (m_wire.OutgoingOverflow() || m_wire.GetOutgoingSize() == 0) {
       return;
     }
 
     // rate limit frequency of transmissions for remote connections
-    if (curTimeMs < (m_lastSendMs + MIN_PERIOD_MS)) {
+    if (!m_local && curTimeMs && *curTimeMs < (m_lastSendMs + MIN_PERIOD_MS)) {
       return;
     }
 
@@ -185,11 +307,12 @@ class NetworkOutgoingQueue {
       return;  // don't bother, still sending the last batch
     }
 
-    // what queues are ready to send?
+    // Loopback writes retry as soon as the wire is ready. Subscription
+    // periods only delay remote queues.
     wpi::util::SmallVector<unsigned int, 16> queues;
     for (unsigned int i = 0; i < m_queues.size(); ++i) {
-      if (!m_queues[i].msgs.empty() &&
-          (flush || curTimeMs >= m_queues[i].nextSendMs)) {
+      if (!m_queues[i].msgs.empty() && (m_local || flush || !curTimeMs ||
+                                        *curTimeMs >= m_queues[i].nextSendMs)) {
         queues.emplace_back(i);
       }
     }
@@ -211,13 +334,11 @@ class NetworkOutgoingQueue {
       auto end = msgs.end();
       int unsent = 0;
       for (; it != end && unsent == 0; ++it) {
-        if (auto value = std::get_if<Value>(&it->msg)) {
-          unsent = m_wire.WriteBinary(
-              [&](auto& os) { EncodeValue(os, it->id, *value); });
-        } else {
-          auto& text = std::get<std::vector<char>>(it->msg);
+        if (auto text = std::get_if<std::vector<char>>(&it->msg)) {
           unsent = m_wire.WriteText(
-              [&](auto& os) { os.write(text.data(), text.size()); });
+              [&](auto& os) { os.write(text->data(), text->size()); });
+        } else {
+          unsent = m_wire.WriteBinary([&](auto& os) { WriteValue(os, *it); });
         }
       }
       if (unsent < 0) {
@@ -232,11 +353,7 @@ class NetworkOutgoingQueue {
       }
       int delta = it - msgs.begin() - unsent;
       for (auto&& msg : std::span{msgs}.subspan(0, delta)) {
-        auto value = std::get_if<Value>(&msg.msg);
-        m_wire.ReleaseOutgoing(
-            sizeof(Message) +
-            (value ? value->size()
-                   : std::get<std::vector<char>>(msg.msg).capacity()));
+        m_wire.ReleaseOutgoing(msg.Size());
       }
       msgs.erase(msgs.begin(), it - unsent);
       m_idMap.remove_if([&](auto& kv) {
@@ -252,25 +369,29 @@ class NetworkOutgoingQueue {
       });
 
       // try to stay on periodic timing, unless it's falling behind current time
-      if (unsent == 0) {
+      if (unsent == 0 && curTimeMs && *curTimeMs >= queue.nextSendMs) {
         queue.nextSendMs += queue.periodMs;
-        if (queue.nextSendMs < curTimeMs) {
-          queue.nextSendMs = curTimeMs + queue.periodMs;
+        if (queue.nextSendMs < *curTimeMs) {
+          queue.nextSendMs = *curTimeMs + queue.periodMs;
         }
       }
     }
 
-    m_lastSendMs = curTimeMs;
+    if (curTimeMs) {
+      m_lastSendMs = *curTimeMs;
+    }
   }
 
-  void SetTimeOffset(int64_t offsetNs) { m_timeOffsetNs = offsetNs; }
-  int64_t GetTimeOffset() const { return m_timeOffsetNs; }
-
- public:
-  WireConnection& m_wire;
-
- private:
   using ValueMsg = typename MessageType::ValueMsg;
+
+  void WriteValue(wpi::util::raw_ostream& os, const Message& message) {
+    if (auto value = std::get_if<Value>(&message.msg)) {
+      EncodeValue(os, message.id, *value);
+    } else {
+      const auto& data = std::get<EncodedValue>(message.msg).data;
+      os.write(data.data(), data.size());
+    }
+  }
 
   void EncodeValue(wpi::util::raw_ostream& os, int id, const Value& value) {
     int64_t time = value.time();
@@ -286,12 +407,56 @@ class NetworkOutgoingQueue {
     WireEncodeBinary(os, id, time, value);
   }
 
-  struct Message {
-    Message() = default;
-    template <typename T>
-    Message(T&& msg, int id) : msg{std::forward<T>(msg)}, id{id} {}
+  struct EncodedValue {
+    int64_t time;
+    std::vector<char> data;
+  };
 
-    std::variant<Value, std::vector<char>> msg;
+  struct Message {
+    Message(std::vector<char>&& text, int id) : msg{std::move(text)}, id{id} {}
+
+    Message(const Value& value, int id, size_t queued) : msg{value}, id{id} {
+      // Several arrays in one frame can expand past the queue limit together.
+      // Leave room for a full frame once decoded values use half the budget.
+      // Only server timestamps are final here.
+      if constexpr (std::same_as<ValueMsg, ServerValueMsg>) {
+        if (queued + Size() >= WireConnection::MAX_OUTGOING_BYTES / 2 &&
+            (value.IsIntegerArray() || value.IsBooleanArray() ||
+             value.IsStringArray())) {
+          EncodedValue encoded{value.time(), {}};
+          wpi::util::raw_vector_ostream os{encoded.data};
+          WireEncodeBinary(os, id, encoded.time, value);
+          if (encoded.data.size() < value.size()) {
+            encoded.data.shrink_to_fit();
+            if (encoded.data.capacity() < value.size()) {
+              msg = std::move(encoded);
+            }
+          }
+        }
+      }
+    }
+
+    std::optional<int64_t> ValueTime() const {
+      if (auto value = std::get_if<Value>(&msg)) {
+        return value->time();
+      }
+      if (auto encoded = std::get_if<EncodedValue>(&msg)) {
+        return encoded->time;
+      }
+      return {};
+    }
+
+    size_t Size() const {
+      if (auto value = std::get_if<Value>(&msg)) {
+        return sizeof(Message) + value->size();
+      }
+      if (auto encoded = std::get_if<EncodedValue>(&msg)) {
+        return sizeof(Message) + encoded->data.capacity();
+      }
+      return sizeof(Message) + std::get<std::vector<char>>(msg).capacity();
+    }
+
+    std::variant<Value, EncodedValue, std::vector<char>> msg;
     int id;
   };
 

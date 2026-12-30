@@ -466,8 +466,12 @@ TEST_CASE(
         "{\"method\":\"publish\",\"params\":{\"name\":\"second\","
         "\"properties\":{},\"pubuid\":1,\"type\":\"double\"}}");
 
-  REQUIRE(wire.binaryWrites.size() == 1u);
-  auto [id, value] = DecodeBinary(wire.binaryWrites[0]);
+  REQUIRE(wire.binaryWrites.size() == 2u);
+  auto [initialId, initialValue] = DecodeBinary(wire.binaryWrites[0]);
+  CHECK(initialId == 1);
+  CHECK(initialValue.time() == 10'000);
+  CHECK(initialValue.GetDouble() == 1.0);
+  auto [id, value] = DecodeBinary(wire.binaryWrites[1]);
   CHECK(id == 1);
   CHECK(value.time() == 20'000);
   CHECK(value.GetDouble() == 2.0);
@@ -697,6 +701,54 @@ TEST_CASE("NetworkOutgoingQueueTest ChargesControlPayloadUntilSent",
   CHECK(wire.disconnectReason.empty());
 }
 
+TEST_CASE("NetworkOutgoingQueueTest LargeIntegerArrayFitsInWireFormat",
+          "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  NetworkOutgoingQueue<ServerMessage> queue{wire, false};
+  constexpr auto COUNT = WireConnection::MAX_OUTGOING_BYTES / sizeof(int64_t);
+  auto large = Value::MakeIntegerArray(std::vector<int64_t>(COUNT, 2), 20'000);
+  REQUIRE(large.size() >= WireConnection::MAX_OUTGOING_BYTES);
+  queue.SendValue(7, large, ValueSendMode::NORMAL);
+  REQUIRE(wire.disconnectReason.empty());
+  auto charged = wire.GetOutgoingSize();
+  CHECK(charged < 2 * 1024 * 1024);
+
+  // Retrying a partial write must preserve both the data and its timestamp.
+  wire.flushReturns = {1};
+  queue.SendOutgoing(5, true);
+  CHECK(wire.GetOutgoingSize() == charged);
+  queue.SendValue(7, Value::MakeIntegerArray({1}, 10'000),
+                  ValueSendMode::NORMAL);
+  queue.SendOutgoing(10, true);
+  REQUIRE(wire.binaryWrites.size() == 2);
+  CHECK(wire.binaryWrites[0] == wire.binaryWrites[1]);
+  auto [id, value] = DecodeBinary(wire.binaryWrites.back());
+  CHECK(id == 7);
+  CHECK(value.time() == large.time());
+  CHECK(value == large);
+  CHECK(wire.GetOutgoingSize() == 0);
+}
+
+TEST_CASE("NetworkOutgoingQueueTest CoalesceLargeAndSmallValues",
+          "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  NetworkOutgoingQueue<ServerMessage> queue{wire, false};
+  auto small = Value::MakeIntegerArray({1}, 10'000);
+  auto large = Value::MakeIntegerArray(std::vector<int64_t>(524288, 2), 20'000);
+  queue.SendValue(7, small, ValueSendMode::NORMAL);
+  auto charged = wire.GetOutgoingSize();
+  queue.SendValue(7, large, ValueSendMode::NORMAL);
+  REQUIRE(wire.disconnectReason.empty());
+  CHECK(wire.GetOutgoingSize() > charged);
+  small.SetTime(30'000);
+  queue.SendValue(7, small, ValueSendMode::NORMAL);
+  CHECK(wire.GetOutgoingSize() == charged);
+  queue.SendOutgoing(5, true);
+  REQUIRE(wire.binaryWrites.size() == 1);
+  CHECK(DecodeBinary(wire.binaryWrites[0]).second == small);
+  CHECK(wire.GetOutgoingSize() == 0);
+}
+
 TEST_CASE("NetworkOutgoingQueueTest ReplacementSharesBudgetWithImmediateWrites",
           "[ntcore][network-outgoing-queue]") {
   RecordingWireConnection wire;
@@ -717,6 +769,79 @@ TEST_CASE("NetworkOutgoingQueueTest ReplacementSharesBudgetWithImmediateWrites",
   CHECK(wire.GetOutgoingSize() == afterDisconnect);
   CHECK(wire.textWrites.empty());
   CHECK(wire.binaryWrites.empty());
+}
+
+TEST_CASE("NetworkOutgoingQueueTest PropertiesEndValueCoalescing",
+          "[ntcore][network-outgoing-queue]") {
+  bool loopback = false;
+  SECTION("remote") {}
+  SECTION("loopback") {
+    loopback = true;
+  }
+  auto check = [&]<typename MessageType>(MessageType control) {
+    RecordingWireConnection wire;
+    NetworkOutgoingQueue<MessageType> queue{wire, loopback};
+    if (loopback) {
+      queue.QueueValue(7, Value::MakeDouble(0, 1'000));
+    }
+    queue.SendValue(7, Value::MakeDouble(1, 10'000), ValueSendMode::NORMAL);
+    queue.SendMessage(7, std::move(control));
+    queue.SendValue(7, Value::MakeDouble(2, 20'000), ValueSendMode::NORMAL);
+    queue.SendValue(7, Value::MakeDouble(3, 30'000), ValueSendMode::NORMAL);
+    queue.SendOutgoing(100, false);
+    REQUIRE(wire.textWrites.size() == 1);
+    REQUIRE(wire.binaryWrites.size() == (loopback ? 3u : 2u));
+    auto before = DecodeBinary(wire.binaryWrites[wire.binaryWrites.size() - 2]);
+    auto after = DecodeBinary(wire.binaryWrites.back());
+    CHECK(before.first == 7);
+    CHECK(before.second.GetDouble() == 1);
+    CHECK(after.first == 7);
+    CHECK(after.second.GetDouble() == 3);
+    CHECK(wire.GetOutgoingSize() == 0);
+  };
+  check(ServerMessage{PropertiesUpdateMsg{
+      "data", wpi::util::json::object("cached", true), false}});
+  check(ClientMessage{
+      SetPropertiesMsg{"data", wpi::util::json::object("cached", true)}});
+}
+
+TEST_CASE("NetworkOutgoingQueueTest LoopbackQueueRetriesImmediately",
+          "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  NetworkOutgoingQueue<ServerMessage> queue{wire, true};
+  queue.SetPeriod(1, 5000);
+  queue.QueueValue(1, Value::MakeDouble(1, 10'000));
+  queue.SendOutgoing(100, false);
+  REQUIRE(wire.binaryWrites.size() == 1);
+  queue.QueueValue(1, Value::MakeDouble(2, 20'000));
+  wire.ready = false;
+  queue.SendOutgoing(101, false);
+  CHECK(wire.binaryWrites.size() == 1);
+  wire.ready = true;
+  queue.SendOutgoing(102, false);
+  REQUIRE(wire.binaryWrites.size() == 2);
+  CHECK(DecodeBinary(wire.binaryWrites.back()).second.GetDouble() == 2);
+  CHECK(wire.GetOutgoingSize() == 0);
+}
+
+TEST_CASE("NetworkOutgoingQueueTest LoopbackInitialControlsAreRetryable",
+          "[ntcore][network-outgoing-queue]") {
+  RecordingWireConnection wire;
+  NetworkOutgoingQueue<ServerMessage> queue{wire, true};
+  wire.ready = false;
+  constexpr size_t BUSY = 64 * 1024;
+  REQUIRE(wire.ReserveOutgoing(BUSY));
+  CHECK(queue.SendMessage(
+      1, AnnounceMsg{"data", 1, "raw", {}, wpi::util::json::object()},
+      WireConnection::MAX_OUTGOING_BYTES / 2));
+  CHECK(wire.textSends.empty());
+  wire.ReleaseOutgoing(BUSY);
+  queue.Drain();
+  CHECK(wire.textWrites.empty());
+  wire.ready = true;
+  queue.Drain();
+  REQUIRE(wire.textWrites.size() == 1);
+  CHECK(wire.GetOutgoingSize() == 0);
 }
 
 }  // namespace wpi::nt::net
