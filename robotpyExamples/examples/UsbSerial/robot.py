@@ -55,12 +55,13 @@ class MyRobot(wpilib.TimedRobot):
             if self._serial is not None:
                 return
 
-            try:
-                self._serial = wpilib.SerialPort(115200, device.device_node)
-                self._serial_path = device.device_node
-                print(f"Opened serial device {self._serial_path}")
-            except RuntimeError as error:
-                print(f"Could not open {device.device_node}: {error}", file=sys.stderr)
+            serial = wpilib.SerialPort(115200, device.device_node)
+            if not serial.is_open():
+                return
+
+            self._serial = serial
+            self._serial_path = device.device_node
+            print(f"Opened serial device {self._serial_path}")
 
     def _device_disconnected(self, device: wpinet.UsbDevice) -> None:
         with self._serial_lock:
