@@ -44,6 +44,8 @@ class NetworkServer {
   void Flush();
 
  private:
+  friend class InstanceResetTest;
+
   class ServerConnection;
   class ServerConnection4;
 
