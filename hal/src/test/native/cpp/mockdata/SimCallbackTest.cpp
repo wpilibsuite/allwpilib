@@ -28,22 +28,16 @@
 namespace {
 using namespace std::chrono_literals;
 
-// A gate controlled by the test stays closed until explicit release. When a
-// second callback or HAL call must open it, bound the wait for lock
-// regressions.
+// A lock regression can prevent the peer from ever reaching the release.
 struct Gate {
   std::binary_semaphore entered{0};
   std::binary_semaphore release{0};
   std::atomic<bool> completed{false};
 
-  void Wait(bool controlled = false) {
+  void Wait(std::chrono::steady_clock::time_point deadline =
+                std::chrono::steady_clock::now() + 30s) {
     entered.release();
-    if (controlled) {
-      release.acquire();
-      completed = true;
-    } else {
-      completed = release.try_acquire_for(30s);
-    }
+    completed = release.try_acquire_until(deadline);
   }
 };
 
@@ -181,7 +175,7 @@ TEST_CASE("Cancellation and reset drain active simulation callbacks",
     uid = HALSIM_RegisterDIOValueCallback(
         3,
         [](const char*, void* p, const HAL_Value*) {
-          static_cast<Gate*>(p)->Wait(true);
+          static_cast<Gate*>(p)->Wait();
         },
         &gate, initial);
   };
@@ -196,25 +190,20 @@ TEST_CASE("Cancellation and reset drain active simulation callbacks",
     }
   }};
   bool entered = gate.entered.try_acquire_for(30s);
-  std::binary_semaphore started{0}, done{0};
-  std::thread cancel{[&] {
-    started.release();
+  // Release the invocation only when cancellation or reset starts draining it.
+  bool waited = wpi::util::detail::ObserveWait(gate.release, [&] {
     if (reset) {
       HALSIM_ResetDIOData(3);
     } else {
       HALSIM_CancelDIOValueCallback(3, uid);
     }
-    done.release();
-  }};
-  started.acquire();
-  bool returnedEarly = done.try_acquire_for(20ms);
-  gate.release.release();
+  });
+  bool completedOnReturn = gate.completed;
   invoke.join();
-  cancel.join();
   HALSIM_ResetDIOData(3);
   CHECK(entered);
-  CHECK_FALSE(returnedEarly);
-  CHECK(gate.completed);
+  CHECK(waited);
+  CHECK(completedOnReturn);
 }
 
 TEST_CASE("Self-cancellation drains other invocations after an external reset",
@@ -222,9 +211,13 @@ TEST_CASE("Self-cancellation drains other invocations after an external reset",
   HALSIM_ResetDIOData(4);
   HALSIM_SetDIOValue(4, false);
   struct State {
+    const std::chrono::steady_clock::time_point deadline =
+        std::chrono::steady_clock::now() + 30s;
     Gate pinned;
     Gate cancel;
-    std::binary_semaphore canceled{0};
+    bool removed = false;
+    bool cancelWaited = false;
+    bool completedOnReturn = false;
     int uid = 0;
   } state;
   state.uid = HALSIM_RegisterDIOValueCallback(
@@ -232,38 +225,38 @@ TEST_CASE("Self-cancellation drains other invocations after an external reset",
       [](const char*, void* param, const HAL_Value* value) {
         auto& s = *static_cast<State*>(param);
         if (value->data.v_boolean) {
-          s.pinned.Wait(true);
+          s.pinned.Wait(s.deadline);
         } else {
-          s.cancel.Wait(true);
-          HALSIM_CancelDIOValueCallback(4, s.uid);
-          s.canceled.release();
+          s.cancel.Wait(s.deadline);
+          if (!s.cancel.completed) {
+            return;
+          }
+          // Reset restores the default and detaches listeners under one lock.
+          s.removed = HALSIM_GetDIOValue(4);
+          s.cancelWaited = wpi::util::detail::ObserveWait(
+              s.pinned.release,
+              [&] { HALSIM_CancelDIOValueCallback(4, s.uid); });
+          s.completedOnReturn = s.pinned.completed;
         }
       },
       &state, false);
   std::thread first{[] { HALSIM_SetDIOValue(4, true); }};
-  bool pinned = state.pinned.entered.try_acquire_for(30s);
+  bool pinned = state.pinned.entered.try_acquire_until(state.deadline);
   std::thread second{[] { HALSIM_SetDIOValue(4, false); }};
-  bool entered = state.cancel.entered.try_acquire_for(30s);
-  std::thread reset{[] { HALSIM_ResetDIOData(4); }};
-  // Reset restores the default and removes listeners under the same lock.
-  auto deadline = std::chrono::steady_clock::now() + 30s;
-  while (!HALSIM_GetDIOValue(4) &&
-         std::chrono::steady_clock::now() < deadline) {
-    std::this_thread::yield();
-  }
-  bool removed = HALSIM_GetDIOValue(4);
-  state.cancel.release.release();
-  bool early = state.canceled.try_acquire_for(20ms);
-  state.pinned.release.release();
+  bool entered = state.cancel.entered.try_acquire_until(state.deadline);
+  // Start self-cancellation while reset is draining both invocations. The
+  // pinned invocation stays active until self-cancellation also waits for it.
+  bool resetWaited = wpi::util::detail::ObserveWait(
+      state.cancel.release, [] { HALSIM_ResetDIOData(4); });
   first.join();
   second.join();
-  reset.join();
   CHECK(pinned);
   CHECK(entered);
-  CHECK(removed);
-  CHECK_FALSE(early);
-  CHECK(state.pinned.completed);
+  CHECK(resetWaited);
   CHECK(state.cancel.completed);
+  CHECK(state.removed);
+  CHECK(state.cancelWaited);
+  CHECK(state.completedOnReturn);
 }
 
 TEST_CASE("Two concurrent invocations can both cancel themselves",
