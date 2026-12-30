@@ -50,28 +50,25 @@ TEST_CASE("WaitSignalTest RejectsSatisfiedPredicate", "[wpiutil]") {
   CHECK(signal.try_acquire());
 }
 
-TEST_CASE("WaitSignalTest RestoresThreadJoiner", "[wpiutil]") {
-  std::thread first{[] {}}, second{[] {}}, third{[] {}};
-  int outerCalls = 0;
-  int innerCalls = 0;
-  wpi::util::detail::WithThreadJoiner(
-      [&](std::thread& thread) {
-        ++outerCalls;
-        thread.join();
-      },
-      [&] {
-        wpi::util::detail::WithThreadJoiner(
-            [&](std::thread& thread) {
-              ++innerCalls;
-              thread.join();
-            },
-            [&] { wpi::util::detail::JoinThread(first); });
-        wpi::util::detail::JoinThread(second);
-      });
-  wpi::util::detail::JoinThread(third);
-  CHECK(outerCalls == 1);
-  CHECK(innerCalls == 1);
-  CHECK_FALSE(first.joinable());
-  CHECK_FALSE(second.joinable());
-  CHECK_FALSE(third.joinable());
+TEST_CASE("WaitSignalTest SignalsAndJoins", "[wpiutil]") {
+  // A detached thread can finish before its caller runs again. Check the
+  // operation itself as well as the real thread's lifetime in SafeThreadTest.
+  struct RecordingThread {
+    std::binary_semaphore signal{0};
+    bool joined = false;
+    bool signaled = false;
+
+    void join() {
+      joined = true;
+      signaled = signal.try_acquire_for(std::chrono::seconds{30});
+    }
+
+    void detach() {}
+  } thread;
+
+  bool observed = wpi::util::detail::ObserveWait(
+      thread.signal, [&] { wpi::util::detail::JoinThread(thread); });
+  CHECK(observed);
+  CHECK(thread.joined);
+  CHECK(thread.signaled);
 }

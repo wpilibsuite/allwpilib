@@ -20,6 +20,7 @@
 #include <utility>
 
 #include "wpi/util/StringExtras.hpp"
+#include "wpi/util/detail/WaitSignal.hpp"
 
 namespace wpi::log {
 FileLogger::FileLogger(std::string_view file,
@@ -40,11 +41,15 @@ FileLogger::FileLogger(std::string_view file,
   }
   m_thread =
       std::thread{[callback = std::move(callback), fileHandle = m_fileHandle,
-                   inotifyHandle = m_inotifyHandle, running = m_running] {
+                   inotifyHandle = m_inotifyHandle, running = m_running,
+                   ready = wpi::util::detail::TakeWaitSignal()]() mutable {
         char buf[8000];
         char eventBuf[sizeof(struct inotify_event) + NAME_MAX + 1];
         lseek(fileHandle, 0, SEEK_END);
         while (running->load()) {
+          if (auto signal = std::exchange(ready, nullptr)) {
+            signal->release();
+          }
           // poll() with a timeout instead of a blocking read() so the thread
           // periodically checks m_running and the destructor can join it even
           // when the watched file is gone and no events ever arrive.

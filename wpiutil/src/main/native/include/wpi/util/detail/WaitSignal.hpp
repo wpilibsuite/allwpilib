@@ -5,7 +5,6 @@
 #pragma once
 
 #include <semaphore>
-#include <thread>
 
 #include "wpi/util/function_ref.hpp"
 
@@ -13,17 +12,26 @@ namespace wpi::util::detail {
 
 /**
  * Runs an operation with a one-shot signal for synchronization tests.
- * Only the calling thread can trigger the signal. If the operation skips
- * the wait, release the peer on return so the test can report the failure.
+ * The observer is local to the calling thread. If the operation skips the
+ * wait, release the peer on return so the test can report the failure.
  *
  * @param signal Semaphore to release exactly once.
- * @param operation Operation expected to unlock a WaitSignalLock while waiting.
- * @return True if the operation reached the wait.
+ * @param operation Operation expected to signal a wait or hand off the signal.
+ * @return True if the operation signaled the wait or handed off the signal.
  */
 [[nodiscard]]
 bool ObserveWait(std::binary_semaphore& signal, function_ref<void()> operation);
 
-/** Signals the current observer when a condition variable releases its lock. */
+/**
+ * Transfers the current one-shot signal to a worker about to wait.
+ * The observer must keep the semaphore alive until the worker finishes.
+ *
+ * @return Semaphore for the worker to release, or nullptr if unobserved.
+ */
+[[nodiscard]]
+std::binary_semaphore* TakeWaitSignal();
+
+/** Releases the current observer's one-shot signal, if any. */
 void SignalWait();
 
 /**
@@ -56,21 +64,15 @@ class WaitSignalLock {
 };
 
 /**
- * Runs an operation with a replacement for the native thread join primitive.
- * The replacement runs on the calling thread and must join or detach the
- * thread.
+ * Signals the current observer at join entry and joins the thread.
  *
- * @param joiner Replacement join primitive for the duration of the operation.
- * @param operation Operation expected to call JoinThread().
+ * @tparam Thread Thread type providing join().
+ * @param thread Thread to join.
  */
-void WithThreadJoiner(function_ref<void(std::thread&)> joiner,
-                      function_ref<void()> operation);
-
-/**
- * Joins a thread using the current test joiner, if one is installed.
- *
- * @param thread Native thread to join.
- */
-void JoinThread(std::thread& thread);
+template <typename Thread>
+void JoinThread(Thread& thread) {
+  SignalWait();
+  thread.join();
+}
 
 }  // namespace wpi::util::detail

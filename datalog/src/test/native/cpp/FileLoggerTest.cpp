@@ -4,13 +4,15 @@
 
 #include "wpi/datalog/FileLogger.hpp"
 
-#include <atomic>
 #include <chrono>
 #include <format>
-#include <memory>
+#include <future>
+#include <optional>
+#include <semaphore>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -18,6 +20,8 @@
 #ifdef __linux__
 #include <fcntl.h>
 #include <unistd.h>
+
+#include "wpi/util/detail/WaitSignal.hpp"
 #endif
 
 TEST_CASE("FileLoggerTest BufferSingleLine", "[datalog][file-logger]") {
@@ -78,28 +82,36 @@ TEST_CASE("FileLoggerTest MissingFileDoesNotDeadlock",
   auto path = std::format("/tmp/wpi_filelogger_missing_{}", getpid());
   unlink(path.c_str());
 
-  // A reader would retain its callback. Check that no reader was launched
-  // instead of trying to catch one blocked in read() during destruction.
-  auto token = std::make_shared<int>();
-  std::weak_ptr<int> reader = token;
-  wpi::log::FileLogger logger{path, [token](std::string_view) {}};
-  token.reset();
-  CHECK(reader.expired());
+  std::packaged_task<void()> run{[path] {
+    std::binary_semaphore ready{0};
+    std::optional<wpi::log::FileLogger> logger;
+    // If a reader starts, let it enter its first wait before destruction.
+    // Otherwise ObserveWait releases the semaphore when construction returns.
+    (void)wpi::util::detail::ObserveWait(
+        ready, [&] { logger.emplace(path, [](std::string_view) {}); });
+    ready.acquire();
+  }};
+  auto done = run.get_future();
+  std::thread worker{std::move(run)};
+  if (done.wait_for(std::chrono::seconds{30}) != std::future_status::ready) {
+    // All state belongs to the worker, even if the destructor never returns.
+    worker.detach();
+    FAIL("FileLogger did not shut down for a missing file");
+  }
+  worker.join();
+  done.get();
 }
 
-static void CheckDelivery(const std::string& path, std::atomic<bool>& gotData) {
-  // The reader seeks to the end asynchronously. Keep appending until it
-  // acknowledges a write, with a deadline only to catch a stalled reader.
-  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{30};
-  while (!gotData) {
-    REQUIRE(std::chrono::steady_clock::now() < deadline);
-    int fd = open(path.c_str(), O_WRONLY | O_APPEND);
-    REQUIRE(fd != -1);
-    auto written = write(fd, "hello\n", 6);
-    close(fd);
-    REQUIRE(written == 6);
-    std::this_thread::sleep_for(std::chrono::milliseconds{10});
-  }
+static void CheckDelivery(const std::string& path, std::binary_semaphore& ready,
+                          std::binary_semaphore& gotData) {
+  // The reader has finished its initial seek, so a single append suffices.
+  REQUIRE(ready.try_acquire_for(std::chrono::seconds{30}));
+  int fd = open(path.c_str(), O_WRONLY | O_APPEND);
+  REQUIRE(fd != -1);
+  auto written = write(fd, "hello\n", 6);
+  close(fd);
+  REQUIRE(written == 6);
+  REQUIRE(gotData.try_acquire_for(std::chrono::seconds{30}));
 }
 
 TEST_CASE("FileLoggerTest ExistingFileDeliversData", "[datalog][file-logger]") {
@@ -109,12 +121,13 @@ TEST_CASE("FileLoggerTest ExistingFileDeliversData", "[datalog][file-logger]") {
   REQUIRE(fd != -1);
   close(fd);
 
-  std::atomic<bool> gotData{false};
+  std::binary_semaphore ready{0}, gotData{0};
   {
-    wpi::log::FileLogger logger{
-        path, [&gotData](std::string_view) { gotData = true; }};
-
-    CheckDelivery(path, gotData);
+    std::optional<wpi::log::FileLogger> logger;
+    (void)wpi::util::detail::ObserveWait(ready, [&] {
+      logger.emplace(path, [&gotData](std::string_view) { gotData.release(); });
+    });
+    CheckDelivery(path, ready, gotData);
   }
   unlink(path.c_str());
 }
@@ -127,11 +140,12 @@ TEST_CASE("FileLoggerTest MoveAssignedLoggerReceivesUpdatesAndStops",
   REQUIRE(fd != -1);
   close(fd);
 
-  std::atomic<bool> gotData{false};
+  std::binary_semaphore ready{0}, gotData{0};
   wpi::log::FileLogger logger;
-  logger = {path, [&gotData](std::string_view) { gotData = true; }};
-
-  CheckDelivery(path, gotData);
+  (void)wpi::util::detail::ObserveWait(ready, [&] {
+    logger = {path, [&gotData](std::string_view) { gotData.release(); }};
+  });
+  CheckDelivery(path, ready, gotData);
 
   logger = {};
   unlink(path.c_str());
