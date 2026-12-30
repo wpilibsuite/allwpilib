@@ -629,22 +629,26 @@ TEST_CASE("A301 busy status reads allow other frames and period changes",
       HALSIM_CancelCanReceiveMessageCallback};
 
   int32_t readStatus = 0;
-  std::jthread reader{[&] {
-    HAL_A301PeriodicStatus2 frame{};
-    HAL_GetA301PeriodicStatus2(motor.handle, &frame, &readStatus);
-  }};
-  REQUIRE(controller.reading.try_acquire_for(std::chrono::seconds{2}));
-  HAL_A301PeriodicStatus3 frame{};
-  HAL_GetA301PeriodicStatus3(motor.handle, &frame, &status);
-  CHECK(status == 0);
-  CHECK(controller.nestedStatus == HAL_INCOMPATIBLE_STATE);
-  // The packet already in flight cannot satisfy the re-enabled frame.
-  HAL_SetA301StatusFramePeriod(motor.handle, HAL_A301_STATUS_2, 0, &status);
-  CHECK(status == 0);
-  HAL_SetA301StatusFramePeriod(motor.handle, HAL_A301_STATUS_2, 20, &status);
-  CHECK(status == 0);
-  controller.resume.release();
-  reader.join();
+  {
+    std::thread reader{[&] {
+      HAL_A301PeriodicStatus2 frame{};
+      HAL_GetA301PeriodicStatus2(motor.handle, &frame, &readStatus);
+    }};
+    wpi::util::scope_exit finish{[&] {
+      controller.resume.release();
+      reader.join();
+    }};
+    REQUIRE(controller.reading.try_acquire_for(std::chrono::seconds{2}));
+    HAL_A301PeriodicStatus3 frame{};
+    HAL_GetA301PeriodicStatus3(motor.handle, &frame, &status);
+    CHECK(status == 0);
+    CHECK(controller.nestedStatus == HAL_INCOMPATIBLE_STATE);
+    // The packet already in flight cannot satisfy the re-enabled frame.
+    HAL_SetA301StatusFramePeriod(motor.handle, HAL_A301_STATUS_2, 0, &status);
+    CHECK(status == 0);
+    HAL_SetA301StatusFramePeriod(motor.handle, HAL_A301_STATUS_2, 20, &status);
+    CHECK(status == 0);
+  }
   CHECK(controller.resumed);
   CHECK(readStatus == HAL_ERR_CANSessionMux_MessageNotFound);
 }
