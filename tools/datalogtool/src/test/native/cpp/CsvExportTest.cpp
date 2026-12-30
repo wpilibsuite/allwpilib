@@ -6,12 +6,12 @@
 
 #include <stdint.h>
 
+#include <atomic>
 #include <chrono>
 #include <functional>
 #include <initializer_list>
 #include <memory>
 #include <span>
-#include <stop_token>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -151,9 +151,10 @@ TEST_CASE_METHOD(CsvExportTest, "CSV field discovery can be canceled",
   int entry = writer.Start("reading", "struct:Reading");
   writer.AppendDouble(entry, 1.5, 1'000'000'000);
   auto reader = ReadLog();
-  std::stop_source stop;
-  stop.request_stop();
-  CHECK(dlt::DiscoverCsvFields(*reader, stop.get_token()).empty());
+  std::atomic_bool cancel{false};
+  CHECK(dlt::DiscoverCsvFields(*reader, &cancel).contains("reading"));
+  cancel = true;
+  CHECK(dlt::DiscoverCsvFields(*reader, &cancel).empty());
   CHECK(dlt::DiscoverCsvFields(*reader).contains("reading"));
 }
 

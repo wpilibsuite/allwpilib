@@ -19,7 +19,6 @@
 #include <optional>
 #include <ranges>
 #include <set>
-#include <stop_token>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -54,7 +53,8 @@ struct InputFile {
   std::string filename;
   std::string stem;
   std::shared_ptr<wpi::log::DataLogReaderThread> datalog;
-  std::stop_source discoveryStop;
+  // Declared before the future so the flag outlives the discovery worker.
+  std::atomic_bool cancelDiscovery{false};
   std::future<dlt::CsvFieldMap> discovery;
   std::optional<dlt::CsvFieldMap> fields;
   std::string status;
@@ -208,11 +208,11 @@ static void UpdateFields() {
       continue;
     }
     if (!file->discovery.valid()) {
-      file->discovery = std::async(
-          std::launch::async,
-          [log = file->datalog, stop = file->discoveryStop.get_token()] {
-            return dlt::DiscoverCsvFields(*log, stop);
-          });
+      file->discovery =
+          std::async(std::launch::async,
+                     [log = file->datalog, cancel = &file->cancelDiscovery] {
+                       return dlt::DiscoverCsvFields(*log, cancel);
+                     });
     }
     if (file->discovery.wait_for(std::chrono::seconds{0}) ==
         std::future_status::ready) {
@@ -250,7 +250,7 @@ InputFile::InputFile(wpi::log::DataLogReader reader)
 
 InputFile::~InputFile() {
   // The last future from std::async waits for the worker on destruction.
-  discoveryStop.request_stop();
+  cancelDiscovery.store(true, std::memory_order_relaxed);
   if (gShutdown || !datalog) {
     return;
   }

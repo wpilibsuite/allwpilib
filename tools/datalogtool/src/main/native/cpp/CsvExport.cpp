@@ -7,13 +7,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <format>
 #include <memory>
 #include <optional>
 #include <span>
-#include <stop_token>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -365,10 +365,10 @@ void ValueToCsv(wpi::util::raw_ostream& os, const CsvEntry& entry,
 template <typename F>
 void ForEachSelectedRecord(wpi::log::DataLogReaderThread& log,
                            ColumnMap& columns, F callback,
-                           std::stop_token stop = {}) {
+                           const std::atomic_bool* cancel = nullptr) {
   std::unordered_map<int, CsvEntry> entries;
   for (auto&& record : log.GetReader()) {
-    if (stop.stop_requested()) {
+    if (cancel && cancel->load(std::memory_order_relaxed)) {
       return;
     }
     if (record.IsStart()) {
@@ -428,7 +428,7 @@ void CollectFields(const json& value, CsvFieldPath& path, CsvFields& fields) {
 }  // namespace
 
 CsvFieldMap DiscoverCsvFields(wpi::log::DataLogReaderThread& log,
-                              std::stop_token stop) {
+                              const std::atomic_bool* cancel) {
   ColumnMap columns;
   // A name can be restarted with a different type, so inspect all starts.
   log.ForEachEntryName(
@@ -465,10 +465,10 @@ CsvFieldMap DiscoverCsvFields(wpi::log::DataLogReaderThread& log,
           entry.largestStructSample = record.GetSize();
         }
       },
-      stop);
+      cancel);
   CsvFieldMap result;
   for (auto& [name, layout] : columns) {
-    if (stop.stop_requested()) {
+    if (cancel && cancel->load(std::memory_order_relaxed)) {
       return {};
     }
     if (!layout.fields.empty()) {
