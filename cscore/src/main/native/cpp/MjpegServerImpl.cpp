@@ -154,7 +154,7 @@ class MjpegServerImpl::ConnThread : public wpi::util::SafeThread {
   std::string m_name;
   wpi::util::Logger& m_logger;
   std::chrono::milliseconds m_timeout;
-  std::counting_semaphore<MAX_STREAMS>& m_streamSlots;
+  std::atomic_int& m_streamSlots;
 
   bool ReadRequest(std::string& request);
 
@@ -708,13 +708,18 @@ void MjpegServerImpl::Stop() {
 
 // Send HTTP response and a stream of JPG-frames
 void MjpegServerImpl::ConnThread::SendStream(ResponseStream& os) {
-  if (!m_streamSlots.try_acquire()) {
+  // Concurrent requests can make a semaphore's try_acquire() fail even when
+  // slots are available. Only reject a stream when the count reaches zero.
+  int slots = m_streamSlots.load();
+  while (slots > 0 && !m_streamSlots.compare_exchange_weak(slots, slots - 1)) {
+  }
+  if (slots == 0) {
     SERROR("Too many simultaneous client streams");
     SendError(os, 503, "Too many simultaneous streams");
     return;
   }
 
-  auto release = wpi::util::scope_exit{[this] { m_streamSlots.release(); }};
+  auto release = wpi::util::scope_exit{[this] { ++m_streamSlots; }};
   os.SetUnbuffered();
 
   wpi::util::SmallString<256> header;

@@ -7,7 +7,6 @@
 #include <atomic>
 #include <chrono>
 #include <memory>
-#include <semaphore>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -53,7 +52,7 @@ class MjpegServerImpl : public SinkImpl {
   static constexpr int MAX_STREAMS = 10;
   static constexpr size_t MAX_CONNECTIONS = MAX_STREAMS + 2;
   const std::chrono::milliseconds m_timeout;
-  std::counting_semaphore<MAX_STREAMS> m_streamSlots{MAX_STREAMS};
+  std::atomic_int m_streamSlots{MAX_STREAMS};
   std::vector<wpi::util::SafeThreadOwner<ConnThread>> m_connThreads;
 
   // property indices
