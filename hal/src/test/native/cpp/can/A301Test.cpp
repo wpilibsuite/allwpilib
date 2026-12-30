@@ -95,7 +95,7 @@ struct A301Handle {
   ~A301Handle() { HAL_FreeA301(handle); }
 };
 
-// Exercise the controller protocol instead of the simulated period cache.
+// Exercise the controller protocol instead of the simulated configuration.
 auto UseA301CAN() {
   bool enabled = HALSIM_IsSimDeviceEnabled("A301");
   HALSIM_SetSimDeviceEnabled("A301", false);
@@ -562,6 +562,9 @@ TEST_CASE("A301 connection follows fresh enabled status frames",
     CHECK_FALSE(HAL_IsA301Connected(motor.handle, &status));
     CHECK(status == 0);
   }
+  HAL_GetA301PeriodicStatus3(motor.handle, &frame, &status);
+  CHECK(status == HAL_CAN_TIMEOUT);
+  CHECK(frame.timestamp == wpi::util::Now());
   CHECK_FALSE(HAL_IsA301Connected(HAL_INVALID_HANDLE, &status));
   CHECK(status == HAL_HANDLE_ERROR);
 }
@@ -716,6 +719,7 @@ TEST_CASE("A301 periodic status decoding", "[hal][a301]") {
 
 TEST_CASE("A301 configuration request and response frames", "[hal][a301]") {
   HAL_Initialize();
+  auto can = UseA301CAN();
   bool pauseTiming = GENERATE(false, true);
   CAPTURE(pauseTiming);
   auto timing = PauseTimingIf(pauseTiming);
@@ -1023,6 +1027,7 @@ TEST_CASE("A301 times out before sending if the reply queue never empties",
 TEST_CASE("A301 propagates receive failures before and after a request",
           "[hal][a301]") {
   HAL_Initialize();
+  auto can = UseA301CAN();
   int32_t status = 0;
   A301Handle motor{HAL_InitializeA301(0, 8, "A301Test", &status)};
   REQUIRE(status == 0);
@@ -1060,6 +1065,7 @@ TEST_CASE("A301 propagates receive failures before and after a request",
 
 TEST_CASE("A301 ignores a late delivery timestamped before the request",
           "[hal][a301]") {
+  auto can = UseA301CAN();
   auto timing = PauseTimingIf(true);
   int32_t status = 0;
   A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
@@ -1089,6 +1095,7 @@ TEST_CASE("A301 ignores a late delivery timestamped before the request",
 TEST_CASE("A301 send callbacks never wait for a busy configuration transaction",
           "[hal][a301]") {
   HAL_Initialize();
+  auto can = UseA301CAN();
   int32_t status = 0;
   A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
   REQUIRE(status == 0);
@@ -1180,6 +1187,7 @@ TEST_CASE("A301 can read firmware again after exhausting its retries",
 
 TEST_CASE("A301 rejects nested configuration transactions", "[hal][a301]") {
   HAL_Initialize();
+  auto can = UseA301CAN();
   int32_t status = 0;
   A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
   REQUIRE(status == 0);
@@ -1301,6 +1309,7 @@ TEST_CASE("A301 reset during startup cancels the initial setpoint",
 TEST_CASE("A301 can reopen before an old configuration read returns",
           "[hal][a301]") {
   HAL_Initialize();
+  auto can = UseA301CAN();
   int32_t status = 0;
   struct ReadState {
     A301Handle first{HAL_INVALID_HANDLE};
@@ -1364,6 +1373,64 @@ TEST_CASE("A301 stale handles cannot access a replacement motor",
   CHECK(frames.empty());
   CHECK(HAL_GetA301DeviceId(motor.handle, &status) == 7);
   CHECK(status == 0);
+}
+
+TEST_CASE("A301 configuration retries share one timeout", "[hal][a301]") {
+  HAL_Initialize();
+  auto can = UseA301CAN();
+  auto timing = PauseTimingIf(true);
+  int32_t status = 0;
+  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  REQUIRE(status == 0);
+  std::vector<SentFrame> sent;
+  auto record = RecordSentFrames(sent);
+  auto start = std::chrono::steady_clock::now();
+  CHECK_FALSE(HAL_GetA301Inverted(motor.handle, &status));
+  auto elapsed = std::chrono::steady_clock::now() - start;
+  CHECK(status == HAL_CAN_TIMEOUT);
+  CHECK(sent.size() > 1);
+  // Allow scheduling slack above the 500 ms budget, even with timing paused.
+  CHECK(elapsed < std::chrono::seconds{1});
+}
+
+TEST_CASE("A301 simulation remembers successful inversion writes per motor",
+          "[hal][a301]") {
+  HAL_Initialize();
+  int32_t status = 0;
+  A301Handle motor{HAL_InitializeA301(0, 5, "A301Test", &status)};
+  REQUIRE(status == 0);
+  A301Handle other{HAL_InitializeA301(0, 6, "A301Test", &status)};
+  REQUIRE(status == 0);
+  HAL_SetA301Inverted(motor.handle, true, &status);
+  REQUIRE(status == 0);
+  std::vector<SentFrame> sent;
+  auto record = RecordSentFrames(sent);
+  REQUIRE(HAL_GetA301Inverted(motor.handle, &status));
+  CHECK(status == 0);
+  CHECK_FALSE(HAL_GetA301Inverted(other.handle, &status));
+  CHECK(status == 0);
+  CHECK(sent.empty());
+
+  SECTION("failed write") {
+    CallbackHandle reject{
+        HALSIM_RegisterCanSendMessageCallback(
+            [](const char*, void*, int32_t, uint32_t, const HAL_CANMessage*,
+               int32_t, int32_t* status) { *status = HAL_CAN_BUFFER_OVERRUN; },
+            nullptr),
+        HALSIM_CancelCanSendMessageCallback};
+    HAL_SetA301Inverted(motor.handle, false, &status);
+    CHECK(status == HAL_CAN_BUFFER_OVERRUN);
+    CHECK(HAL_GetA301Inverted(motor.handle, &status));
+    CHECK(status == 0);
+  }
+  SECTION("reset") {
+    auto reset =
+        GENERATE(HAL_ResetA301SafeParameters, HAL_CompleteA301FactoryReset);
+    reset(motor.handle, &status);
+    REQUIRE(status == 0);
+    CHECK_FALSE(HAL_GetA301Inverted(motor.handle, &status));
+    CHECK(status == 0);
+  }
 }
 
 TEST_CASE("A301 simulation keeps status periods locally", "[hal][a301]") {
@@ -1597,7 +1664,7 @@ TEST_CASE("A301 status frame periods", "[hal][a301]") {
   response.answerGet = true;
   response.readback = 125;
   response.result = 1;
-  HAL_SetA301StatusFramePeriod(a301.handle, HAL_A301_STATUS_2, 125, &status);
+  HAL_SetA301StatusFramePeriod(a301.handle, HAL_A301_STATUS_2, 0, &status);
   REQUIRE(status == HAL_USE_LAST_ERROR);
   HAL_GetLastError(&status);
   CHECK(status == HAL_INCOMPATIBLE_STATE);

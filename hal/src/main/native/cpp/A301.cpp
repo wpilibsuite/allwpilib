@@ -101,6 +101,7 @@ struct A301Obj {
   int32_t deviceId;
   std::string allocationLocation;
   bool simulateConfiguration = false;
+  std::atomic<bool> simulatedInverted{false};
   std::atomic<double> throttle{0.0};
   std::array<std::atomic<int32_t>, DEFAULT_STATUS_PERIODS_MS.size()>
       statusPeriods;
@@ -276,20 +277,25 @@ int32_t ReadAvailable(HAL_CANHandle handle, int32_t apiId,
 template <size_t Size>
 HAL_CANReceiveMessage WriteAndReadPacket(
     A301Obj& a301, uint32_t writeId, const HAL_CANMessage& request,
-    uint32_t readId, int32_t* status,
-    int32_t timeoutMs = CONFIGURATION_READ_TIMEOUT_MS,
+    uint32_t readId, int32_t* status, int32_t timeoutMs,
     int32_t maxRetries = MAX_READ_RETRIES,
     Clock::time_point* replyDeadline = nullptr) {
   bool rtr = (writeId & HAL_CAN_IS_FRAME_REMOTE) != 0;
+  const auto deadline = Clock::now() + std::chrono::milliseconds{timeoutMs};
   for (int32_t retry = 0; retry <= maxRetries; ++retry) {
     int64_t sendTime = -1;
     can::WriteCANPacket(
         a301.canHandle, ApiId(writeId), &request, HAL_CAN_SEND_PERIOD_NO_REPEAT,
         status, rtr, &sendTime, [&] {
-          // Bound the pre-send drain independently of the reply timeout.
-          auto deadline =
-              Clock::now() + std::chrono::milliseconds{DEFAULT_READ_TIMEOUT_MS};
-          return ReadAvailable(a301.canHandle, ApiId(readId), deadline);
+          // The ID reservation and earlier attempts may have used the budget.
+          auto now = Clock::now();
+          if (now >= deadline) {
+            return HAL_CAN_TIMEOUT;
+          }
+          auto drainDeadline =
+              now + std::chrono::milliseconds{DEFAULT_READ_TIMEOUT_MS};
+          return ReadAvailable(a301.canHandle, ApiId(readId),
+                               std::min(deadline, drainDeadline));
         });
     if (sendTime == -1 || *status == HAL_HANDLE_ERROR) {
       return {};
@@ -298,7 +304,10 @@ HAL_CANReceiveMessage WriteAndReadPacket(
       continue;
     }
 
-    auto deadline = Clock::now() + std::chrono::milliseconds{timeoutMs};
+    // Space retries over the remaining budget. Give an arriving reply the
+    // full deadline to drain any newer packets with the same CAN ID.
+    auto now = Clock::now();
+    auto retryAt = now + (deadline - now) / (maxRetries - retry + 1);
     HAL_CANReceiveMessage message{};
     message.timeStamp = -1;  // A paused clock can start at zero.
     while (true) {
@@ -317,7 +326,7 @@ HAL_CANReceiveMessage WriteAndReadPacket(
         }
         return message;
       }
-      if (Clock::now() >= deadline) {
+      if (Clock::now() >= retryAt) {
         break;
       }
       std::this_thread::sleep_for(std::chrono::milliseconds{1});
@@ -342,7 +351,8 @@ std::array<uint8_t, Size> ReadConfiguration(A301Obj& a301, uint32_t requestId,
   }
   auto response = WriteAndReadPacket<Size>(
       a301, requestId, request, responseId, status,
-      rtr ? DEFAULT_READ_TIMEOUT_MS : CONFIGURATION_READ_TIMEOUT_MS);
+      rtr ? DEFAULT_READ_TIMEOUT_MS * (MAX_READ_RETRIES + 1)
+          : CONFIGURATION_READ_TIMEOUT_MS);
   std::array<uint8_t, Size> data{};
   std::memcpy(data.data(), response.message.data, Size);
   return data;
@@ -355,7 +365,9 @@ void ResetParameters(HAL_A301Handle handle, uint32_t requestId,
     return;
   }
   wpi::util::scope_exit finish{[&] { a301->configuration.release(); }};
-  if (!a301->simulateConfiguration) {
+  if (a301->simulateConfiguration) {
+    a301->simulatedInverted = false;
+  } else {
     HAL_CANMessage request{};
     request.dataSize = 2;
     request.data[0] = magic & 0xff;
@@ -455,6 +467,10 @@ int32_t ReadPeriodicMessage(A301Obj& a301, HAL_A301PeriodicFrame frame,
   int32_t status = 0;
   can::ReadCANPacketTimeout(a301.canHandle, ApiId(STATUS_IDS[frame]), message,
                             timeoutMs, valid, &status);
+  // Keep the cached value and timestamp, even with the simulation clock paused.
+  if (periodMs == 0 && status == 0) {
+    return HAL_CAN_TIMEOUT;
+  }
   return status;
 }
 
@@ -976,13 +992,28 @@ void HAL_SetA301Inverted(HAL_A301Handle handle, HAL_Bool inverted,
   HAL_CANMessage message{};
   message.dataSize = 1;
   message.data[0] = inverted != 0;
+  // Serialize simulated writes and resets through the local cache update.
+  if (a301->simulateConfiguration && !a301->BeginConfiguration(status)) {
+    return;
+  }
+  wpi::util::scope_exit finish{[&] {
+    if (a301->simulateConfiguration) {
+      a301->configuration.release();
+    }
+  }};
   HAL_WriteCANPacket(a301->canHandle, ApiId(SET_INVERTED_ID), &message, status);
+  if (a301->simulateConfiguration && *status == 0) {
+    a301->simulatedInverted = inverted != 0;
+  }
 }
 
 HAL_Bool HAL_GetA301Inverted(HAL_A301Handle handle, int32_t* status) {
   auto a301 = GetA301(handle, status);
   if (!a301) {
     return false;
+  }
+  if (a301->simulateConfiguration) {
+    return a301->simulatedInverted;
   }
   auto data = ReadConfiguration<1>(*a301, GET_INVERTED_ID,
                                    GET_INVERTED_RESPONSE_ID, status);
@@ -1037,9 +1068,12 @@ void HAL_SetA301StatusFramePeriod(HAL_A301Handle handle,
   StoreU32LE(request.data, periodMs);
   uint32_t responseId =
       SET_STATUS_0_PERIOD_RESPONSE_ID + frameIndex * API_STRIDE;
+  // Keep the existing 500 ms interval between writes. Unlike GETs, a SET
+  // can take over 100 ms to acknowledge on hardware.
   auto response = WriteAndReadPacket<5>(
       *a301, SET_STATUS_0_PERIOD_ID + frameIndex * API_STRIDE, request,
-      responseId, status);
+      responseId, status,
+      CONFIGURATION_READ_TIMEOUT_MS * (MAX_READ_RETRIES + 1));
   if (*status != 0) {
     return;
   }

@@ -48,37 +48,20 @@ TEST_CASE("A301 high-level API", "[drivers][a301]") {
   CHECK(a301.ClearFaults() == A301Error::SUCCESS);
 
   a301.SetInverted(true);
-  bool requested = false;
-  auto sendCallback = HALSIM_RegisterCanSendMessageCallback(
-      [](const char*, void* param, int32_t, uint32_t messageId,
-         const HAL_CANMessage*, int32_t, int32_t*) {
-        if (messageId == (0x02035440u | 31)) {
-          *static_cast<bool*>(param) = true;
-        }
-      },
-      &requested);
+  CHECK(a301.GetInverted());
   auto callback = HALSIM_RegisterCanReceiveMessageCallback(
-      [](const char*, void* param, int32_t, uint32_t messageId,
+      [](const char*, void*, int32_t, uint32_t messageId,
          HAL_CANReceiveMessage* message, int32_t* status) {
         if (messageId == (0x0203b840u | 31)) {
           message->timeStamp = wpi::util::Now();
           message->message.dataSize = 8;
           *status = 0;
-        } else if (messageId == (0x02035040u | 31) &&
-                   *static_cast<bool*>(param)) {
-          *static_cast<bool*>(param) = false;
-          message->timeStamp = wpi::util::Now();
-          message->message.dataSize = 1;
-          message->message.data[0] = 1;
-          *status = 0;
         }
       },
-      &requested);
-  CHECK(a301.GetInverted());
+      nullptr);
   CHECK(a301.IsConnected());
   CHECK_FALSE(a301.GetBusVoltage().IsValid());
   HALSIM_CancelCanReceiveMessageCallback(callback);
-  HALSIM_CancelCanSendMessageCallback(sendCallback);
   CHECK(a301.SetAbsoluteEncoderRangeOffset(0.25) == A301Error::SUCCESS);
   CHECK(a301.SetAbsoluteEncoderRangeOffset(0.75) == A301Error::PARAM_INVALID);
 
@@ -90,6 +73,36 @@ TEST_CASE("A301 high-level API", "[drivers][a301]") {
   CHECK(a301.GetThrottle() == Catch::Approx(0.0));
   CHECK(a301.ResetSafeParameters() == A301Error::SUCCESS);
   CHECK(a301.CompleteFactoryReset() == A301Error::SUCCESS);
+}
+
+TEST_CASE("A301 disabling Status 2 invalidates the cached encoder signal",
+          "[drivers][a301]") {
+  A301 motor{CANPort::CAN_S0, 31};
+  auto callback = HALSIM_RegisterCanReceiveMessageCallback(
+      [](const char*, void*, int32_t, uint32_t id,
+         HAL_CANReceiveMessage* message, int32_t*) {
+        if (id == (0x0203b880u | 31)) {
+          message->timeStamp = wpi::util::Now();
+          message->message.dataSize = 8;
+          // Little-endian float, 125 RPM.
+          message->message.data[2] = 0xfa;
+          message->message.data[3] = 0x42;
+        }
+      },
+      nullptr);
+  auto sample = motor.GetEncoderVelocity();
+  HALSIM_CancelCanReceiveMessageCallback(callback);
+  REQUIRE(sample.IsValid());
+  REQUIRE(sample.Get() == 125.0);
+
+  motor.EncoderVelocityPeriodMs(0);
+  CHECK_FALSE(motor.IsConnected());
+  auto disabled = motor.GetEncoderVelocity();
+  CHECK_FALSE(disabled.IsValid());
+  CHECK(disabled.GetError() == A301Error::TIMEOUT);
+  CHECK(disabled.Get(-1.0) == -1.0);
+  CHECK(disabled.Get() == sample.Get());
+  CHECK(disabled.GetTimestamp() == sample.GetTimestamp());
 }
 
 TEST_CASE("A301 reports the gearbox from Status 0", "[drivers][a301]") {

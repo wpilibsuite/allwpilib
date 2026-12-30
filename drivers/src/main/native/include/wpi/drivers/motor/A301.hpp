@@ -28,8 +28,8 @@ namespace wpi {
  * If the initial zero-output command fails, construction issues a warning
  * and the next setpoint can start the repeating command.
  *
- * By default, simulation stores status periods locally. Both reset commands
- * restore those periods without changing the simulation's CAN ID.
+ * By default, simulation stores inversion and status periods locally. Both
+ * reset commands restore their defaults without changing the simulated CAN ID.
  */
 class A301 final : public MotorController {
  public:
@@ -429,9 +429,10 @@ class A301 final : public MotorController {
   /**
    * Sets a periodic status frame period.
    *
-   * A period of zero disables the frame. The controller may adjust the
-   * requested period. Use GetStatusFramePeriod() to retrieve the effective
-   * value.
+   * A period of zero disables the frame. While disabled, its signals read
+   * as invalid but retain the last value and timestamp. The controller may
+   * adjust the requested period. Use GetStatusFramePeriod() to retrieve the
+   * effective value.
    *
    * @param frame periodic status frame
    * @param periodMs requested period in milliseconds, from 0 to 1000
