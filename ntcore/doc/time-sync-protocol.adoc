@@ -9,7 +9,7 @@ Protocol Revision 2.0 (draft)
 
 The Time Synchronization Protocol (TSP) lets a client estimate its clock offset from a server using independent UDP exchanges. If a reply is lost, the client can send a fresh ping.
 
-The target deployment has a robot controller serving NetworkTables, vision coprocessors on wired Ethernet and dashboards on Wi-Fi. The controller's clock is the common time base. Neither endpoint needs UTC or a shared epoch.
+The target deployment has a robot controller serving NetworkTables, coprocessors on wired Ethernet and dashboards on Wi-Fi. The controller's clock is the common time base. Neither endpoint needs UTC or a shared epoch.
 
 NetworkTables peers select TSP during link:networktables4.2.adoc#websockets-config[version 4.2 subprotocol negotiation]. A coprocessor can also request a link:networktables4.adoc#tsp-only-subprotocol[clock-only connection] without exchanging topics.
 
@@ -73,7 +73,7 @@ Each UDP datagram contains one packed message with little-endian integers and no
 | 1
 | uint8
 | Message ID
-| This field shall always be set to 1 (0b1).
+| This field shall always be set to 1.
 
 | 2
 | uint64
@@ -96,7 +96,7 @@ Each UDP datagram contains one packed message with little-endian integers and no
 | 1
 | uint8
 | Message ID
-| This field shall always be set to 2 (0b10).
+| This field shall always be set to 2.
 
 | 2
 | uint64
@@ -144,8 +144,6 @@ Clients may publish statistics to NetworkTables. A client implementing this exte
 | The full round-trip time in nanoseconds, excluding server processing time. The NetworkTables time-sync event reports half this duration in `rtt2`.
 |===
 
-PhotonVision has chosen to publish to the sub-table `/photonvision/.timesync/{DEVICE_HOSTNAME}`. Future implementations of this protocol may decide to implement this as a structured data type.
-
 == Compatibility
 
 Version 1 implementations have used different timestamp units and a single server timestamp. Receivers must reject version 1 datagrams even when the length matches a version 2 ping. Even after negotiating TSP v2 over WebSockets, receivers must check the version of each UDP datagram.
@@ -181,7 +179,7 @@ Set `ServerOptions.disableUdpTimeSync` to true to leave the UDP port free. If UD
 | Request WebSocket time immediately. This avoids waiting for UDP on networks where only TCP is available.
 |===
 
-For example, a wired vision coprocessor can require UDP while a dashboard can choose `WEBSOCKET`. The controller can use the default server options for both.
+For example, a wired coprocessor can require UDP while a dashboard can choose `WEBSOCKET`. The controller can use the default server options for both.
 
 [source,cpp]
 ----
