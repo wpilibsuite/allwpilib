@@ -136,6 +136,34 @@ void RegisterDatalogToolGuiTests(ImGuiTestEngine* engine) {
     IM_CHECK(ctx->ItemIsChecked("sample/y"));
     ctx->SetRef("Output");
     ctx->ItemUncheck(EXPAND);
+
+    // The tree merges "point" and "point/" into one node. Flat view must
+    // still let us reselect a field of the entry hidden by that merge.
+    auto toggleTree = [&] {
+      ctx->MouseMoveToPos(ctx->GetWindowTitlebarPoint("//Entries"));
+      ctx->MouseClick(ImGuiMouseButton_Right);
+      ctx->ItemClick("//$FOCUSED/Tree View");
+      ctx->Yield();
+    };
+    toggleTree();
+    ctx->SetRef("Entries/Entries");
+    ctx->ItemUncheck("point");
+    ctx->SetRef("Output");
+    ctx->ItemCheck(EXPAND);
+    ctx->SetRef("Entries/Entries");
+    ctx->ItemOpen("point");
+    ctx->ItemCheck("point/x");
+    ctx->SetRef("Output");
+    dir /= "flat";
+    std::filesystem::create_directory(dir);
+    storage.GetString("outputFolder") = dir.string();
+    ctx->ItemClick("Export CSV");
+    IM_CHECK(waitForRow(
+        "flat.csv",
+        R"(Timestamp,"/.schema/struct:Point","point.x","point/.x","point/.y")"));
+    IM_CHECK(waitForRow("flat.csv", "1,,1,3,4"));
+    toggleTree();
+    ctx->ItemUncheck(EXPAND);
     ctx->ComboClick("Style/List");
 
     // The repeated startup filename should only create one row.
@@ -208,7 +236,22 @@ void RunApplicationWithFiles(std::string_view saveDir) {
     writer.Flush();
   }
 
-  std::array<std::string_view, 4> filenames{first, second, missing, first};
+  auto flat = (std::filesystem::path{saveDir} / "flat.wpilog").string();
+  {
+    std::error_code ec;
+    wpi::log::DataLogWriter writer{flat, ec};
+    if (ec) {
+      throw std::system_error{ec};
+    }
+    writer.AddSchema("struct:Point", "structschema", "uint8 x; uint8 y");
+    const uint8_t a[] = {1, 2};
+    const uint8_t b[] = {3, 4};
+    writer.AppendRaw(writer.Start("point", "struct:Point"), a, 1'000'000'000);
+    writer.AppendRaw(writer.Start("point/", "struct:Point"), b, 1'000'000'000);
+    writer.Flush();
+  }
+  std::array<std::string_view, 5> filenames{first, second, missing, first,
+                                            flat};
   Application(saveDir, filenames);
 }
 }  // namespace

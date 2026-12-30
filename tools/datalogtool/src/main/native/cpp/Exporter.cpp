@@ -382,10 +382,7 @@ static Selection RefreshSelection(std::vector<EntryTreeNode>& tree,
       auto& entry = *node.entry;
       if (select) {
         entry.selected = *select;
-      }
-      if (!entry.fields.empty()) {
         entry.selection = RefreshSelection(entry.fields, select);
-        entry.selected = entry.selection.any;
       }
       result.Include(gExpandFields && !entry.fields.empty()
                          ? entry.selection
@@ -504,6 +501,14 @@ static void EmitEntryTree(std::vector<EntryTreeNode>& tree) {
 
 static void RefreshIfChanged() {
   if (gSelectionChanged) {
+    // Distinct names can share a tree node. Refresh every entry so flat-view
+    // selections also reach the export, then aggregate the visible groups.
+    for (auto& [name, entry] : gEntries) {
+      if (!entry->fields.empty()) {
+        entry->selection = RefreshSelection(entry->fields);
+        entry->selected = entry->selection.any;
+      }
+    }
     RefreshSelection(gEntryTree);
     gSelectionChanged = false;
   }
