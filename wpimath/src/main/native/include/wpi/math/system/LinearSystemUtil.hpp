@@ -5,7 +5,6 @@
 #pragma once
 
 #include <complex>
-#include <limits>
 
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
@@ -22,6 +21,9 @@ namespace wpi::math {
  * any, have absolute values less than one, where an eigenvalue is
  * uncontrollable if rank([λI - A, B]) < n where n is the number of states.
  *
+ * The result may be wrong for systems on the border of stabilizability due to
+ * roundoff error, particularly if an uncontrollable eigenvalue is repeated.
+ *
  * @tparam States Number of states.
  * @tparam Inputs Number of inputs.
  * @param A System matrix.
@@ -30,11 +32,19 @@ namespace wpi::math {
 template <int States, int Inputs>
 bool IsStabilizable(const Eigen::Matrix<double, States, States>& A,
                     const Eigen::Matrix<double, States, Inputs>& B) {
+  // Normalize B's columns so the rank tolerance doesn't depend on the inputs'
+  // units. This doesn't affect stabilizability.
+  Eigen::Matrix<double, States, Inputs> normalizedB = B;
+  for (auto col : normalizedB.colwise()) {
+    col.normalize();
+  }
+
   Eigen::EigenSolver<Eigen::Matrix<double, States, States>> es{A, false};
 
   for (int i = 0; i < A.rows(); ++i) {
-    if (std::norm(es.eigenvalues()[i]) <
-        1.0 - std::numeric_limits<double>::epsilon()) {
+    // Roundoff error can move an eigenvalue on the unit circle slightly inside
+    // it
+    if (std::abs(es.eigenvalues()[i]) < 1.0 - 1e-9) {
       continue;
     }
 
@@ -43,11 +53,15 @@ bool IsStabilizable(const Eigen::Matrix<double, States, States>& A,
       E << es.eigenvalues()[i] * Eigen::Matrix<std::complex<double>, States,
                                                States>::Identity() -
                A,
-          B;
+          normalizedB;
 
       Eigen::ColPivHouseholderQR<
           Eigen::Matrix<std::complex<double>, States, States + Inputs>>
           qr{E};
+
+      // The default rank tolerance is small enough that roundoff error in the
+      // eigenvalues can make a rank-deficient matrix look full rank
+      qr.setThreshold(1e-12);
       if (qr.rank() < States) {
         return false;
       }
@@ -56,9 +70,13 @@ bool IsStabilizable(const Eigen::Matrix<double, States, States>& A,
       E << es.eigenvalues()[i] *
                    Eigen::MatrixXcd::Identity(A.rows(), A.rows()) -
                A,
-          B;
+          normalizedB;
 
       Eigen::ColPivHouseholderQR<Eigen::MatrixXcd> qr{E};
+
+      // The default rank tolerance is small enough that roundoff error in the
+      // eigenvalues can make a rank-deficient matrix look full rank
+      qr.setThreshold(1e-12);
       if (qr.rank() < A.rows()) {
         return false;
       }
@@ -81,6 +99,9 @@ IsStabilizable<Eigen::Dynamic, Eigen::Dynamic>(const Eigen::MatrixXd& A,
  * (A, C) is detectable if and only if the unobservable eigenvalues of A, if
  * any, have absolute values less than one, where an eigenvalue is unobservable
  * if rank([λI - A; C]) < n where n is the number of states.
+ *
+ * The result may be wrong for systems on the border of detectability due to
+ * roundoff error, particularly if an unobservable eigenvalue is repeated.
  *
  * @tparam States Number of states.
  * @tparam Outputs Number of outputs.

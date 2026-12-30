@@ -5,8 +5,10 @@
 package org.wpilib.math.controller;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -41,6 +43,33 @@ class LTVUnicycleControllerTest {
     controller.setTolerance(new Pose2d(0.1, 0.1, Rotation2d.fromRadians(0.1)));
     controller.calculate(Pose2d.ZERO, Pose2d.ZERO, 0.0, 0.0);
     assertTrue(controller.atReference());
+  }
+
+  @Test
+  void testCostMatrixPreconditions() {
+    // An infinite state tolerance gives a zero cost, which is allowed
+    assertDoesNotThrow(
+        () ->
+            new LTVUnicycleController(
+                VecBuilder.fill(Double.POSITIVE_INFINITY, 0.125, 2.5),
+                VecBuilder.fill(4.0, 4.0),
+                0.02));
+
+    // 1e-200 is small enough to overflow the cost matrix
+    for (double tolerance : new double[] {0.0, Double.NaN, 1e-200}) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              new LTVUnicycleController(
+                  VecBuilder.fill(tolerance, 0.125, 2.5), VecBuilder.fill(4.0, 4.0), 0.02));
+    }
+    for (double tolerance : new double[] {0.0, Double.NaN, 1e-200, Double.POSITIVE_INFINITY}) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              new LTVUnicycleController(
+                  VecBuilder.fill(0.0625, 0.125, 2.5), VecBuilder.fill(4.0, tolerance), 0.02));
+    }
   }
 
   @Test

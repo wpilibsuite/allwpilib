@@ -70,6 +70,7 @@ class SteadyStateKalmanFilter {
    * @param measurementStdDevs Standard deviations of measurements.
    * @param dt                 Nominal discretization timestep.
    * @throws std::invalid_argument If the system is undetectable.
+   * @throws std::runtime_error If the DARE solver does not converge.
    */
   SteadyStateKalmanFilter(LinearSystem<States, Inputs, Outputs>& plant,
                           const StateArray& stateStdDevs,
@@ -110,24 +111,15 @@ class SteadyStateKalmanFilter {
       //
       // [1] wpimath/docs/LinalgIdentities.md
       m_K = S.ldlt().solve(C * P.value()).transpose();
-    } else if (P.error() == DAREError::QNotSymmetric ||
-               P.error() == DAREError::QNotPositiveSemidefinite) {
+    } else if (P.error() == DAREError::QNotPositiveSemidefinite) {
       std::string msg =
           std::format("{}\n\nQ =\n{}\n", to_string(P.error()), discQ);
 
       wpi::math::MathSharedStore::ReportError(msg);
       throw std::invalid_argument(msg);
-    } else if (P.error() == DAREError::RNotSymmetric ||
-               P.error() == DAREError::RNotPositiveDefinite) {
+    } else if (P.error() == DAREError::RNotPositiveDefinite) {
       std::string msg =
           std::format("{}\n\nR =\n{}\n", to_string(P.error()), discR);
-
-      wpi::math::MathSharedStore::ReportError(msg);
-      throw std::invalid_argument(msg);
-    } else if (P.error() == DAREError::ABNotStabilizable) {
-      std::string msg = std::format(
-          "The (A, C) pair is not detectable.\n\nA =\n{}\nC =\n{}\n",
-          to_string(P.error()), discA, C);
 
       wpi::math::MathSharedStore::ReportError(msg);
       throw std::invalid_argument(msg);
@@ -137,6 +129,24 @@ class SteadyStateKalmanFilter {
 
       wpi::math::MathSharedStore::ReportError(msg);
       throw std::invalid_argument(msg);
+    } else if (P.error() == DAREError::DidNotConverge) {
+      std::string msg =
+          std::format("{}\n\nA =\n{}\nC =\n{}\nQ =\n{}\nR =\n{}\n",
+                      to_string(P.error()), discA, C, discQ, discR);
+
+      wpi::math::MathSharedStore::ReportError(msg);
+      throw std::runtime_error(msg);
+    } else {
+      // Q and R are symmetric by construction and (A, C) was already checked
+      // for detectability, so DARE() can't return the remaining errors
+      std::string msg = std::format(
+          "SteadyStateKalmanFilter: Impossible DARE error (this is a WPILib "
+          "bug): {}\n\n"
+          "A =\n{}\nC =\n{}\nQ =\n{}\nR =\n{}\n",
+          to_string(P.error()), discA, C, discQ, discR);
+
+      wpi::math::MathSharedStore::ReportError(msg);
+      throw std::logic_error(msg);
     }
 
     Reset();

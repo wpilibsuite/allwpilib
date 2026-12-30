@@ -6,7 +6,9 @@
 
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <numbers>
+#include <stdexcept>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -74,6 +76,31 @@ wpi::math::Vectord<5> Dynamics(const wpi::math::Vectord<5>& x,
                 .value();
   xdot.block<2, 1>(3, 0) = plant.A() * x.block<2, 1>(3, 0) + plant.B() * u;
   return xdot;
+}
+
+TEST_CASE("LTVDifferentialDriveControllerTest CostMatrixPreconditions",
+          "[wpimath]") {
+  // An infinite state tolerance gives a zero cost, which is allowed
+  CHECK_NOTHROW((wpi::math::LTVDifferentialDriveController(
+      plant, TRACKWIDTH,
+      {std::numeric_limits<double>::infinity(), 0.125, 2.5, 0.95, 0.95},
+      {12.0, 12.0}, 20_ms)));
+
+  // 1e-200 is small enough to overflow the cost matrix
+  for (double tolerance :
+       {0.0, std::numeric_limits<double>::quiet_NaN(), 1e-200}) {
+    CHECK_THROWS_AS((wpi::math::LTVDifferentialDriveController(
+                        plant, TRACKWIDTH, {tolerance, 0.125, 2.5, 0.95, 0.95},
+                        {12.0, 12.0}, 20_ms)),
+                    std::invalid_argument);
+  }
+  for (double tolerance : {0.0, std::numeric_limits<double>::quiet_NaN(),
+                           1e-200, std::numeric_limits<double>::infinity()}) {
+    CHECK_THROWS_AS((wpi::math::LTVDifferentialDriveController(
+                        plant, TRACKWIDTH, {0.0625, 0.125, 2.5, 0.95, 0.95},
+                        {12.0, tolerance}, 20_ms)),
+                    std::invalid_argument);
+  }
 }
 
 TEST_CASE("LTVDifferentialDriveControllerTest ReachesReference", "[wpimath]") {

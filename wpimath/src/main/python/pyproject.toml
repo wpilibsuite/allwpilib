@@ -52,6 +52,7 @@ update_init = [
 scan_headers_ignore = [
 
     "wpi/math/linalg/ct_matrix.hpp",
+    # Use scipy.linalg.solve_discrete_are() instead
     "wpi/math/linalg/DARE.hpp",
     "wpi/math/linalg/EigenCore.hpp",
     "wpi/math/system/LinearSystemUtil.hpp",
