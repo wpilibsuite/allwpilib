@@ -28,7 +28,7 @@ WPILib is normally built with Gradle, however for some systems, such as Linux ba
 * wpical
 * halsim_gui (if simulation extensions are enabled)
 
-By default, all libraries get built with a default CMake setup. The libraries are built as shared libraries. Data Log Tool is only built if libssh is available.
+By default, all libraries get built with a default CMake setup. The libraries are built as shared libraries. Data Log Tool is only built if libssh2 is available.
 
 ## Prerequisites
 

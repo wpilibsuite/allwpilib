@@ -1,5 +1,19 @@
 project(datalogtool)
 
+find_package(libssh2 CONFIG QUIET)
+if(NOT TARGET libssh2::libssh2)
+    # Some distributions only ship the pkg-config file.
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(LIBSSH2 QUIET IMPORTED_TARGET libssh2)
+    endif()
+    if(NOT TARGET PkgConfig::LIBSSH2)
+        message(STATUS "Skipping Data Log Tool because libssh2 was not found")
+        return()
+    endif()
+    add_library(libssh2::libssh2 ALIAS PkgConfig::LIBSSH2)
+endif()
+
 include(CompileWarnings)
 include(AddTest)
 include(GenResources)
@@ -27,7 +41,14 @@ add_executable(
 )
 wpilib_link_macos_gui(datalogtool)
 wpilib_target_warnings(datalogtool)
-target_link_libraries(datalogtool libglass ssh datalog wpiutil)
+target_link_libraries(
+    datalogtool
+    libglass
+    libssh2::libssh2
+    datalog
+    wpinet
+    wpiutil
+)
 
 if(WIN32)
     set_target_properties(datalogtool PROPERTIES WIN32_EXECUTABLE YES)
@@ -38,7 +59,7 @@ endif()
 if(WPILIB_WITH_TESTS)
     wpilib_add_test(datalogtool src/test/native/cpp)
     target_include_directories(datalogtool_test PRIVATE src/main/native/cpp)
-    target_link_libraries(datalogtool_test wpiutil)
+    target_link_libraries(datalogtool_test libssh2::libssh2 wpiutil)
 endif()
 
 if(WPILIB_WITH_IMGUI_TESTS)
@@ -48,5 +69,12 @@ if(WPILIB_WITH_IMGUI_TESTS)
         datalogtool_imgui_test
         PRIVATE ${datalogtool_src} ${datalogtool_resources_src} ${datalogtool_rc} ${APP_ICON_MACOSX}
     )
-    target_link_libraries(datalogtool_imgui_test libglass_for_tests ssh datalog wpiutil)
+    target_link_libraries(
+        datalogtool_imgui_test
+        libglass_for_tests
+        libssh2::libssh2
+        datalog
+        wpinet
+        wpiutil
+    )
 endif()

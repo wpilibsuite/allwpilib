@@ -158,8 +158,6 @@ if(WPILIB_WITH_DOCS)
     add_doxygen_docs()
 endif()
 
-find_package(LIBSSH CONFIG 0.7.1)
-
 get_property(isMultiConfig GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 
 if(isMultiConfig)
@@ -351,9 +349,7 @@ if(WPILIB_WITH_GUI)
         add_subdirectory(tools/filterdesigner)
         add_subdirectory(tools/outlineviewer)
         add_subdirectory(tools/sysid)
-        if(LIBSSH_FOUND)
-            add_subdirectory(tools/datalogtool)
-        endif()
+        add_subdirectory(tools/datalogtool)
     endif()
 endif()
 
