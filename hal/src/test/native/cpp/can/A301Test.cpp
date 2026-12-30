@@ -1478,7 +1478,7 @@ TEST_CASE("A301 resets require a successful acknowledgement", "[hal][a301]") {
   CHECK(response.id == (factory ? 0x02033085u : 0x02033045u));
 
   // Only an acknowledged reset should restore the default Status 0 period.
-  CHECK(HAL_IsA301Connected(motor.handle, &status) == (expected == 0));
+  CHECK((HAL_IsA301Connected(motor.handle, &status) != 0) == (expected == 0));
   CHECK(status == 0);
   reset(HAL_INVALID_HANDLE, &status);
   CHECK(status == HAL_HANDLE_ERROR);
