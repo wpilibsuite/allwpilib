@@ -745,9 +745,8 @@ public class A301 implements MotorController, AutoCloseable {
    * Sets a periodic status frame period.
    *
    * <p>A period of zero disables the frame. Its signals retain the last value and timestamp and
-   * remain invalid until a new valid packet arrives after re-enabling the frame. The controller
-   * may adjust the requested period. Use {@link #getStatusFramePeriod} to retrieve the effective
-   * value.
+   * remain invalid until a new valid packet arrives after re-enabling the frame. The controller may
+   * adjust the requested period. Use {@link #getStatusFramePeriod} to retrieve the effective value.
    *
    * @param frame periodic status frame
    * @param periodMs requested period in milliseconds, from 0 to 1000
