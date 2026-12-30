@@ -119,6 +119,9 @@ struct ServerTopic {
   // meta topics
   ServerTopic* metaPub = nullptr;
   ServerTopic* metaSub = nullptr;
+
+ private:
+  void ClearCachedValue();
 };
 
 }  // namespace wpi::nt::server

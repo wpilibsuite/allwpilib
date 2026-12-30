@@ -1999,6 +1999,89 @@ TEST_CASE_METHOD(ServerImplTest,
 }
 
 TEST_CASE_METHOD(ServerImplTest,
+                 "ServerImplTest EnableCachingDuringDeferredEvent",
+                 "[ntcore][server]") {
+  server.SetLocal(&local, &queue);
+  PublishEventTopic(*this, 1);
+  PublishEventTopic(*this, 2);
+  net::MockWireConnection wire;
+  auto id = server.AddClient("sub", "", false, wire, [](uint32_t) {}).second;
+  bool sendAll = GENERATE(false, true);
+  CAPTURE(sendAll);
+  ProcessSubscribe(server, id, 1, {"data/"},
+                   {.sendAll = sendAll, .prefixMatch = true});
+  SetLocalRawValue(*this, 2, 8, 1);
+  queue.msgs.emplace_back(net::ClientMessage{net::SetPropertiesMsg{
+      "data/2", wpi::util::json::object("cached", true)}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+  SetLocalRawValue(*this, 2, 8, 2);
+  for (int t = 100; t <= 600; t += 100) {
+    server.SendOutgoing(id, t);
+  }
+  CHECK(wire.disconnectCalls.empty());
+  CHECK(wire.GetOutgoingSize() == 0);
+  REQUIRE(wire.writeTextCalls.size() == 2);
+  std::vector<int> updates;
+  for (const auto& data : wire.writeBinaryCalls) {
+    updates.emplace_back(DecodeServerBinary1(data).second.GetRaw().front());
+  }
+  CHECK(updates == std::vector<int>{1, 2});
+}
+
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest DisableCachingDuringSnapshot",
+                 "[ntcore][server]") {
+  server.SetLocal(&local, &queue);
+  bool sendAll = GENERATE(false, true);
+  bool deferredAnnounce = GENERATE(false, true);
+  CAPTURE(sendAll, deferredAnnounce);
+  auto setCached = [&](bool cached) {
+    queue.msgs.emplace_back(net::ClientMessage{net::SetPropertiesMsg{
+        "data/2", wpi::util::json::object("cached", cached)}});
+    REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+  };
+  if (deferredAnnounce) {
+    PublishEventTopic(*this, 1);
+    PublishEventTopic(*this, 2);
+    setCached(true);
+    SetLocalRawValue(*this, 2, 8, 2);
+  } else {
+    PublishLocalRaw(*this, 1, 1'200'000);
+    PublishLocalRaw(*this, 2, 8);
+  }
+  net::MockWireConnection wire;
+  auto id = server.AddClient("sub", "", false, wire, [](uint32_t) {}).second;
+  ProcessSubscribe(server, id, 1, {"data/"},
+                   {.sendAll = sendAll, .prefixMatch = true});
+  // The initial value belongs to this subscription even though the cache
+  // is cleared before the first send.
+  setCached(false);
+  wire.onWriteBinary = [&](auto) {
+    CHECK(wire.writeTextCalls.size() == 2);
+    return 0;
+  };
+  for (int t = 100; t <= 600; t += 100) {
+    server.SendOutgoing(id, t);
+  }
+  REQUIRE(wire.disconnectCalls.empty());
+  CHECK(wire.GetOutgoingSize() == 0);
+  REQUIRE(wire.writeTextCalls.size() == (deferredAnnounce ? 2u : 3u));
+  CHECK(wire.writeTextCalls.back().contains("\"cached\":false"));
+  REQUIRE(wire.writeBinaryCalls.size() == (deferredAnnounce ? 1u : 2u));
+  auto [topic, value] = DecodeServerBinary1(wire.writeBinaryCalls.back());
+  REQUIRE(value.GetRaw().size() == 8);
+  CHECK(value.GetRaw().front() == 2);
+
+  // A later subscriber must not receive the discarded cache entry.
+  net::MockWireConnection late;
+  auto lateId =
+      server.AddClient("late", "", false, late, [](uint32_t) {}).second;
+  ProcessSubscribe(server, lateId, 1, {"data/2"}, {});
+  server.SendOutgoing(lateId, 700);
+  CHECK(late.writeTextCalls.size() == 1);
+  CHECK(late.writeBinaryCalls.empty());
+}
+
+TEST_CASE_METHOD(ServerImplTest,
                  "ServerImplTest UnpublishDuringInitialAnnouncement",
                  "[ntcore][server]") {
   server.SetLocal(&local, &queue);
@@ -2311,6 +2394,42 @@ TEST_CASE_METHOD(ServerImplTest, "ServerImplTest DeferredCachedSendAll",
   std::vector<int> updates;
   for (const auto& data : wire.writeBinaryCalls) {
     updates.push_back(DecodeServerBinary1(data).second.GetRaw().front());
+  }
+  CHECK(updates == std::vector<int>{1, 2, 3});
+}
+
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest SendAllAcrossCacheChange",
+                 "[ntcore][server]") {
+  server.SetLocal(&local, &queue);
+  PublishEventTopic(*this, 1);
+  PublishEventTopic(*this, 2);
+  net::MockWireConnection wire;
+  auto id = server.AddClient("sub", "", false, wire, [](uint32_t) {}).second;
+  ProcessSubscribe(server, id, 1, {"data/"},
+                   {.sendAll = true, .prefixMatch = true});
+  SetLocalRawValue(*this, 2, 8, 1);
+  bool enableCaching = GENERATE(false, true);
+  bool shrink = GENERATE(false, true);
+  CAPTURE(enableCaching, shrink);
+  // Exercise both a still-deferred announcement and one that now fits.
+  auto props = wpi::util::json::object("cached", enableCaching);
+  if (shrink) {
+    props["description"] = "small";
+  }
+  queue.msgs.emplace_back(
+      net::ClientMessage{net::SetPropertiesMsg{"data/2", std::move(props)}});
+  REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+  SetLocalRawValue(*this, 2, 8, 2);
+  SetLocalRawValue(*this, 2, 8, 3);
+  REQUIRE(wire.GetOutgoingSize() < 1024 * 1024);
+  for (int t = 300; t <= 800; t += 100) {
+    server.SendOutgoing(id, t);
+  }
+  REQUIRE(wire.disconnectCalls.empty());
+  REQUIRE(wire.GetOutgoingSize() == 0);
+  std::vector<int> updates;
+  for (const auto& data : wire.writeBinaryCalls) {
+    updates.emplace_back(DecodeServerBinary1(data).second.GetRaw().front());
   }
   CHECK(updates == std::vector<int>{1, 2, 3});
 }
@@ -3079,6 +3198,134 @@ TEST_CASE_METHOD(ServerImplTest,
 }
 
 TEST_CASE_METHOD(ServerImplTest,
+                 "ServerImplTest LoopbackPendingValueDuringReplay",
+                 "[ntcore][server][websocket]") {
+  namespace uv = wpi::net::uv;
+  server.SetLocal(&local, &queue);
+  constexpr size_t SIZE = 2'097'000;
+  net::MockWireConnection publisher;
+  auto pubId =
+      server.AddClient("publisher", "", false, publisher, [](uint32_t) {})
+          .second;
+  ProcessPublish(server, pubId, 1, "data/1", "raw");
+  ProcessPublish(server, pubId, 2, "data/2", "raw");
+  ProcessValue(server, pubId, 1,
+               Value::MakeRaw(std::vector<uint8_t>(SIZE, 1), 10'000));
+  ProcessValue(server, pubId, 2,
+               Value::MakeRaw(std::vector<uint8_t>(SIZE, 2), 10'000));
+  auto loop = uv::Loop::Create();
+  auto listener = uv::Tcp::Create(loop);
+  auto client = uv::Tcp::Create(loop);
+  std::shared_ptr<net::WebSocketConnection> wire;
+  auto timer = uv::Timer::Create(loop);
+  bool ready = false;
+  enum class Action {
+    REMOVE,
+    CLEAR_CACHE,
+    OLDER_PUBLISHER,
+    BUSY_OLDER_PUBLISHER
+  };
+  auto action = GENERATE(Action::REMOVE, Action::CLEAR_CACHE,
+                         Action::OLDER_PUBLISHER, Action::BUSY_OLDER_PUBLISHER);
+  CAPTURE(static_cast<int>(action));
+  bool older = action == Action::OLDER_PUBLISHER ||
+               action == Action::BUSY_OLDER_PUBLISHER;
+  bool busyOlder = action == Action::BUSY_OLDER_PUBLISHER;
+  net::MockWireConnection publisher2;
+  auto pubId2 =
+      server.AddClient("second", "", false, publisher2, [](uint32_t) {}).second;
+  if (older) {
+    ProcessPublish(server, pubId2, 2, "data/2", "raw");
+  }
+  std::vector<int> received;
+  bool pingReceived = false;
+  listener->Bind("127.0.0.1", 0);
+  listener->Listen([&] {
+    auto http = wpi::net::WebSocketServer::Create(*listener->Accept());
+    http->connected.connect([&](std::string_view, auto& ws) {
+      wire = std::make_shared<net::WebSocketConnection>(ws, 0x0401, logger);
+      auto id =
+          server.AddClient("sub", "", true, *wire, [](uint32_t) {}).second;
+      // Keep replay pending independently of the platform's socket buffers.
+      constexpr size_t BUSY = 64 * 1024;
+      REQUIRE(wire->ReserveOutgoing(BUSY));
+      ProcessSubscribe(server, id, 1, {"data/"},
+                       {.sendAll = true, .prefixMatch = true});
+      wire->ReleaseOutgoing(BUSY);
+      ready = wire->Ready();
+      if (older) {
+        // A newer cached snapshot must not stand in for an older event.
+        constexpr size_t BACKLOG = 1'100'000;
+        if (busyOlder) {
+          REQUIRE(wire->ReserveOutgoing(BACKLOG));
+        }
+        ProcessValue(server, pubId2, 2,
+                     Value::MakeRaw(
+                         std::vector<uint8_t>(busyOlder ? 8 : SIZE, 3), 5'000));
+        if (busyOlder) {
+          wire->ReleaseOutgoing(BACKLOG);
+        }
+      } else {
+        ProcessValue(server, pubId, 2,
+                     Value::MakeRaw(std::vector<uint8_t>(SIZE, 3), 20'000));
+        if (action == Action::REMOVE) {
+          ProcessUnpublish(server, pubId, 2);
+        } else {
+          server.ProcessIncomingText(
+              pubId,
+              EncodeText(std::vector{net::ClientMessage{net::SetPropertiesMsg{
+                  "data/2", wpi::util::json::object("cached", false)}}}));
+        }
+      }
+      timer->timeout.connect(
+          [&, id] { server.SendOutgoing(id, loop->Now().count()); });
+      timer->Start(uv::Timer::Time{0}, uv::Timer::Time{100});
+    });
+  });
+  std::string ip;
+  unsigned int port = 0;
+  REQUIRE(uv::AddrToName(listener->GetSock(), &ip, &port) == 0);
+  client->Connect(ip, port, [&] {
+    auto ws = wpi::net::WebSocket::CreateClient(*client, "/test", ip);
+    ws->SetMaxMessageSize(2 * 1024 * 1024);
+    ws->binary.connect([&](auto data, bool) {
+      while (!data.empty()) {
+        int topic;
+        Value value;
+        std::string error;
+        REQUIRE(net::WireDecodeBinary(&data, &topic, &value, &error, 0));
+        REQUIRE(value.GetRaw().size() ==
+                (busyOlder && value.GetRaw().front() == 3 ? 8 : SIZE));
+        received.push_back(value.GetRaw().front());
+      }
+      if (received.size() == 3 && pingReceived) {
+        loop->Stop();
+      }
+    });
+    ws->ping.connect([&](auto) {
+      pingReceived = true;
+      if (received.size() == 3) {
+        loop->Stop();
+      }
+    });
+    ws->closed.connect([&](uint16_t, std::string_view) { loop->Stop(); });
+  });
+  uv::Timer::SingleShot(loop, uv::Timer::Time{5000}, [&] { loop->Stop(); });
+  loop->Run();
+  loop->Walk([](auto& handle) { handle.Close(); });
+  loop->Run();
+  REQUIRE(wire);
+  CAPTURE(ready, received, wire->GetDisconnectReason());
+  CHECK(wire->GetDisconnectReason().empty());
+  REQUIRE(received.size() == 3);
+  CHECK(std::count(received.begin(), received.end(), 1) == 1);
+  CHECK(std::count(received.begin(), received.end(), 3) == 1);
+  CHECK(std::find(received.begin(), received.end(), 2) <
+        std::find(received.begin(), received.end(), 3));
+  CHECK(pingReceived);
+}
+
+TEST_CASE_METHOD(ServerImplTest,
                  "ServerImplTest CachedLiveUpdateBeforeUnannounce",
                  "[ntcore][server]") {
   server.SetLocal(&local, &queue);
@@ -3186,6 +3433,167 @@ TEST_CASE_METHOD(ServerImplTest,
   CHECK(DecodeServerBinary1(wire.writeBinaryCalls.front())
             .second.GetRaw()
             .front() == 2);
+  CHECK(wire.GetOutgoingSize() == 0);
+}
+
+TEST_CASE_METHOD(ServerImplTest,
+                 "ServerImplTest CachePropertiesPreserveValueOrder",
+                 "[ntcore][server]") {
+  server.SetLocal(&local, &queue);
+  PublishLocalRaw(*this, 1, 8);
+  net::MockWireConnection wire;
+  bool cached = true;
+  int cachedValue = 0;
+  std::vector<std::string> events;
+  wire.onWriteText = [&](auto text) {
+    net::MockServerMessageHandler receiver;
+    net::WireDecodeText("[" + std::string{text} + "]", receiver, logger);
+    for (auto& announce : receiver.announceCalls) {
+      if (auto flag = announce.properties.lookup("cached")) {
+        cached = flag->get_bool();
+      }
+    }
+    for (auto& property : receiver.propertiesUpdateCalls) {
+      if (auto flag = property.update.lookup("cached")) {
+        cached = flag->get_bool();
+        events.emplace_back(cached ? "enable" : "disable");
+      }
+    }
+    if (!cached) {
+      cachedValue = 0;
+    }
+    return 0;
+  };
+  auto accept = [&](std::span<const uint8_t> bytes) {
+    auto [id, value] = DecodeServerBinary1(bytes);
+    int n = value.GetRaw().front();
+    events.emplace_back("value" + std::to_string(n));
+    if (cached) {
+      cachedValue = n;
+    }
+  };
+  wire.onWriteBinary = [&](auto bytes) {
+    accept(bytes);
+    return 0;
+  };
+  wire.onSendBinary = [&] { accept(wire.sendBinaryCalls.back()); };
+  auto id = server.AddClient("sub", "", true, wire, [](uint32_t) {}).second;
+  constexpr size_t BUSY = 1'100'000;
+  REQUIRE(wire.ReserveOutgoing(BUSY));
+  ProcessSubscribe(server, id, 1, {"data/1"}, {});
+  wire.ReleaseOutgoing(BUSY);
+  auto setCached = [&](bool enable) {
+    queue.msgs.emplace_back(net::ClientMessage{net::SetPropertiesMsg{
+        "data/1", wpi::util::json::object("cached", enable)}});
+    REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+  };
+  setCached(false);
+  SetLocalRawValue(*this, 1, 8, 2);
+  setCached(true);
+  SetLocalRawValue(*this, 1, 8, 3);
+  for (int t = 100; t <= 600; t += 100) {
+    server.SendOutgoing(id, t);
+  }
+  CAPTURE(events, cached, cachedValue);
+  REQUIRE(wire.disconnectCalls.empty());
+  CHECK(cachedValue == 3);
+}
+
+TEST_CASE_METHOD(ServerImplTest,
+                 "ServerImplTest LoopbackReplayIgnoresPeriodicDeadline",
+                 "[ntcore][server]") {
+  server.SetLocal(&local, &queue);
+  net::MockWireConnection wire;
+  auto id = server.AddClient("sub", "", true, wire, [](uint32_t) {}).second;
+  auto setCached = [&](int topic, bool enable) {
+    queue.msgs.emplace_back(net::ClientMessage{
+        net::SetPropertiesMsg{"data/" + std::to_string(topic),
+                              wpi::util::json::object("cached", enable)}});
+    REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+  };
+  constexpr size_t BUSY = 1'100'000;
+  for (int topic : {1, 2}) {
+    PublishLocalRaw(*this, topic, 8);
+    REQUIRE(wire.ReserveOutgoing(BUSY));
+    ProcessSubscribe(server, id, topic, {"data/" + std::to_string(topic)},
+                     {.periodic = 5.0, .sendAll = true});
+    wire.ReleaseOutgoing(BUSY);
+    setCached(topic, false);
+    server.SendOutgoing(id, 100 * topic);
+    CAPTURE(topic, wire.GetOutgoingSize());
+    CHECK(wire.writeBinaryCalls.size() + wire.sendBinaryCalls.size() ==
+          static_cast<size_t>(topic));
+  }
+  CHECK(wire.disconnectCalls.empty());
+}
+
+TEST_CASE_METHOD(ServerImplTest,
+                 "ServerImplTest LoopbackReplayWithControlFramesInFlight",
+                 "[ntcore][server]") {
+  struct Wire : net::MockWireConnection {
+    void SendText(wpi::util::function_ref<void(wpi::util::raw_ostream&)> writer)
+        override {
+      net::MockWireConnection::SendText(writer);
+      // Windows keeps these buffers until asynchronous writes complete.
+      constexpr size_t CHARGE = 8192;
+      REQUIRE(ReserveOutgoing(CHARGE));
+      inFlight += CHARGE;
+    }
+    size_t inFlight = 0;
+  } wire;
+  server.SetLocal(&local, &queue);
+  constexpr size_t SIZE = 2'097'000;
+  PublishLocalRaw(*this, 1, SIZE);
+  PublishLocalRaw(*this, 2, SIZE);
+  net::MockWireConnection publisher;
+  auto pub =
+      server.AddClient("pub", "", false, publisher, [](uint32_t) {}).second;
+  ProcessPublish(server, pub, 2, "data/2", "raw");
+  auto sub = server.AddClient("sub", "", true, wire, [](uint32_t) {}).second;
+  enum class Action { REMOVE, CLEAR_CACHE, OLDER_PUBLISHER };
+  auto action =
+      GENERATE(Action::REMOVE, Action::CLEAR_CACHE, Action::OLDER_PUBLISHER);
+  CAPTURE(static_cast<int>(action));
+  wire.defaultReady = false;
+  constexpr size_t BUSY = 64 * 1024;
+  REQUIRE(wire.ReserveOutgoing(BUSY));
+  ProcessSubscribe(server, sub, 1, {"data/"},
+                   {.sendAll = true, .prefixMatch = true});
+  wire.ReleaseOutgoing(BUSY);
+  if (action == Action::OLDER_PUBLISHER) {
+    ProcessValue(server, pub, 2,
+                 Value::MakeRaw(std::vector<uint8_t>(SIZE, 3), 5'000));
+  } else {
+    SetLocalRawValue(*this, 2, SIZE, 3);
+    if (action == Action::REMOVE) {
+      // Only the local publisher should keep this topic alive.
+      ProcessUnpublish(server, pub, 2);
+      queue.msgs.emplace_back(net::ClientMessage{net::UnpublishMsg{2}});
+    } else {
+      queue.msgs.emplace_back(net::ClientMessage{net::SetPropertiesMsg{
+          "data/2", wpi::util::json::object("cached", false)}});
+    }
+    REQUIRE_FALSE(server.ProcessLocalMessages(UINT_MAX));
+  }
+  CAPTURE(wire.inFlight, wire.GetOutgoingSize(), wire.disconnectCalls);
+  REQUIRE(wire.disconnectCalls.empty());
+  wire.ReleaseOutgoing(wire.inFlight);
+  wire.inFlight = 0;
+  wire.defaultReady = true;
+  for (int t = 100; t <= 600; t += 100) {
+    server.SendOutgoing(sub, t);
+  }
+  REQUIRE(wire.disconnectCalls.empty());
+  REQUIRE(wire.writeBinaryCalls.size() == 3);
+  std::vector<int> values;
+  for (auto& bytes : wire.writeBinaryCalls) {
+    values.push_back(DecodeServerBinary1(bytes).second.GetRaw().front());
+  }
+  CHECK(std::count(values.begin(), values.end(), 1) == 1);
+  CHECK(std::count(values.begin(), values.end(), 2) == 1);
+  CHECK(std::count(values.begin(), values.end(), 3) == 1);
+  CHECK(std::find(values.begin(), values.end(), 2) <
+        std::find(values.begin(), values.end(), 3));
   CHECK(wire.GetOutgoingSize() == 0);
 }
 

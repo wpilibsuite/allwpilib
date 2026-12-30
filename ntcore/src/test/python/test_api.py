@@ -352,6 +352,82 @@ def test_unpublish_large_event_with_long_topic_name(nt_live):
         assert client.is_connected()
 
 
+@pytest.mark.parametrize(
+    "scenario", ["live", "cached", "send_all", "unpublish", "clear_cache"]
+)
+def test_near_limit_snapshot_with_live_value(nt_live, scenario):
+    server, client = (peer._impl for peer in nt_live)
+    send_all = scenario in ("send_all", "unpublish", "clear_cache")
+    with ExitStack() as stack:
+        name = "/heartbeat/"
+        initial = stack.enter_context(
+            server.get_raw_topic(name + "initial").publish("raw")
+        )
+        live = stack.enter_context(server.get_raw_topic(name + "live").publish("raw"))
+        first = stack.enter_context(
+            client.get_raw_topic(name + "initial").subscribe(
+                "raw", b"", PubSubOptions(hidden=True)
+            )
+        )
+        second = stack.enter_context(
+            client.get_raw_topic(name + "live").subscribe(
+                "raw", b"", PubSubOptions(hidden=True, send_all=send_all)
+            )
+        )
+        marker = stack.enter_context(server.get_integer_topic("/ready").publish())
+        ready = stack.enter_context(client.get_integer_topic("/ready").subscribe(-1))
+        snapshot = b"a" * 2_096_800
+        update = b"b" * 2_096_800
+        initial.set(snapshot)
+        marker.set(1)
+        server.flush()
+        wait_for(ready, 1)
+        if scenario != "live":
+            live.set(snapshot if send_all else update)
+            marker.set(2)
+            server.flush()
+            wait_for(ready, 2)
+        with MultiSubscriber(client, [name], PubSubOptions(send_all=send_all)):
+            if send_all:
+                # Confirm the server processed the subscription before we
+                # overwrite the second topic's cached value.
+                ack = stack.enter_context(server.get_integer_topic("/ack").subscribe(0))
+                trigger = stack.enter_context(
+                    client.get_integer_topic("/ack").publish()
+                )
+                trigger.set(1)
+                client.flush()
+                wait_for(ack, 1)
+            if scenario != "cached":
+                live.set(update)
+                if scenario == "unpublish":
+                    live.close()
+                elif scenario == "clear_cache":
+                    server.get_raw_topic(name + "live").set_cached(False)
+                server.flush()
+            wait_for(first, snapshot)
+            if send_all:
+                values = []
+                deadline = time.monotonic() + 5
+                topic = client.get_raw_topic(name + "live")
+
+                def lifecycle_pending():
+                    return (scenario == "clear_cache" and topic.is_cached()) or (
+                        scenario == "unpublish" and topic.exists()
+                    )
+
+                while (
+                    len(values) < 2 or lifecycle_pending()
+                ) and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                    values.extend(event.value for event in second.read_queue())
+                assert values == [snapshot, update]
+                assert not lifecycle_pending()
+            if scenario not in ("unpublish", "clear_cache"):
+                wait_for(second, update)
+            assert client.is_connected()
+
+
 def test_older_copublisher_during_large_snapshot(nt_live):
     nt_server, nt_client = nt_live
     server, client = nt_server._impl, nt_client._impl
@@ -470,6 +546,148 @@ def test_large_announcements_with_live_value(nt_live, uncached):
                 wait_for(subs[0], data)
                 wait_for(subs[1], b"ready")
             assert client.is_connected()
+
+
+@pytest.mark.parametrize("send_all", [False, True])
+def test_disable_caching_during_snapshot(nt_live, send_all):
+    server, client = (peer._impl for peer in nt_live)
+    with ExitStack() as stack:
+        large = stack.enter_context(server.get_raw_topic("/batch/large").publish("raw"))
+        remote = server.get_integer_topic("/batch/value")
+        pub = stack.enter_context(remote.publish())
+        marker = stack.enter_context(server.get_integer_topic("/ready").publish())
+        ready = stack.enter_context(client.get_integer_topic("/ready").subscribe(-1))
+        large.set(b"x" * 1_900_000)
+        pub.set(42)
+        marker.set(1)
+        server.flush()
+        wait_for(ready, 1)
+
+        topic = client.get_integer_topic("/batch/value")
+        sub = stack.enter_context(
+            topic.subscribe(0, PubSubOptions(hidden=True, send_all=send_all))
+        )
+        with MultiSubscriber(client, ["/batch/"], PubSubOptions(send_all=send_all)):
+            # Send the cache change immediately after the subscription.
+            topic.set_cached(False)
+            client.flush()
+            deadline = time.monotonic() + 5
+            values = []
+            while (not values or remote.is_cached()) and time.monotonic() < deadline:
+                time.sleep(0.01)
+                values.extend(sub.read_queue())
+            assert not remote.is_cached()
+            assert [entry.value for entry in values] == [42]
+
+
+def test_cached_value_after_property_changes_during_snapshot(nt_live):
+    server, client = (peer._impl for peer in nt_live)
+    with ExitStack() as stack:
+        large = stack.enter_context(server.get_raw_topic("/cache/large").publish("raw"))
+        remote = server.get_integer_topic("/cache/value")
+        pub = stack.enter_context(remote.publish())
+        marker = stack.enter_context(server.get_integer_topic("/ready").publish())
+        ready = stack.enter_context(client.get_integer_topic("/ready").subscribe(0))
+        large.set(b"x" * 1_900_000)
+        pub.set(1)
+        marker.set(1)
+        server.flush()
+        wait_for(ready, 1)
+
+        topic = client.get_integer_topic("/cache/value")
+        sub = stack.enter_context(topic.subscribe(0, PubSubOptions(hidden=True)))
+        with MultiSubscriber(client, ["/cache/"]):
+            topic.set_cached(False)
+            client.flush()
+            deadline = time.monotonic() + 5
+            while remote.is_cached() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert not remote.is_cached()
+            pub.set(2)
+            remote.set_property("cached", True)
+            pub.set(3)
+            server.flush()
+            wait_for(sub, 3)
+            assert topic.is_cached()
+            assert client.is_connected()
+
+
+@pytest.mark.parametrize("period", [0.1, 5.0])
+def test_loopback_initial_values_ignore_periodic_deadline(nt_live, period):
+    server, client = (peer._impl for peer in nt_live)
+    with ExitStack() as stack:
+        marker = stack.enter_context(server.get_integer_topic("/ready").publish())
+        ready = stack.enter_context(client.get_integer_topic("/ready").subscribe(0))
+        # Both topics use the same transmission period so the first queued
+        # snapshot can leave a future deadline for the next one.
+        for i in (1, 2):
+            prefix = f"/replay/{i}/"
+            large = stack.enter_context(
+                server.get_raw_topic(prefix + "large").publish("raw")
+            )
+            remote = server.get_integer_topic(prefix + "value")
+            pub = stack.enter_context(remote.publish())
+            large.set(b"x" * 1_900_000)
+            pub.set(i)
+            marker.set(i)
+            server.flush()
+            wait_for(ready, i)
+            topic = client.get_integer_topic(prefix + "value")
+            sub = stack.enter_context(
+                topic.subscribe(
+                    0, PubSubOptions(hidden=True, send_all=True, periodic=period)
+                )
+            )
+            stack.enter_context(
+                MultiSubscriber(
+                    client, [prefix], PubSubOptions(send_all=True, periodic=period)
+                )
+            )
+            topic.set_cached(False)
+            client.flush()
+            values = []
+            deadline = time.monotonic() + 5
+            while (not values or remote.is_cached()) and time.monotonic() < deadline:
+                time.sleep(0.01)
+                values.extend(sub.read_queue())
+            assert not remote.is_cached()
+            assert [value.value for value in values] == [i]
+            assert client.is_connected()
+
+
+@pytest.mark.parametrize("initially_cached", [False, True])
+def test_send_all_across_cache_change(nt_live, initially_cached):
+    server, client = (peer._impl for peer in nt_live)
+    with ExitStack() as stack:
+        marker = stack.enter_context(server.get_integer_topic("/cache/ready").publish())
+        ready = stack.enter_context(
+            client.get_integer_topic("/cache/ready").subscribe(
+                -1, PubSubOptions(hidden=True)
+            )
+        )
+        topic = server.get_integer_topic("/cache/events")
+        pub = stack.enter_context(
+            topic.publish_ex(
+                "int", {"description": "x" * 1_900_000, "cached": initially_cached}
+            )
+        )
+        sub = stack.enter_context(
+            client.get_integer_topic("/cache/events").subscribe(
+                0, PubSubOptions(hidden=True, send_all=True)
+            )
+        )
+        with MultiSubscriber(client, ["/cache/"], PubSubOptions(send_all=True)):
+            marker.set(1)
+            server.flush()
+            wait_for(ready, 1)
+            pub.set(1)
+            if not initially_cached:
+                topic.set_property("cached", True)
+            pub.set(2)
+            pub.set(3)
+            server.flush()
+            wait_for(sub, 3)
+            assert [event.value for event in sub.read_queue()] == [1, 2, 3]
 
 
 @pytest.mark.parametrize("mixed_periods", [False, True])
