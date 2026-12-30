@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <format>
+#include <random>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -71,7 +73,10 @@ TEST_CASE("MulticastServiceAnnouncerTest SingleText",
 
 TEST_CASE("MulticastServiceAnnouncerTest SingleTextRoundTrip",
           "[multicast][service-discovery]") {
-  const std::string_view serviceName = "TestServiceSingle";
+  // Concurrent or cached announcements can otherwise claim the same name.
+  std::random_device random;
+  const auto serviceName =
+      std::format("TestServiceSingle-{:08x}{:08x}", random(), random());
   const std::string_view serviceType = "_wpitxt._tcp";
   const int port = 12345;
   std::array<std::pair<std::string, std::string>, 1> txt = {
