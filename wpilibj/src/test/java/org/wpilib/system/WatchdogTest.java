@@ -9,8 +9,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
@@ -21,6 +26,7 @@ import org.wpilib.hardware.hal.HAL;
 import org.wpilib.hardware.hal.HALUtil;
 import org.wpilib.hardware.hal.simulation.SimulatorJNI;
 import org.wpilib.simulation.SimHooks;
+import org.wpilib.util.Alert;
 
 class WatchdogTest {
   @BeforeEach
@@ -177,6 +183,155 @@ class WatchdogTest {
       // Cleanup must leave no pending alarm that blocks subsequent simulation.
       SimHooks.stepTiming(0.1);
     }
+  }
+
+  private static class BlockingReporterWatchdog extends Watchdog {
+    private final CountDownLatch m_reporting = new CountDownLatch(1);
+    private final CountDownLatch m_release = new CountDownLatch(1);
+
+    BlockingReporterWatchdog(Runnable callback) {
+      super(0.1, callback);
+    }
+
+    @Override
+    void reportTimeout(double timeout) {
+      m_reporting.countDown();
+      try {
+        m_release.await();
+      } catch (InterruptedException ex) {
+        Thread.currentThread().interrupt();
+      }
+    }
+
+    void expireAndRunWhileReporting(Runnable update)
+        throws InterruptedException, ExecutionException, TimeoutException {
+      // Advance past the initial timeout message rate limit.
+      SimHooks.stepTiming(1.1);
+      enable();
+      SimHooks.stepTimingAsync(0.1);
+      try {
+        assertTrue(m_reporting.await(5, TimeUnit.SECONDS));
+        CompletableFuture.runAsync(update).get(5, TimeUnit.SECONDS);
+      } finally {
+        m_release.countDown();
+      }
+      SimHooks.stepTiming(0);
+    }
+  }
+
+  @Test
+  @ResourceLock("timing")
+  void timeoutReportingDoesNotReactivateClearedAlertTest() throws Exception {
+    try (var alert = new Alert("watchdog-test", "Periodic overrun", Alert.Level.MEDIUM);
+        var watchdog = new BlockingReporterWatchdog(() -> alert.set(true))) {
+      watchdog.expireAndRunWhileReporting(
+          () -> {
+            // OpModeRobot disables the watchdog after periodic() and clears the alert on disable.
+            watchdog.disable();
+            alert.set(watchdog.isExpired());
+            assertTrue(alert.get());
+            alert.set(false);
+          });
+      assertFalse(alert.get(), "A delayed callback reactivated the cleared overrun alert");
+    }
+  }
+
+  @Test
+  @ResourceLock("timing")
+  void timeoutReportingDoesNotBlockQueueUpdatesTest() throws Exception {
+    var calls = new AtomicInteger();
+    try (var watchdog = new BlockingReporterWatchdog(calls::incrementAndGet)) {
+      watchdog.expireAndRunWhileReporting(
+          () -> {
+            assertEquals(1, calls.get(), "The callback must finish before timeout reporting");
+            watchdog.disable();
+            assertTrue(watchdog.isExpired());
+            watchdog.setTimeout(0.2);
+            assertFalse(watchdog.isExpired());
+          });
+      assertEquals(1, calls.get());
+      assertFalse(watchdog.isExpired());
+      SimHooks.stepTiming(0.2);
+      assertEquals(2, calls.get());
+    }
+  }
+
+  @Test
+  @ResourceLock("timing")
+  void timeoutReportingRespectsRateLimitAndSuppressionTest() {
+    var reports = new CopyOnWriteArrayList<Double>();
+    var calls = new AtomicInteger();
+    try (var watchdog =
+        new Watchdog(0.1, calls::incrementAndGet) {
+          @Override
+          void reportTimeout(double timeout) {
+            reports.add(timeout);
+          }
+        }) {
+      SimHooks.stepTiming(1.1);
+      watchdog.enable();
+      SimHooks.stepTiming(0.1);
+      watchdog.reset();
+      SimHooks.stepTiming(0.1);
+      watchdog.suppressTimeoutMessage(true);
+      watchdog.setTimeout(1.2);
+      SimHooks.stepTiming(1.2);
+      watchdog.suppressTimeoutMessage(false);
+      watchdog.setTimeout(1.3);
+      SimHooks.stepTiming(1.3);
+      assertEquals(4, calls.get());
+      assertEquals(List.of(0.1, 1.3), reports);
+    }
+  }
+
+  @Test
+  @ResourceLock("timing")
+  void throwingCallbackDoesNotSkipTimeoutReportTest() {
+    var reports = new AtomicInteger();
+    try (var watchdog =
+        new Watchdog(
+            0.1,
+            () -> {
+              throw new IllegalStateException("Test watchdog failure");
+            }) {
+          @Override
+          void reportTimeout(double timeout) {
+            reports.incrementAndGet();
+          }
+        }) {
+      SimHooks.stepTiming(1.1);
+      watchdog.enable();
+      SimHooks.stepTiming(0.1);
+      assertEquals(1, reports.get());
+    }
+  }
+
+  @Test
+  @ResourceLock("timing")
+  void throwingReporterDoesNotSkipCallbackOrStopSchedulerTest() throws InterruptedException {
+    var reports = new AtomicInteger();
+    var firstFired = new AtomicBoolean();
+    var secondFired = new CountDownLatch(1);
+    try (var watchdog =
+            new Watchdog(0.1, () -> firstFired.set(true)) {
+              @Override
+              void reportTimeout(double timeout) {
+                reports.incrementAndGet();
+                throw new IllegalStateException("Test reporting failure");
+              }
+            };
+        var other = new Watchdog(0.2, secondFired::countDown)) {
+      SimHooks.stepTiming(1.1);
+      other.suppressTimeoutMessage(true);
+      watchdog.enable();
+      other.enable();
+      SimHooks.stepTiming(0.1);
+      assertTrue(firstFired.get());
+      SimHooks.stepTimingAsync(0.1);
+      assertTrue(secondFired.await(5, TimeUnit.SECONDS));
+      assertEquals(1, reports.get());
+    }
+    SimHooks.stepTiming(0);
   }
 
   @Test
