@@ -1291,6 +1291,19 @@ TEST_CASE_METHOD(ServerImplTest,
   CHECK(laterValue.GetDouble() == 3.0);
 }
 
+static void SetLocalRawValue(ServerImplTest& test, int id, size_t size,
+                             uint8_t value) {
+  test.queue.msgs.emplace_back(net::ClientMessage{net::ClientValueMsg{
+      id, Value::MakeRaw(std::vector<uint8_t>(size, value), 10'000 * value)}});
+  REQUIRE_FALSE(test.server.ProcessLocalMessages(UINT_MAX));
+}
+
+static void PublishLocalRaw(ServerImplTest& test, int id, size_t size) {
+  test.queue.msgs.emplace_back(net::ClientMessage{net::PublishMsg{
+      id, "data/" + std::to_string(id), "raw", wpi::util::json::object(), {}}});
+  SetLocalRawValue(test, id, size, static_cast<uint8_t>(id));
+}
+
 TEST_CASE_METHOD(ServerImplTest, "ServerImplTest BoundsPendingPropertyReplies",
                  "[ntcore][server]") {
   net::MockWireConnection wire;
@@ -1355,6 +1368,66 @@ TEST_CASE_METHOD(ServerImplTest, "ServerImplTest CompactArrayFrame",
     CHECK(value.GetIntegerArray().front() == i + 1);
   }
   CHECK(subscriber.GetOutgoingSize() == 0);
+}
+
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest RetryHeartbeatAfterDrain",
+                 "[ntcore][server]") {
+  struct Wire final : net::MockWireConnection {
+    bool CanSendPing() const final { return GetOutgoingSize() == 0; }
+  } wire;
+  server.SetLocal(&local, &queue);
+  PublishLocalRaw(*this, 1, 16);
+  auto id = server.AddClient("sub", "", false, wire, [](uint32_t) {}).second;
+  ProcessSubscribe(server, id, 1, {"data/1"}, {.periodic = 2.0});
+  wire.defaultReady = false;
+  server.SendOutgoing(id, 100);
+  CHECK(wire.sendPingCalls.empty());
+  wire.defaultReady = true;
+  server.SendOutgoing(id, 120);
+  REQUIRE(wire.writeBinaryCalls.size() == 1);
+  CHECK(wire.sendPingCalls == std::vector<uint64_t>{120});
+  // Even a continuous stream must give a due ping a turn.
+  for (int t = 320; t <= 920; t += 200) {
+    SetLocalRawValue(*this, 1, 16, t / 100);
+    server.SendOutgoing(id, t);
+    CHECK(wire.GetOutgoingSize() == 0);
+  }
+  CHECK(wire.sendPingCalls.size() == 5);
+  CHECK(wire.writeBinaryCalls.size() == 5);
+  CHECK(wire.disconnectCalls.empty());
+}
+
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest TimeoutWhenFirstPingCannotFit",
+                 "[ntcore][server]") {
+  struct Wire final : net::MockWireConnection {
+    bool CanSendPing() const final {
+      return GetOutgoingSize() < MAX_OUTGOING_BYTES;
+    }
+  } wire;
+  wire.version = 0x0401;
+  wire.defaultReady = false;
+  wire.defaultLastReceivedTime = GENERATE(0u, 1000u);
+  CAPTURE(wire.defaultLastReceivedTime);
+  auto id = server.AddClient("sub", "", false, wire, [](uint32_t) {}).second;
+  // An outstanding write prevents even the first ping from fitting.
+  REQUIRE(wire.ReserveOutgoing(net::WireConnection::MAX_OUTGOING_BYTES));
+  for (int t = 1000; t <= 2000; t += 200) {
+    server.SendOutgoing(id, t);
+    REQUIRE(wire.disconnectCalls.empty());
+  }
+  SECTION("No response") {
+    server.SendOutgoing(id, 2200);
+  }
+  SECTION("Incoming traffic restarts the timeout") {
+    wire.defaultLastReceivedTime = 2100;
+    server.SendOutgoing(id, 2200);
+    server.SendOutgoing(id, 3000);
+    REQUIRE(wire.disconnectCalls.empty());
+    server.SendOutgoing(id, 3200);
+  }
+  CHECK(wire.sendPingCalls.empty());
+  REQUIRE(wire.disconnectCalls.size() == 1);
+  CHECK(wire.disconnectCalls.front() == "connection timed out");
 }
 
 }  // namespace wpi::nt

@@ -139,7 +139,11 @@ void ClientImpl::SendOutgoing(uint64_t curTimeMs, bool flush) {
 
   if (m_wire.GetVersion() >= 0x0401) {
     // Use WS pings
-    if (!m_ping.Send(curTimeMs)) {
+    if (!m_ping.Send(curTimeMs, [this] {
+          if (m_haveTimeOffset) {
+            m_outgoing.Drain();
+          }
+        })) {
       return;
     }
   } else {
