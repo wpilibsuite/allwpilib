@@ -32,12 +32,19 @@ static std::chrono::nanoseconds ToNanoseconds(wpi::units::second_t time) {
       std::chrono::duration<double>{time.value()});
 }
 
-static void ReportCallbackFailure(std::string_view message) {
+static void ReportCallbackFailure(const std::exception_ptr& failure) {
   try {
-    WPILIB_ReportError(err::Error,
-                       "Unhandled exception in Watchdog callback: {}", message);
+    std::rethrow_exception(failure);
+  } catch (const RuntimeError& e) {
+    // Use the error code and stack trace captured at the throw site.
+    e.Report();
+  } catch (const std::exception& e) {
+    WPILIB_ReportError(
+        err::Error, "Unhandled exception in Watchdog callback: {}", e.what());
   } catch (...) {
-    // Still attempt to report the timeout.
+    WPILIB_ReportError(
+        err::Error,
+        "Unhandled exception in Watchdog callback: unknown exception");
   }
 }
 
@@ -181,11 +188,9 @@ void Watchdog::Impl::Main() {
       lock.unlock();
       if (failure) {
         try {
-          std::rethrow_exception(failure);
-        } catch (const std::exception& e) {
-          ReportCallbackFailure(e.what());
+          ReportCallbackFailure(failure);
         } catch (...) {
-          ReportCallbackFailure("unknown exception");
+          // Still attempt to report the timeout.
         }
         // Exception destructors can also access watchdogs.
         failure = nullptr;

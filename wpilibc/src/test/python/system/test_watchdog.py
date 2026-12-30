@@ -264,6 +264,7 @@ def test_callback_failure_preserves_timeout_warning(capsys):
     output = capsys.readouterr().err
     assert "Unhandled exception in Watchdog callback" in output
     assert "ValueError: test callback failure" in output
+    assert "on_expire" in output
     assert output.count("Watchdog not fed within 0.100000s") == 1
 
 

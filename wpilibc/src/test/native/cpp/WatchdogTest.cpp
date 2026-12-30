@@ -16,7 +16,6 @@
 #include <semaphore>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -27,6 +26,8 @@
 #include "wpi/hal/HAL.h"
 #include "wpi/hal/simulation/MockHooks.h"
 #include "wpi/simulation/SimHooks.hpp"
+#include "wpi/system/Errors.hpp"
+#include "wpi/util/StackTrace.hpp"
 #include "wpi/util/string.hpp"
 
 using namespace wpi;
@@ -41,15 +42,30 @@ class WatchdogTest {
 
 class WatchdogReporter {
  public:
-  explicit WatchdogReporter(std::function<void(std::string_view)> report) {
-    s_report = std::move(report);
-    HALSIM_SetSendError([](HAL_Bool, int32_t, const WPI_String* details,
-                           const WPI_String*, const WPI_String*, HAL_Bool) {
+  struct Report {
+    bool isError;
+    int32_t code;
+    std::string message;
+    std::string location;
+    std::string stack;
+  };
+
+  explicit WatchdogReporter(std::function<void()> onReport = {})
+      : m_onReport{std::move(onReport)} {
+    s_reporter = this;
+    HALSIM_SetSendError([](HAL_Bool isError, int32_t code,
+                           const WPI_String* details,
+                           const WPI_String* location, const WPI_String* stack,
+                           HAL_Bool) noexcept {
       auto message = wpi::util::to_string_view(details);
-      if (message.starts_with("Warning: Watchdog not fed within ") ||
-          message.starts_with(
-              "Error: Unhandled exception in Watchdog callback")) {
-        s_report(message);
+      if (message.contains("Watchdog")) {
+        s_reporter->reports.push_back(
+            {isError != 0, code, std::string{message},
+             std::string{wpi::util::to_string_view(location)},
+             std::string{wpi::util::to_string_view(stack)}});
+        if (s_reporter->m_onReport) {
+          s_reporter->m_onReport();
+        }
       }
       return 0;
     });
@@ -58,11 +74,29 @@ class WatchdogReporter {
   ~WatchdogReporter() {
     sim::StepTiming(0_s);
     HALSIM_SetSendError(nullptr);
-    s_report = nullptr;
+    wpi::util::SetGetStackTraceImpl(nullptr);
+    s_reporter = nullptr;
   }
 
+  // Fail in C++ before HAL_SendError(), without unwinding through the C API.
+  void FailNextReport() {
+    static thread_local bool fail = false;
+    fail = true;
+    wpi::util::SetGetStackTraceImpl([](int offset) {
+      if (std::exchange(fail, false)) {
+        ++s_reporter->failures;
+        throw std::runtime_error{"test reporting failure"};
+      }
+      return wpi::util::GetStackTraceDefault(offset);
+    });
+  }
+
+  std::vector<Report> reports;
+  int failures = 0;
+
  private:
-  static inline std::function<void(std::string_view)> s_report;
+  static inline WatchdogReporter* s_reporter;
+  std::function<void()> m_onReport;
 };
 
 // Steps the paused clock to an odd nanosecond count of at least 2^53. Seconds
@@ -250,7 +284,7 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest QueueUpdatesDuringReporting",
   std::binary_semaphore reporting{0};
   std::binary_semaphore release{0};
   bool timedOut = false;
-  WatchdogReporter reporter{[&](std::string_view) {
+  WatchdogReporter reporter{[&] {
     reporting.release();
     timedOut = !release.try_acquire_for(std::chrono::seconds{5});
   }};
@@ -276,9 +310,7 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest QueueUpdatesDuringReporting",
 TEST_CASE_METHOD(WatchdogTest, "WatchdogTest TimeoutSnapshotAndSuppression",
                  "[wpilibc]") {
   sim::StepTiming(1.1_s);
-  std::vector<std::string> reports;
-  WatchdogReporter reporter{
-      [&](std::string_view msg) { reports.emplace_back(msg); }};
+  WatchdogReporter reporter;
 
   int calls = 0;
   Watchdog watchdog(0.1_s, [&] {
@@ -296,21 +328,16 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest TimeoutSnapshotAndSuppression",
   watchdog.SetTimeout(1.3_s);
   sim::StepTiming(1.3_s);
   CHECK(calls == 4);
-  REQUIRE(reports.size() == 2);
-  CHECK(reports[0].ends_with("Watchdog not fed within 0.100000s"));
-  CHECK(reports[1].ends_with("Watchdog not fed within 1.300000s"));
+  REQUIRE(reporter.reports.size() == 2);
+  CHECK(reporter.reports[0].message.ends_with(
+      "Watchdog not fed within 0.100000s"));
+  CHECK(reporter.reports[1].message.ends_with(
+      "Watchdog not fed within 1.300000s"));
 }
 
 TEST_CASE_METHOD(WatchdogTest, "WatchdogTest CallbackFailure", "[wpilibc]") {
   sim::StepTiming(1.1_s);
-  std::vector<std::string> reports;
-  WatchdogReporter reporter{[&](std::string_view message) {
-    reports.emplace_back(message);
-    if (message.starts_with("Error: ")) {
-      // Failure to report the exception must not skip the timeout warning.
-      throw std::runtime_error{"test reporting failure"};
-    }
-  }};
+  WatchdogReporter reporter;
 
   Watchdog first{0.1_s,
                  [] { throw std::runtime_error{"test callback failure"}; }};
@@ -327,30 +354,67 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest CallbackFailure", "[wpilibc]") {
   CHECK(first.IsExpired());
   CHECK(second.IsExpired());
   CHECK(fired);
-  REQUIRE(reports.size() == 3);
-  CHECK(reports[0].ends_with("test callback failure"));
-  CHECK(reports[1].ends_with("Watchdog not fed within 0.100000s"));
-  CHECK(reports[2].starts_with(
+  REQUIRE(reporter.reports.size() == 3);
+  CHECK(reporter.reports[0].message.ends_with("test callback failure"));
+  CHECK(reporter.reports[1].message.ends_with(
+      "Watchdog not fed within 0.100000s"));
+  CHECK(reporter.reports[2].message.starts_with(
       "Error: Unhandled exception in Watchdog callback"));
+}
+
+TEST_CASE_METHOD(WatchdogTest, "WatchdogTest RuntimeErrorDiagnostics",
+                 "[wpilibc]") {
+  sim::StepTiming(1.1_s);
+  WatchdogReporter reporter;
+  Watchdog watchdog(0.1_s, [] {
+    throw RuntimeError{err::ParameterOutOfRange, "callback location",
+                       "callback stack", "Watchdog callback message"};
+  });
+  watchdog.Enable();
+  sim::StepTiming(0.1_s);
+
+  REQUIRE(reporter.reports.size() == 2);
+  const auto& error = reporter.reports[0];
+  CHECK(error.isError);
+  CHECK(error.code == err::ParameterOutOfRange);
+  CHECK(error.message == "Watchdog callback message");
+  CHECK(error.location == "callback location");
+  CHECK(error.stack == "callback stack");
+  CHECK(reporter.reports[1].message.ends_with(
+      "Watchdog not fed within 0.100000s"));
 }
 
 TEST_CASE_METHOD(WatchdogTest, "WatchdogTest ReportingFailure", "[wpilibc]") {
   sim::StepTiming(1.1_s);
-  bool attempted = false;
-  WatchdogReporter reporter{[&](std::string_view) {
-    attempted = true;
-    throw std::runtime_error{"test reporting failure"};
-  }};
+  WatchdogReporter reporter;
+  bool throwInCallback = false;
+  SECTION("Timeout warning") {}
+  SECTION("Callback error") {
+    throwInCallback = true;
+  }
 
   int calls = 0;
-  Watchdog first{0.1_s, [&] { ++calls; }};
+  Watchdog first(0.1_s, [&] {
+    ++calls;
+    reporter.FailNextReport();
+    if (throwInCallback) {
+      throw std::runtime_error{"test callback failure"};
+    }
+  });
   Watchdog second{0.2_s, [&] { ++calls; }};
   second.SuppressTimeoutMessage(true);
   first.Enable();
   second.Enable();
   sim::StepTiming(0.2_s);
-  CHECK(attempted);
+  CHECK(reporter.failures == 1);
   CHECK(calls == 2);
+  if (throwInCallback) {
+    REQUIRE(reporter.reports.size() == 1);
+    CHECK(reporter.reports[0].message.ends_with(
+        "Watchdog not fed within 0.100000s"));
+  } else {
+    CHECK(reporter.reports.empty());
+  }
 }
 
 TEST_CASE_METHOD(WatchdogTest, "WatchdogTest WaitsForRunningCallback",
