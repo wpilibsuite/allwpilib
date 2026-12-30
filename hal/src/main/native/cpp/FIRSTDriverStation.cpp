@@ -32,7 +32,26 @@ static void DefaultPrintErrorImpl(const struct WPI_String* line) {
 static std::atomic<void (*)(const struct WPI_String* line)> gPrintErrorImpl{
     DefaultPrintErrorImpl};
 
+namespace {
+struct ErrorReportingState {
+  static constexpr int KEEP_MSGS = 5;
+  wpi::util::mutex mutex;
+  std::string prevMsg[KEEP_MSGS];
+  std::chrono::time_point<wpi::hal::monotonic_clock> prevMsgTime[KEEP_MSGS];
+  bool initialized = false;
+};
+
+ErrorReportingState& GetErrorReportingState() {
+  static ErrorReportingState state;
+  return state;
+}
+}  // namespace
+
 namespace wpi::hal {
+void InitializeErrorReporting() {
+  GetErrorReportingState();
+}
+
 int32_t DefaultSendErrorImpl(bool isError, int32_t errorCode,
                              const struct WPI_String* details,
                              const struct WPI_String* location,
@@ -43,12 +62,10 @@ int32_t DefaultSendErrorImpl(bool isError, int32_t errorCode,
   auto callStackView = wpi::util::to_string_view(callStack);
   // Avoid flooding console by keeping track of previous 5 error
   // messages and only printing again if they're longer than 1 second old.
-  static wpi::util::mutex msgMutex;
-  static constexpr int KEEP_MSGS = 5;
+  auto& [msgMutex, prevMsg, prevMsgTime, initialized] =
+      GetErrorReportingState();
+  constexpr int KEEP_MSGS = ErrorReportingState::KEEP_MSGS;
   std::scoped_lock lock(msgMutex);
-  static std::string prevMsg[KEEP_MSGS];
-  static std::chrono::time_point<monotonic_clock> prevMsgTime[KEEP_MSGS];
-  static bool initialized = false;
   if (!initialized) {
     for (int i = 0; i < KEEP_MSGS; i++) {
       prevMsgTime[i] = monotonic_clock::now() - std::chrono::seconds(2);

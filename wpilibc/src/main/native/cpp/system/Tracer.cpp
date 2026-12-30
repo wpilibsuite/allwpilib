@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "wpi/hal/DriverStation.hpp"
+#include "wpi/hal/cpp/MrcLibDs.hpp"
 #include "wpi/system/Errors.hpp"
 #include "wpi/util/SafeThread.hpp"
 #include "wpi/util/SmallString.hpp"
@@ -62,6 +63,8 @@ class EpochReporter : public wpi::util::SafeThread {
 };
 
 wpi::util::SafeThreadOwner<EpochReporter>& GetReporter() {
+  // The owner's destructor must join before HAL's error cache is destroyed.
+  wpi::hal::InitializeErrorReporting();
   static wpi::util::SafeThreadOwner<EpochReporter> reporter;
   return reporter;
 }
