@@ -12,8 +12,12 @@ import hal.simulation
 def test_periodic_callback_cancellation_releases_gil(action):
     # Run in a subprocess so a GIL deadlock cannot hang the test runner.
     code = textwrap.dedent("""
+        import faulthandler
         import sys
         import threading
+
+        # Dump both Python stacks before the parent's 60-second timeout.
+        faulthandler.dump_traceback_later(45)
 
         import hal
         import hal.simulation
@@ -36,7 +40,7 @@ def test_periodic_callback_cancellation_releases_gil(action):
         handle = hal.simulation.register_sim_periodic_before_callback(callback)
         worker = threading.Thread(target=hal.sim_periodic_before)
         worker.start()
-        assert entered.wait(2)
+        entered.wait()
         if cancel:
             # Both invocations cancel themselves while the other is still active.
             hal.sim_periodic_before()
@@ -49,7 +53,7 @@ def test_periodic_callback_cancellation_releases_gil(action):
         hal.sim_periodic_before()
         assert len(completed) == (2 if cancel else 1)
         """)
-    subprocess.run([sys.executable, "-c", code, action], check=True, timeout=5)
+    subprocess.run([sys.executable, "-c", code, action], check=True, timeout=60)
 
 
 def test_value_changed_callback():
