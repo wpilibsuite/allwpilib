@@ -365,7 +365,7 @@ class CommandScheduler final : public wpi::telemetry::TelemetryLoggable,
   void Enable();
 
   /**
-   * Prints list of epochs added so far and their times.
+   * Queues the current epochs for background reporting to the Driver Station.
    */
   void PrintWatchdogEpochs();
 

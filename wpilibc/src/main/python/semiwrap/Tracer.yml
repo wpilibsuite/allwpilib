@@ -2,6 +2,10 @@ extra_includes:
 - wpi/util/SmallString.hpp
 - wpi/util/raw_ostream.hpp
 
+functions:
+  ShutdownEpochReporter:
+    ignore: true
+
 classes:
   wpi::Tracer:
     methods:
