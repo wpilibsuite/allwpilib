@@ -33,6 +33,7 @@
 #include "wpi/datalog/DataLogReaderThread.hpp"
 #include "wpi/glass/Storage.hpp"
 #include "wpi/gui/portable-file-dialogs.h"
+#include "wpi/util/Base64.hpp"
 #include "wpi/util/MemoryBuffer.hpp"
 #include "wpi/util/StringExtras.hpp"
 #include "wpi/util/fs.hpp"
@@ -411,9 +412,30 @@ static Selection RefreshSelection(std::vector<EntryTreeNode>& tree,
   return result;
 }
 
+// ImGui hides text after ## and resets the ID at ###. Keep literal map keys
+// separate from their widget IDs, including keys that name a subtree.
+static std::string LiteralId(std::string_view name) {
+  return "##key_" + wpi::util::Base64Encode(name);
+}
+
+static bool EmitCheckbox(const std::string& name, bool* checked) {
+  if (!name.contains("##")) {
+    return ImGui::Checkbox(name.c_str(), checked);
+  }
+  bool changed = ImGui::Checkbox(LiteralId(name).c_str(), checked);
+  ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+  ImGui::TextUnformatted(name.c_str());
+  if (ImGui::IsItemClicked()) {
+    *checked = !*checked;
+    return true;
+  }
+  return changed;
+}
+
 static bool EmitGroup(const std::string& name, Selection selection,
                       std::vector<EntryTreeNode>& children) {
-  auto label = std::format("##check_{}", name);
+  auto id = name.contains("##") ? LiteralId(name) : name;
+  auto label = std::format("##check_{}", id);
   bool checked = selection.all;
   ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, selection.any && !checked);
   if (ImGui::Checkbox(label.c_str(), &checked)) {
@@ -422,7 +444,8 @@ static bool EmitGroup(const std::string& name, Selection selection,
   }
   ImGui::PopItemFlag();
   ImGui::SameLine();
-  return ImGui::TreeNodeEx(name.c_str(), ImGuiTreeNodeFlags_SpanFullWidth);
+  return ImGui::TreeNodeEx(id.c_str(), ImGuiTreeNodeFlags_SpanFullWidth, "%s",
+                           name.c_str());
 }
 
 static void EmitEntryTree(std::vector<EntryTreeNode>& tree);
@@ -432,7 +455,7 @@ static void EmitEntry(const std::string& name, Entry& entry) {
   bool open = false;
   if (gExpandFields && !entry.fields.empty()) {
     open = EmitGroup(name, entry.selection, entry.fields);
-  } else if (ImGui::Checkbox(name.c_str(), &entry.selected)) {
+  } else if (EmitCheckbox(name, &entry.selected)) {
     RefreshSelection(entry.fields, entry.selected);
     gSelectionChanged = true;
   }
@@ -488,7 +511,7 @@ static void EmitEntryTree(std::vector<EntryTreeNode>& tree) {
     }
     if (node.field) {
       ImGui::TableNextColumn();
-      if (ImGui::Checkbox(node.name.c_str(), node.field)) {
+      if (EmitCheckbox(node.name, node.field)) {
         gSelectionChanged = true;
       }
       ImGui::TableNextColumn();

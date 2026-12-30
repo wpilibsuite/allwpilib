@@ -88,8 +88,10 @@ void RegisterDatalogToolGuiTests(ImGuiTestEngine* engine) {
     IM_CHECK(waitForRow("startup first.csv", "1,,-1"));
     IM_CHECK(waitForRow(
         "startup second.csv",
-        R"(Timestamp,"/.schema/proto:test.proto","/.schema/struct:Sample","robot/events.values[0]","robot/events.values[1]","sample.y")"));
-    IM_CHECK(waitForRow("startup second.csv", "1,,,3,4,255"));
+        R"(Timestamp,"/.schema/proto:test.proto","/.schema/struct:Sample",)"
+        R"("robot/events.motors.left###motor","robot/events.motors.right###motor",)"
+        R"("robot/events.values[0]","robot/events.values[1]","sample.y")"));
+    IM_CHECK(waitForRow("startup second.csv", "1,,,5,6,3,4,255"));
     // A whole entry keeps its single column when the type changes.
     IM_CHECK(waitForRow("mixed.csv",
                         R"(Timestamp,"/.schema/struct:Point","point")"));
@@ -101,6 +103,14 @@ void RegisterDatalogToolGuiTests(ImGuiTestEngine* engine) {
     IM_CHECK(ctx->ItemIsChecked("sample/y"));
     ctx->ItemOpen("robot");
     ctx->ItemOpen("robot/events");
+    // The two keys share an ImGui ID suffix. Toggle the second independently.
+    ctx->ItemOpen("robot/events/motors");
+    ImGuiTestItemList motors;
+    ctx->GatherItems(&motors, "robot/events/motors", 1);
+    IM_CHECK_EQ(motors.GetSize(), 2);
+    ctx->ItemUncheck(motors[1]->ID);
+    IM_CHECK(ctx->ItemIsChecked(motors[0]->ID));
+    ctx->ItemClose("robot/events/motors");
     ctx->ItemOpen("robot/events/values");
     ctx->ItemUncheck("robot/events/##check_values");
     IM_CHECK(!ctx->ItemIsChecked("robot/events/values/[0]"));
@@ -125,8 +135,9 @@ void RegisterDatalogToolGuiTests(ImGuiTestEngine* engine) {
                         R"(Timestamp,"/.schema/struct:Sample")"));
     IM_CHECK(waitForRow(
         "startup second.csv",
-        R"(Timestamp,"/.schema/proto:test.proto","/.schema/struct:Sample","robot/events.values[1]","sample.y")"));
-    IM_CHECK(waitForRow("startup second.csv", "1,,,4,255"));
+        R"(Timestamp,"/.schema/proto:test.proto","/.schema/struct:Sample",)"
+        R"("robot/events.motors.left###motor","robot/events.values[1]","sample.y")"));
+    IM_CHECK(waitForRow("startup second.csv", "1,,,5,4,255"));
     ctx->SetRef("Entries/Entries");
     // Selecting the containing folder also checks all nested fields.
     ctx->ItemCheck("##check_robot");
@@ -243,15 +254,24 @@ void RunApplicationWithFiles(std::string_view saveDir) {
     writer.AddSchema("struct:Sample", "structschema",
                      filename == first ? "int8 x" : "uint8 y");
     if (filename == second) {
-      // message Test { repeated uint32 values = 1; }
+      // message Test {
+      //   repeated uint32 values = 1;
+      //   map<string, uint32> motors = 2;
+      // }
       std::vector<uint8_t> descriptor;
       wpi::util::Base64Decode(
-          "Cgp0ZXN0LnByb3RvIhYKBFRlc3QSDgoGdmFsdWVzGAEgAygNYgZwcm90bzM=",
+          "Cgp0ZXN0LnByb3RvIoQBCgRUZXN0EhYKBnZhbHVlcxgBIAMoDVIGdmFsdWVzEikK"
+          "Bm1vdG9ycxgCIAMoCzIRLlRlc3QuTW90b3JzRW50cnlSBm1vdG9ycxo5CgtNb3Rv"
+          "cnNFbnRyeRIQCgNrZXkYASABKAlSA2tleRIUCgV2YWx1ZRgCIAEoDVIFdmFsdWU6"
+          "AjgBYgZwcm90bzM=",
           &descriptor);
       writer.AddSchema("proto:test.proto", "proto:FileDescriptorProto",
                        descriptor);
       int events = writer.Start("robot/events", "proto:Test");
-      const uint8_t values[] = {0x0a, 2, 3, 4};
+      // values = [3, 4], motors = {"left###motor": 5, "right###motor": 6}
+      std::vector<uint8_t> values;
+      wpi::util::Base64Decode(
+          "CgIDBBIQCgxsZWZ0IyMjbW90b3IQBRIRCg1yaWdodCMjI21vdG9yEAY=", &values);
       writer.AppendRaw(events, values, 1'000'000'000);
     }
     int entry = writer.Start("sample", "struct:Sample");
