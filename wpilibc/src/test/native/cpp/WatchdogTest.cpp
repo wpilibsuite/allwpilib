@@ -9,12 +9,17 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <latch>
 #include <memory>
 #include <optional>
 #include <semaphore>
+#include <stdexcept>
+#include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -22,6 +27,7 @@
 #include "wpi/hal/HAL.h"
 #include "wpi/hal/simulation/MockHooks.h"
 #include "wpi/simulation/SimHooks.hpp"
+#include "wpi/util/string.hpp"
 
 using namespace wpi;
 
@@ -31,6 +37,30 @@ class WatchdogTest {
   WatchdogTest() { wpi::sim::PauseTiming(); }
 
   ~WatchdogTest() { wpi::sim::ResumeTiming(); }
+};
+
+class TimeoutReporter {
+ public:
+  explicit TimeoutReporter(std::function<void(std::string_view)> report) {
+    s_report = std::move(report);
+    HALSIM_SetSendError([](HAL_Bool, int32_t, const WPI_String* details,
+                           const WPI_String*, const WPI_String*, HAL_Bool) {
+      auto message = wpi::util::to_string_view(details);
+      if (message.starts_with("Warning: Watchdog not fed within ")) {
+        s_report(message);
+      }
+      return 0;
+    });
+  }
+
+  ~TimeoutReporter() {
+    sim::StepTiming(0_s);
+    HALSIM_SetSendError(nullptr);
+    s_report = nullptr;
+  }
+
+ private:
+  static inline std::function<void(std::string_view)> s_report;
 };
 
 // Steps the paused clock to an odd nanosecond count of at least 2^53. Seconds
@@ -212,6 +242,82 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest MultiWatchdog", "[wpilibc]") {
   CHECK(0u == watchdogCounter2);
 }
 
+TEST_CASE_METHOD(WatchdogTest, "WatchdogTest QueueUpdatesDuringReporting",
+                 "[wpilibc]") {
+  sim::StepTiming(1.1_s);
+  std::binary_semaphore reporting{0};
+  std::binary_semaphore release{0};
+  bool timedOut = false;
+  TimeoutReporter reporter{[&](std::string_view) {
+    reporting.release();
+    timedOut = !release.try_acquire_for(std::chrono::seconds{5});
+  }};
+
+  std::atomic<int> calls{0};
+  Watchdog watchdog{0.1_s, [&] { ++calls; }};
+  watchdog.Enable();
+  sim::StepTimingAsync(0.1_s);
+  REQUIRE(reporting.try_acquire_for(std::chrono::seconds{5}));
+  CHECK(calls.load() == 1);
+  watchdog.Disable();
+  CHECK(watchdog.IsExpired());
+  Watchdog moved{std::move(watchdog)};
+  moved.SetTimeout(0.2_s);
+  CHECK_FALSE(moved.IsExpired());
+  release.release();
+  sim::StepTiming(0_s);
+  CHECK_FALSE(timedOut);
+  sim::StepTiming(0.2_s);
+  CHECK(calls.load() == 2);
+}
+
+TEST_CASE_METHOD(WatchdogTest, "WatchdogTest TimeoutSnapshotAndSuppression",
+                 "[wpilibc]") {
+  sim::StepTiming(1.1_s);
+  std::vector<std::string> reports;
+  TimeoutReporter reporter{
+      [&](std::string_view msg) { reports.emplace_back(msg); }};
+
+  int calls = 0;
+  Watchdog watchdog(0.1_s, [&] {
+    if (++calls == 1) {
+      watchdog.SetTimeout(0.2_s);
+    }
+  });
+  watchdog.Enable();
+  sim::StepTiming(0.1_s);
+  sim::StepTiming(0.2_s);  // Rate limited
+  watchdog.SuppressTimeoutMessage(true);
+  watchdog.SetTimeout(1.2_s);
+  sim::StepTiming(1.2_s);
+  watchdog.SuppressTimeoutMessage(false);
+  watchdog.SetTimeout(1.3_s);
+  sim::StepTiming(1.3_s);
+  CHECK(calls == 4);
+  REQUIRE(reports.size() == 2);
+  CHECK(reports[0].ends_with("Watchdog not fed within 0.100000s"));
+  CHECK(reports[1].ends_with("Watchdog not fed within 1.300000s"));
+}
+
+TEST_CASE_METHOD(WatchdogTest, "WatchdogTest ReportingFailure", "[wpilibc]") {
+  sim::StepTiming(1.1_s);
+  bool attempted = false;
+  TimeoutReporter reporter{[&](std::string_view) {
+    attempted = true;
+    throw std::runtime_error{"test reporting failure"};
+  }};
+
+  int calls = 0;
+  Watchdog first{0.1_s, [&] { ++calls; }};
+  Watchdog second{0.2_s, [&] { ++calls; }};
+  second.SuppressTimeoutMessage(true);
+  first.Enable();
+  second.Enable();
+  sim::StepTiming(0.2_s);
+  CHECK(attempted);
+  CHECK(calls == 2);
+}
+
 TEST_CASE_METHOD(WatchdogTest, "WatchdogTest WaitsForRunningCallback",
                  "[wpilibc]") {
   std::latch started{1};
@@ -242,6 +348,9 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest WaitsForRunningCallback",
   }
 
   CHECK(finished);
+  // The callback has finished. Wait for its warning and notifier acknowledgment
+  // before the next section calls StepTimingAsync().
+  sim::StepTiming(0_s);
 }
 
 TEST_CASE_METHOD(WatchdogTest, "WatchdogTest WaitsAfterMoveInCallback",

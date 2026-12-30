@@ -137,24 +137,17 @@ void Watchdog::Impl::Main() {
       continue;
     }
 
-    // If the condition variable timed out, that means a Watchdog timeout
-    // has occurred, so call its timeout function.
     auto watchdog = m_watchdogs.pop();
-
-    if (curTime - watchdog->m_lastTimeoutPrintTime > MIN_PRINT_PERIOD) {
-      watchdog->m_lastTimeoutPrintTime = curTime;
-      if (!watchdog->m_suppressTimeoutMessage) {
-        WPILIB_ReportWarning("Watchdog not fed within {:.6f}s",
-                             watchdog->m_timeout.value());
-      }
-    }
-
-    // Set expiration flag before calling the callback so any manipulation
-    // of the flag in the callback (e.g., calling Disable()) isn't
-    // clobbered.
     watchdog->m_isExpired = true;
 
-    // A callback can destroy or move its own watchdog.
+    // The callback can rearm, move, or destroy the watchdog.
+    auto timeout = watchdog->m_timeout;
+    bool reportTimeout = false;
+    if (curTime - watchdog->m_lastTimeoutPrintTime > MIN_PRINT_PERIOD) {
+      watchdog->m_lastTimeoutPrintTime = curTime;
+      reportTimeout = !watchdog->m_suppressTimeoutMessage;
+    }
+
     auto callback = watchdog->m_callback;
     m_runningCallback = callback;
     lock.unlock();
@@ -166,6 +159,18 @@ void Watchdog::Impl::Main() {
     lock.lock();
     m_runningCallback.reset();
     m_callbackDone.notify_all();
+
+    // A slow warning must not delay the callback or block queue updates.
+    if (reportTimeout) {
+      lock.unlock();
+      try {
+        WPILIB_ReportWarning("Watchdog not fed within {:.6f}s",
+                             timeout.value());
+      } catch (...) {
+        // A reporting failure must not stop the shared scheduler.
+      }
+      lock.lock();
+    }
 
     UpdateAlarm(true);
   }
@@ -289,6 +294,7 @@ void Watchdog::Disable() {
 }
 
 void Watchdog::SuppressTimeoutMessage(bool suppress) {
+  std::scoped_lock lock(m_impl->m_mutex);
   m_suppressTimeoutMessage = suppress;
 }
 

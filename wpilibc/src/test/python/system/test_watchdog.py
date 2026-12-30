@@ -1,4 +1,5 @@
 import functools
+import io
 import subprocess
 import sys
 import textwrap
@@ -207,6 +208,41 @@ def test_multi_watchdog():
 
     assert counter1 == 1
     assert counter2 == 0
+
+
+def test_rearm_during_timeout_reporting(monkeypatch):
+    step_timing(1.1)
+    reporting = threading.Event()
+    release = threading.Event()
+    finished = False
+
+    class BlockingOutput(io.StringIO):
+        def write(self, message):
+            nonlocal finished
+            if "Watchdog not fed within 0.123000s" in message:
+                reporting.set()
+                finished = release.wait(5)
+            return super().write(message)
+
+    monkeypatch.setattr(sys, "stderr", BlockingOutput())
+    expired = threading.Event()
+    watchdog = Watchdog(0.123, expired.set)
+    watchdog.enable()
+    step_timing_async(0.123)
+    try:
+        assert reporting.wait(5)
+        assert expired.is_set()
+        watchdog.disable()
+        assert watchdog.is_expired()
+        watchdog.set_timeout(0.2)
+        assert not watchdog.is_expired()
+    finally:
+        release.set()
+        step_timing(0)
+    assert finished
+    expired.clear()
+    step_timing(0.2)
+    assert expired.is_set()
 
 
 def test_expire_during_exit():
