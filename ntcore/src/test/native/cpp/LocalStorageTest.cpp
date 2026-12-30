@@ -1202,4 +1202,17 @@ TEST_CASE_METHOD(LocalStorageTest, "LocalStorageTest ReadQueueInitialRemote",
   CheckNetworkCounts(network, 0, 3, 0);
 }
 
+TEST_CASE_METHOD(LocalStorageTest, "LocalStorageTest RemovingCachedProperty",
+                 "[ntcore][local-storage]") {
+  auto sub = storage.Subscribe(fooTopic, NT_INTEGER, "int", {});
+  auto id = storage.ServerAnnounce(
+      "foo", 0, "int", wpi::util::json::object("cached", false), std::nullopt);
+  storage.ServerSetValue(id, Value::MakeInteger(1, 10'000));
+  CHECK_FALSE(storage.GetEntryValue(sub));
+  storage.ServerPropertiesUpdate(
+      "foo", wpi::util::json::object("cached", wpi::util::json{}), false);
+  storage.ServerSetValue(id, Value::MakeInteger(2, 20'000));
+  CHECK(storage.GetEntryValue(sub) == Value::MakeInteger(2, 20'000));
+}
+
 }  // namespace wpi::nt

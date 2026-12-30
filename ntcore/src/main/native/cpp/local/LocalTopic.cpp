@@ -208,6 +208,8 @@ void LocalTopic::RefreshFlags() {
       }
     }
   }
+  // Removing the property restores the default cached state.
+  m_flags &= ~NT_UNCACHED;
   if (auto cached = properties.lookup("cached")) {
     if (cached->is_bool()) {
       if (cached->get_bool()) {
