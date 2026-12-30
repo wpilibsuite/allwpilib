@@ -38,6 +38,26 @@ class DynamicStructTest {
   }
 
   @Test
+  void testSingletonArray() {
+    var desc =
+        assertDoesNotThrow(
+            () -> db.add("Packet", "uint8 scalar; uint8 samples[1]; Inner children[1]"));
+    var scalar = desc.findFieldByName("scalar");
+    var samples = desc.findFieldByName("samples");
+    var children = desc.findFieldByName("children");
+    assertFalse(scalar.isArray());
+    assertTrue(samples.isArray());
+    assertTrue(children.isArray());
+    assertEquals(1, scalar.getArraySize());
+    assertEquals(1, samples.getArraySize());
+    assertDoesNotThrow(() -> db.add("Inner", "uint16 value"));
+    assertTrue(desc.isValid());
+    assertTrue(children.isArray());
+    assertEquals(2, children.getOffset());
+    assertEquals(4, desc.getSize());
+  }
+
+  @Test
   void testNestedStruct() {
     var desc = assertDoesNotThrow(() -> db.add("test", "int32 a"));
     assertTrue(desc.isValid());
