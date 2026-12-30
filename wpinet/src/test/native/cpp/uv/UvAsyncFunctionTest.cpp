@@ -317,6 +317,20 @@ TEST_CASE("UvAsyncFunctionTest VoidCall", "[uv][async-function]") {
   }
 }
 
+static void CheckQueuedTimeout(Loop& loop, const auto& pending) {
+  // The call cannot complete until we run the loop. Keep the loop available
+  // to unblock the worker even if wait_for() ignores its timeout.
+  auto waiter = std::async(std::launch::async, [&] {
+    return pending.wait_for(std::chrono::milliseconds{10});
+  });
+  auto status = waiter.wait_for(std::chrono::seconds{30});
+  loop.Run();
+  bool ready = waiter.get();
+  CHECK(status == std::future_status::ready);
+  CHECK_FALSE(ready);
+  REQUIRE(pending.is_ready());
+}
+
 TEST_CASE("UvAsyncFunctionTest WaitFor", "[uv][async-function]") {
   auto loop = Loop::Create();
   auto async = AsyncFunction<int()>::Create(loop);
@@ -325,11 +339,8 @@ TEST_CASE("UvAsyncFunctionTest WaitFor", "[uv][async-function]") {
     out.set_value(1);
   };
 
-  // The call cannot complete until we run the event loop.
   auto pending = async->Call();
-  CHECK_FALSE(pending.wait_for(std::chrono::milliseconds{10}));
-  loop->Run();
-  REQUIRE(pending.is_ready());
+  CheckQueuedTimeout(*loop, pending);
   CHECK(pending.get() == 1);
 }
 
@@ -341,11 +352,8 @@ TEST_CASE("UvAsyncFunctionTest VoidWaitFor", "[uv][async-function]") {
     out.set_value();
   };
 
-  // The call cannot complete until we run the event loop.
   auto pending = async->Call();
-  CHECK_FALSE(pending.wait_for(std::chrono::milliseconds{10}));
-  loop->Run();
-  REQUIRE(pending.is_ready());
+  CheckQueuedTimeout(*loop, pending);
 }
 
 TEMPLATE_TEST_CASE("UvAsyncFunctionTest WaitForDuringCallback",
