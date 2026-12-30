@@ -4,8 +4,18 @@
 
 #include "wpi/nt/NetworkTable.hpp"
 
+#include <chrono>
+#include <future>
+#include <memory>
+#include <semaphore>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
+
+#include "InstanceImpl.hpp"
+#undef INFO
+#undef WARN
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -107,20 +117,109 @@ TEST_CASE("NetworkTableTest ResetInstance", "[ntcore][network-table]") {
   wpi::nt::NetworkTableInstance::Destroy(inst);
 }
 
-TEST_CASE("ResetInstance can stop networking during startup",
-          "[ntcore][network-table]") {
-  auto inst = wpi::nt::NetworkTableInstance::Create();
+namespace wpi::nt {
+
+class InstanceResetTest {
+ protected:
+  ~InstanceResetTest() { NetworkTableInstance::Destroy(inst); }
+
+  static bool WaitUntil(auto ready) {
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{2};
+    while (!ready()) {
+      if (std::chrono::steady_clock::now() >= deadline) {
+        return false;
+      }
+      std::this_thread::yield();
+    }
+    return true;
+  }
+
+  // Queue work ahead of loop shutdown. Don't keep the network alive while
+  // waiting for reset to drop its last reference and enter the destructor.
+  void ResetWithPendingCallback(auto network, auto callback,
+                                auto duringShutdown) {
+    using namespace std::chrono_literals;
+    REQUIRE(network);
+    std::weak_ptr<void> lifetime = network;
+    network->m_loopRunner.ExecAsync([this, callback](auto&) {
+      if (resume.try_acquire_for(5s)) {
+        callback();
+        completed = true;
+      }
+    });
+    network.reset();
+
+    auto resetter =
+        std::async(std::launch::async, ResetInstance, inst.GetHandle());
+    bool stopping = WaitUntil([&] { return lifetime.expired(); });
+    if (stopping) {
+      // Probe the callback's lock before releasing it. If reset holds the
+      // lock, the loop times out instead of deadlocking the test.
+      inst.GetServerTimeOffset();
+      duringShutdown();
+    }
+    resume.release();
+    resetter.get();
+
+    REQUIRE(stopping);
+    REQUIRE(completed);
+    CHECK(inst.GetNetworkMode() == NT_NET_MODE_NONE);
+    CHECK_FALSE(inst.GetServerTimeOffset());
+    CHECK_FALSE(impl->GetClient());
+    CHECK_FALSE(impl->GetServer());
+  }
+
+  void ResetDuringTimeSync(auto duringShutdown) {
+    inst.StartClient("reset");
+    auto client = std::static_pointer_cast<NetworkClient>(impl->GetClient());
+    REQUIRE(client);
+    auto update = client->m_timeSyncUpdated;
+    ResetWithPendingCallback(
+        std::move(client), [=] { update(42, 1, true); }, duringShutdown);
+  }
+
+  NetworkTableInstance inst = NetworkTableInstance::Create();
+  InstanceImpl* impl = InstanceImpl::GetHandle(inst.GetHandle());
+  std::binary_semaphore resume{0};
+  bool completed = false;
+};
+
+TEST_CASE_METHOD(InstanceResetTest, "ResetInstance allows pending callbacks",
+                 "[ntcore][network-table]") {
   SECTION("server") {
-    // Reset without waiting for the server's initialization callback.
     inst.StartServer({.persistFilename = "", .port = 0});
+    // Let initialization finish, then take the same lock from a callback
+    // whose timing and timeout we control.
+    REQUIRE(WaitUntil(
+        [&] { return (inst.GetNetworkMode() & NT_NET_MODE_STARTING) == 0; }));
+    ResetWithPendingCallback(
+        impl->GetServer(), [&] { inst.GetServerTimeOffset(); }, [] {});
   }
   SECTION("client") {
-    inst.StartClient("reset");
+    ResetDuringTimeSync([] {});
   }
-  wpi::nt::ResetInstance(inst.GetHandle());
-  CHECK(inst.GetNetworkMode() == NT_NET_MODE_NONE);
-  CHECK_FALSE(inst.GetServerTimeOffset().has_value());
   inst.StartLocal();
   CHECK(inst.GetNetworkMode() == NT_NET_MODE_LOCAL);
-  wpi::nt::NetworkTableInstance::Destroy(inst);
 }
+
+TEST_CASE_METHOD(InstanceResetTest, "ResetInstance rejects concurrent starts",
+                 "[ntcore][network-table]") {
+  ResetDuringTimeSync([&] {
+    SECTION("client") {
+      inst.StartClient("restart");
+    }
+    SECTION("server") {
+      inst.StartServer({.persistFilename = "", .port = 0});
+    }
+    SECTION("local") {
+      inst.StartLocal();
+    }
+    CHECK(inst.GetNetworkMode() == NT_NET_MODE_NONE);
+  });
+  inst.StartClient("after-reset");
+  CHECK(inst.GetNetworkMode() == NT_NET_MODE_CLIENT);
+  inst.StopClient();
+  CHECK_FALSE(impl->GetClient());
+}
+
+}  // namespace wpi::nt

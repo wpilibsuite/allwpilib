@@ -99,6 +99,7 @@ class InstanceImpl {
   static Cleanup s_cleanup;
 
   wpi::util::mutex m_mutex;
+  bool m_resetting = false;
   std::shared_ptr<NetworkServer> m_networkServer;
   std::shared_ptr<INetworkClient> m_networkClient;
   std::vector<std::pair<std::string, unsigned int>> m_servers;

@@ -133,6 +133,8 @@ class NetworkClient final : public NetworkClientBase {
   }
 
  private:
+  friend class InstanceResetTest;
+
   void HandleLocal();
   void TcpConnected(wpi::net::uv::Tcp& tcp) final;
   void WsConnected(wpi::net::WebSocket& ws, wpi::net::uv::Tcp& tcp,

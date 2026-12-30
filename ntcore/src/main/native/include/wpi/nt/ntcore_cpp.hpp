@@ -450,7 +450,10 @@ NT_Inst CreateInstance();
 /**
  * Reset the internals of an instance. Every handle previously associated
  * with this instance will no longer be valid, except for the instance
- * handle. This should not be called from a listener callback.
+ * handle. Calls to StartLocal(), StartServer(), and StartClient() during
+ * reset are ignored. This should not be called from a listener callback.
+ *
+ * @param inst Instance handle.
  */
 void ResetInstance(NT_Inst inst);
 
