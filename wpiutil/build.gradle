@@ -135,6 +135,8 @@ ext {
 
 apply from: "${rootDir}/shared/jni/setupBuild.gradle"
 
+sourceSets.test.java.srcDir "${rootDir}/wpiutil/src/testlib/java"
+
 nativeUtils.exportsConfigs {
     wpiutil {
     }

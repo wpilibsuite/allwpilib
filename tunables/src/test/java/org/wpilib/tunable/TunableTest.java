@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.wpilib.util.test.GcAssertions.assertCollected;
 
 import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
@@ -420,21 +421,7 @@ class TunableTest {
     assertEquals(1, TunableRegistry.getTuneRevision(tunable));
 
     Tunables.remove("collectedRevision");
-    WeakReference<TunableInt> reference = new WeakReference<>(tunable);
-    return reference;
-  }
-
-  @SuppressWarnings("PMD.DoNotCallGarbageCollectionExplicitly")
-  private static void assertEventuallyCollected(WeakReference<?> reference) {
-    List<byte[]> pressure = new ArrayList<>();
-    for (int i = 0; i < 20 && reference.get() != null; i++) {
-      System.gc();
-      pressure.add(new byte[1024 * 1024]);
-      if (pressure.size() > 4) {
-        pressure.clear();
-      }
-    }
-    assertNull(reference.get());
+    return new WeakReference<>(tunable);
   }
 
   @Test
@@ -546,9 +533,7 @@ class TunableTest {
 
   @Test
   void testTuneRevisionDoesNotRetainRemovedTunable() {
-    WeakReference<TunableInt> reference = createRemovedTunedTunableReference();
-
-    assertEventuallyCollected(reference);
+    assertCollected(createRemovedTunedTunableReference());
   }
 
   @Test

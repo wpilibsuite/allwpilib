@@ -5,6 +5,7 @@ wpilib_java_junit5_test(
     srcs = glob(["**/*.java"]),
     deps = [
         "//wpiutil/src/main/java",
+        "//wpiutil/src/testlib/java",
         "@maven//:io_avaje_avaje_jsonb",
     ],
 )
