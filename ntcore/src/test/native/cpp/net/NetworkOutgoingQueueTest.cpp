@@ -150,6 +150,7 @@ TEST_CASE("ClientImpl rejects overflowing RTT timestamps", "[ntcore][client]") {
                     logger,
                     [&](const tsp::ClockModel& model) { ++timeSyncUpdates; },
                     [](uint32_t) {}};
+  client.StartWebSocketTimeSync();
   std::vector<uint8_t> encoded;
   wpi::util::raw_uvector_ostream os{encoded};
   WireEncodeBinary(os, -1, 1,
@@ -173,6 +174,7 @@ TEST_CASE("NT 4.0 uses subsequent RTT replies for keepalive",
                     logger,
                     [&](const tsp::ClockModel& model) { ++updates; },
                     [](uint32_t) {}};
+  client.StartWebSocketTimeSync();
   for (int i = 0; i < 2; ++i) {
     REQUIRE(wire.binarySends.size() == static_cast<size_t>(i + 1));
     auto [id, ping] = DecodeBinary(wire.binarySends.back());
@@ -182,6 +184,7 @@ TEST_CASE("NT 4.0 uses subsequent RTT replies for keepalive",
     WireEncodeBinary(os, -1, ping.GetInteger(), ping, NT_4_0);
     client.ProcessIncomingBinary(i * 3000 + 1, response);
     client.SendOutgoing((i + 1) * 3000, false);
+    client.SendOutgoing((i + 1) * 3000 + 1, false);
     CHECK(wire.disconnectReason.empty());
   }
   CHECK(updates == 1);
@@ -757,9 +760,15 @@ TEST_CASE("ClientImpl waits for the connection's clock estimate",
                     [](uint32_t) {}};
   CHECK_FALSE(client.HasTimeOffset());
   CHECK(wire.binarySends.empty());
+  // The TCP connection can carry RTT replies, but this client is using UDP.
+  constexpr uint8_t RTT_REPLY[] = {0x94, 0xff, 1, 2, 0};
+  client.ProcessIncomingBinary(0, RTT_REPLY);
+  CHECK_FALSE(client.HasTimeOffset());
   client.SetClock({tsp::ClockModel::State::TRACKING, 0, 1'000'000'123, 456});
   CHECK(client.HasTimeOffset());
   CHECK(updates == 1);
+  client.StartWebSocketTimeSync();
+  CHECK(wire.binarySends.empty());
 }
 
 TEST_CASE("A queued capture uses the clock at capture time",

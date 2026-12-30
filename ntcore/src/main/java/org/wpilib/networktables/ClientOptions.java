@@ -8,4 +8,7 @@ package org.wpilib.networktables;
 public final class ClientOptions {
   /** Creates options with the default client settings. */
   public ClientOptions() {}
+
+  /** Clock synchronization policy. */
+  public TimeSyncMode timeSyncMode = TimeSyncMode.AUTO;
 }

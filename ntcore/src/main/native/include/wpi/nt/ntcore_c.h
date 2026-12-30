@@ -268,7 +268,7 @@ enum NT_TimeSyncState {
   NT_TIME_SYNC_UNSYNCHRONIZED = 0,
   /** This instance provides the reference clock. */
   NT_TIME_SYNC_SERVER = 1,
-  /** A legacy WebSocket exchange established the offset. */
+  /** A WebSocket RTT exchange established the offset. */
   NT_TIME_SYNC_COARSE = 2,
   /** Recent UDP exchanges are tracking the server clock. */
   NT_TIME_SYNC_TRACKING = 3,
@@ -323,8 +323,18 @@ struct NT_Event {
   } data;
 };
 
+/** Client clock synchronization policy. */
+enum NT_TimeSyncMode {
+  /** Prefer UDP, with WebSocket fallback during initial synchronization. */
+  NT_TIME_SYNC_AUTO = 0,
+  /** Require UDP synchronization before sending values. */
+  NT_TIME_SYNC_REQUIRE_UDP = 1,
+  /** Use WebSocket RTT only, even if the server offers UDP. */
+  NT_TIME_SYNC_WEBSOCKET = 2,
+};
+
 /** Current version of the NetworkTables client options. */
-#define NT_CLIENT_OPTIONS_VERSION 1
+#define NT_CLIENT_OPTIONS_VERSION 2
 
 /**
  * Options for starting a NetworkTables client. Initialize with
@@ -334,13 +344,16 @@ struct NT_Event {
 struct NT_ClientOptions {
   /** Layout version. Leave at NT_CLIENT_OPTIONS_VERSION. */
   unsigned int structVersion;
+
+  /** Clock synchronization policy. Defaults to NT_TIME_SYNC_AUTO. */
+  enum NT_TimeSyncMode timeSyncMode;
 };
 
 /** Default initializer for NT_ClientOptions. */
-#define NT_CLIENT_OPTIONS_INIT {NT_CLIENT_OPTIONS_VERSION}
+#define NT_CLIENT_OPTIONS_INIT {NT_CLIENT_OPTIONS_VERSION, NT_TIME_SYNC_AUTO}
 
 /** Current version of the NetworkTables server options. */
-#define NT_SERVER_OPTIONS_VERSION 1
+#define NT_SERVER_OPTIONS_VERSION 2
 
 /**
  * Options for starting a NetworkTables server. Initialize with
@@ -360,13 +373,16 @@ struct NT_ServerOptions {
   /** mDNS service name, or NULL or empty to disable advertising. */
   const struct WPI_String* mdnsService;
 
-  /** Server port. Set to zero to disable listening. */
+  /** Server port for TCP and UDP. Set to zero to disable both listeners. */
   unsigned int port;
+
+  /** Disable the UDP time server while retaining NT 4.2 over WebSockets. */
+  NT_Bool disableUdpTimeSync;
 };
 
 /** Default initializer for NT_ServerOptions. */
 #define NT_SERVER_OPTIONS_INIT \
-  {NT_SERVER_OPTIONS_VERSION, NULL, NULL, NULL, NT_DEFAULT_PORT}
+  {NT_SERVER_OPTIONS_VERSION, NULL, NULL, NULL, NT_DEFAULT_PORT, 0}
 
 /** Current version of the NetworkTables publish/subscribe options. */
 #define NT_PUBSUB_OPTIONS_VERSION 1

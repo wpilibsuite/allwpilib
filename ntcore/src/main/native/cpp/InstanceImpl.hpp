@@ -45,7 +45,7 @@ class InstanceImpl {
   void StopLocal();
   void StartServer(const ServerOptions& options);
   void StopServer();
-  void StartClient(std::string_view identity);
+  void StartClient(std::string_view identity, const ClientOptions& options);
   void StopClient();
   void SetServers(
       std::span<const std::pair<std::string, unsigned int>> servers);

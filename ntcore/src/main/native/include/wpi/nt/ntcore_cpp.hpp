@@ -206,7 +206,7 @@ class TimeSyncEventData {
     UNSYNCHRONIZED = NT_TIME_SYNC_UNSYNCHRONIZED,
     /** This instance provides the reference clock. */
     SERVER = NT_TIME_SYNC_SERVER,
-    /** A legacy WebSocket exchange established the offset. */
+    /** A WebSocket RTT exchange established the offset. */
     COARSE = NT_TIME_SYNC_COARSE,
     /** Recent UDP exchanges are tracking the server clock. */
     TRACKING = NT_TIME_SYNC_TRACKING,
@@ -346,15 +346,34 @@ class Event {
   }
 };
 
-/** Options for starting a NetworkTables client, version 1. */
-struct ClientOptions1 {};
+/** Client clock synchronization policy. */
+enum class TimeSyncMode {
+  /**
+   * Prefer UDP. Use WebSocket RTT if the server does not offer TSP v2 or
+   * initial UDP synchronization fails. Never switch after UDP lock.
+   */
+  AUTO = NT_TIME_SYNC_AUTO,
+  /**
+   * Connect only to servers offering TSP v2 and wait for UDP clock
+   * synchronization before sending values.
+   */
+  REQUIRE_UDP = NT_TIME_SYNC_REQUIRE_UDP,
+  /** Use WebSocket RTT only, even if the server offers UDP. */
+  WEBSOCKET = NT_TIME_SYNC_WEBSOCKET,
+};
+
+/** Options for starting a NetworkTables client, version 2. */
+struct ClientOptions2 {
+  /** Clock synchronization policy. */
+  TimeSyncMode timeSyncMode = TimeSyncMode::AUTO;
+};
 
 /** Current NetworkTables client options. */
 using ClientOptions = WPI_VERSIONED_TYPE(ClientOptions,
                                          NT_CLIENT_OPTIONS_VERSION);
 
-/** Options for starting a NetworkTables server, version 1. */
-struct ServerOptions1 {
+/** Options for starting a NetworkTables server, version 2. */
+struct ServerOptions2 {
   /** File used to store persistent topics. */
   std::string persistFilename = "networktables.json";
 
@@ -364,8 +383,14 @@ struct ServerOptions1 {
   /** mDNS service name to advertise, or empty to disable advertising. */
   std::string mdnsService = "";
 
-  /** Server port. Set to zero to disable listening. */
+  /** Server port for TCP and UDP. Set to zero to disable both listeners. */
   unsigned int port = NT_DEFAULT_PORT;
+
+  /**
+   * Disable the UDP time server. NT 4.2 still uses nanosecond timestamps
+   * with WebSocket time synchronization.
+   */
+  bool disableUdpTimeSync = false;
 };
 
 /** Current NetworkTables server options. */

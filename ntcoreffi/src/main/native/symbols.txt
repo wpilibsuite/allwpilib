@@ -102,6 +102,7 @@ NT_GetString
 NT_GetStringArray
 NT_GetStringForTesting
 NT_GetStructVersion
+NT_GetTimeSyncStatus
 NT_GetTopic
 NT_GetTopicCached
 NT_GetTopicExists

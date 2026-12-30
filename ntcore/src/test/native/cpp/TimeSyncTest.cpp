@@ -10,6 +10,7 @@
 #include "wpi/nt/NetworkTableInstance.hpp"
 #include "wpi/nt/NetworkTableListener.hpp"
 #include "wpi/util/Synchronization.hpp"
+#include "wpi/util/string.hpp"
 
 class TimeSyncTest {
  public:
@@ -93,7 +94,8 @@ TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TestServerClientTimeSync",
                       .listenAddress = "127.0.0.1",
                       .port = 10031});
   m_inst2.SetServer("127.0.0.1", 10031);
-  m_inst2.StartClient("client");
+  m_inst2.StartClient("client",
+                      {.timeSyncMode = wpi::nt::TimeSyncMode::REQUIRE_UDP});
 
   // A second update distinguishes periodic synchronization from the initial
   // measurement made on a legacy connection.
@@ -127,7 +129,8 @@ TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TrimListenAddress",
   REQUIRE(m_inst2.GetServerTimeOffset());
 }
 
-TEST_CASE_METHOD(TimeSyncTest, "NT falls back to 4.1 if UDP is unavailable",
+TEST_CASE_METHOD(TimeSyncTest,
+                 "NT 4.2 uses WebSocket time if UDP is unavailable",
                  "[ntcore][time-sync]") {
   TimeSyncTestPeer occupied;
   wpi::nt::NetworkTableListenerPoller poller{m_inst2};
@@ -141,9 +144,58 @@ TEST_CASE_METHOD(TimeSyncTest, "NT falls back to 4.1 if UDP is unavailable",
   REQUIRE(m_inst2.GetServerTimeOffset());
   auto connections = m_inst2.GetConnections();
   REQUIRE(connections.size() == 1u);
-  CHECK(connections[0].protocol_version == wpi::nt::NT_4_1);
+  CHECK(connections[0].protocol_version == wpi::nt::NT_4_2);
   CHECK(m_inst2.GetTimeSyncStatus().state ==
         wpi::nt::TimeSyncEventData::State::COARSE);
+}
+
+TEST_CASE_METHOD(
+    TimeSyncTest,
+    "NT 4.2 uses WebSocket time when either endpoint opts out of UDP",
+    "[ntcore][time-sync]") {
+  constexpr unsigned int PORT = 10044;
+  bool disableServerUdp = GENERATE(false, true);
+  wpi::nt::NetworkTableListenerPoller poller{m_inst2};
+  poller.AddTimeSyncListener(false);
+  m_inst2.SetServer("127.0.0.1", PORT);
+  SECTION("C++ options") {
+    m_inst.StartServer({.persistFilename = "",
+                        .listenAddress = "127.0.0.1",
+                        .port = PORT,
+                        .disableUdpTimeSync = disableServerUdp});
+    auto mode = disableServerUdp ? wpi::nt::TimeSyncMode::AUTO
+                                 : wpi::nt::TimeSyncMode::WEBSOCKET;
+    m_inst2.StartClient("client", {.timeSyncMode = mode});
+  }
+  SECTION("C options") {
+    auto filename = wpi::util::make_string("");
+    auto address = wpi::util::make_string("127.0.0.1");
+    NT_ServerOptions server = NT_SERVER_OPTIONS_INIT;
+    CHECK(server.port == NT_DEFAULT_PORT);
+    CHECK_FALSE(server.disableUdpTimeSync);
+    server.persistFilename = &filename;
+    server.listenAddress = &address;
+    server.port = PORT;
+    server.disableUdpTimeSync = disableServerUdp;
+    NT_StartServer(m_inst.GetHandle(), &server);
+    auto identity = wpi::util::make_string("client");
+    NT_ClientOptions client = NT_CLIENT_OPTIONS_INIT;
+    CHECK(client.timeSyncMode == NT_TIME_SYNC_AUTO);
+    if (!disableServerUdp) {
+      client.timeSyncMode = NT_TIME_SYNC_WEBSOCKET;
+    }
+    NT_StartClient(m_inst2.GetHandle(), &identity, &client);
+  }
+  REQUIRE(wpi::util::WaitForObject(poller.GetHandle(), 5.0, nullptr));
+  auto connections = m_inst2.GetConnections();
+  REQUIRE(connections.size() == 1u);
+  CHECK(connections[0].protocol_version == wpi::nt::NT_4_2);
+  CHECK(m_inst2.GetTimeSyncStatus().state ==
+        wpi::nt::TimeSyncEventData::State::COARSE);
+  if (disableServerUdp) {
+    TimeSyncTestPeer udp{PORT};
+    CHECK(udp.GetPort() == PORT);
+  }
 }
 
 TEST_CASE_METHOD(TimeSyncTest,

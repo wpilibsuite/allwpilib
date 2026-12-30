@@ -77,7 +77,7 @@ class NetworkServer::ServerConnection4 final
                     wpi::util::Logger& logger)
       : ServerConnection{server, addr, port, logger},
         HttpWebSocketServerConnection(
-            stream, GetProtocols(true, server.m_tspServer.has_value()),
+            stream, GetServerProtocols(server.m_tspServer.has_value()),
             HANDSHAKE_TIMEOUT) {
     m_info.protocol_version = NT_4_0;
   }
@@ -269,10 +269,11 @@ NetworkServer::NetworkServer(const ServerOptions& options,
       m_serverImpl{logger},
       m_localQueue{logger},
       m_loop(*m_loopRunner.GetLoop()) {
-  if (m_port != 0) {
+  if (m_port != 0 && !options.disableUdpTimeSync) {
     m_tspServer.emplace(logger, m_listenAddress, m_port);
     if (!m_tspServer->IsListening()) {
-      WARN("UDP time sync unavailable on port {}, disabling NT 4.2", m_port);
+      WARN("UDP time sync unavailable on port {}, using WebSocket time sync",
+           m_port);
       m_tspServer.reset();
     }
   }

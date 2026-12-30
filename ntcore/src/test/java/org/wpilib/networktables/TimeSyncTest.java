@@ -19,7 +19,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class TimeSyncTest {
   private NetworkTableInstance m_inst;
@@ -87,21 +87,37 @@ class TimeSyncTest {
     assertFalse(offset.isPresent());
   }
 
+  private enum UdpMode {
+    ENABLED,
+    WEBSOCKET_ONLY,
+    DISABLED,
+    OCCUPIED
+  }
+
   @ParameterizedTest
-  @ValueSource(booleans = {true, false})
-  void testServerClientProtocolVersionAndValueTimestamps(boolean udpAvailable)
+  @EnumSource(UdpMode.class)
+  void testServerClientProtocolVersionAndValueTimestamps(UdpMode mode)
       throws InterruptedException, IOException {
-    try (var occupied =
-            udpAvailable ? null : new DatagramSocket(0, InetAddress.getByName("127.0.0.1"));
+    boolean udpAvailable = mode == UdpMode.ENABLED;
+    var loopback = InetAddress.getByName("127.0.0.1");
+    try (var occupied = mode == UdpMode.OCCUPIED ? new DatagramSocket(0, loopback) : null;
         var client = NetworkTableInstance.create()) {
       int port = occupied == null ? 10032 : occupied.getLocalPort();
       var serverOptions = new ServerOptions();
       serverOptions.persistFilename = "";
       serverOptions.listenAddress = " 127.0.0.1 ";
       serverOptions.port = port;
+      serverOptions.disableUdpTimeSync = mode == UdpMode.DISABLED;
       m_inst.startServer(serverOptions);
       client.setServer("127.0.0.1", port);
-      client.startClient("timesync-test");
+      var clientOptions = new ClientOptions();
+      assertEquals(TimeSyncMode.AUTO, clientOptions.timeSyncMode);
+      if (mode == UdpMode.ENABLED) {
+        clientOptions.timeSyncMode = TimeSyncMode.REQUIRE_UDP;
+      } else if (mode == UdpMode.WEBSOCKET_ONLY) {
+        clientOptions.timeSyncMode = TimeSyncMode.WEBSOCKET;
+      }
+      client.startClient("timesync-test", clientOptions);
       for (int i = 0;
           i < 100 && (m_inst.getConnections().length == 0 || !client.isConnected());
           i++) {
@@ -111,9 +127,13 @@ class TimeSyncTest {
       var clientConnections = client.getConnections();
       assertEquals(1, serverConnections.length);
       assertEquals(1, clientConnections.length);
-      int expectedVersion = udpAvailable ? 0x0402 : 0x0401;
-      assertEquals(expectedVersion, serverConnections[0].protocolVersion);
-      assertEquals(expectedVersion, clientConnections[0].protocolVersion);
+      if (mode == UdpMode.DISABLED) {
+        try (var socket = new DatagramSocket(port, loopback)) {
+          assertEquals(port, socket.getLocalPort());
+        }
+      }
+      assertEquals(0x0402, serverConnections[0].protocolVersion);
+      assertEquals(0x0402, clientConnections[0].protocolVersion);
       for (int i = 0; i < 100 && client.getServerTimeOffset().isEmpty(); i++) {
         Thread.sleep(50);
       }
@@ -135,7 +155,7 @@ class TimeSyncTest {
         }
         var value = subscriber.getAtomic();
         assertEquals(7, value.value);
-        assertEquals(udpAvailable ? 123_456_789 : 123_456_000, value.serverTime);
+        assertEquals(123_456_789, value.serverTime);
       }
     }
   }

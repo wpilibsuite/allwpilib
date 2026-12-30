@@ -13,17 +13,28 @@ static constexpr unsigned int NT_4_0 = 0x0400;
 static constexpr unsigned int NT_4_1 = 0x0401;
 static constexpr unsigned int NT_4_2 = 0x0402;
 
+inline constexpr std::string_view NT_TSP_PROTOCOL =
+    "v4.2.tsp2.networktables.first.wpi.edu";
 inline constexpr std::string_view NT_RTT_PROTOCOL =
     "rtt.networktables.first.wpi.edu";
 
+enum class TimeSyncMode;
+
 /**
- * Gets the WebSocket subprotocols in order of preference.
+ * Gets the client WebSocket subprotocols in order of preference.
  *
- * @param server Include the server's RTT-only subprotocol.
- * @param useUdp Offer NT 4.2 with UDP time synchronization.
+ * @param mode Client clock synchronization policy.
  * @return Supported subprotocol names.
  */
-std::span<const std::string_view> GetProtocols(bool server, bool useUdp);
+std::span<const std::string_view> GetClientProtocols(TimeSyncMode mode);
+
+/**
+ * Gets the server WebSocket subprotocols in order of preference.
+ *
+ * @param useUdp Whether the UDP time server is listening.
+ * @return Supported subprotocol names, including the RTT-only subprotocol.
+ */
+std::span<const std::string_view> GetServerProtocols(bool useUdp);
 
 /**
  * Gets the protocol revision for a negotiated WebSocket subprotocol.

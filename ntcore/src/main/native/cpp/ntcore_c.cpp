@@ -560,9 +560,9 @@ void NT_StopServer(NT_Inst inst) {
 }
 
 void NT_StartClient(NT_Inst inst, const struct WPI_String* identity,
-                    const struct NT_ClientOptions*) {
-  // Version 1 has no client settings to copy.
-  wpi::nt::StartClient(inst, wpi::util::to_string_view(identity), {});
+                    const struct NT_ClientOptions* options) {
+  wpi::nt::StartClient(inst, wpi::util::to_string_view(identity),
+                       detail::ReadClientOptions(options));
 }
 
 void NT_StopClient(NT_Inst inst) {

@@ -17,8 +17,8 @@
 using namespace wpi::nt;
 
 TEST_CASE("Startup option versions and defaults", "[ntcore][startup-options]") {
-  static_assert(std::is_same_v<ClientOptions, ClientOptions1>);
-  static_assert(std::is_same_v<ServerOptions, ServerOptions1>);
+  static_assert(std::is_same_v<ClientOptions, ClientOptions2>);
+  static_assert(std::is_same_v<ServerOptions, ServerOptions2>);
   static_assert(std::is_aggregate_v<ClientOptions>);
   static_assert(std::is_aggregate_v<ServerOptions>);
   static_assert(offsetof(NT_ClientOptions, structVersion) == 0);
@@ -35,6 +35,9 @@ TEST_CASE("Startup option versions and defaults", "[ntcore][startup-options]") {
   CHECK(opts.listenAddress == defaults.listenAddress);
   CHECK(opts.mdnsService == defaults.mdnsService);
   CHECK(opts.port == defaults.port);
+  CHECK_FALSE(opts.disableUdpTimeSync);
+  auto client = detail::ReadClientOptions(useNull ? nullptr : &CLIENT);
+  CHECK(client.timeSyncMode == TimeSyncMode::AUTO);
 }
 
 TEST_CASE("C server startup options", "[ntcore][startup-options]") {
@@ -47,8 +50,12 @@ TEST_CASE("C server startup options", "[ntcore][startup-options]") {
   server.mdnsService = &service;
   server.port = 0;
 
-  SECTION("Version 1 copies all fields") {
+  server.disableUdpTimeSync = true;
+
+  SECTION("Version 1 defaults to UDP enabled and version 2 honors the flag") {
+    server.structVersion = GENERATE(1, NT_SERVER_OPTIONS_VERSION);
     auto opts = detail::ReadServerOptions(&server);
+    CHECK(opts.disableUdpTimeSync == (server.structVersion >= 2));
     CHECK(opts.persistFilename == "robot.json");
     CHECK(opts.listenAddress == "127.0.0.1");
     CHECK(opts.mdnsService == "robot");
@@ -62,13 +69,22 @@ TEST_CASE("C server startup options", "[ntcore][startup-options]") {
     CHECK(opts.listenAddress.empty());
     CHECK(opts.mdnsService.empty());
     CHECK(opts.port == NT_DEFAULT_PORT);
+    CHECK_FALSE(opts.disableUdpTimeSync);
   }
 }
 
 TEST_CASE("C client startup options", "[ntcore][startup-options]") {
   NT_ClientOptions options = NT_CLIENT_OPTIONS_INIT;
   options.structVersion =
-      GENERATE(0, NT_CLIENT_OPTIONS_VERSION, NT_CLIENT_OPTIONS_VERSION + 1);
+      GENERATE(0, 1, NT_CLIENT_OPTIONS_VERSION, NT_CLIENT_OPTIONS_VERSION + 1);
+  options.timeSyncMode = NT_TIME_SYNC_WEBSOCKET;
+  auto opts = detail::ReadClientOptions(&options);
+  if (options.structVersion == NT_CLIENT_OPTIONS_VERSION) {
+    CHECK(opts.timeSyncMode == TimeSyncMode::WEBSOCKET);
+  } else {
+    CHECK(opts.timeSyncMode == TimeSyncMode::AUTO);
+  }
+
   auto inst = NT_CreateInstance();
   auto identity = wpi::util::make_string("test");
   NT_StartClient(inst, &identity, &options);

@@ -659,9 +659,9 @@ void StopServer(NT_Inst inst) {
 }
 
 void StartClient(NT_Inst inst, std::string_view identity,
-                 const ClientOptions&) {
+                 const ClientOptions& options) {
   if (auto ii = InstanceImpl::GetTyped(inst, Handle::INSTANCE)) {
-    ii->StartClient(identity);
+    ii->StartClient(identity, options);
   }
 }
 

@@ -136,13 +136,14 @@ void InstanceImpl::StopServer() {
   }
 }
 
-void InstanceImpl::StartClient(std::string_view identity) {
+void InstanceImpl::StartClient(std::string_view identity,
+                               const ClientOptions& options) {
   std::scoped_lock lock{m_mutex};
   if (networkMode != NT_NET_MODE_NONE) {
     return;
   }
   m_networkClient = std::make_shared<NetworkClient>(
-      m_inst, identity, localStorage, connectionList, logger,
+      m_inst, identity, localStorage, connectionList, logger, options,
       [this](const tsp::ClockModel& model) {
         std::scoped_lock lock{m_mutex};
         m_clock = model;
