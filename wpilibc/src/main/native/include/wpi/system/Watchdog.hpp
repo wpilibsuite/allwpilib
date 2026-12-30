@@ -25,7 +25,8 @@ void ShutdownWatchdogs();
  * A class that's a wrapper around a watchdog timer.
  *
  * When the timer expires, the user-provided callback runs before the timeout
- * warning is reported to the Driver Station.
+ * warning is reported to the Driver Station. Callback exceptions are reported
+ * separately and do not prevent other watchdogs from running.
  *
  * The watchdog is initialized disabled, so the user needs to call Enable()
  * before use.

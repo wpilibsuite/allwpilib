@@ -245,6 +245,28 @@ def test_rearm_during_timeout_reporting(monkeypatch):
     assert expired.is_set()
 
 
+def test_callback_failure_preserves_timeout_warning(capsys):
+    step_timing(1.1)
+
+    def on_expire():
+        raise ValueError("test callback failure")
+
+    fired = threading.Event()
+    first = Watchdog(0.1, on_expire)
+    second = Watchdog(0.2, fired.set)
+    second.suppress_timeout_message(True)
+    first.enable()
+    second.enable()
+    step_timing(0.2)
+
+    assert first.is_expired()
+    assert fired.is_set()
+    output = capsys.readouterr().err
+    assert "Unhandled exception in Watchdog callback" in output
+    assert "ValueError: test callback failure" in output
+    assert output.count("Watchdog not fed within 0.100000s") == 1
+
+
 def test_expire_during_exit():
     # Isolate a potential hang while the interpreter finalizes from the test
     # runner.

@@ -6,7 +6,9 @@
 
 #include <atomic>
 #include <chrono>
+#include <exception>
 #include <memory>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -28,6 +30,15 @@ static std::chrono::nanoseconds GetMonotonicTime() {
 static std::chrono::nanoseconds ToNanoseconds(wpi::units::second_t time) {
   return std::chrono::round<std::chrono::nanoseconds>(
       std::chrono::duration<double>{time.value()});
+}
+
+static void ReportCallbackFailure(std::string_view message) {
+  try {
+    WPILIB_ReportError(err::Error,
+                       "Unhandled exception in Watchdog callback: {}", message);
+  } catch (...) {
+    // Still attempt to report the timeout.
+  }
 }
 
 class Watchdog::Impl {
@@ -151,8 +162,13 @@ void Watchdog::Impl::Main() {
     auto callback = watchdog->m_callback;
     m_runningCallback = callback;
     lock.unlock();
+    std::exception_ptr failure;
     if (callback) {
-      (*callback)();
+      try {
+        (*callback)();
+      } catch (...) {
+        failure = std::current_exception();
+      }
       // Capture destructors can also access watchdogs.
       callback.reset();
     }
@@ -160,14 +176,27 @@ void Watchdog::Impl::Main() {
     m_runningCallback.reset();
     m_callbackDone.notify_all();
 
-    // A slow warning must not delay the callback or block queue updates.
-    if (reportTimeout) {
+    // Release callback waiters before reporting either diagnostic.
+    if (failure || reportTimeout) {
       lock.unlock();
-      try {
-        WPILIB_ReportWarning("Watchdog not fed within {:.6f}s",
-                             timeout.value());
-      } catch (...) {
-        // A reporting failure must not stop the shared scheduler.
+      if (failure) {
+        try {
+          std::rethrow_exception(failure);
+        } catch (const std::exception& e) {
+          ReportCallbackFailure(e.what());
+        } catch (...) {
+          ReportCallbackFailure("unknown exception");
+        }
+        // Exception destructors can also access watchdogs.
+        failure = nullptr;
+      }
+      if (reportTimeout) {
+        try {
+          WPILIB_ReportWarning("Watchdog not fed within {:.6f}s",
+                               timeout.value());
+        } catch (...) {
+          // A reporting failure must not stop the shared scheduler.
+        }
       }
       lock.lock();
     }

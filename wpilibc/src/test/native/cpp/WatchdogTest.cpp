@@ -39,21 +39,23 @@ class WatchdogTest {
   ~WatchdogTest() { wpi::sim::ResumeTiming(); }
 };
 
-class TimeoutReporter {
+class WatchdogReporter {
  public:
-  explicit TimeoutReporter(std::function<void(std::string_view)> report) {
+  explicit WatchdogReporter(std::function<void(std::string_view)> report) {
     s_report = std::move(report);
     HALSIM_SetSendError([](HAL_Bool, int32_t, const WPI_String* details,
                            const WPI_String*, const WPI_String*, HAL_Bool) {
       auto message = wpi::util::to_string_view(details);
-      if (message.starts_with("Warning: Watchdog not fed within ")) {
+      if (message.starts_with("Warning: Watchdog not fed within ") ||
+          message.starts_with(
+              "Error: Unhandled exception in Watchdog callback")) {
         s_report(message);
       }
       return 0;
     });
   }
 
-  ~TimeoutReporter() {
+  ~WatchdogReporter() {
     sim::StepTiming(0_s);
     HALSIM_SetSendError(nullptr);
     s_report = nullptr;
@@ -248,7 +250,7 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest QueueUpdatesDuringReporting",
   std::binary_semaphore reporting{0};
   std::binary_semaphore release{0};
   bool timedOut = false;
-  TimeoutReporter reporter{[&](std::string_view) {
+  WatchdogReporter reporter{[&](std::string_view) {
     reporting.release();
     timedOut = !release.try_acquire_for(std::chrono::seconds{5});
   }};
@@ -275,7 +277,7 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest TimeoutSnapshotAndSuppression",
                  "[wpilibc]") {
   sim::StepTiming(1.1_s);
   std::vector<std::string> reports;
-  TimeoutReporter reporter{
+  WatchdogReporter reporter{
       [&](std::string_view msg) { reports.emplace_back(msg); }};
 
   int calls = 0;
@@ -299,10 +301,43 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest TimeoutSnapshotAndSuppression",
   CHECK(reports[1].ends_with("Watchdog not fed within 1.300000s"));
 }
 
+TEST_CASE_METHOD(WatchdogTest, "WatchdogTest CallbackFailure", "[wpilibc]") {
+  sim::StepTiming(1.1_s);
+  std::vector<std::string> reports;
+  WatchdogReporter reporter{[&](std::string_view message) {
+    reports.emplace_back(message);
+    if (message.starts_with("Error: ")) {
+      // Failure to report the exception must not skip the timeout warning.
+      throw std::runtime_error{"test reporting failure"};
+    }
+  }};
+
+  Watchdog first{0.1_s,
+                 [] { throw std::runtime_error{"test callback failure"}; }};
+  Watchdog second{0.2_s, [] { throw 42; }};
+  second.SuppressTimeoutMessage(true);
+  bool fired = false;
+  Watchdog third{0.3_s, [&] { fired = true; }};
+  third.SuppressTimeoutMessage(true);
+  first.Enable();
+  second.Enable();
+  third.Enable();
+  sim::StepTiming(0.3_s);
+
+  CHECK(first.IsExpired());
+  CHECK(second.IsExpired());
+  CHECK(fired);
+  REQUIRE(reports.size() == 3);
+  CHECK(reports[0].ends_with("test callback failure"));
+  CHECK(reports[1].ends_with("Watchdog not fed within 0.100000s"));
+  CHECK(reports[2].starts_with(
+      "Error: Unhandled exception in Watchdog callback"));
+}
+
 TEST_CASE_METHOD(WatchdogTest, "WatchdogTest ReportingFailure", "[wpilibc]") {
   sim::StepTiming(1.1_s);
   bool attempted = false;
-  TimeoutReporter reporter{[&](std::string_view) {
+  WatchdogReporter reporter{[&](std::string_view) {
     attempted = true;
     throw std::runtime_error{"test reporting failure"};
   }};
