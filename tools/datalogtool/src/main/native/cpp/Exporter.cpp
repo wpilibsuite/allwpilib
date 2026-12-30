@@ -100,11 +100,12 @@ struct Entry {
   std::set<InputFile*> inputFiles;
   bool typeConflict = false;
   bool metadataConflict = false;
-  bool selected = true;
   std::map<dlt::CsvFieldPath, bool> fieldSelection;
   std::vector<EntryTreeNode> fields;
-  Selection selection;
+  // Only a user selection can change whether the whole entry is selected.
+  Selection selection{true, true};
 
+  void SetSelected(bool checked);
   void RebuildFields();
 };
 }  // namespace
@@ -166,6 +167,14 @@ static void RebuildEntryTree() {
   }
 }
 
+static Selection RefreshSelection(std::vector<EntryTreeNode>& tree,
+                                  std::optional<bool> select = {});
+
+void Entry::SetSelected(bool checked) {
+  selection = {checked, checked};
+  RefreshSelection(fields, checked);
+}
+
 // Each input has its own schemas and array lengths. Show the union of its
 // fields with the other inputs, preserving choices for paths still present.
 void Entry::RebuildFields() {
@@ -181,16 +190,9 @@ void Entry::RebuildFields() {
     }
     for (const auto& path : it->second.paths) {
       auto old = previous.find(path);
-      fieldSelection.emplace(path,
-                             old == previous.end() ? selected : old->second);
+      fieldSelection.emplace(
+          path, old == previous.end() ? selection.all : old->second);
     }
-  }
-
-  // When the last structured input closes, only a whole-entry selection
-  // carries over to the remaining plain values.
-  if (fieldSelection.empty() && !previous.empty()) {
-    selected = std::ranges::all_of(
-        previous, [](const auto& field) { return field.second; });
   }
 
   // Paths are sorted, so a common prefix is always the last child.
@@ -207,6 +209,9 @@ void Entry::RebuildFields() {
     }
     leaf->field = &checked;
   }
+  // Losing the last unchecked field must not select plain values. Preserve
+  // the whole-entry choice and refresh only which selected fields remain.
+  selection.any = fields.empty() ? selection.all : RefreshSelection(fields).any;
   gSelectionChanged = true;
 }
 
@@ -389,10 +394,10 @@ void DisplayInputFiles() {
   }
 }
 
-// A group is checked when all descendants are selected and mixed when
-// only some are. A whole-entry toggle also applies to hidden fields.
+// Aggregate selection for the tree. A group toggle also applies to hidden
+// fields, while a refresh preserves each entry's whole-entry choice.
 static Selection RefreshSelection(std::vector<EntryTreeNode>& tree,
-                                  std::optional<bool> select = {}) {
+                                  std::optional<bool> select) {
   Selection result;
   for (auto& node : tree) {
     if (node.field) {
@@ -404,12 +409,11 @@ static Selection RefreshSelection(std::vector<EntryTreeNode>& tree,
     if (node.entry) {
       auto& entry = *node.entry;
       if (select) {
-        entry.selected = *select;
-        entry.selection = RefreshSelection(entry.fields, select);
+        entry.SetSelected(*select);
       }
-      result.Include(gExpandFields && !entry.fields.empty()
+      result.Include(gExpandFields
                          ? entry.selection
-                         : Selection{entry.selected, entry.selected});
+                         : Selection{entry.selection.any, entry.selection.any});
     }
     if (!node.children.empty()) {
       node.selection = RefreshSelection(node.children, select);
@@ -440,14 +444,14 @@ static bool EmitCheckbox(const std::string& name, bool* checked) {
 }
 
 static bool EmitGroup(const std::string& name, Selection selection,
-                      std::vector<EntryTreeNode>& children) {
+                      std::vector<EntryTreeNode>& children, bool& changed) {
   auto id = name.contains("##") ? LiteralId(name) : name;
   auto label = std::format("##check_{}", id);
   bool checked = selection.all;
   ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, selection.any && !checked);
   if (ImGui::Checkbox(label.c_str(), &checked)) {
     RefreshSelection(children, checked);
-    gSelectionChanged = true;
+    changed = true;
   }
   ImGui::PopItemFlag();
   ImGui::SameLine();
@@ -455,16 +459,17 @@ static bool EmitGroup(const std::string& name, Selection selection,
                            name.c_str());
 }
 
-static void EmitChildren(std::vector<EntryTreeNode>& children);
+static void EmitChildren(std::vector<EntryTreeNode>& children, bool& changed);
 
-static void EmitEntry(const std::string& name, Entry& entry) {
+static void EmitEntry(const std::string& name, Entry& entry, bool& changed) {
   ImGui::TableNextColumn();
   bool open = false;
+  bool fieldsChanged = false;
   if (gExpandFields && !entry.fields.empty()) {
-    open = EmitGroup(name, entry.selection, entry.fields);
-  } else if (EmitCheckbox(name, &entry.selected)) {
-    RefreshSelection(entry.fields, entry.selected);
-    gSelectionChanged = true;
+    open = EmitGroup(name, entry.selection, entry.fields, fieldsChanged);
+  } else if (EmitCheckbox(name, &entry.selection.any)) {
+    entry.SetSelected(entry.selection.any);
+    changed = true;
   }
   if (ImGui::IsItemHovered() && gInputFiles.size() > 1) {
     for (auto inputFile : entry.inputFiles) {
@@ -506,19 +511,23 @@ static void EmitEntry(const std::string& name, Entry& entry) {
     ImGui::TextUnformatted(entry.metadata.c_str());
   }
   if (open) {
-    EmitChildren(entry.fields);
+    EmitChildren(entry.fields, fieldsChanged);
+  }
+  if (fieldsChanged) {
+    entry.selection = RefreshSelection(entry.fields);
+    changed = true;
   }
 }
 
-static void EmitEntryTree(std::vector<EntryTreeNode>& tree) {
+static void EmitEntryTree(std::vector<EntryTreeNode>& tree, bool& changed) {
   for (auto& node : tree) {
     if (node.entry) {
-      EmitEntry(node.name, *node.entry);
+      EmitEntry(node.name, *node.entry, changed);
     }
     if (node.field) {
       ImGui::TableNextColumn();
       if (EmitCheckbox(node.name, node.field)) {
-        gSelectionChanged = true;
+        changed = true;
       }
       ImGui::TableNextColumn();
       ImGui::TableNextColumn();
@@ -529,11 +538,11 @@ static void EmitEntryTree(std::vector<EntryTreeNode>& tree) {
         ImGui::PushID(1);
       }
       ImGui::TableNextColumn();
-      bool open = EmitGroup(node.name, node.selection, node.children);
+      bool open = EmitGroup(node.name, node.selection, node.children, changed);
       ImGui::TableNextColumn();
       ImGui::TableNextColumn();
       if (open) {
-        EmitChildren(node.children);
+        EmitChildren(node.children, changed);
       }
       if (node.entry || node.field) {
         ImGui::PopID();
@@ -542,25 +551,17 @@ static void EmitEntryTree(std::vector<EntryTreeNode>& tree) {
   }
 }
 
-static void EmitChildren(std::vector<EntryTreeNode>& children) {
+static void EmitChildren(std::vector<EntryTreeNode>& children, bool& changed) {
   // ImGui hashes successive labels as concatenated text. Separate path
   // components with a binary zero so pos.x and posx have distinct IDs.
   ImGui::PushID(0);
-  EmitEntryTree(children);
+  EmitEntryTree(children, changed);
   ImGui::PopID();
   ImGui::TreePop();
 }
 
-static void RefreshIfChanged() {
+static void RefreshGroupsIfChanged() {
   if (gSelectionChanged) {
-    // Distinct names can share a tree node. Refresh every entry so flat-view
-    // selections also reach the export, then aggregate the visible groups.
-    for (auto& [name, entry] : gEntries) {
-      if (!entry->fields.empty()) {
-        entry->selection = RefreshSelection(entry->fields);
-        entry->selected = entry->selection.any;
-      }
-    }
     RefreshSelection(gEntryTree);
     gSelectionChanged = false;
   }
@@ -583,18 +584,18 @@ void DisplayEntries() {
     ImGui::TableSetupColumn("Type");
     ImGui::TableSetupColumn("Metadata");
     ImGui::TableHeadersRow();
-    RefreshIfChanged();
+    RefreshGroupsIfChanged();
     // A group may gain more descendants until every log has been scanned.
     ImGui::BeginDisabled(gExpandFields && !AreInputsReady());
     if (treeView) {
-      EmitEntryTree(gEntryTree);
+      EmitEntryTree(gEntryTree, gSelectionChanged);
     } else {
       for (auto&& kv : gEntries) {
-        EmitEntry(kv.first, *kv.second);
+        EmitEntry(kv.first, *kv.second, gSelectionChanged);
       }
     }
     ImGui::EndDisabled();
-    RefreshIfChanged();
+    RefreshGroupsIfChanged();
     ImGui::EndTable();
   }
   ImGui::End();
@@ -606,9 +607,7 @@ static std::atomic_int gExportCount{0};
 
 // Snapshot the selection and keep the log buffers alive for the worker.
 static std::vector<ExportFile> GetExportFiles() {
-  // Inputs can change while the Entries window is collapsed.
   std::scoped_lock lock{gEntriesMutex};
-  RefreshIfChanged();
   std::vector<ExportFile> files;
   for (auto& [stem, input] : gInputFiles) {
     auto& file = files.emplace_back(stem, input->datalog);
@@ -617,7 +616,7 @@ static std::vector<ExportFile> GetExportFiles() {
     }
     file.datalog->ForEachEntryName([&](const auto& entry) {
       auto it = gEntries.find(entry.name);
-      if (it == gEntries.end() || !it->second->selected) {
+      if (it == gEntries.end() || !it->second->selection.any) {
         return;
       }
       file.names.emplace_back(entry.name);

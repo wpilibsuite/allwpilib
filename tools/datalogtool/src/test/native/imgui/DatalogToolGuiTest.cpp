@@ -25,6 +25,21 @@ void Application(std::string_view saveDir,
                  std::span<const std::string_view> filenames);
 
 namespace {
+bool WaitForRow(ImGuiTestContext* ctx, const std::filesystem::path& path,
+                std::string_view expected) {
+  for (int i = 0; i < 100; ++i) {
+    std::ifstream input{path};
+    std::string line;
+    while (std::getline(input, line)) {
+      if (line == expected) {
+        return true;
+      }
+    }
+    ctx->Yield();
+  }
+  return false;
+}
+
 void RegisterDatalogToolGuiTests(ImGuiTestEngine* engine) {
   ImGuiTest* test = IM_REGISTER_TEST(engine, "datalogtool", "default_windows");
   test->TestFunc = [](ImGuiTestContext* ctx) {
@@ -50,17 +65,7 @@ void RegisterDatalogToolGuiTests(ImGuiTestEngine* engine) {
     ctx->Yield();
     ctx->ItemClick("Export CSV");
     auto waitForRow = [&](const char* file, std::string_view expected) {
-      for (int i = 0; i < 100; ++i) {
-        std::ifstream input{dir / file};
-        std::string line;
-        while (std::getline(input, line)) {
-          if (line == expected) {
-            return true;
-          }
-        }
-        ctx->Yield();
-      }
-      return false;
+      return WaitForRow(ctx, dir / file, expected);
     };
     IM_CHECK(waitForRow("startup first.csv", R"(1,"sample","{""x"":-1}")"));
     IM_CHECK(waitForRow("startup second.csv", R"(1,"sample","{""y"":255}")"));
@@ -245,6 +250,48 @@ void RegisterDatalogToolGuiTests(ImGuiTestEngine* engine) {
     ctx->ComboClick("Style/List");
   };
 
+  test = IM_REGISTER_TEST(engine, "datalogtool", "close_inputs");
+  test->TestFunc = [](ImGuiTestContext* ctx) {
+    auto dir = std::filesystem::path{wpi::glass::GetStorageDir()} / "closed";
+    std::filesystem::create_directory(dir);
+    auto& storage = wpi::glass::GetStorageRoot().GetChild("output");
+    storage.GetString("outputFolder") = dir.string();
+    ctx->SetRef("Output");
+    ctx->ComboClick("Style/Table");
+    ctx->ItemCheck("Expand struct and protobuf fields");
+    ctx->Yield(3);
+    ctx->SetRef("Entries/Entries");
+    ctx->ItemOpen("left");
+    ctx->ItemUncheck("left/$$0/y");
+    ctx->ItemOpen("right");
+    ctx->ItemUncheck("right/$$0/x");
+
+    // Left loses its unchecked field first, right its checked field.
+    // Left must keep its field column even though the log also has strings.
+    ctx->WindowCollapse("//Entries", true);
+    ctx->SetRef("Input Files/Input Files");
+    ctx->ItemClick("fields y/X");
+    ctx->SetRef("Output");
+    ctx->ItemClick("Export CSV");
+    IM_CHECK(
+        WaitForRow(ctx, dir / "fields x.csv",
+                   R"(Timestamp,"/.schema/struct:Axis","left.x","whole.x")"));
+    IM_CHECK(WaitForRow(ctx, dir / "fields x.csv", "1,,17,17"));
+    IM_CHECK(WaitForRow(ctx, dir / "strings.csv", R"(Timestamp,"whole")"));
+
+    // Only the whole-entry selection survives both closures.
+    ctx->SetRef("Input Files/Input Files");
+    ctx->ItemClick("fields x/X");
+    ctx->WindowCollapse("//Entries", false);
+    ctx->SetRef("Entries/Entries");
+    IM_CHECK(!ctx->ItemIsChecked("left"));
+    IM_CHECK(!ctx->ItemIsChecked("right"));
+    IM_CHECK(ctx->ItemIsChecked("whole"));
+    ctx->SetRef("Output");
+    ctx->ItemUncheck("Expand struct and protobuf fields");
+    ctx->ComboClick("Style/List");
+  };
+
   test = IM_REGISTER_TEST(engine, "datalogtool", "timestamp_fuzziness");
   test->TestFunc = [](ImGuiTestContext* ctx) {
     ctx->SetRef("Output");
@@ -340,8 +387,35 @@ void RunApplicationWithFiles(std::string_view saveDir) {
     }
     writer.Flush();
   }
-  std::array<std::string_view, 6> filenames{first, second, missing,
-                                            first, flat,   mixed};
+  auto x = (std::filesystem::path{saveDir} / "fields x.wpilog").string();
+  auto y = (std::filesystem::path{saveDir} / "fields y.wpilog").string();
+  auto strings = (std::filesystem::path{saveDir} / "strings.wpilog").string();
+  for (const auto& filename : {x, y, strings}) {
+    std::error_code ec;
+    wpi::log::DataLogWriter writer{filename, ec};
+    if (ec) {
+      throw std::system_error{ec};
+    }
+    if (filename != strings) {
+      writer.AddSchema("struct:Axis", "structschema",
+                       filename == x ? "uint8 x" : "uint8 y");
+    }
+    for (std::string_view name : {"left", "right", "whole"}) {
+      if (filename != strings) {
+        int entry = writer.Start(name, "struct:Axis");
+        const uint8_t data[] = {17};
+        writer.AppendRaw(entry, data, 1'000'000'000);
+        writer.Finish(entry);
+      }
+      if (filename == strings || (filename == x && name == "left")) {
+        writer.AppendString(writer.Start(name, "string"), "plain",
+                            2'000'000'000);
+      }
+    }
+    writer.Flush();
+  }
+  std::array<std::string_view, 9> filenames{
+      first, second, missing, first, flat, mixed, x, y, strings};
   Application(saveDir, filenames);
 }
 }  // namespace
