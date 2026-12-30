@@ -135,6 +135,66 @@ TEST_CASE("NetworkOutgoingQueueTest UpdatePeriodCalcUsesGcdAndMinimum",
   CHECK(UpdatePeriodCalc(6, 4) == MIN_PERIOD_MS);
 }
 
+TEST_CASE("ClientImpl replays existing publishers on a new connection",
+          "[ntcore][client]") {
+  RecordingWireConnection wire;
+  wpi::MockLogger logger;
+  bool synchronized = false;
+  ClientImpl client{0,
+                    wire,
+                    false,
+                    logger,
+                    [&](int64_t, int64_t, bool valid) { synchronized = valid; },
+                    [](uint32_t) {}};
+  size_t count = 0;
+  size_t size = 0;
+  SECTION("Replay large publishes in bounded batches") {
+    count = 3;
+    size = 1'500'000;
+  }
+  SECTION("Allow a group that fits in the budget on the wire") {
+    count = 10;
+    size = 300'000;
+  }
+  CAPTURE(count, size);
+  // NetworkClient::WsConnected delivers all initial publishes before the
+  // first RTT response.
+  std::vector<ClientMessage> messages;
+  for (size_t i = 1; i <= count; ++i) {
+    messages.emplace_back(ClientMessage{PublishMsg{
+        static_cast<int>(i),
+        "data/" + std::to_string(i),
+        "raw",
+        wpi::util::json::object("description", std::string(size, 'x')),
+        {}}});
+  }
+  client.HandleLocal(messages);
+  CHECK_FALSE(client.CanReadLocal());
+  CHECK(wire.disconnectReason.empty());
+  client.SendInitial();
+  REQUIRE(wire.binarySends.size() == 1);
+  client.ProcessIncomingBinary(1, wire.binarySends[0]);
+  REQUIRE(synchronized);
+  wire.ready = false;
+  client.SendOutgoing(50, false);
+  CHECK(wire.textWrites.empty());
+  CHECK_FALSE(client.CanReadLocal());
+  wire.ready = true;
+  for (int t = 100; t <= 600; t += 100) {
+    client.SendOutgoing(t, false);
+    CHECK(wire.GetOutgoingSize() <= WireConnection::MAX_OUTGOING_BYTES);
+  }
+  CHECK(client.CanReadLocal());
+  CHECK(wire.disconnectReason.empty());
+  REQUIRE(wire.textWrites.size() == count);
+  for (size_t i = 0; i < count; ++i) {
+    const auto& frame = wire.textWrites[i];
+    CHECK(frame.size() + 2 < 2 * 1024 * 1024);
+    CHECK(frame.contains("\"pubuid\":" + std::to_string(i + 1)));
+  }
+  CHECK(wire.GetOutgoingSize() == 0);
+}
+
 TEST_CASE("ClientImpl rejects overflowing RTT timestamps", "[ntcore][client]") {
   RecordingWireConnection wire;
   wpi::MockLogger logger;

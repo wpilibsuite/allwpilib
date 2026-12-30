@@ -5,8 +5,16 @@
 #
 
 import logging
+import time
+from contextlib import ExitStack
 
 import pytest
+
+from ntcore import (
+    MultiSubscriber,
+    NetworkTableInstance,
+    PubSubOptions,
+)
 
 logger = logging.getLogger("test")
 
@@ -113,6 +121,98 @@ def test_basic(nt_live):
 
     assert nt_client.is_connected()
     assert nt_server.is_connected()
+
+
+def wait_for(sub, value):
+    deadline = time.monotonic() + 5
+    while sub.get() != value and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert sub.get() == value
+
+
+@pytest.mark.parametrize("period", [0.1, 0.02])
+def test_replay_large_publishers(nt_server, nt_client, period):
+    server, client = nt_server._impl, nt_client._impl
+    nt_server.start_test()
+    with ExitStack() as stack:
+        observer = NetworkTableInstance.create()
+        stack.callback(NetworkTableInstance.destroy, observer)
+        receivers = []
+        observers = []
+        for i in range(3):
+            name = f"/replay/{i}"
+            receivers.append(
+                stack.enter_context(server.get_integer_topic(name).subscribe(-1))
+            )
+            observers.append(
+                stack.enter_context(
+                    observer.get_integer_topic(name).subscribe(
+                        -1, PubSubOptions(hidden=True)
+                    )
+                )
+            )
+            topic = client.get_integer_topic(name)
+            pub = stack.enter_context(
+                topic.publish_ex(
+                    "int",
+                    {"description": "x" * 1_500_000},
+                    PubSubOptions(periodic=period),
+                )
+            )
+            pub.set(i)
+
+        # The marker confirms the prefix subscription is active before replay.
+        stack.enter_context(MultiSubscriber(observer, ["/replay/"]))
+        marker = stack.enter_context(
+            server.get_integer_topic("/replay/ready").publish()
+        )
+        ready = stack.enter_context(
+            observer.get_integer_topic("/replay/ready").subscribe(
+                -1, PubSubOptions(hidden=True)
+            )
+        )
+        marker.set(1)
+        observer.start_client("observer")
+        observer.set_server("127.0.0.1", nt_server.port)
+        wait_for(ready, 1)
+
+        # All three publishers and their values exist before the connection.
+        nt_client.start_test()
+        for i, sub in enumerate(receivers):
+            wait_for(sub, i)
+            wait_for(observers[i], i)
+        assert client.is_connected()
+        assert observer.is_connected()
+
+
+def test_property_after_startup_publish(nt_server, nt_client):
+    server, client = nt_server._impl, nt_client._impl
+    nt_server.start_test()
+    with ExitStack() as stack:
+        marker = stack.enter_context(client.get_integer_topic("/fast").publish())
+        ready = stack.enter_context(server.get_integer_topic("/fast").subscribe(0))
+        marker.set(1)
+        slow = PubSubOptions(periodic=10.0)
+        stack.enter_context(
+            client.get_integer_topic("/first").publish_ex(
+                "int", {"description": "x" * 1_500_000}, slow
+            )
+        )
+        topic = client.get_integer_topic("/second")
+        remote = server.get_integer_topic("/second")
+        sub = stack.enter_context(remote.subscribe(0))
+        with topic.publish(slow) as pub:
+            pub.set(7)
+            nt_client.start_test()
+            wait_for(ready, 1)
+            topic.set_retained(True)
+            client.flush()
+            wait_for(sub, 7)
+        marker.set(2)
+        client.flush()
+        wait_for(ready, 2)
+        assert remote.is_retained()
+        assert sub.get() == 7
 
 
 # def test_reconnect(nt_live):

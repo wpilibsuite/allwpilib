@@ -38,6 +38,9 @@ ClientImpl::ClientImpl(
       m_nextPingTimeMs{curTimeMs + (wire.GetVersion() >= 0x0401
                                         ? NetworkPing::PING_INTERVAL_MS
                                         : RTT_INTERVAL_MS)},
+      // Leave room for a maximum-sized message. Immediate loopback sends
+      // also need a masked copy, so wait for outstanding writes to finish.
+      m_initialBatchLimit{local ? 1u : WireConnection::MAX_OUTGOING_BYTES / 4},
       m_outgoing{wire, local} {
   // immediately send RTT ping
   auto now = wpi::util::Now();
@@ -116,20 +119,59 @@ void ClientImpl::ProcessIncomingBinary(uint64_t curTimeMs,
   }
 }
 
+bool ClientImpl::CanReadLocal() const {
+  return !m_wire.OutgoingOverflow() && m_pending.empty() &&
+         (m_startup == Startup::COMPLETE ||
+          (m_startup == Startup::READING &&
+           m_wire.GetOutgoingSize() < m_initialBatchLimit));
+}
+
 void ClientImpl::HandleLocal(std::span<ClientMessage> msgs) {
-  DEBUG4("HandleLocal()");
-  for (auto&& elem : msgs) {
-    // common case is value
-    if (auto msg = std::get_if<ClientValueMsg>(&elem.contents)) {
-      SetValue(msg->pubuid, msg->value);
-    } else if (auto msg = std::get_if<PublishMsg>(&elem.contents)) {
-      Publish(msg->pubuid, msg->name, msg->typeStr, msg->properties,
-              msg->options);
-      m_outgoing.SendMessage(msg->pubuid, std::move(elem));
-    } else if (auto msg = std::get_if<UnpublishMsg>(&elem.contents)) {
-      Unpublish(msg->pubuid, std::move(elem));
+  for (auto& elem : msgs) {
+    if (m_wire.OutgoingOverflow()) {
+      return;
+    }
+    if (!CanReadLocal()) {
+      m_pending.emplace_back(std::move(elem));
     } else {
-      m_outgoing.SendMessage(0, std::move(elem));
+      HandleMessage(elem);
+    }
+  }
+}
+
+void ClientImpl::HandleMessage(ClientMessage& elem) {
+  // common case is value
+  if (auto msg = std::get_if<ClientValueMsg>(&elem.contents)) {
+    SetValue(msg->pubuid, msg->value);
+  } else if (auto msg = std::get_if<PublishMsg>(&elem.contents)) {
+    Publish(msg->pubuid, msg->name, msg->typeStr, msg->properties,
+            msg->options);
+    m_outgoing.SendMessage(msg->pubuid, std::move(elem));
+  } else if (auto msg = std::get_if<UnpublishMsg>(&elem.contents)) {
+    Unpublish(msg->pubuid, std::move(elem));
+  } else {
+    m_outgoing.SendMessage(0, std::move(elem));
+  }
+}
+
+void ClientImpl::SendInitial() {
+  if (m_startup == Startup::READING) {
+    m_startup = Startup::DRAINING;
+    FinishStartup();
+  }
+}
+
+void ClientImpl::FinishStartup() {
+  if (m_startup != Startup::DRAINING || !m_pending.empty() ||
+      !m_outgoing.Empty()) {
+    return;
+  }
+  // Keep replay in one ordered queue until the last publish is on the
+  // wire. Moving it to a slow queue early lets properties overtake it.
+  m_startup = Startup::COMPLETE;
+  for (size_t i = 0; i < m_publishers.size(); ++i) {
+    if (auto& publisher = m_publishers[i]) {
+      m_outgoing.SetPeriod(static_cast<int>(i), publisher->periodMs);
     }
   }
 }
@@ -172,7 +214,13 @@ void ClientImpl::SendOutgoing(uint64_t curTimeMs, bool flush) {
     return;
   }
 
-  m_outgoing.SendOutgoing(curTimeMs, flush);
+  m_outgoing.SendOutgoing(curTimeMs, flush || m_startup != Startup::COMPLETE);
+  while (!m_pending.empty() && m_wire.GetOutgoingSize() < m_initialBatchLimit &&
+         !m_wire.OutgoingOverflow()) {
+    HandleMessage(m_pending.front());
+    m_pending.pop_front();
+  }
+  FinishStartup();
 }
 
 void ClientImpl::UpdatePeriodic() {
@@ -201,7 +249,9 @@ void ClientImpl::Publish(int32_t pubuid, std::string_view name,
   if (publisher->periodMs < MIN_PERIOD_MS) {
     publisher->periodMs = MIN_PERIOD_MS;
   }
-  m_outgoing.SetPeriod(pubuid, publisher->periodMs);
+  if (m_startup == Startup::COMPLETE) {
+    m_outgoing.SetPeriod(pubuid, publisher->periodMs);
+  }
 
   // update period
   m_periodMs = UpdatePeriodCalc(m_periodMs, publisher->periodMs);
@@ -288,5 +338,3 @@ void ClientImpl::ProcessIncomingText(std::string_view data) {
   }
   WireDecodeText(data, *this, m_logger);
 }
-
-void ClientImpl::SendInitial() {}

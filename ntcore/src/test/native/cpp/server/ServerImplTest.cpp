@@ -26,6 +26,7 @@
 #include "../net/MockMessageHandler.hpp"
 #include "../net/MockWireConnection.hpp"
 #include "Handle.hpp"
+#include "net/ClientImpl.hpp"
 #include "net/Message.hpp"
 #include "net/WireDecoder.hpp"
 #include "net/WireEncoder.hpp"
@@ -1428,6 +1429,87 @@ TEST_CASE_METHOD(ServerImplTest, "ServerImplTest TimeoutWhenFirstPingCannotFit",
   CHECK(wire.sendPingCalls.empty());
   REQUIRE(wire.disconnectCalls.size() == 1);
   CHECK(wire.disconnectCalls.front() == "connection timed out");
+}
+
+TEST_CASE_METHOD(ServerImplTest, "ServerImplTest PropertyAfterStartupPublish",
+                 "[ntcore][server]") {
+  net::MockWireConnection wire;
+  net::ClientImpl client{
+      0, wire, false, logger, [](int64_t, int64_t, bool) {}, [](uint32_t) {}};
+  std::vector<net::ClientMessage> messages;
+  messages.emplace_back(net::ClientMessage{
+      net::PublishMsg{0, "data/fast", "raw", wpi::util::json::object(),
+                      PubSubOptions{.periodic = 0.1}}});
+  messages.emplace_back(net::ClientMessage{net::PublishMsg{
+      1, "data/first", "raw",
+      wpi::util::json::object("description", std::string(1'500'000, 'x')),
+      PubSubOptions{.periodic = 10.0}}});
+  messages.emplace_back(net::ClientMessage{
+      net::PublishMsg{2, "data/second", "raw", wpi::util::json::object(),
+                      PubSubOptions{.periodic = 10.0}}});
+  // The second slow publisher is staged only after the first batch drains.
+  client.HandleLocal(messages);
+  client.ProcessIncomingBinary(1, wire.sendBinaryCalls.at(0));
+  client.SendOutgoing(100, false);
+  REQUIRE(client.CanReadLocal());
+  enum class Timing { DURING_REPLAY, AFTER_REPLAY, BUSY };
+  auto timing =
+      GENERATE(Timing::DURING_REPLAY, Timing::AFTER_REPLAY, Timing::BUSY);
+  CAPTURE(timing);
+  if (timing != Timing::DURING_REPLAY) {
+    client.SendInitial();
+    wire.defaultReady = timing != Timing::BUSY;
+    client.SendOutgoing(200, false);
+    if (!wire.defaultReady) {
+      CHECK_FALSE(client.CanReadLocal());
+      wire.defaultReady = true;
+      client.SendOutgoing(300, false);
+    }
+  }
+  messages.clear();
+  messages.emplace_back(net::ClientMessage{net::SetPropertiesMsg{
+      "data/second", wpi::util::json::object("retained", true)}});
+  REQUIRE(client.CanReadLocal());
+  client.HandleLocal(messages);
+  client.SendInitial();
+  for (int t = 400; t <= 600; t += 100) {
+    wire.defaultLastReceivedTime = t;
+    client.SendOutgoing(t, false);
+  }
+  REQUIRE(wire.disconnectCalls.empty());
+  REQUIRE(wire.writeTextCalls.size() == 4);
+  CAPTURE(wire.writeTextCalls[2], wire.writeTextCalls[3]);
+  CHECK(wire.writeTextCalls[2].contains("\"publish\""));
+  CHECK(wire.writeTextCalls[3].contains("\"setproperties\""));
+  // A server ignores properties on unpublished topics. Verify that the
+  // retained topic is still visible after its last publisher goes away.
+  net::MockWireConnection pubWire, observer;
+  auto pub =
+      server.AddClient("publisher", "", false, pubWire, [](uint32_t) {}).second;
+  auto sub =
+      server.AddClient("observer", "", false, observer, [](uint32_t) {}).second;
+  for (const auto& msg : wire.writeTextCalls) {
+    server.ProcessIncomingText(pub, "[" + msg + "]");
+  }
+  ProcessUnpublish(server, pub, 2);
+  ProcessSubscribe(server, sub, 1, {"data/second"}, {});
+  server.SendOutgoing(sub, 100);
+  REQUIRE(observer.writeTextCalls.size() == 1);
+  CHECK(observer.writeTextCalls.front().contains("\"retained\":true"));
+
+  // Once replay finishes the other slow publisher uses its normal period.
+  for (int t : {700, 800}) {
+    messages.clear();
+    messages.emplace_back(net::ClientMessage{net::ClientValueMsg{
+        1, Value::MakeRaw(std::vector<uint8_t>{1}, t * 1000)}});
+    client.HandleLocal(messages);
+    client.SendInitial();
+    client.SendOutgoing(t, false);
+  }
+  CHECK(wire.writeBinaryCalls.size() == 1);
+  wire.defaultLastReceivedTime = 11'000;
+  client.SendOutgoing(11'000, false);
+  CHECK(wire.writeBinaryCalls.size() == 2);
 }
 
 }  // namespace wpi::nt
