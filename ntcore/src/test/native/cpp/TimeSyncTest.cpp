@@ -94,8 +94,14 @@ TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TestServerClientTimeSync",
                       .listenAddress = "127.0.0.1",
                       .port = 10031});
   m_inst2.SetServer("127.0.0.1", 10031);
-  m_inst2.StartClient("client",
-                      {.timeSyncMode = wpi::nt::TimeSyncMode::REQUIRE_UDP});
+  SECTION("C++ with required UDP synchronization") {
+    m_inst2.StartClient("client",
+                        {.timeSyncMode = wpi::nt::TimeSyncMode::REQUIRE_UDP});
+  }
+  SECTION("C defaults to automatic synchronization") {
+    auto identity = wpi::util::make_string("client");
+    NT_StartClient(m_inst2.GetHandle(), &identity, nullptr);
+  }
 
   // A second update distinguishes periodic synchronization from the initial
   // measurement made on a WebSocket-only connection.
