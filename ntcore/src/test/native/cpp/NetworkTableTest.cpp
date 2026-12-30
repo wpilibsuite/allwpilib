@@ -222,4 +222,30 @@ TEST_CASE_METHOD(InstanceResetTest, "ResetInstance rejects concurrent starts",
   CHECK_FALSE(impl->GetClient());
 }
 
+TEST_CASE_METHOD(InstanceResetTest,
+                 "ResetInstance waits for a concurrent reset",
+                 "[ntcore][network-table]") {
+  using namespace std::chrono_literals;
+  auto entry = inst.GetEntry("/before");
+  REQUIRE(entry.SetDouble(42));
+
+  std::binary_semaphore started{0};
+  std::future<bool> second;
+  ResetDuringTimeSync([&] {
+    // The first reset is waiting for the client loop and still owns the entry.
+    CHECK(entry.Exists());
+    second = std::async(std::launch::async, [&] {
+      started.release();
+      ResetInstance(inst.GetHandle());
+      return entry.Exists();
+    });
+    CHECK(started.try_acquire_for(2s));
+    CHECK(second.wait_for(100ms) == std::future_status::timeout);
+  });
+
+  CHECK_FALSE(second.get());
+  inst.StartLocal();
+  CHECK(inst.GetNetworkMode() == NT_NET_MODE_LOCAL);
+}
+
 }  // namespace wpi::nt

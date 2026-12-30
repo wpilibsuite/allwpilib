@@ -234,11 +234,10 @@ void InstanceImpl::AddTimeSyncListener(NT_Listener listener,
 }
 
 void InstanceImpl::Reset() {
+  // Serialize resets without holding m_mutex while callbacks finish.
+  std::scoped_lock resetLock{m_resetMutex};
   {
     std::scoped_lock lock{m_mutex};
-    if (m_resetting) {
-      return;
-    }
     // StopClient and StopServer publish NONE before shutdown completes.
     // Keep starts disabled until the instance is ready to be reused.
     m_resetting = true;

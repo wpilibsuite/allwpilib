@@ -98,6 +98,7 @@ class InstanceImpl {
   };
   static Cleanup s_cleanup;
 
+  wpi::util::mutex m_resetMutex;
   wpi::util::mutex m_mutex;
   bool m_resetting = false;
   std::shared_ptr<NetworkServer> m_networkServer;
