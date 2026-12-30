@@ -18,8 +18,8 @@ import org.wpilib.util.WPIUtilJNI;
 /**
  * A class that's a wrapper around a watchdog timer.
  *
- * <p>When the timer expires, a message is printed to the console and an optional user-provided
- * callback is invoked.
+ * <p>When the timer expires, the user-provided callback runs before the timeout warning is reported
+ * to the Driver Station.
  *
  * <p>The watchdog is initialized disabled, so the user needs to call enable() before use.
  *
@@ -41,7 +41,7 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
 
   boolean m_isExpired;
 
-  boolean m_suppressTimeoutMessage;
+  private volatile boolean m_suppressTimeoutMessage;
 
   private final Tracer m_tracer;
 
@@ -178,7 +178,7 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
   }
 
   /**
-   * Prints list of epochs added so far and their times.
+   * Queues the current epochs for background reporting to the Driver Station.
    *
    * @see Tracer#printEpochs()
    */
@@ -248,6 +248,12 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
     m_suppressTimeoutMessage = suppress;
   }
 
+  // Package-private so tests can block the reporter without intercepting Driver Station output.
+  void reportTimeout(double timeout) {
+    DriverStationErrors.reportWarning(
+        String.format("Watchdog not fed within %.6fs\n", timeout), false);
+  }
+
   // Run the user's callback routine. Package-private for testing.
   void runCallback() {
     synchronized (m_callbackMutex) {
@@ -313,28 +319,33 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
           continue;
         }
 
-        // If the condition variable timed out, that means a Watchdog timeout
-        // has occurred, so call its timeout function.
         Watchdog watchdog = m_watchdogs.poll();
+        watchdog.m_isExpired = true;
 
+        // Capture this expiration's timeout before another thread can rearm the watchdog.
+        double timeout = watchdog.m_timeout;
+        boolean reportTimeout = false;
         if (curTime - watchdog.m_lastTimeoutPrint > MIN_PRINT_PERIOD) {
           watchdog.m_lastTimeoutPrint = curTime;
-          if (!watchdog.m_suppressTimeoutMessage) {
-            DriverStationErrors.reportWarning(
-                String.format("Watchdog not fed within %.6fs\n", watchdog.m_timeout), false);
-          }
+          reportTimeout = !watchdog.m_suppressTimeoutMessage;
         }
-
-        // Set expiration flag before calling the callback so any
-        // manipulation of the flag in the callback (e.g., calling
-        // Disable()) isn't clobbered.
-        watchdog.m_isExpired = true;
 
         m_queueMutex.unlock();
         try {
-          watchdog.runCallback();
-        } catch (Throwable throwable) {
-          reportCallbackFailure(throwable);
+          // A slow warning must not delay the callback until after the robot clears its alert.
+          try {
+            watchdog.runCallback();
+          } catch (Throwable throwable) {
+            reportCallbackFailure(throwable);
+          }
+
+          if (reportTimeout) {
+            try {
+              watchdog.reportTimeout(timeout);
+            } catch (Throwable ignored) {
+              // A reporting failure must not stop the shared scheduler.
+            }
+          }
         } finally {
           // User callbacks share this thread and must not interrupt the scheduler.
           Thread.interrupted();

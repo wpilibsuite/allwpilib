@@ -1,4 +1,15 @@
+from types import SimpleNamespace
+
 from wpilib.testing.robot_tests import *
+
+
+def test_missing_device_is_not_kept(robot):
+    device = SimpleNamespace(
+        subsystem="tty", device_node="/dev/wpilib-missing-serial-port"
+    )
+    robot._device_connected(device)
+    assert robot._serial is None
+    assert robot._serial_path == ""
 
 
 def test_serial_short_read(robot, capsysbinary):

@@ -60,13 +60,14 @@ public class Robot extends TimedRobot {
         return;
       }
 
-      try {
-        serial = new SerialPort(115200, deviceNode);
-        serialPath = deviceNode;
-        System.out.println("Opened serial device " + serialPath);
-      } catch (RuntimeException exception) {
-        System.err.println("Could not open " + deviceNode + ": " + exception.getMessage());
+      var port = new SerialPort(115200, deviceNode);
+      if (!port.isOpen()) {
+        return;
       }
+
+      serial = port;
+      serialPath = deviceNode;
+      System.out.println("Opened serial device " + serialPath);
     }
   }
 
