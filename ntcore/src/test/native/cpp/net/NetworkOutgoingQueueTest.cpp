@@ -138,9 +138,12 @@ TEST_CASE("NetworkOutgoingQueueTest UpdatePeriodCalcUsesGcdAndMinimum",
 TEST_CASE("ClientImpl rejects overflowing RTT timestamps", "[ntcore][client]") {
   RecordingWireConnection wire;
   wpi::MockLogger logger;
+  wpi::net::EventLoopRunner loopRunner;
   int timeSyncUpdates = 0;
   ClientImpl client{0,
+                    loopRunner,
                     wire,
+                    {},
                     false,
                     logger,
                     [&](int64_t, int64_t, bool) { ++timeSyncUpdates; },
@@ -172,7 +175,7 @@ TEST_CASE(
   RecordingWireConnection wire;
   NetworkOutgoingQueue<ClientMessage> queue{wire, false};
 
-  queue.SendMessage(5, Publish(5, "test"));
+  queue.SendMessageToServer(5, Publish(5, "test"));
 
   queue.SendOutgoing(4, false);
   CHECK(wire.textWrites.empty());
@@ -198,11 +201,11 @@ TEST_CASE("NetworkOutgoingQueueTest FlushWaitsForMinimumPeriod",
   RecordingWireConnection wire;
   NetworkOutgoingQueue<ClientMessage> queue{wire, false};
 
-  queue.SendMessage(1, Publish(1, "first"));
+  queue.SendMessageToServer(1, Publish(1, "first"));
   queue.SendOutgoing(5, false);
   REQUIRE(wire.textWrites.size() == 1u);
 
-  queue.SendMessage(2, Publish(2, "second"));
+  queue.SendMessageToServer(2, Publish(2, "second"));
   queue.SendOutgoing(6, true);
   REQUIRE(wire.textWrites.size() == 1u);
 
@@ -443,12 +446,12 @@ TEST_CASE(
   NetworkOutgoingQueue<ClientMessage> queue{wire, false};
 
   queue.SetPeriod(1, 100);
-  queue.SendMessage(1, Publish(1, "first"));
+  queue.SendMessageToServer(1, Publish(1, "first"));
   queue.SendValue(1, Value::MakeDouble(1.0, 10'000), ValueSendMode::ALL);
-  queue.SendMessage(1, Publish(1, "second"));
+  queue.SendMessageToServer(1, Publish(1, "second"));
 
   queue.SetPeriod(2, 50);
-  queue.SendMessage(2, Publish(2, "dest"));
+  queue.SendMessageToServer(2, Publish(2, "dest"));
 
   queue.SetPeriod(1, 50);
   queue.SendValue(1, Value::MakeDouble(2.0, 20'000), ValueSendMode::NORMAL);
@@ -577,7 +580,7 @@ TEST_CASE("NetworkOutgoingQueueTest LocalQueueSendsImmediately",
   RecordingWireConnection wire;
   NetworkOutgoingQueue<ClientMessage> queue{wire, true};
 
-  queue.SendMessage(5, Publish(5, "local"));
+  queue.SendMessageToServer(5, Publish(5, "local"));
   queue.SendValue(5, Value::MakeDouble(1.0, 10), ValueSendMode::NORMAL);
   queue.SendOutgoing(5, true);
 

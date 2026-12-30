@@ -5,7 +5,7 @@
 #include <chrono>
 #include <thread>
 
-#include <gtest/gtest.h>
+#include <catch2/catch_test_macros.hpp>
 
 #include "wpi/nt/NetworkTableInstance.hpp"
 #include "wpi/nt/NetworkTableListener.hpp"
@@ -17,7 +17,7 @@ class TimeSyncTest {
       : m_inst(wpi::nt::NetworkTableInstance::Create()),
         m_inst2(wpi::nt::NetworkTableInstance::Create()) {}
 
-  ~TimeSyncTest() override {
+  ~TimeSyncTest() {
     wpi::nt::NetworkTableInstance::Destroy(m_inst);
     wpi::nt::NetworkTableInstance::Destroy(m_inst2);
   }
@@ -75,7 +75,8 @@ TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TestClient",
   REQUIRE_FALSE(offset);
 }
 
-TEST_F(TimeSyncTest, TestServerClientTimeSync) {
+TEST_CASE_METHOD(TimeSyncTest, "TimeSyncTest TestServerClientTimeSync",
+                 "[ntcore][time-sync]") {
   wpi::nt::NetworkTableListenerPoller serverPoller{m_inst};
   serverPoller.AddTimeSyncListener(false);
   wpi::nt::NetworkTableListenerPoller clientPoller{m_inst2};
@@ -97,14 +98,17 @@ TEST_F(TimeSyncTest, TestServerClientTimeSync) {
 
     for (const auto& event : clientEvents) {
       auto data = event.GetTimeSyncEventData();
-      ASSERT_TRUE(data);
-      ASSERT_TRUE(data->valid);
+      REQUIRE(data);
+      REQUIRE(data->valid);
+      // TSP microsecond measurements are exposed as nanoseconds.
+      CHECK(data->serverTimeOffset % 1000 == 0);
+      CHECK(data->rtt2 % 1000 == 0);
       wpi::util::print(stdout, "Offset {} rtt2 {} ", data->serverTimeOffset,
                        data->rtt2);
 
       // now that time has been synced, should have offset
       auto clientOff = m_inst2.GetServerTimeOffset();
-      ASSERT_TRUE(clientOff);
+      REQUIRE(clientOff);
       wpi::util::print(stdout, "instance offset {}\n", clientOff.value());
 
       syncCount++;
@@ -116,4 +120,5 @@ TEST_F(TimeSyncTest, TestServerClientTimeSync) {
 
     std::this_thread::sleep_for(std::chrono::seconds(1));
   }
+  CHECK(syncCount > 0);
 }

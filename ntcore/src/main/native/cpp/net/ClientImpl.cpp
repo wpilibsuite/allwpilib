@@ -48,17 +48,26 @@ ClientImpl::ClientImpl(
         logger, connInfo.remote_ip, connInfo.remote_port,
         // 1 second seems reasonable
         1s, [this](tsp::TimeSyncClient::Metadata meta) {
+          // TSP uses microseconds; NetworkTables uses nanoseconds internally.
+          int64_t serverTimeOffsetNs;
+          int64_t rtt2Ns;
+          if (wpi::util::MulOverflow(meta.offset, int64_t{1000},
+                                     serverTimeOffsetNs) ||
+              wpi::util::MulOverflow(meta.rtt2, int64_t{1000}, rtt2Ns) ||
+              serverTimeOffsetNs == std::numeric_limits<int64_t>::min()) {
+            WARN("TSP response has invalid timestamp values");
+            return;
+          }
           // This callback is called in TimeSyncClient's eventloop's context, so
           // accessing members here isn't thread-safe. Do it from m_loop's
           // context instead
-          m_loopRunner.ExecSync([this, meta](auto& loop) {
-            m_rtt2Us = meta.rtt2;
-            int64_t serverTimeOffsetUs = meta.offset;
-            DEBUG3("Time offset: {}", serverTimeOffsetUs);
-            m_outgoing.SetTimeOffset(serverTimeOffsetUs);
+          m_loopRunner.ExecSync([this, serverTimeOffsetNs, rtt2Ns](auto& loop) {
+            m_rtt2Ns = rtt2Ns;
+            DEBUG3("Time offset: {}", serverTimeOffsetNs);
+            m_outgoing.SetTimeOffset(serverTimeOffsetNs);
             m_haveTimeOffset = true;
           });
-          m_timeSyncUpdated(meta.offset, meta.rtt2, true);
+          m_timeSyncUpdated(serverTimeOffsetNs, rtt2Ns, true);
         });
   } else {
     // immediately send RTT ping
