@@ -9,6 +9,7 @@
 
 #include <set>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -43,10 +44,12 @@ std::string CsvFieldLabel(const CsvFieldPart& part);
  * Finds the struct and protobuf fields observed in a fully indexed log.
  *
  * @param log Log with its schema databases populated.
+ * @param stop Request cancellation when the log is closed.
  * @return Expandable entries and their field paths. Entry names refer to
- *     the log buffer, which must outlive the result.
+ *     the log buffer, which must outlive the result. Empty if canceled.
  */
-CsvFieldMap DiscoverCsvFields(wpi::log::DataLogReaderThread& log);
+CsvFieldMap DiscoverCsvFields(wpi::log::DataLogReaderThread& log,
+                              std::stop_token stop = {});
 
 /**
  * Exports selected entries from a fully indexed log as CSV.

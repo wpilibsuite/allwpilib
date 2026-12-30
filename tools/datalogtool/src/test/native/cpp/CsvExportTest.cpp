@@ -11,6 +11,7 @@
 #include <initializer_list>
 #include <memory>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -41,28 +42,34 @@ class CsvExportTest {
     writer.AddSchema(name, "proto:FileDescriptorProto", data, 1);
   }
 
+  std::unique_ptr<wpi::log::DataLogReaderThread> ReadLog() {
+    writer.Flush();
+    auto reader =
+        std::make_unique<wpi::log::DataLogReaderThread>(wpi::log::DataLogReader{
+            wpi::util::MemoryBuffer::GetMemBufferCopy(bytes, "test")});
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{2};
+    while (!reader->IsDone() && std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    REQUIRE(reader->IsDone());
+    return reader;
+  }
+
   std::string Export(std::initializer_list<std::string_view> names,
                      bool table = false, bool expandFields = false,
                      int64_t timestampFuzziness = 0,
                      std::function<void(dlt::CsvFieldMap&)> select = {}) {
-    writer.Flush();
-    wpi::log::DataLogReaderThread reader{wpi::log::DataLogReader{
-        wpi::util::MemoryBuffer::GetMemBufferCopy(bytes, "test")}};
-    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{2};
-    while (!reader.IsDone() && std::chrono::steady_clock::now() < deadline) {
-      std::this_thread::sleep_for(std::chrono::milliseconds{1});
-    }
-    REQUIRE(reader.IsDone());
+    auto reader = ReadLog();
     std::string csv;
     wpi::util::raw_string_ostream os{csv};
     dlt::CsvFieldMap fields;
     if (expandFields) {
-      fields = dlt::DiscoverCsvFields(reader);
+      fields = dlt::DiscoverCsvFields(*reader);
       if (select) {
         select(fields);
       }
     }
-    dlt::ExportCsvFile(reader, os, names, table, timestampFuzziness,
+    dlt::ExportCsvFile(*reader, os, names, table, timestampFuzziness,
                        std::move(fields));
     return csv;
   }
@@ -136,6 +143,18 @@ TEST_CASE_METHOD(CsvExportTest,
   CHECK(Export({"count", "samples"}, true, true) ==
         "Timestamp,\"count\",\"samples[0].value\",\"samples[1].value\"\n"
         "1,2,-1,2\n2,,,\n");
+}
+
+TEST_CASE_METHOD(CsvExportTest, "CSV field discovery can be canceled",
+                 "[datalogtool]") {
+  writer.AddSchema("struct:Reading", "structschema", "double value");
+  int entry = writer.Start("reading", "struct:Reading");
+  writer.AppendDouble(entry, 1.5, 1'000'000'000);
+  auto reader = ReadLog();
+  std::stop_source stop;
+  stop.request_stop();
+  CHECK(dlt::DiscoverCsvFields(*reader, stop.get_token()).empty());
+  CHECK(dlt::DiscoverCsvFields(*reader).contains("reading"));
 }
 
 TEST_CASE_METHOD(CsvExportTest, "Expanded tables export only selected fields",
