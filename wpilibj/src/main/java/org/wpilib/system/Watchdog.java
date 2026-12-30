@@ -18,8 +18,8 @@ import org.wpilib.util.WPIUtilJNI;
 /**
  * A class that's a wrapper around a watchdog timer.
  *
- * <p>When the timer expires, a message is printed to the console and an optional user-provided
- * callback is invoked.
+ * <p>When the timer expires, the user-provided callback runs before the timeout warning is reported
+ * to the Driver Station.
  *
  * <p>The watchdog is initialized disabled, so the user needs to call enable() before use.
  *
@@ -330,19 +330,22 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
           reportTimeout = !watchdog.m_suppressTimeoutMessage;
         }
 
-        // Formatting and sending the warning must not block other watchdog operations.
         m_queueMutex.unlock();
         try {
+          // A slow warning must not delay the callback until after the robot clears its alert.
+          try {
+            watchdog.runCallback();
+          } catch (Throwable throwable) {
+            reportCallbackFailure(throwable);
+          }
+
           if (reportTimeout) {
             try {
               watchdog.reportTimeout(timeout);
             } catch (Throwable ignored) {
-              // A reporting failure must not skip the callback or stop the shared scheduler.
+              // A reporting failure must not stop the shared scheduler.
             }
           }
-          watchdog.runCallback();
-        } catch (Throwable throwable) {
-          reportCallbackFailure(throwable);
         } finally {
           // User callbacks share this thread and must not interrupt the scheduler.
           Thread.interrupted();
