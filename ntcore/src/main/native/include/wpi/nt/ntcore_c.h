@@ -121,7 +121,7 @@ enum NT_EventFlags {
   NT_EVENT_VALUE_ALL = NT_EVENT_VALUE_REMOTE | NT_EVENT_VALUE_LOCAL,
   /** Log message. */
   NT_EVENT_LOG_MESSAGE = 0x100,
-  /** Time synchronized with server. */
+  /** Clock estimate updated or synchronization state changed. */
   NT_EVENT_TIME_SYNC = 0x200,
 };
 
@@ -135,7 +135,7 @@ enum NT_EventFlags {
  * meta-topic structures. NT_ClientOptions, NT_ServerOptions, and
  * NT_PubSubOptions carry their own versions.
  */
-#define NT_STRUCT_VERSION 1
+#define NT_STRUCT_VERSION 2
 
 /**
  * Gets the shared structure version of the loaded ntcore library. Bindings
@@ -262,22 +262,39 @@ struct NT_LogMessage {
   struct WPI_String message;
 };
 
+/** Source and freshness of a NetworkTables time estimate. */
+enum NT_TimeSyncState {
+  /** No estimate is available yet. */
+  NT_TIME_SYNC_UNSYNCHRONIZED = 0,
+  /** This instance provides the reference clock. */
+  NT_TIME_SYNC_SERVER = 1,
+  /** A WebSocket RTT exchange established the offset. */
+  NT_TIME_SYNC_COARSE = 2,
+  /** Recent UDP exchanges are tracking the server clock. */
+  NT_TIME_SYNC_TRACKING = 3,
+  /** The last model is being extrapolated after missed replies. */
+  NT_TIME_SYNC_HOLDOVER = 4,
+  /** The previous estimate is unusable pending reacquisition. */
+  NT_TIME_SYNC_STALE = 5,
+};
+
 /** NetworkTables time sync event data. */
 struct NT_TimeSyncEventData {
-  /**
-   * Offset between local time and server time, in nanoseconds. Add this value
-   * to local time to get the estimated equivalent server time.
+  /** Server time minus local time, in nanoseconds at the time of the snapshot.
    */
   int64_t serverTimeOffset;
-
-  /** Measured round trip time divided by 2, in nanoseconds. */
+  /** Half the measured network round trip, in nanoseconds. */
   int64_t rtt2;
-
-  /**
-   * If serverTimeOffset and RTT are valid. An event with this set to false is
-   * sent when the client disconnects.
-   */
+  /** Whether the offset is usable, including during brief holdover. */
   NT_Bool valid;
+  /** Source and freshness of the estimate. */
+  enum NT_TimeSyncState state;
+  /** Age of the last accepted measurement in nanoseconds, or zero if none. */
+  int64_t sampleAge;
+  /** Estimated change in server time relative to local time, in ppm. */
+  double driftPpm;
+  /** Estimated timing uncertainty in nanoseconds, not a guaranteed bound. */
+  int64_t uncertainty;
 };
 
 /** NetworkTables event */
@@ -306,8 +323,18 @@ struct NT_Event {
   } data;
 };
 
+/** Client clock synchronization policy. */
+enum NT_TimeSyncMode {
+  /** Prefer UDP, with WebSocket fallback during initial synchronization. */
+  NT_TIME_SYNC_AUTO = 0,
+  /** Require UDP synchronization before sending values. */
+  NT_TIME_SYNC_REQUIRE_UDP = 1,
+  /** Use WebSocket RTT only, even if the server offers UDP. */
+  NT_TIME_SYNC_WEBSOCKET = 2,
+};
+
 /** Current version of the NetworkTables client options. */
-#define NT_CLIENT_OPTIONS_VERSION 1
+#define NT_CLIENT_OPTIONS_VERSION 2
 
 /**
  * Options for starting a NetworkTables client. Initialize with
@@ -317,13 +344,22 @@ struct NT_Event {
 struct NT_ClientOptions {
   /** Layout version. Leave at NT_CLIENT_OPTIONS_VERSION. */
   unsigned int structVersion;
+
+  /** Clock synchronization policy. Defaults to NT_TIME_SYNC_AUTO. */
+  enum NT_TimeSyncMode timeSyncMode;
+
+  /**
+   * Synchronize clocks without exchanging topics or joining the server's
+   * client list. Defaults to false.
+   */
+  NT_Bool timeSyncOnly;
 };
 
 /** Default initializer for NT_ClientOptions. */
-#define NT_CLIENT_OPTIONS_INIT {NT_CLIENT_OPTIONS_VERSION}
+#define NT_CLIENT_OPTIONS_INIT {NT_CLIENT_OPTIONS_VERSION, NT_TIME_SYNC_AUTO, 0}
 
 /** Current version of the NetworkTables server options. */
-#define NT_SERVER_OPTIONS_VERSION 1
+#define NT_SERVER_OPTIONS_VERSION 2
 
 /**
  * Options for starting a NetworkTables server. Initialize with
@@ -343,13 +379,16 @@ struct NT_ServerOptions {
   /** mDNS service name, or NULL or empty to disable advertising. */
   const struct WPI_String* mdnsService;
 
-  /** Server port. Set to zero to disable listening. */
+  /** Server port for TCP and UDP. Set to zero to disable both listeners. */
   unsigned int port;
+
+  /** Disable the UDP time server while retaining NT 4.2 over WebSockets. */
+  NT_Bool disableUdpTimeSync;
 };
 
 /** Default initializer for NT_ServerOptions. */
 #define NT_SERVER_OPTIONS_INIT \
-  {NT_SERVER_OPTIONS_VERSION, NULL, NULL, NULL, NT_DEFAULT_PORT}
+  {NT_SERVER_OPTIONS_VERSION, NULL, NULL, NULL, NT_DEFAULT_PORT, 0}
 
 /** Current version of the NetworkTables publish/subscribe options. */
 #define NT_PUBSUB_OPTIONS_VERSION 1
@@ -1445,6 +1484,14 @@ NT_Bool NT_IsConnected(NT_Inst inst);
  * @return Time offset in nanoseconds (if valid is set to true)
  */
 int64_t NT_GetServerTimeOffset(NT_Inst inst, NT_Bool* valid);
+
+/**
+ * Gets a snapshot of the clock estimate and synchronization quality.
+ *
+ * @param inst Instance handle.
+ * @param status Destination for the snapshot.
+ */
+void NT_GetTimeSyncStatus(NT_Inst inst, struct NT_TimeSyncEventData* status);
 
 /** @} */
 

@@ -6,20 +6,28 @@
 
 #include <stdint.h>
 
+#include <chrono>
 #include <cstddef>
 #include <span>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "wpi/glass/Context.hpp"
+#include "wpi/glass/ContextInternal.hpp"
+#include "wpi/gui/wpigui.hpp"
+#include "wpi/gui/wpigui_internal.hpp"
+#include "wpi/nt/IntegerTopic.hpp"
 #include "wpi/nt/NetworkTableInstance.hpp"
 #include "wpi/nt/ntcore_cpp.hpp"
 #include "wpi/util/MessagePack.hpp"
 #include "wpi/util/mpack.h"
 #include "wpi/util/raw_ostream.hpp"
+#include "wpi/util/timestamp.hpp"
 
 namespace {
 struct TopicPublisherMetadata {
@@ -174,6 +182,81 @@ bool TreeContainsEntry(
   return false;
 }
 }  // namespace
+
+TEST_CASE(
+    "NetworkTablesModel keeps robot start time across clock reacquisition",
+    "[networktables]") {
+  using namespace std::chrono_literals;
+  using State = wpi::nt::TimeSyncEventData::State;
+  struct Fixture {
+    Fixture() {
+      wpi::gui::SetCurrentContext(&gui);
+      wpi::glass::CreateContext();
+    }
+    ~Fixture() {
+      wpi::nt::NetworkTableInstance::Destroy(client);
+      wpi::nt::NetworkTableInstance::Destroy(server);
+      wpi::util::SetNowImpl(nullptr);
+      wpi::glass::DestroyContext();
+      wpi::gui::SetCurrentContext(nullptr);
+    }
+    wpi::gui::Context gui{};
+    wpi::nt::NetworkTableInstance server =
+        wpi::nt::NetworkTableInstance::Create();
+    wpi::nt::NetworkTableInstance client =
+        wpi::nt::NetworkTableInstance::Create();
+  } fixture;
+  auto& client = fixture.client;
+  auto& server = fixture.server;
+  wpi::glass::NetworkTablesModel model{client};
+  auto* context = wpi::glass::GetCurrentContext();
+  auto start = server.GetIntegerTopic("/Robot/ProgramStartTime").Publish();
+  start.Set(12345);
+  server.StartServer(
+      {.persistFilename = "", .listenAddress = "127.0.0.1", .port = 10049});
+  client.SetServer("127.0.0.1", 10049);
+  client.StartClient("glass",
+                     {.timeSyncMode = wpi::nt::TimeSyncMode::REQUIRE_UDP});
+  auto waitFor = [&](auto condition) {
+    auto deadline = std::chrono::steady_clock::now() + 5s;
+    do {
+      model.Update();
+      if (condition()) {
+        return true;
+      }
+      std::this_thread::sleep_for(5ms);
+    } while (std::chrono::steady_clock::now() < deadline);
+    return false;
+  };
+  REQUIRE(waitFor(
+      [&] { return context->timestampDisplayServerStartTime == 12345; }));
+  REQUIRE(context->timestampDisplayServerTimeOffset);
+
+  // Freeze the clock in a different epoch. Repeated receive timestamps
+  // keep the estimator stale until we resume the live clock.
+  auto offset = context->timestampDisplayServerTimeOffset;
+  auto localTime = 12345 - *offset + std::chrono::nanoseconds{5s}.count();
+  auto displayed = wpi::glass::TimestampToDisplayTime(localTime);
+  wpi::util::SetNowImpl([]() -> int64_t { return 1; });
+  REQUIRE(waitFor(
+      [&] { return client.GetTimeSyncStatus().state == State::STALE; }));
+  model.Update();
+  CHECK(context->timestampDisplayServerTimeOffset == offset);
+  CHECK(context->timestampDisplayServerStartTime == 12345);
+  CHECK(wpi::glass::TimestampToDisplayTime(localTime) == displayed);
+
+  wpi::util::SetNowImpl(nullptr);
+  REQUIRE(waitFor(
+      [&] { return client.GetTimeSyncStatus().state == State::TRACKING; }));
+  model.Update();
+  CHECK(context->timestampDisplayServerTimeOffset);
+  CHECK(context->timestampDisplayServerStartTime == 12345);
+  CHECK(wpi::glass::ServerTimestampToDisplayTime(12345) == 0.0);
+  client.StopClient();
+  model.Update();
+  CHECK_FALSE(context->timestampDisplayServerTimeOffset);
+  CHECK_FALSE(context->timestampDisplayServerStartTime);
+}
 
 TEST_CASE("NetworkTablesModel DecodesMsgpackNilInContainers",
           "[networktables]") {

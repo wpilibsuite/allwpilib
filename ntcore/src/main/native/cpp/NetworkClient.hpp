@@ -18,6 +18,7 @@
 #include "net/ClientImpl.hpp"
 #include "net/ClientMessageQueue.hpp"
 #include "net/Message.hpp"
+#include "net/TimeSyncClient.hpp"
 #include "net/WebSocketConnection.hpp"
 #include "wpi/net/DsClient.hpp"
 #include "wpi/net/EventLoopRunner.hpp"
@@ -27,6 +28,7 @@
 #include "wpi/net/WebSocket.hpp"
 #include "wpi/net/uv/Async.hpp"
 #include "wpi/net/uv/Timer.hpp"
+#include "wpi/nt/ntcore_cpp.hpp"
 
 namespace wpi::util {
 class Logger;
@@ -118,8 +120,8 @@ class NetworkClient final : public NetworkClientBase {
   NetworkClient(
       int inst, std::string_view id, net::ILocalStorage& localStorage,
       IConnectionList& connList, wpi::util::Logger& logger,
-      std::function<void(int64_t serverTimeOffset, int64_t rtt2, bool valid)>
-          timeSyncUpdated);
+      const ClientOptions& options,
+      std::function<void(const wpi::tsp::ClockModel&)> timeSyncUpdated);
   ~NetworkClient() final;
 
   void SetServers(
@@ -134,16 +136,20 @@ class NetworkClient final : public NetworkClientBase {
 
  private:
   void HandleLocal();
+  void StartUdpTimeSync(const ConnectionInfo& connInfo);
+  void StopUdpTimeSync();
   void TcpConnected(wpi::net::uv::Tcp& tcp) final;
   void WsConnected(wpi::net::WebSocket& ws, wpi::net::uv::Tcp& tcp,
                    std::string_view protocol);
   void ForceDisconnect(std::string_view reason) override;
   void DoDisconnect(std::string_view reason) override;
 
-  std::function<void(int64_t serverTimeOffset, int64_t rtt2, bool valid)>
-      m_timeSyncUpdated;
+  const ClientOptions m_options;
+  std::function<void(const wpi::tsp::ClockModel&)> m_timeSyncUpdated;
   std::shared_ptr<net::WebSocketConnection> m_wire;
   std::unique_ptr<net::ClientImpl> m_clientImpl;
+  std::unique_ptr<wpi::tsp::TimeSyncClient> m_tspClient;
+  std::shared_ptr<wpi::net::uv::Async<wpi::tsp::ClockModel>> m_timeSyncAsync;
 };
 
 }  // namespace wpi::nt

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <format>
 #include <memory>
 #include <span>
@@ -17,6 +18,7 @@
 
 #include "IConnectionList.hpp"
 #include "Log.hpp"
+#include "ProtocolVersions.hpp"
 #include "net/NetworkInterface.hpp"
 #include "wpi/net/HttpUtil.hpp"
 #include "wpi/net/uv/Loop.hpp"
@@ -24,13 +26,15 @@
 #include "wpi/net/uv/util.hpp"
 #include "wpi/util/StringExtras.hpp"
 
+using namespace std::chrono_literals;
 using namespace wpi::nt;
 namespace uv = wpi::net::uv;
 
 static constexpr std::string_view NETWORK_TABLES_SERVICE_TYPE =
     "_networktables._tcp";
-static constexpr uv::Timer::Time RECONNECT_RATE{1000};
-static constexpr uv::Timer::Time WEBSOCKET_HANDSHAKE_TIMEOUT{500};
+static constexpr auto RECONNECT_RATE = 1s;
+static constexpr auto WEBSOCKET_HANDSHAKE_TIMEOUT = 500ms;
+static constexpr auto INITIAL_SYNC_TIMEOUT = 3s;
 // use a larger max message size for websockets
 static constexpr size_t MAX_MESSAGE_SIZE = 2 * 1024 * 1024;
 
@@ -279,34 +283,35 @@ void NetworkClientBase::DoDisconnect(std::string_view reason) {
 NetworkClient::NetworkClient(
     int inst, std::string_view id, net::ILocalStorage& localStorage,
     IConnectionList& connList, wpi::util::Logger& logger,
-    std::function<void(int64_t serverTimeOffset, int64_t rtt2, bool valid)>
-        timeSyncUpdated)
+    const ClientOptions& options,
+    std::function<void(const wpi::tsp::ClockModel&)> timeSyncUpdated)
     : NetworkClientBase{inst, id, localStorage, connList, logger},
+      m_options{options},
       m_timeSyncUpdated{std::move(timeSyncUpdated)} {
   m_loopRunner.ExecAsync([this](uv::Loop& loop) {
     m_parallelConnect = wpi::net::ParallelTcpConnector::Create(
         loop, RECONNECT_RATE, m_logger,
         [this](uv::Tcp& tcp) { TcpConnected(tcp); }, true);
 
-    m_readLocalTimer = uv::Timer::Create(loop);
-    if (m_readLocalTimer) {
-      m_readLocalTimer->timeout.connect([this] {
-        if (m_clientImpl) {
-          HandleLocal();
-          m_clientImpl->SendOutgoing(m_loop.Now().count(), false);
-        }
-      });
-      m_readLocalTimer->Start(uv::Timer::Time{100}, uv::Timer::Time{100});
-    }
-
+    auto sendOutgoing = [this] {
+      if (m_clientImpl) {
+        HandleLocal();
+        m_clientImpl->SendOutgoing(m_loop.Now().count(), false);
+      }
+    };
     m_sendOutgoingTimer = uv::Timer::Create(loop);
     if (m_sendOutgoingTimer) {
-      m_sendOutgoingTimer->timeout.connect([this] {
-        if (m_clientImpl) {
-          HandleLocal();
-          m_clientImpl->SendOutgoing(m_loop.Now().count(), false);
-        }
-      });
+      m_sendOutgoingTimer->timeout.connect(sendOutgoing);
+    }
+
+    // Keep the periodic WebSocket ping, but skip topic polling and flushes.
+    if (m_options.timeSyncOnly) {
+      return;
+    }
+    m_readLocalTimer = uv::Timer::Create(loop);
+    if (m_readLocalTimer) {
+      m_readLocalTimer->timeout.connect(sendOutgoing);
+      m_readLocalTimer->Start(100ms, 100ms);
     }
 
     // set up flush async
@@ -333,6 +338,7 @@ NetworkClient::~NetworkClient() {
   // must explicitly destroy these on loop
   m_loopRunner.ExecSync([&](auto&) {
     StopResolvers();
+    StopUdpTimeSync();
     m_clientImpl.reset();
     m_wire.reset();
   });
@@ -341,6 +347,11 @@ NetworkClient::~NetworkClient() {
 }
 
 void NetworkClient::HandleLocal() {
+  // Drain into the outgoing queue even during acquisition so it can
+  // coalesce updates and apply sendAll backpressure while writes are held.
+  if (m_options.timeSyncOnly) {
+    return;
+  }
   for (;;) {
     auto msgs = m_localQueue.ReadQueue(m_localMsgs);
     if (msgs.empty()) {
@@ -356,18 +367,14 @@ void NetworkClient::TcpConnected(uv::Tcp& tcp) {
   tcp.SetLogger(&m_logger);
   tcp.SetNoDelay(true);
   // Start the WS client
-  if (m_logger.min_level() >= wpi::util::WPI_LOG_DEBUG4) {
-    std::string ip;
-    unsigned int port = 0;
-    uv::AddrToName(tcp.GetPeer(), &ip, &port);
-    DEBUG4("Starting WebSocket client on {} port {}", ip, port);
-  }
+  std::pair<std::string, unsigned int> peer;
+  uv::AddrToName(tcp.GetPeer(), &peer.first, &peer.second);
+  DEBUG4("Starting WebSocket client on {} port {}", peer.first, peer.second);
   wpi::net::WebSocket::ClientOptions options;
   options.handshakeTimeout = WEBSOCKET_HANDSHAKE_TIMEOUT;
   auto ws = wpi::net::WebSocket::CreateClient(
       tcp, std::format("/nt/{}", wpi::net::EscapeURI(m_id)), "",
-      {"v4.1.networktables.first.wpi.edu", "networktables.first.wpi.edu"},
-      options);
+      GetClientProtocols(m_options), options);
   ws->SetMaxMessageSize(MAX_MESSAGE_SIZE);
   ws->open.connect([this, &tcp, ws = ws.get()](std::string_view protocol) {
     if (m_connList.IsConnected()) {
@@ -380,6 +387,14 @@ void NetworkClient::TcpConnected(uv::Tcp& tcp) {
 
 void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
                                 std::string_view protocol) {
+  auto version = ProtocolStringToVersion(protocol);
+  bool useUdp = protocol == NT_TSP_PROTOCOL || protocol == NT_TSP_ONLY_PROTOCOL;
+  if (version == 0 ||
+      IsTimeSyncOnlyProtocol(protocol) != m_options.timeSyncOnly ||
+      (m_options.timeSyncMode == TimeSyncMode::REQUIRE_UDP && !useUdp)) {
+    ws.Terminate(1002, "unsupported NetworkTables subprotocol");
+    return;
+  }
   if (m_parallelConnect) {
     m_parallelConnect->Succeeded(tcp);
   }
@@ -388,8 +403,7 @@ void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
   ConnectionInfo connInfo;
   uv::AddrToName(tcp.GetPeer(), &connInfo.remote_ip, &connInfo.remote_port);
   uv::AddrToName(tcp.GetSock(), &connInfo.local_ip, &connInfo.local_port);
-  connInfo.protocol_version =
-      protocol == "v4.1.networktables.first.wpi.edu" ? 0x0401 : 0x0400;
+  connInfo.protocol_version = version;
 
   INFO("CONNECTED NT4 from {} port {} to {} port {}", connInfo.local_ip,
        connInfo.local_port, connInfo.remote_ip, connInfo.remote_port);
@@ -399,15 +413,14 @@ void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
 
   m_wire = std::make_shared<net::WebSocketConnection>(
       ws, connInfo.protocol_version, m_logger);
-  // ClientImpl sends an RTT ping in its constructor. Install the close
-  // handler before that write can synchronously fail.
+  // Install the close handler before the initial RTT write can fail.
   ws.closed.connect([this, &ws](uint16_t, std::string_view reason) {
     if (!ws.GetStream().IsLoopClosing()) {
       // we could be in the middle of sending data, so defer disconnect
       // capture a shared_ptr copy of ws to make sure it doesn't get destroyed
       // until after DoDisconnect returns
       uv::Timer::SingleShot(
-          m_loop, uv::Timer::Time{0},
+          m_loop, 0ms,
           [this, reason = std::string{reason}, keepws = ws.shared_from_this()] {
             // Check that the loop is not shutting down. keepws->GetStream()
             // would dereference the underlying uv::Tcp which may have been
@@ -432,23 +445,92 @@ void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
                                      uv::Timer::Time{repeatMs});
         }
       });
+  if (useUdp) {
+    StartUdpTimeSync(connInfo);
+  } else {
+    m_clientImpl->StartWebSocketTimeSync();
+  }
   if (!ws.IsOpen()) {
     return;
   }
-  m_clientImpl->SetLocal(&m_localStorage);
-  m_localStorage.StartNetwork(&m_localQueue);
-  HandleLocal();
-  m_clientImpl->SendInitial();
-  ws.text.connect([this](std::string_view data, bool) {
-    if (m_clientImpl) {
-      m_clientImpl->ProcessIncomingText(data);
-    }
-  });
+  // Keep the WebSocket alive for pings and RTT fallback in both modes.
+  // Only a primary connection may attach the local publishers and subscribers.
+  if (!m_options.timeSyncOnly) {
+    m_clientImpl->SetLocal(&m_localStorage);
+    m_localStorage.StartNetwork(&m_localQueue);
+    HandleLocal();
+    m_clientImpl->SendInitial();
+    ws.text.connect([this](std::string_view data, bool) {
+      if (m_clientImpl) {
+        m_clientImpl->ProcessIncomingText(data);
+      }
+    });
+  }
   ws.binary.connect([this](std::span<const uint8_t> data, bool) {
     if (m_clientImpl) {
       m_clientImpl->ProcessIncomingBinary(m_loop.Now().count(), data);
     }
   });
+}
+
+void NetworkClient::StartUdpTimeSync(const ConnectionInfo& connInfo) {
+  m_timeSyncAsync = uv::Async<tsp::ClockModel>::Create(m_loop);
+  if (m_timeSyncAsync) {
+    m_timeSyncAsync->wakeup.connect([this](const tsp::ClockModel& model) {
+      bool ready = !m_clientImpl->HasTimeOffset() && model.IsValid();
+      if (ready && m_clientImpl->HasSynced() && !m_options.timeSyncOnly) {
+        // Update the cache before notifying listeners of the recovered clock.
+        m_localStorage.RebaseRemoteValues(model);
+      }
+      m_clientImpl->SetClock(model);
+      if (ready && !m_options.timeSyncOnly) {
+        HandleLocal();
+        m_clientImpl->SendOutgoing(m_loop.Now().count(), true);
+      }
+    });
+    // The UDP thread never touches NT state or waits for the NT thread.
+    m_tspClient = std::make_unique<tsp::TimeSyncClient>(
+        m_logger, connInfo.remote_ip, connInfo.remote_port,
+        [async = m_timeSyncAsync](tsp::ClockModel model) {
+          async->Send(model);
+        });
+  }
+
+  if (!m_tspClient || !m_tspClient->IsRunning()) {
+    if (m_options.timeSyncMode == TimeSyncMode::REQUIRE_UDP) {
+      ForceDisconnect("could not initialize required UDP time sync");
+    } else {
+      StopUdpTimeSync();
+      m_clientImpl->StartWebSocketTimeSync();
+    }
+    return;
+  }
+
+  if (m_options.timeSyncMode == TimeSyncMode::REQUIRE_UDP) {
+    return;
+  }
+
+  // Only fall back during initial acquisition. Once locked, even a stale
+  // UDP clock must reacquire without stepping to a different time source.
+  uv::Timer::SingleShot(
+      m_loop, INITIAL_SYNC_TIMEOUT, [this, wire = std::weak_ptr{m_wire}] {
+        if (m_clientImpl && wire.lock() == m_wire &&
+            !m_clientImpl->HasSynced()) {
+          INFO("UDP time sync timed out, using WebSocket time sync");
+          StopUdpTimeSync();
+          m_clientImpl->StartWebSocketTimeSync();
+        }
+      });
+}
+
+void NetworkClient::StopUdpTimeSync() {
+  // Join the producer before dropping this connection's pending callbacks.
+  m_tspClient.reset();
+  if (m_timeSyncAsync) {
+    m_timeSyncAsync->wakeup.disconnect_all();
+    m_timeSyncAsync->Close();
+    m_timeSyncAsync.reset();
+  }
 }
 
 void NetworkClient::ForceDisconnect(std::string_view reason) {
@@ -464,8 +546,9 @@ void NetworkClient::DoDisconnect(std::string_view reason) {
   }
   INFO("DISCONNECTED NT4 connection: {}",
        realReason.empty() ? reason : realReason);
+  StopUdpTimeSync();
   m_clientImpl.reset();
   m_wire.reset();
   NetworkClientBase::DoDisconnect(reason);
-  m_timeSyncUpdated(0, 0, false);
+  m_timeSyncUpdated({});
 }

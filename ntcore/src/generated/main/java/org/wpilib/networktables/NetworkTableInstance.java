@@ -999,11 +999,12 @@ public final class NetworkTableInstance implements AutoCloseable {
   }
 
   /**
-   * Add a time synchronization listener. The callback function is called asynchronously on a
-   * separate thread, so it's important to use synchronization or atomics when accessing any shared
-   * state from the callback function.
+   * Listen for clock updates and synchronization state changes. Compare {@link
+   * TimeSyncEventData#state} between events to detect transitions. The callback runs on a separate
+   * thread, so synchronize access to shared data.
    *
-   * @param immediateNotify Notify listener of current time synchronization value
+   * @param immediateNotify Also report the current estimate if available, including a stale
+   *     estimate.
    * @param listener Listener to add
    * @return Listener handle
    */
@@ -1506,6 +1507,15 @@ public final class NetworkTableInstance implements AutoCloseable {
    */
   public boolean isConnected() {
     return NetworkTablesJNI.isConnected(m_handle);
+  }
+
+  /**
+   * Gets a snapshot of the clock estimate and synchronization quality.
+   *
+   * @return Current synchronization status, including sample age.
+   */
+  public TimeSyncEventData getTimeSyncStatus() {
+    return NetworkTablesJNI.getTimeSyncStatus(m_handle);
   }
 
   /**

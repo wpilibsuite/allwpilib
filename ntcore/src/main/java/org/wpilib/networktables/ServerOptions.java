@@ -18,6 +18,12 @@ public final class ServerOptions {
   /** mDNS service name to advertise, or empty to disable advertising. */
   public String mdnsService = "";
 
-  /** Server port. Set to zero to disable listening. */
+  /** Server port for TCP and UDP. Set to zero to disable both listeners. */
   public int port = NetworkTableInstance.DEFAULT_PORT;
+
+  /**
+   * Disable the UDP time server. NT 4.2 still uses nanosecond timestamps with WebSocket time
+   * synchronization.
+   */
+  public boolean disableUdpTimeSync = false;
 }

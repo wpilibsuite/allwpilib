@@ -659,9 +659,9 @@ void StopServer(NT_Inst inst) {
 }
 
 void StartClient(NT_Inst inst, std::string_view identity,
-                 const ClientOptions&) {
+                 const ClientOptions& options) {
   if (auto ii = InstanceImpl::GetTyped(inst, Handle::INSTANCE)) {
-    ii->StartClient(identity);
+    ii->StartClient(identity, options);
   }
 }
 
@@ -879,8 +879,16 @@ bool IsConnected(NT_Inst inst) {
 }
 
 std::optional<int64_t> GetServerTimeOffset(NT_Inst inst) {
+  auto status = GetTimeSyncStatus(inst);
+  if (status.valid) {
+    return status.serverTimeOffset;
+  }
+  return std::nullopt;
+}
+
+TimeSyncEventData GetTimeSyncStatus(NT_Inst inst) {
   if (auto ii = InstanceImpl::GetTyped(inst, Handle::INSTANCE)) {
-    return ii->GetServerTimeOffset();
+    return ii->GetTimeSyncStatus();
   } else {
     return {};
   }

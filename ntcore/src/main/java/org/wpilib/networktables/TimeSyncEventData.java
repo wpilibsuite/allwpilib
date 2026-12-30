@@ -6,31 +6,76 @@ package org.wpilib.networktables;
 
 /** NetworkTables time sync event data. */
 public final class TimeSyncEventData {
-  /**
-   * Offset between local time and server time, in nanoseconds. Add this value to local time to get
-   * the estimated equivalent server time.
-   */
+  /** Source and freshness of the clock estimate. */
+  public enum State {
+    /** No estimate is available yet. */
+    UNSYNCHRONIZED,
+    /** This instance provides the reference clock. */
+    SERVER,
+    /** A WebSocket RTT exchange established the offset. */
+    COARSE,
+    /** Recent UDP exchanges are tracking the server clock. */
+    TRACKING,
+    /** The last model is being extrapolated after missed replies. */
+    HOLDOVER,
+    /** The previous estimate is unusable pending reacquisition. */
+    STALE
+  }
+
+  /** Server time minus local time, in nanoseconds at snapshot time. */
   public final long serverTimeOffset;
 
-  /** Measured round trip time divided by 2, in nanoseconds. */
+  /** Half the measured network round trip, in nanoseconds. */
   public final long rtt2;
 
-  /**
-   * If serverTimeOffset and RTT are valid. An event with this set to false is sent when the client
-   * disconnects.
-   */
+  /** Whether the offset is usable, including during brief holdover. */
   public final boolean valid;
 
+  /** Source and freshness of the estimate. */
+  public final State state;
+
+  /** Age of the last accepted measurement in nanoseconds, or zero if none. */
+  public final long sampleAge;
+
+  /** Change in server time relative to local time, in parts per million. */
+  public final double driftPpm;
+
+  /** Estimated timing uncertainty in nanoseconds, not a guaranteed bound. */
+  public final long uncertainty;
+
   /**
-   * Constructor. This should generally only be used internally to NetworkTables.
+   * Constructs an offset-only snapshot.
    *
-   * @param serverTimeOffset Server time offset
-   * @param rtt2 Round trip time divided by 2
-   * @param valid If other parameters are valid
+   * @param serverTimeOffset Offset in nanoseconds.
+   * @param rtt2 Half the network round trip in nanoseconds.
+   * @param valid Whether the offset is usable.
    */
   public TimeSyncEventData(long serverTimeOffset, long rtt2, boolean valid) {
+    this(
+        serverTimeOffset,
+        rtt2,
+        valid,
+        (valid ? State.COARSE : State.UNSYNCHRONIZED).ordinal(),
+        0,
+        0,
+        rtt2);
+  }
+
+  // Called from JNI. State ordinals match NT_TimeSyncState.
+  TimeSyncEventData(
+      long serverTimeOffset,
+      long rtt2,
+      boolean valid,
+      int state,
+      long sampleAge,
+      double driftPpm,
+      long uncertainty) {
     this.serverTimeOffset = serverTimeOffset;
     this.rtt2 = rtt2;
     this.valid = valid;
+    this.state = State.values()[state];
+    this.sampleAge = sampleAge;
+    this.driftPpm = driftPpm;
+    this.uncertainty = uncertainty;
   }
 }

@@ -6,11 +6,21 @@
 
 #include "MessageHandler.hpp"
 
+namespace wpi::tsp {
+struct ClockModel;
+}  // namespace wpi::tsp
+
 namespace wpi::nt::net {
 
 class ILocalStorage : public ServerMessageHandler {
  public:
   virtual void StartNetwork(ClientMessageHandler* network) = 0;
+  /**
+   * Recomputes cached remote capture times after clock reacquisition.
+   *
+   * @param model Newly acquired mapping from local to server time.
+   */
+  virtual void RebaseRemoteValues(const tsp::ClockModel& model) = 0;
   virtual void ClearNetwork() = 0;
 };
 

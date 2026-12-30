@@ -13,6 +13,7 @@
 
 #include "net/ClientMessageQueue.hpp"
 #include "net/Message.hpp"
+#include "net/TimeSyncServer.hpp"
 #include "server/ServerImpl.hpp"
 #include "wpi/net/EventLoopRunner.hpp"
 #include "wpi/net/MulticastServiceAnnouncer.hpp"
@@ -84,6 +85,8 @@ class NetworkServer {
 
   wpi::net::EventLoopRunner m_loopRunner;
   wpi::net::uv::Loop& m_loop;
+
+  std::optional<tsp::TimeSyncServer> m_tspServer;
 };
 
 }  // namespace wpi::nt

@@ -4,6 +4,7 @@
 
 #include "ClientImpl.hpp"
 
+#include <chrono>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -14,6 +15,7 @@
 
 #include "Log.hpp"
 #include "Message.hpp"
+#include "ProtocolVersions.hpp"
 #include "WireConnection.hpp"
 #include "WireEncoder.hpp"
 #include "wpi/nt/NetworkTableValue.hpp"
@@ -21,30 +23,41 @@
 #include "wpi/util/MathExtras.hpp"
 #include "wpi/util/timestamp.hpp"
 
+using std::chrono::nanoseconds;
 using namespace wpi::nt;
 using namespace wpi::nt::net;
 
 ClientImpl::ClientImpl(
     uint64_t curTimeMs, WireConnection& wire, bool local,
     wpi::util::Logger& logger,
-    std::function<void(int64_t serverTimeOffset, int64_t rtt2, bool valid)>
-        timeSyncUpdated,
+    std::function<void(const wpi::tsp::ClockModel&)> timeSyncUpdated,
     std::function<void(uint32_t repeatMs)> setPeriodic)
     : m_wire{wire},
       m_logger{logger},
       m_timeSyncUpdated{std::move(timeSyncUpdated)},
       m_setPeriodic{std::move(setPeriodic)},
       m_ping{wire},
-      m_nextPingTimeMs{curTimeMs + (wire.GetVersion() >= 0x0401
+      m_nextPingTimeMs{curTimeMs + (wire.GetVersion() >= NT_4_1
                                         ? NetworkPing::PING_INTERVAL_MS
                                         : RTT_INTERVAL_MS)},
       m_outgoing{wire, local} {
-  // immediately send RTT ping
-  auto now = wpi::util::Now();
-  DEBUG4("Sending initial RTT ping {}", now);
-  m_wire.SendBinary(
-      [&](auto& os) { WireEncodeBinary(os, -1, 0, Value::MakeInteger(now)); });
   m_setPeriodic(m_periodMs);
+}
+
+void ClientImpl::StartWebSocketTimeSync() {
+  if (m_hasSynced || m_webSocketTimeSync) {
+    return;
+  }
+  m_webSocketTimeSync = true;
+  SendRttPing();
+}
+
+void ClientImpl::SendRttPing() {
+  auto now = wpi::util::Now();
+  DEBUG4("Sending RTT ping {}", now);
+  m_wire.SendBinary([&](auto& os) {
+    WireEncodeBinary(os, -1, 0, Value::MakeInteger(now), m_wire.GetVersion());
+  });
 }
 
 void ClientImpl::ProcessIncomingBinary(uint64_t curTimeMs,
@@ -58,60 +71,71 @@ void ClientImpl::ProcessIncomingBinary(uint64_t curTimeMs,
     int id;
     Value value;
     std::string error;
-    int64_t localTimeOffset;
-    if (wpi::util::SubOverflow(int64_t{0}, m_outgoing.GetTimeOffset(),
-                               localTimeOffset)) {
-      ERR("time offset is out of range");
-      break;
-    }
-    if (!WireDecodeBinary(&data, &id, &value, &error, localTimeOffset)) {
+    if (!WireDecodeBinary(&data, &id, &value, &error, 0, m_wire.GetVersion())) {
       ERR("binary decode error: {}", error);
       break;  // FIXME
     }
     DEBUG4("BinaryMessage({})", id);
 
-    // handle RTT ping response (only use first one)
+    // NT 4.0 uses every RTT reply for keepalive, even after initial sync.
     if (id == -1) {
-      if (!m_haveTimeOffset) {
-        if (!value.IsInteger()) {
-          WARN("RTT ping response with non-integer type {}",
-               static_cast<int>(value.type()));
-          continue;
-        }
+      if (!m_webSocketTimeSync) {
+        WARN("Ignoring unexpected RTT response on a UDP time-sync connection");
+        continue;
+      }
+
+      if (!value.IsInteger()) {
+        WARN("RTT ping response with non-integer type {}",
+             static_cast<int>(value.type()));
+        continue;
+      }
+      if (m_wire.GetVersion() < NT_4_1) {
+        m_pongTimeMs = curTimeMs;
+      }
+      if (!HasTimeOffset()) {
         DEBUG4("RTT ping response time {} value {}", value.time(),
                value.GetInteger());
-        if (m_wire.GetVersion() < 0x0401) {
-          m_pongTimeMs = curTimeMs;
-        }
         int64_t now = wpi::util::Now();
         int64_t rtt;
         if (wpi::util::SubOverflow(now, value.GetInteger(), rtt) || rtt < 0) {
           WARN("RTT ping response has invalid timestamp values");
           continue;
         }
-        int64_t rtt2 = rtt / 2;
-        if (rtt2 < m_rtt2Ns) {
+        auto rtt2 = nanoseconds{rtt} / 2;
+        if (rtt2 < m_rtt2) {
           int64_t serverTimeAtResponse;
           int64_t serverTimeOffsetNs;
-          if (wpi::util::AddOverflow(value.server_time(), rtt2,
+          if (wpi::util::AddOverflow(value.server_time(),
+                                     static_cast<int64_t>(rtt2.count()),
                                      serverTimeAtResponse) ||
               wpi::util::SubOverflow(serverTimeAtResponse, now,
                                      serverTimeOffsetNs) ||
-              serverTimeOffsetNs == std::numeric_limits<int64_t>::min()) {
+              serverTimeOffsetNs == (std::numeric_limits<int64_t>::min)()) {
             WARN("RTT ping response has invalid timestamp values");
             continue;
           }
-          m_rtt2Ns = rtt2;
-          DEBUG3("Time offset: {}", serverTimeOffsetNs);
-          m_outgoing.SetTimeOffset(serverTimeOffsetNs);
-          m_haveTimeOffset = true;
-          m_timeSyncUpdated(serverTimeOffsetNs, m_rtt2Ns, true);
+          SetClock({.state = tsp::ClockModel::State::COARSE,
+                    .referenceTime = nanoseconds{now},
+                    .offset = nanoseconds{serverTimeOffsetNs},
+                    .rtt2 = rtt2,
+                    .uncertainty = rtt2});
         }
       }
       continue;
     }
 
-    // otherwise it's a value message
+    // Time-sync-only connections have no local topic storage.
+    if (!m_local) {
+      continue;
+    }
+    if (value.server_time() != 0) {
+      auto local = m_outgoing.GetClock().ToLocal(value.server_time());
+      if (!local) {
+        ERR("local timestamp is out of range");
+        continue;
+      }
+      value.SetTime(*local);
+    }
     ServerSetValue(id, value);
   }
 }
@@ -137,7 +161,7 @@ void ClientImpl::HandleLocal(std::span<ClientMessage> msgs) {
 void ClientImpl::SendOutgoing(uint64_t curTimeMs, bool flush) {
   DEBUG4("SendOutgoing({}, {})", curTimeMs, flush);
 
-  if (m_wire.GetVersion() >= 0x0401) {
+  if (m_wire.GetVersion() >= NT_4_1) {
     // Use WS pings
     if (!m_ping.Send(curTimeMs)) {
       return;
@@ -152,22 +176,13 @@ void ClientImpl::SendOutgoing(uint64_t curTimeMs, bool flush) {
         return;
       }
 
-      auto now = wpi::util::Now();
-      DEBUG4("Sending RTT ping {}", now);
-      m_wire.SendBinary([&](auto& os) {
-        WireEncodeBinary(os, -1, 0, Value::MakeInteger(now));
-      });
-      // drift isn't critical here, so just go from current time
+      SendRttPing();
       m_nextPingTimeMs = curTimeMs + RTT_INTERVAL_MS;
       m_pongTimeMs = 0;
     }
   }
 
-  // wait until we have a RTT measurement before sending messages
-  if (!m_haveTimeOffset) {
-    return;
-  }
-
+  // The queue gates application traffic on the clock independently of pings.
   m_outgoing.SendOutgoing(curTimeMs, flush);
 }
 
@@ -276,6 +291,13 @@ void ClientImpl::ServerSetValue(int topicId, const Value& value) {
   if (m_local) {
     m_local->ServerSetValue(topicIt->second, value);
   }
+}
+
+void ClientImpl::SetClock(const tsp::ClockModel& model) {
+  m_rtt2 = model.rtt2;
+  m_outgoing.SetClock(model);
+  m_hasSynced |= model.IsValid();
+  m_timeSyncUpdated(model);
 }
 
 void ClientImpl::ProcessIncomingText(std::string_view data) {

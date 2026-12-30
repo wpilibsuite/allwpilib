@@ -79,7 +79,7 @@ struct EventFlags {
   static constexpr unsigned int VALUE_ALL = VALUE_REMOTE | VALUE_LOCAL;
   /** Log message. */
   static constexpr unsigned int LOG_MESSAGE = NT_EVENT_LOG_MESSAGE;
-  /** Time synchronized with server. */
+  /** Clock estimate updated or synchronization state changed. */
   static constexpr unsigned int TIME_SYNC = NT_EVENT_TIME_SYNC;
 };
 
@@ -200,24 +200,53 @@ class LogMessage {
 /** NetworkTables time sync event data. */
 class TimeSyncEventData {
  public:
+  /** Source and freshness of the clock estimate. */
+  enum class State {
+    /** No estimate is available yet. */
+    UNSYNCHRONIZED = NT_TIME_SYNC_UNSYNCHRONIZED,
+    /** This instance provides the reference clock. */
+    SERVER = NT_TIME_SYNC_SERVER,
+    /** A WebSocket RTT exchange established the offset. */
+    COARSE = NT_TIME_SYNC_COARSE,
+    /** Recent UDP exchanges are tracking the server clock. */
+    TRACKING = NT_TIME_SYNC_TRACKING,
+    /** The last model is being extrapolated after missed replies. */
+    HOLDOVER = NT_TIME_SYNC_HOLDOVER,
+    /** The previous estimate is unusable pending reacquisition. */
+    STALE = NT_TIME_SYNC_STALE,
+  };
+
+  /** Constructs an unsynchronized snapshot. */
   TimeSyncEventData() = default;
+
+  /**
+   * Constructs an offset-only snapshot.
+   *
+   * @param serverTimeOffset Offset in nanoseconds.
+   * @param rtt2 Half the network round trip in nanoseconds.
+   * @param valid Whether the offset is usable.
+   */
   TimeSyncEventData(int64_t serverTimeOffset, int64_t rtt2, bool valid)
-      : serverTimeOffset{serverTimeOffset}, rtt2{rtt2}, valid{valid} {}
+      : serverTimeOffset{serverTimeOffset},
+        rtt2{rtt2},
+        valid{valid},
+        state{valid ? State::COARSE : State::UNSYNCHRONIZED},
+        uncertainty{rtt2} {}
 
-  /**
-   * Offset between local time and server time, in nanoseconds. Add this value
-   * to local time to get the estimated equivalent server time.
-   */
-  int64_t serverTimeOffset;
-
-  /** Measured round trip time divided by 2, in nanoseconds. */
-  int64_t rtt2;
-
-  /**
-   * If serverTimeOffset and RTT are valid. An event with this set to false is
-   * sent when the client disconnects.
-   */
-  bool valid;
+  /** Server time minus local time, in nanoseconds at snapshot time. */
+  int64_t serverTimeOffset = 0;
+  /** Half the measured network round trip, in nanoseconds. */
+  int64_t rtt2 = 0;
+  /** Whether the offset is usable, including during brief holdover. */
+  bool valid = false;
+  /** Source and freshness of the estimate. */
+  State state = State::UNSYNCHRONIZED;
+  /** Age of the last accepted measurement in nanoseconds, or zero if none. */
+  int64_t sampleAge = 0;
+  /** Change in server time relative to local time, in parts per million. */
+  double driftPpm = 0;
+  /** Estimated timing uncertainty in nanoseconds, not a guaranteed bound. */
+  int64_t uncertainty = 0;
 };
 
 /** NetworkTables event */
@@ -242,6 +271,15 @@ class Event {
       : listener{listener},
         flags{flags},
         data{LogMessage{level, filename, line, message}} {}
+  /**
+   * Constructs a clock synchronization event.
+   *
+   * @param listener Listener handle.
+   * @param flags Event flags.
+   * @param status Synchronization snapshot.
+   */
+  Event(NT_Listener listener, unsigned int flags, TimeSyncEventData status)
+      : listener{listener}, flags{flags}, data{status} {}
   Event(NT_Listener listener, unsigned int flags, int64_t serverTimeOffset,
         int64_t rtt2, bool valid)
       : listener{listener},
@@ -308,15 +346,41 @@ class Event {
   }
 };
 
-/** Options for starting a NetworkTables client, version 1. */
-struct ClientOptions1 {};
+/** Client clock synchronization policy. */
+enum class TimeSyncMode {
+  /**
+   * Prefer UDP. Use WebSocket RTT if the server does not offer TSP v2 or
+   * initial UDP synchronization fails. Never switch after UDP lock.
+   */
+  AUTO = NT_TIME_SYNC_AUTO,
+  /**
+   * Connect only to servers offering TSP v2 and wait for UDP clock
+   * synchronization before sending values.
+   */
+  REQUIRE_UDP = NT_TIME_SYNC_REQUIRE_UDP,
+  /** Use WebSocket RTT only, even if the server offers UDP. */
+  WEBSOCKET = NT_TIME_SYNC_WEBSOCKET,
+};
+
+/** Options for starting a NetworkTables client, version 2. */
+struct ClientOptions2 {
+  /** Clock synchronization policy. */
+  TimeSyncMode timeSyncMode = TimeSyncMode::AUTO;
+
+  /**
+   * Synchronize clocks without publishing or subscribing to topics. The client
+   * reports its connection locally, but the server omits it from its client
+   * list. Defaults to false.
+   */
+  bool timeSyncOnly = false;
+};
 
 /** Current NetworkTables client options. */
 using ClientOptions = WPI_VERSIONED_TYPE(ClientOptions,
                                          NT_CLIENT_OPTIONS_VERSION);
 
-/** Options for starting a NetworkTables server, version 1. */
-struct ServerOptions1 {
+/** Options for starting a NetworkTables server, version 2. */
+struct ServerOptions2 {
   /** File used to store persistent topics. */
   std::string persistFilename = "networktables.json";
 
@@ -326,8 +390,14 @@ struct ServerOptions1 {
   /** mDNS service name to advertise, or empty to disable advertising. */
   std::string mdnsService = "";
 
-  /** Server port. Set to zero to disable listening. */
+  /** Server port for TCP and UDP. Set to zero to disable both listeners. */
   unsigned int port = NT_DEFAULT_PORT;
+
+  /**
+   * Disable the UDP time server. NT 4.2 still uses nanosecond timestamps
+   * with WebSocket time synchronization.
+   */
+  bool disableUdpTimeSync = false;
 };
 
 /** Current NetworkTables server options. */
@@ -1336,6 +1406,14 @@ bool IsConnected(NT_Inst inst);
  * @return Time offset in nanoseconds (optional)
  */
 std::optional<int64_t> GetServerTimeOffset(NT_Inst inst);
+
+/**
+ * Gets a snapshot of the clock estimate and synchronization quality.
+ *
+ * @param inst Instance handle.
+ * @return Current synchronization status, including sample age.
+ */
+TimeSyncEventData GetTimeSyncStatus(NT_Inst inst);
 
 /** @} */
 

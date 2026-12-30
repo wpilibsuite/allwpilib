@@ -35,7 +35,15 @@ class ClientMessageHandler {
                                std::span<const std::string> topicNames,
                                const PubSubOptionsImpl& options) = 0;
   virtual void ClientUnsubscribe(int subuid) = 0;
-  virtual void ClientSetValue(int pubuid, const Value& value) = 0;
+
+  /**
+   * Submits a value for a client publisher.
+   *
+   * @param pubuid Publisher ID.
+   * @param value Value to submit.
+   * @return True if the handler accepted this value for publication.
+   */
+  virtual bool ClientSetValue(int pubuid, const Value& value) = 0;
 };
 
 class ServerMessageHandler {

@@ -7,7 +7,7 @@
 #include <stdint.h>
 
 #include <algorithm>
-#include <cassert>
+#include <chrono>
 #include <concepts>
 #include <numeric>
 #include <optional>
@@ -15,12 +15,14 @@
 #include <utility>
 #include <vector>
 
+#include "ClockEstimator.hpp"
 #include "Message.hpp"
 #include "WireConnection.hpp"
 #include "WireEncoder.hpp"
 #include "wpi/nt/NetworkTableValue.hpp"
 #include "wpi/nt/ntcore_c.h"
 #include "wpi/util/DenseMap.hpp"
+#include "wpi/util/MathExtras.hpp"
 #include "wpi/util/SmallVector.hpp"
 #include "wpi/util/raw_ostream.hpp"
 
@@ -62,7 +64,7 @@ concept NetworkMessage =
     std::same_as<typename MessageType::ValueMsg, ServerValueMsg> ||
     std::same_as<typename MessageType::ValueMsg, ClientValueMsg>;
 
-enum class ValueSendMode { DISABLED = 0, ALL, NORMAL, IMM };
+enum class ValueSendMode { DISABLED = 0, ALL, NORMAL };
 
 template <NetworkMessage MessageType>
 class NetworkOutgoingQueue {
@@ -113,7 +115,7 @@ class NetworkOutgoingQueue {
 
   template <typename T>
   void SendMessage(int id, T&& msg) {
-    if (m_local) {
+    if (CanSendImmediately()) {
       m_wire.SendText([&](auto& os) {
         if (!WireEncodeText(os, MessageType{std::forward<T>(msg)})) {
           os << "{}";
@@ -123,16 +125,12 @@ class NetworkOutgoingQueue {
       m_queues[GetInfo(id).queueIndex].Append(id, std::forward<T>(msg));
       m_totalSize += sizeof(Message);
     }
-
-    if (m_local) {
-      // local connections should never have outgoing messages queued
-      assert(m_totalSize == 0);
-    }
   }
 
   void SendValue(int id, const Value& value, ValueSendMode mode) {
-    if (m_local) {
-      mode = ValueSendMode::IMM;  // always send local immediately
+    if (CanSendImmediately()) {
+      m_wire.SendBinary([&](auto& os) { EncodeValue(os, id, value); });
+      return;
     }
     // backpressure by stopping sending all if the buffer is too full
     if (mode == ValueSendMode::ALL && m_totalSize >= OUTGOING_LIMIT) {
@@ -140,9 +138,6 @@ class NetworkOutgoingQueue {
     }
     switch (mode) {
       case ValueSendMode::DISABLED:  // do nothing
-        break;
-      case ValueSendMode::IMM:  // send immediately
-        m_wire.SendBinary([&](auto& os) { EncodeValue(os, id, value); });
         break;
       case ValueSendMode::ALL: {  // append to outgoing
         auto& info = GetInfo(id);
@@ -178,19 +173,9 @@ class NetworkOutgoingQueue {
         break;
       }
     }
-    if (m_local) {
-      // local connections should never have outgoing messages queued
-      assert(m_totalSize == 0);
-    }
   }
 
   void SendOutgoing(uint64_t curTimeMs, bool flush) {
-    if (m_local) {
-      // local connections should never have outgoing messages queued
-      assert(m_totalSize == 0);
-      return;
-    }
-
     if (m_totalSize == 0) {
       return;  // nothing to do
     }
@@ -200,8 +185,8 @@ class NetworkOutgoingQueue {
       return;
     }
 
-    if (!m_wire.Ready()) {
-      return;  // don't bother, still sending the last batch
+    if (!m_wire.Ready() || !CanSend()) {
+      return;
     }
 
     // what queues are ready to send?
@@ -284,14 +269,33 @@ class NetworkOutgoingQueue {
     m_lastSendMs = curTimeMs;
   }
 
-  void SetTimeOffset(int64_t offsetNs) { m_timeOffsetNs = offsetNs; }
-  int64_t GetTimeOffset() const { return m_timeOffsetNs; }
+  /** Sets the mapping applied at each value's local capture time. */
+  void SetClock(const tsp::ClockModel& model) { m_clock = model; }
+  /** @return The mapping used for this connection. */
+  const tsp::ClockModel& GetClock() const { return m_clock; }
 
  public:
   WireConnection& m_wire;
 
  private:
   using ValueMsg = typename MessageType::ValueMsg;
+
+  bool CanSend() const {
+    if constexpr (std::same_as<ValueMsg, ClientValueMsg>) {
+      // The local clock can step or expire before the worker reports STALE.
+      return m_clock.IsValidAt(tsp::ClockReading::Now());
+    }
+    return true;
+  }
+
+  bool CanSendImmediately() const {
+    if constexpr (std::same_as<ValueMsg, ClientValueMsg>) {
+      // Loopback must wait for the clock and must not overtake a queued
+      // publish or value, including after a partial write.
+      return m_local && m_totalSize == 0 && CanSend();
+    }
+    return m_local;
+  }
 
   void DecreaseTotalSize(size_t size) {
     if (size >= m_totalSize) {
@@ -313,14 +317,20 @@ class NetworkOutgoingQueue {
     int64_t time = value.time();
     if constexpr (std::same_as<ValueMsg, ClientValueMsg>) {
       if (time != 0) {
-        time += m_timeOffsetNs;
+        // Clamp an unrepresentable server timestamp instead of wrapping it
+        // across the entire timestamp range.
+        int64_t offset =
+            m_clock.OffsetAt(std::chrono::nanoseconds{time}).count();
+        if (wpi::util::AddOverflow(time, offset, time)) {
+          time = offset > 0 ? INT64_MAX : INT64_MIN;
+        }
         // make sure resultant time isn't exactly 0
         if (time == 0) {
           time = 1;
         }
       }
     }
-    WireEncodeBinary(os, id, time, value);
+    WireEncodeBinary(os, id, time, value, m_wire.GetVersion());
   }
 
   struct Message {
@@ -404,7 +414,7 @@ class NetworkOutgoingQueue {
   wpi::util::DenseMap<int, HandleInfo> m_idMap;
   size_t m_totalSize{0};
   uint64_t m_lastSendMs{0};
-  int64_t m_timeOffsetNs{0};
+  tsp::ClockModel m_clock;
   unsigned int m_lastSetPeriodQueueIndex = 0;
   unsigned int m_lastSetPeriod = 100;
   bool m_local;
