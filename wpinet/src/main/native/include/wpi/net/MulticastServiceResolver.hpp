@@ -59,6 +59,14 @@ class MulticastServiceResolver {
   void Start();
 
   /**
+   * Starts the multicast service resolver and reports immediate failures.
+   *
+   * @return True if the request was accepted or the resolver was already
+   *         started. The service may still be connecting asynchronously.
+   */
+  bool TryStart();
+
+  /**
    * Stops multicast service resolver.
    */
   void Stop();

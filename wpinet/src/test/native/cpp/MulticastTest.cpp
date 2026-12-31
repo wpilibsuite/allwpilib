@@ -10,8 +10,41 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "wpi/net/MulticastResolverClient.hpp"
 #include "wpi/net/MulticastServiceAnnouncer.hpp"
 #include "wpi/net/MulticastServiceResolver.hpp"
+#include "wpi/net/uv/Loop.hpp"
+#include "wpi/net/uv/Timer.hpp"
+#include "wpi/util/Logger.hpp"
+
+#ifndef _WIN32
+TEST_CASE("Multicast browse startup failure preserves automatic retries",
+          "[multicast][service-discovery]") {
+  using namespace wpi::net;
+
+  // Bonjour and a running Avahi daemon reject an empty service type.
+  MulticastServiceResolver resolver{""};
+  CHECK_FALSE(resolver.TryStart());
+  CHECK(resolver.SetMoveCallback({}));
+
+  auto loop = uv::Loop::Create();
+  wpi::util::Logger logger;
+  CHECK_FALSE(MulticastResolverClient::Create(*loop, logger, "", false));
+  CHECK(loop->Run(uv::Loop::Mode::NO_WAIT));
+
+  auto client = MulticastResolverClient::Create(*loop, logger, "", true);
+  REQUIRE(client);
+  uv::Timer::Time retryInterval{0};
+  loop->Walk([&](uv::Handle& handle) {
+    if (handle.GetType() == UV_TIMER && handle.IsActive()) {
+      retryInterval = static_cast<uv::Timer&>(handle).GetRepeat();
+    }
+  });
+  CHECK(retryInterval == uv::Timer::Time{1000});
+  client->Close();
+  CHECK(loop->Run(uv::Loop::Mode::NO_WAIT));
+}
+#endif
 
 TEST_CASE("MulticastServiceAnnouncerTest EmptyText",
           "[multicast][service-discovery]") {
@@ -23,7 +56,7 @@ TEST_CASE("MulticastServiceAnnouncerTest EmptyText",
 
   if (announcer.HasImplementation() && resolver.HasImplementation()) {
     announcer.Start();
-    resolver.Start();
+    REQUIRE(resolver.TryStart());
 
     std::optional<int> resolvedPort;
     for (int i = 0; i < 15 && !resolvedPort; i++) {

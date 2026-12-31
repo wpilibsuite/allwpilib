@@ -51,8 +51,9 @@ TEST_CASE_METHOD(
     SystemcoreResolverClientTest,
     "Systemcore discovery preserves service records without restarting",
     "[multicast][service-discovery]") {
+  bool canStart = MulticastServiceResolver{"_Systemcore._tcp"}.TryStart();
   auto client = Client::CreateForDiscovery(*loop, logger);
-  if (!MulticastServiceResolver{"_Systemcore._tcp"}.HasImplementation()) {
+  if (!canStart) {
     CHECK_FALSE(client);
     CHECK(loop->Run(uv::Loop::Mode::NO_WAIT));
     return;

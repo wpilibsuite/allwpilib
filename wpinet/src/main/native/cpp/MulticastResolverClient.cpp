@@ -112,8 +112,9 @@ void MulticastResolverClient::Restart() {
     return;
   }
 
-  resolver->Start();
-  m_resolver = std::move(resolver);
+  if (resolver->TryStart()) {
+    m_resolver = std::move(resolver);
+  }
 }
 
 void MulticastResolverClient::Stop() {

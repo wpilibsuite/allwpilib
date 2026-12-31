@@ -11,6 +11,10 @@
 #include "MulticastHandleManager.hpp"
 #include "wpi/util/MemAlloc.hpp"
 
+void wpi::net::MulticastServiceResolver::Start() {
+  TryStart();
+}
+
 extern "C" {
 
 WPI_MulticastServiceResolverHandle WPI_CreateMulticastServiceResolver(
