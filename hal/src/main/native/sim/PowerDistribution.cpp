@@ -22,8 +22,8 @@ using namespace wpi::hal;
 namespace {
 struct ModuleInfo {
   HAL_CANManufacturer manufacturer;
-  int32_t firstModule;
-  int32_t lastModule;
+  int32_t defaultModule;
+  int32_t modules;
   int32_t channels;
   const char* name;
 };
@@ -31,8 +31,8 @@ struct ModuleInfo {
 constexpr ModuleInfo GetModuleInfo(HAL_PowerDistributionType type) {
   switch (type) {
     case HAL_POWER_DISTRIBUTION_CTRE:
-      return {HAL_CAN_MAN_CTRE, 0, NUM_CTREPDP_MODULES - 1,
-              NUM_CTREPDP_CHANNELS, "CTRE PDP"};
+      return {HAL_CAN_MAN_CTRE, 0, NUM_CTREPDP_MODULES, NUM_CTREPDP_CHANNELS,
+              "CTRE PDP"};
     case HAL_POWER_DISTRIBUTION_REV:
       return {HAL_CAN_MAN_REV, 1, NUM_REVPDH_MODULES, NUM_REVPDH_CHANNELS,
               "REV PDH"};
@@ -60,18 +60,19 @@ HAL_PowerDistributionHandle HAL_InitializePowerDistribution(
     }
 
     type = HAL_POWER_DISTRIBUTION_CTRE;
-    module = 0;
   }
 
   auto info = GetModuleInfo(type);
-  if (!info.name) {
+  if (info.modules == 0) {
     *status = HAL_PARAMETER_OUT_OF_RANGE;
     return HAL_INVALID_HANDLE;
   }
-  if (module < info.firstModule || module > info.lastModule) {
-    *status =
-        MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE, info.name,
-                                 info.firstModule, info.lastModule, module);
+  if (module == HAL_DEFAULT_POWER_DISTRIBUTION_MODULE) {
+    module = info.defaultModule;
+  }
+  if (module < 0 || module >= info.modules) {
+    *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE, info.name, 0,
+                                       info.modules - 1, module);
     return HAL_INVALID_HANDLE;
   }
   wpi::hal::init::CheckInit();
@@ -97,8 +98,7 @@ int32_t HAL_GetPowerDistributionModuleNumber(HAL_PowerDistributionHandle handle,
 
 HAL_Bool HAL_CheckPowerDistributionModule(int32_t module,
                                           HAL_PowerDistributionType type) {
-  auto info = GetModuleInfo(type);
-  return info.name && module >= info.firstModule && module <= info.lastModule;
+  return module >= 0 && module < GetModuleInfo(type).modules;
 }
 
 HAL_Bool HAL_CheckPowerDistributionChannel(HAL_PowerDistributionHandle handle,

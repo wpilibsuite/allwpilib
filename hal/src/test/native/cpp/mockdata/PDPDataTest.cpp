@@ -7,6 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "wpi/hal/Errors.h"
+#include "wpi/hal/HAL.h"
 #include "wpi/hal/PowerDistribution.h"
 #include "wpi/hal/simulation/PowerDistributionData.h"
 #include "wpi/util/scope"
@@ -55,6 +56,7 @@ TEST_CASE("Power distribution simulation honors the module type",
       HALSIM_ResetPowerDistributionData(module);
     }};
 
+    CHECK(HAL_GetPowerDistributionModuleNumber(handle, &status) == module);
     CHECK(HAL_GetPowerDistributionType(handle, &status) == type);
     CHECK(HAL_GetPowerDistributionNumChannels(handle, &status) == channels);
     CHECK(HAL_CheckPowerDistributionChannel(handle, channels - 1));
@@ -76,25 +78,41 @@ TEST_CASE("Power distribution simulation honors the module type",
   SECTION("CTRE PDP") {
     checkModule(HAL_POWER_DISTRIBUTION_CTRE, 2, 16);
   }
-  SECTION("REV PDH") {
-    checkModule(HAL_POWER_DISTRIBUTION_REV, 2, 24);
+  SECTION("REV PDH at ID 0") {
+    checkModule(HAL_POWER_DISTRIBUTION_REV, 0, 24);
   }
-  SECTION("Highest REV PDH CAN ID") {
-    checkModule(HAL_POWER_DISTRIBUTION_REV, 63, 24);
+  SECTION("REV PDH at ID 62") {
+    checkModule(HAL_POWER_DISTRIBUTION_REV, 62, 24);
   }
-  SECTION("Automatic selects the default CTRE PDP") {
+  SECTION("ID 63 is outside the REV PDH range") {
+    int32_t status = 0;
+    CHECK_FALSE(
+        HAL_CheckPowerDistributionModule(63, HAL_POWER_DISTRIBUTION_REV));
+    CHECK(HAL_InitializePowerDistribution(0, 63, HAL_POWER_DISTRIBUTION_REV,
+                                          nullptr,
+                                          &status) == HAL_INVALID_HANDLE);
+    HAL_GetLastError(&status);
+    CHECK(status == HAL_RESOURCE_OUT_OF_RANGE);
+  }
+}
+
+TEST_CASE("Power distribution simulation uses the board's default CAN ID",
+          "[hal][mockdata]") {
+  auto checkDefault = [](HAL_PowerDistributionType requested,
+                         HAL_PowerDistributionType expected, int module) {
     int32_t status = 0;
     auto handle = HAL_InitializePowerDistribution(
-        0, HAL_DEFAULT_POWER_DISTRIBUTION_MODULE,
-        HAL_POWER_DISTRIBUTION_AUTOMATIC, nullptr, &status);
+        0, HAL_DEFAULT_POWER_DISTRIBUTION_MODULE, requested, nullptr, &status);
     REQUIRE(status == 0);
-    CHECK(HAL_GetPowerDistributionModuleNumber(handle, &status) == 0);
-    CHECK(HAL_GetPowerDistributionType(handle, &status) ==
-          HAL_POWER_DISTRIBUTION_CTRE);
-    CHECK(HAL_GetPowerDistributionNumChannels(handle, &status) == 16);
+    CHECK(HAL_GetPowerDistributionType(handle, &status) == expected);
+    CHECK(HAL_GetPowerDistributionModuleNumber(handle, &status) == module);
     CHECK(status == 0);
     HAL_CleanPowerDistribution(handle);
-  }
+  };
+  checkDefault(HAL_POWER_DISTRIBUTION_AUTOMATIC, HAL_POWER_DISTRIBUTION_CTRE,
+               0);
+  checkDefault(HAL_POWER_DISTRIBUTION_CTRE, HAL_POWER_DISTRIBUTION_CTRE, 0);
+  checkDefault(HAL_POWER_DISTRIBUTION_REV, HAL_POWER_DISTRIBUTION_REV, 1);
 }
 
 }  // namespace wpi::hal
