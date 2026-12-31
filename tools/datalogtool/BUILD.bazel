@@ -60,6 +60,8 @@ cc_test(
     name = "datalogtool-test",
     size = "small",
     srcs = glob(["src/test/native/cpp/*.cpp"]) + [
+        "src/main/native/cpp/CsvExport.cpp",
+        "src/main/native/cpp/CsvExport.hpp",
         "src/main/native/cpp/CsvTable.hpp",
         "src/main/native/cpp/DownloadFile.cpp",
         "src/main/native/cpp/DownloadFile.hpp",
@@ -67,6 +69,7 @@ cc_test(
     ],
     includes = ["src/main/native/cpp"],
     deps = [
+        "//datalog",
         "//thirdparty/catch2",
         "//wpinet",
         "//wpiutil",

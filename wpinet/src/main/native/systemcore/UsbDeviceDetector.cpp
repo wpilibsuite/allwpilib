@@ -51,15 +51,15 @@ std::string GetUsbValue(sd_device* device, const char* property,
   return {};
 }
 
-class SystemCoreUsbDeviceDetector final : public UsbDeviceDetector::Impl {
+class SystemcoreUsbDeviceDetector final : public UsbDeviceDetector::Impl {
  public:
-  SystemCoreUsbDeviceDetector(int port, UsbDeviceDetector::Callback connected,
+  SystemcoreUsbDeviceDetector(int port, UsbDeviceDetector::Callback connected,
                               UsbDeviceDetector::Callback disconnected)
       : m_port{port},
         m_connected{std::move(connected)},
         m_disconnected{std::move(disconnected)} {}
 
-  ~SystemCoreUsbDeviceDetector() override { Stop(); }
+  ~SystemcoreUsbDeviceDetector() override { Stop(); }
 
   bool Start() override {
     std::scoped_lock lock{m_lifecycleMutex};
@@ -173,7 +173,7 @@ class SystemCoreUsbDeviceDetector final : public UsbDeviceDetector::Impl {
 
   static int MonitorCallback(sd_device_monitor*, sd_device* device,
                              void* userdata) {
-    auto self = static_cast<SystemCoreUsbDeviceDetector*>(userdata);
+    auto self = static_cast<SystemcoreUsbDeviceDetector*>(userdata);
     sd_device_action_t action = _SD_DEVICE_ACTION_INVALID;
     if (sd_device_get_action(device, &action) < 0) {
       return 0;
@@ -218,7 +218,7 @@ class SystemCoreUsbDeviceDetector final : public UsbDeviceDetector::Impl {
     if (sd_device_get_sysname(usbDevice, &usbSysname) < 0 || !usbSysname) {
       return std::nullopt;
     }
-    auto port = detail::GetSystemCoreUsbPort(usbSysname);
+    auto port = detail::GetSystemcoreUsbPort(usbSysname);
     if (!port || *port != m_port) {
       return std::nullopt;
     }
@@ -322,6 +322,6 @@ class SystemCoreUsbDeviceDetector final : public UsbDeviceDetector::Impl {
 
 std::unique_ptr<UsbDeviceDetector::Impl> UsbDeviceDetector::CreateImpl(
     int port, Callback connected, Callback disconnected) {
-  return std::make_unique<SystemCoreUsbDeviceDetector>(
+  return std::make_unique<SystemcoreUsbDeviceDetector>(
       port, std::move(connected), std::move(disconnected));
 }

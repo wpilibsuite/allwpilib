@@ -42,7 +42,7 @@ class SystemcoreResolverClientTest {
   wpi::util::Logger logger;
   ServiceData service{0xc0a80102,
                       1740,
-                      "SystemCore-FIRST (2)",
+                      "systemcore-FIRST (2)",
                       "robot.local.",
                       {{"team", " 1234 "}, {"other", "value"}}};
 };

@@ -19,7 +19,7 @@
 
 using namespace wpi::net;
 
-static constexpr std::string_view SYSTEM_CORE_SERVICE_TYPE = "_Systemcore._tcp";
+static constexpr std::string_view SYSTEMCORE_SERVICE_TYPE = "_Systemcore._tcp";
 
 static std::string Ipv4AddressToString(uint32_t address) {
   return std::format("{}.{}.{}.{}", (address >> 24) & 0xff,
@@ -78,9 +78,9 @@ SystemcoreResolverClient::SystemcoreResolverClient(
 SystemcoreResolverClient::~SystemcoreResolverClient() = default;
 
 bool SystemcoreResolverClient::Init() {
-  m_resolver = MulticastResolverClient::Create(
-      m_loop, m_logger, SYSTEM_CORE_SERVICE_TYPE,
-      /*autoRestart=*/m_port.has_value());
+  m_resolver =
+      MulticastResolverClient::Create(m_loop, m_logger, SYSTEMCORE_SERVICE_TYPE,
+                                      /*autoRestart=*/m_port.has_value());
   if (!m_resolver) {
     return false;
   }
