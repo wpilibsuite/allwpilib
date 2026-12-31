@@ -31,6 +31,7 @@ public class StructFieldDescriptor {
       StructFieldType type,
       int size,
       int arraySize,
+      boolean isArray,
       int bitWidth,
       Map<String, Long> enumValues,
       StructDescriptor structDesc) {
@@ -38,6 +39,7 @@ public class StructFieldDescriptor {
     m_name = name;
     m_size = size;
     m_arraySize = arraySize;
+    m_isArray = isArray;
     m_enum = enumValues;
     m_struct = structDesc;
     m_bitMask = toBitMask(size, bitWidth);
@@ -137,12 +139,12 @@ public class StructFieldDescriptor {
   }
 
   /**
-   * Returns whether the field is an array.
+   * Returns whether the field was declared as an array, including arrays of length one.
    *
-   * @return true if array
+   * @return true if declared as an array
    */
   public boolean isArray() {
-    return m_arraySize > 1;
+    return m_isArray;
   }
 
   /**
@@ -232,6 +234,7 @@ public class StructFieldDescriptor {
   int m_size;
   int m_offset;
   final int m_arraySize; // 1 for non-arrays
+  private final boolean m_isArray;
   private final Map<String, Long> m_enum;
   private final StructDescriptor m_struct; // null for non-structs
   private final long m_bitMask;

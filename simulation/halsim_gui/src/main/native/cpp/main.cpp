@@ -17,6 +17,7 @@
 #include "AnalogInputSimGui.hpp"
 #include "DIOSimGui.hpp"
 #include "DriverStationGui.hpp"
+#include "IMUSimGui.hpp"
 #include "NetworkTablesSimGui.hpp"
 #include "PCMSimGui.hpp"
 #include "PHSimGui.hpp"
@@ -144,6 +145,7 @@ int HALSIM_InitExtension(void) {
   AnalogInputSimGui::Initialize();
   AlertSimGui::Initialize();
   DIOSimGui::Initialize();
+  IMUSimGui::Initialize();
   NetworkTablesSimGui::Initialize();
   PCMSimGui::Initialize();
   PowerDistributionSimGui::Initialize();

@@ -11,7 +11,7 @@
 template <>
 struct WPILIB_DLLEXPORT wpi::util::Struct<wpi::math::SwerveModuleAcceleration> {
   static constexpr std::string_view GetTypeName() {
-    return "SwerveModuleAccelerations";
+    return "SwerveModuleAcceleration";
   }
   static constexpr size_t GetSize() {
     return 8 + wpi::util::GetStructSize<wpi::math::Rotation2d>();

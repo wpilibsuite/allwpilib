@@ -403,8 +403,8 @@ public final class StateMachine implements Command {
     }
 
     /**
-     * Starts build a transition to some dynamic state. The supplier will be evaluated at the time
-     * the transition's condition is met.
+     * Starts building a transition to some dynamic state. The supplier will be evaluated at the
+     * time the transition's condition is met.
      *
      * @param dynamic The dynamic state supplier. Cannot be null.
      * @return A builder for the transition.
@@ -504,7 +504,7 @@ public final class StateMachine implements Command {
     /**
      * Adds a transition that will be triggered when the specified condition becomes true.
      *
-     * <p><strong>NOTE: this had no effect if the originating state is a one-shot command without a
+     * <p><strong>NOTE: this has no effect if the originating state is a one-shot command without a
      * yield.</strong> Use {@link #whenComplete()} instead for transitions from one-shot commands.
      *
      * <p>If multiple transitions are triggered in the same scheduler loop iteration, the first

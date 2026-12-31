@@ -163,7 +163,7 @@ public class CANAPIJNI extends JNIWrapper {
   public static native boolean readCANPacketNew(int handle, int apiId, CANReceiveMessage data);
 
   /**
-   * Reads a CAN packet. The will continuously return the last packet received, without accounting
+   * Reads a CAN packet. This will continuously return the last packet received, without accounting
    * for packet age.
    *
    * @param handle the CAN handle
@@ -175,8 +175,8 @@ public class CANAPIJNI extends JNIWrapper {
   public static native boolean readCANPacketLatest(int handle, int apiId, CANReceiveMessage data);
 
   /**
-   * Reads a CAN packet. The will return the last packet received until the packet is older then the
-   * requested timeout. Then it will return false.
+   * Reads a CAN packet. This will return the last packet received until the packet is older than
+   * the requested timeout. Then it will return false.
    *
    * @param handle the CAN handle
    * @param apiId the ID to read (0-1023)

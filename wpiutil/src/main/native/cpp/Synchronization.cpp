@@ -9,6 +9,12 @@
 #include <cstring>
 #include <mutex>
 
+#ifdef _WIN32
+#include <windows.h>
+#pragma comment(lib, "ntdll.lib")
+extern "C" NTSYSAPI BOOLEAN NTAPI RtlDllShutdownInProgress(void);
+#endif
+
 #include "wpi/util/DenseMap.hpp"
 #include "wpi/util/SmallVector.hpp"
 #include "wpi/util/UidVector.hpp"
@@ -41,6 +47,14 @@ struct HandleManager {
   ~HandleManager() {
     gActive.fetch_add(INT_MIN / 2);
 
+#ifdef _WIN32
+    // DLL cleanup during ExitProcess runs after the other threads have been
+    // terminated. They may have held mutexes or left guards active.
+    if (RtlDllShutdownInProgress()) {
+      return;
+    }
+#endif
+
     // wake up all waiters
     {
       std::scoped_lock lock{mutex};
@@ -51,12 +65,8 @@ struct HandleManager {
       }
     }
 
-    // wait for other threads to finish
-    //
-    // We don't use this logic on Windows, because Windows automatically kills
-    // all threads on process exit, so this actually can result in deadlocks
-    // because the other threads never decrement the count.
-#ifndef _WIN32
+    // Static libraries are cleaned up before ExitProcess, while waiting
+    // threads can still access states. Drain their guards before freeing it.
     for (;;) {
       int nowActive = gActive.load();
       if (nowActive == INT_MIN / 2) {
@@ -65,7 +75,6 @@ struct HandleManager {
       // wait for active count to change
       gActive.wait(nowActive);
     }
-#endif
   }
   wpi::util::mutex mutex;
   wpi::util::UidVector<int, 8> eventIds;

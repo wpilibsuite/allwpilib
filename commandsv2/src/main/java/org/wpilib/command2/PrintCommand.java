@@ -11,7 +11,7 @@ package org.wpilib.command2;
  */
 public class PrintCommand extends InstantCommand {
   /**
-   * Creates a new a PrintCommand.
+   * Creates a new PrintCommand.
    *
    * @param message the message to print
    */

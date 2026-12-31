@@ -1,7 +1,3 @@
-extra_includes:
-- memory
-- utility
-
 classes:
   wpi::net::UsbDevice:
     force_no_default_constructor: true
@@ -30,28 +26,13 @@ classes:
       serialNumber:
         access: readonly
   wpi::net::UsbDeviceDetector:
+    # Stop() waits for the worker, which may need the GIL to finish a callback.
+    release_gil_before_calling_cpp_dtor: true
     force_type_casters:
     - std::function
     methods:
       UsbDeviceDetector:
         disable_none: false
-        cpp_code: |
-          [](int port, UsbDeviceDetector::Callback connected,
-             UsbDeviceDetector::Callback disconnected) {
-            auto stopAndDelete = [](UsbDeviceDetector* detector) {
-              {
-                // The worker may need the GIL to finish a Python callback.
-                py::gil_scoped_release release;
-                detector->Stop();
-              }
-              // The callbacks must be destroyed with the GIL held.
-              delete detector;
-            };
-            return std::unique_ptr<UsbDeviceDetector, decltype(stopAndDelete)>{
-                new UsbDeviceDetector(port, std::move(connected),
-                                      std::move(disconnected)),
-                stopAndDelete};
-          }
       Start:
       Stop:
       IsRunning:

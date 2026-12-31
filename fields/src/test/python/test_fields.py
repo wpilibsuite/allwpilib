@@ -4,6 +4,7 @@ import math
 import pytest
 import robotpy_fields
 from wpimath import Pose3d, Rotation3d
+from wpiutil import wpistruct
 
 INCH_TO_METER = 0.0254
 FOOT_TO_METER = 0.3048
@@ -81,6 +82,13 @@ def make_test_field():
 
 def test_get_fields_contains_entire_enum():
     assert set(robotpy_fields.get_fields()) == set(ALL_FIELDS)
+
+
+def test_field_id_struct_round_trip():
+    field_id = robotpy_fields.FieldId.FRC_2024_CRESCENDO
+    assert (
+        wpistruct.unpack(robotpy_fields.FieldId, wpistruct.pack(field_id)) is field_id
+    )
 
 
 def test_builtin_field():

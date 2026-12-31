@@ -26,8 +26,8 @@ class Intake : public wpi::cmd::SubsystemBase {
  private:
   wpi::PWMSparkMax motor{IntakeConstants::MOTOR_PORT};
 
-  // Double solenoid connected to two channels of a PCM with the default CAN ID
+  // Double solenoid connected to two channels of a PH with the default CAN ID
   wpi::DoubleSolenoid piston{
-      wpi::CANPort::CAN_S0, wpi::PneumaticsModuleType::CTRE_PCM,
+      wpi::CANPort::CAN_S0, wpi::PneumaticsModuleType::REV_PH,
       IntakeConstants::SOLENOID_PORTS[0], IntakeConstants::SOLENOID_PORTS[1]};
 };

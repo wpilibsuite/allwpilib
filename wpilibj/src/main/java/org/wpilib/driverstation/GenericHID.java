@@ -270,7 +270,7 @@ public final class GenericHID implements HIDDevice {
    * on the HID.
    *
    * @param loop the event loop instance to attach the event to.
-   * @return a BooleanEvent instance based around the up direction a POV on the HID.
+   * @return a BooleanEvent instance based around the up direction of a POV on the HID.
    */
   public BooleanEvent povUp(EventLoop loop) {
     return pov(POVDirection.UP, loop);

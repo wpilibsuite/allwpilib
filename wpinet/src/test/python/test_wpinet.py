@@ -21,4 +21,7 @@ def test_usb_device_detector_context_manager():
     detector = wpinet.UsbDeviceDetector(0, None, None)
     with detector as active:
         assert active is detector
+        if active.has_implementation():
+            assert active.start()
+            assert active.is_running()
     assert not detector.is_running()

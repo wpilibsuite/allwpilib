@@ -250,7 +250,7 @@ class WPILIB_DLLEXPORT PIDController : public wpi::telemetry::TelemetryLoggable,
   /**
    * Enables continuous input.
    *
-   * Rather then using the max and min input range as constraints, it considers
+   * Rather than using the max and min input range as constraints, it considers
    * them to be the same point and automatically calculates the shortest route
    * to the setpoint.
    *

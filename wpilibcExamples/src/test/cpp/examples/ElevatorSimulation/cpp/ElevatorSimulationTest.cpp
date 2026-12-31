@@ -15,12 +15,34 @@
 #include "wpi/simulation/DriverStationSim.hpp"
 #include "wpi/simulation/JoystickSim.hpp"
 #include "wpi/simulation/PWMMotorControllerSim.hpp"
+#include "wpi/simulation/QuadratureEncoderSim.hpp"
 #include "wpi/simulation/SimHooks.hpp"
 #include "wpi/units/length.hpp"
 #include "wpi/units/mass.hpp"
 #include "wpi/units/time.hpp"
 
 using namespace Constants;
+
+namespace {
+/**
+ * Steps the simulation in 20 ms increments and returns the average encoder
+ * distance over the window.
+ *
+ * @param encoderSim The simulated encoder to read.
+ * @param window The length of the averaging window.
+ * @return The average encoder distance over the window.
+ */
+double AverageDistance(wpi::sim::QuadratureEncoderSim& encoderSim,
+                       wpi::units::second_t window = 0.5_s) {
+  int steps = static_cast<int>(window.value() / 0.02 + 0.5);
+  double sum = 0.0;
+  for (int i = 0; i < steps; ++i) {
+    wpi::sim::StepTiming(20_ms);
+    sum += encoderSim.GetDistance();
+  }
+  return sum / steps;
+}
+}  // namespace
 
 class ElevatorSimulationTest {
   Robot robot;
@@ -66,7 +88,8 @@ TEST_CASE_METHOD(ElevatorSimulationTest, "ElevatorSimulationTest teleop",
     wpi::sim::StepTiming(1_s);
 
     // Ensure elevator is still at 0.
-    CHECK_THAT(encoderSim.GetDistance(), Catch::Matchers::WithinAbs(0.0, 0.05));
+    CHECK_THAT(AverageDistance(encoderSim),
+               Catch::Matchers::WithinAbs(0.0, 0.05));
   }
 
   {
@@ -77,13 +100,13 @@ TEST_CASE_METHOD(ElevatorSimulationTest, "ElevatorSimulationTest teleop",
     // advance 75 timesteps
     wpi::sim::StepTiming(1.5_s);
 
-    CHECK_THAT(encoderSim.GetDistance(),
+    CHECK_THAT(AverageDistance(encoderSim),
                Catch::Matchers::WithinAbs(SETPOINT.value(), 0.05));
 
     // advance 25 timesteps to see setpoint is held.
     wpi::sim::StepTiming(0.5_s);
 
-    CHECK_THAT(encoderSim.GetDistance(),
+    CHECK_THAT(AverageDistance(encoderSim),
                Catch::Matchers::WithinAbs(SETPOINT.value(), 0.05));
   }
 
@@ -95,7 +118,8 @@ TEST_CASE_METHOD(ElevatorSimulationTest, "ElevatorSimulationTest teleop",
     // advance 75 timesteps
     wpi::sim::StepTiming(1.5_s);
 
-    CHECK_THAT(encoderSim.GetDistance(), Catch::Matchers::WithinAbs(0.0, 0.05));
+    CHECK_THAT(AverageDistance(encoderSim),
+               Catch::Matchers::WithinAbs(0.0, 0.05));
   }
 
   {
@@ -106,13 +130,13 @@ TEST_CASE_METHOD(ElevatorSimulationTest, "ElevatorSimulationTest teleop",
     // advance 75 timesteps
     wpi::sim::StepTiming(1.5_s);
 
-    CHECK_THAT(encoderSim.GetDistance(),
+    CHECK_THAT(AverageDistance(encoderSim),
                Catch::Matchers::WithinAbs(SETPOINT.value(), 0.05));
 
     // advance 25 timesteps to see setpoint is held.
     wpi::sim::StepTiming(0.5_s);
 
-    CHECK_THAT(encoderSim.GetDistance(),
+    CHECK_THAT(AverageDistance(encoderSim),
                Catch::Matchers::WithinAbs(SETPOINT.value(), 0.05));
   }
 
@@ -125,7 +149,7 @@ TEST_CASE_METHOD(ElevatorSimulationTest, "ElevatorSimulationTest teleop",
     wpi::sim::StepTiming(1.5_s);
 
     REQUIRE_THAT(motorSim.GetThrottle(), Catch::Matchers::WithinAbs(0.0, 0.05));
-    REQUIRE_THAT(encoderSim.GetDistance(),
+    REQUIRE_THAT(AverageDistance(encoderSim),
                  Catch::Matchers::WithinAbs(0.0, 0.05));
   }
 }

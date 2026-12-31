@@ -984,7 +984,9 @@ public abstract class OpModeRobot extends RobotBase {
 
   @Override
   public void close() {
+    m_watchdog.close();
     m_loopOverrunAlert.close();
+    m_opModeWatchdog.close();
     m_opModePeriodicOverrunAlert.close();
     NotifierJNI.destroyNotifier(m_notifier);
     super.close();
@@ -996,7 +998,7 @@ public abstract class OpModeRobot extends RobotBase {
     NotifierJNI.destroyNotifier(m_notifier);
   }
 
-  /** Prints list of epochs added so far and their times. */
+  /** Queues the current epochs for background reporting to the Driver Station. */
   public void printWatchdogEpochs() {
     m_watchdog.printEpochs();
   }

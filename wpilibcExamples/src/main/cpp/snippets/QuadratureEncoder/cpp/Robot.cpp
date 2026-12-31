@@ -4,6 +4,7 @@
 
 #include "wpi/framework/TimedRobot.hpp"
 #include "wpi/hardware/rotation/QuadratureEncoder.hpp"
+#include "wpi/units/time.hpp"
 #include "wpi/util/deprecated.hpp"
 
 /**
@@ -19,6 +20,10 @@ class Robot : public wpi::TimedRobot {
     encoder.SetDistancePerPulse(4.0 / 256.0);
     // Reverses the direction of the encoder
     encoder.SetReverseDirection(true);
+    // Calculates the rate over the last 100 milliseconds instead of the default
+    // 50. A longer window gives a smoother rate, but responds more slowly to
+    // changes
+    encoder.SetRateWindow(100_ms);
   }
 
   void TeleopPeriodic() override {

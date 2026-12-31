@@ -9,6 +9,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 
 #include "wpi/framework/TimedRobot.hpp"
 #include "wpi/hardware/bus/SerialPort.hpp"
@@ -71,14 +72,14 @@ class Robot : public wpi::TimedRobot {
       return;
     }
 
-    try {
-      m_serial = std::make_unique<wpi::SerialPort>(115200, device.deviceNode);
-      m_serialPath = device.deviceNode;
-      std::printf("Opened serial device %s\n", m_serialPath.c_str());
-    } catch (const std::exception& error) {
-      std::fprintf(stderr, "Could not open %s: %s\n", device.deviceNode.c_str(),
-                   error.what());
+    auto serial = std::make_unique<wpi::SerialPort>(115200, device.deviceNode);
+    if (!serial->IsOpen()) {
+      return;
     }
+
+    m_serial = std::move(serial);
+    m_serialPath = device.deviceNode;
+    std::printf("Opened serial device %s\n", m_serialPath.c_str());
   }
 
   void DeviceDisconnected(const wpi::net::UsbDevice& device) {

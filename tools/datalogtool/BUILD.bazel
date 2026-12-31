@@ -36,21 +36,9 @@ cc_binary(
         ":generate-resources",
         ":generate-version",
     ],
-    defines = ["LIBSSH_STATIC"],
     linkopts = select({
-        "@platforms//os:osx": [
-            "-framework",
-            "Kerberos",
-        ],
-        "@platforms//os:windows": [
-            "-DEFAULTLIB:ws2_32.lib",
-            "-DEFAULTLIB:advapi32.lib",
-            "-DEFAULTLIB:crypt32.lib",
-            "-DEFAULTLIB:user32.lib",
-            "-SUBSYSTEM:WINDOWS",
-        ],
-        "@wpilib_toolchains//conditions:linux_x86_64": [],
-        "@wpilib_toolchains//constraints/combined:is_cross_compiler": [],
+        "@platforms//os:windows": ["-SUBSYSTEM:WINDOWS"],
+        "//conditions:default": [],
     }),
     tags = [
         "wpi-cpp-gui",
@@ -64,17 +52,28 @@ cc_binary(
         "//glass",
         "//shared/bazel/thirdparty/libsdlgpu",
         "//shared/bazel/thirdparty/libssh",
+        "//wpinet",
     ],
 )
 
 cc_test(
     name = "datalogtool-test",
     size = "small",
-    srcs = glob(["src/test/native/cpp/*.cpp"]) + ["src/main/native/cpp/CsvTable.hpp"],
+    srcs = glob(["src/test/native/cpp/*.cpp"]) + [
+        "src/main/native/cpp/CsvExport.cpp",
+        "src/main/native/cpp/CsvExport.hpp",
+        "src/main/native/cpp/CsvTable.hpp",
+        "src/main/native/cpp/DownloadFile.cpp",
+        "src/main/native/cpp/DownloadFile.hpp",
+        "src/main/native/cpp/Sftp.hpp",
+    ],
     includes = ["src/main/native/cpp"],
     deps = [
+        "//datalog",
         "//thirdparty/catch2",
+        "//wpinet",
         "//wpiutil",
+        "@libssh_headers//:headers",
     ],
 )
 

@@ -113,4 +113,72 @@ TEST_CASE("MetaTest DecodeTopicMetadataSignedUids", "[ntcore][meta]") {
   NT_Meta_FreeTopicSubscribers(cSubscribers, subscriberCount);
 }
 
+TEST_CASE("MetaTest UnknownFieldsHaveBoundedNesting", "[ntcore][meta]") {
+  // [{ "x": [{"k": <binary>}], "uid": 7 }]
+  std::vector<uint8_t> data{0x91, 0x82, 0xa1, 'x',  0x91, 0x81, 0xa1, 'k',
+                            0xc4, 1,    42,   0xa3, 'u',  'i',  'd',  7};
+  auto publishers = meta::DecodeClientPublishers(data);
+  REQUIRE(publishers);
+  REQUIRE(publishers->size() == 1);
+  CHECK(publishers->front().uid == 7);
+
+  data.insert(data.begin() + 4, 32, 0x91);
+  CHECK_FALSE(meta::DecodeClientPublishers(data));
+  CHECK_FALSE(meta::DecodeClientSubscribers(data));
+  CHECK_FALSE(meta::DecodeTopicPublishers(data));
+  CHECK_FALSE(meta::DecodeTopicSubscribers(data));
+  CHECK_FALSE(meta::DecodeClients(data));
+}
+
+TEST_CASE("MetaTest UnknownSubscriberOptionsHaveBoundedNesting",
+          "[ntcore][meta]") {
+  std::vector<uint8_t> data{0x91, 0x81, 0xa7, 'o',  'p',  't', 'i',
+                            'o',  'n',  's',  0x81, 0xa1, 'x'};
+  for (int i = 0; i < 32; ++i) {
+    data.insert(data.end(), {0x81, 0xc0});
+  }
+  data.push_back(0xc0);
+  CHECK(meta::DecodeClientSubscribers(data));
+  data.insert(data.end() - 1, {0x81, 0xc0});
+  CHECK_FALSE(meta::DecodeClientSubscribers(data));
+  CHECK_FALSE(meta::DecodeTopicSubscribers(data));
+}
+
+TEST_CASE("MetaTest RejectInvalidContainers", "[ntcore][meta]") {
+  for (const auto& data : std::vector<std::vector<uint8_t>>{
+           {0x91, 0x81},             // missing key
+           {0x91, 0x81, 0xa1, 'x'},  // missing value
+           {0x92, 0x80},             // missing second record
+           {0x91, 0xdf, 0xff, 0xff, 0xff, 0xff}}) {
+    CHECK_FALSE(meta::DecodeClientPublishers(data));
+    CHECK_FALSE(meta::DecodeClientSubscribers(data));
+    CHECK_FALSE(meta::DecodeTopicPublishers(data));
+    CHECK_FALSE(meta::DecodeTopicSubscribers(data));
+    CHECK_FALSE(meta::DecodeClients(data));
+  }
+
+  std::vector<uint8_t> options{0x91, 0x81, 0xa7, 'o',  'p', 't', 'i', 'o',
+                               'n',  's',  0x81, 0xa3, 'a', 'l', 'l'};
+  CHECK_FALSE(meta::DecodeClientSubscribers(options));
+  CHECK_FALSE(meta::DecodeTopicSubscribers(options));
+  options.resize(10);
+  options.insert(options.end(), {0xdf, 0xff, 0xff, 0xff, 0xff});
+  CHECK_FALSE(meta::DecodeClientSubscribers(options));
+  CHECK_FALSE(meta::DecodeTopicSubscribers(options));
+
+  std::vector<uint8_t> topics{0x91, 0x81, 0xa6, 't',  'o', 'p',
+                              'i',  'c',  's',  0x92, 0xa0};
+  CHECK_FALSE(meta::DecodeClientSubscribers(topics));
+}
+
+TEST_CASE("MetaTest BoundMetadataMapCount", "[ntcore][meta]") {
+  std::vector<uint8_t> data{0x91, 0xde, 0, 64};
+  for (int i = 0; i < 65; ++i) {
+    data.insert(data.end(), {0xa1, static_cast<uint8_t>(i), 0xc0});
+  }
+  CHECK(meta::DecodeClients(std::span{data}.first(data.size() - 3)));
+  data[3] = 65;
+  CHECK_FALSE(meta::DecodeClients(data));
+}
+
 }  // namespace wpi::nt

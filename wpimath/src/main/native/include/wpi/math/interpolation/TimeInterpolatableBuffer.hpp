@@ -23,7 +23,7 @@ namespace wpi::math {
  * The TimeInterpolatableBuffer provides an easy way to estimate past
  * measurements. One application might be in conjunction with the
  * DifferentialDrivePoseEstimator, where knowledge of the robot pose at the time
- * when vision or other global measurement were recorded is necessary, or for
+ * when vision or other global measurements were recorded is necessary, or for
  * recording the past angles of mechanisms as measured by encoders.
  *
  * When sampling this buffer, a user-provided function or wpi::util::Lerp can be

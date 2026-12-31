@@ -38,6 +38,18 @@
 
 #endif  // _WIN32
 
+/**
+ * Appends a version number to a type name, expanding version macros first.
+ * Give each layout its own C++ type so its special members have distinct
+ * symbols. Keep overloads for older types in the library for ABI compatibility.
+ *
+ * @code
+ * using Options = WPI_VERSIONED_TYPE(Options, OPTIONS_VERSION);
+ * @endcode
+ */
+#define WPI_VERSIONED_TYPE(name, version) WPI_VERSIONED_TYPE_IMPL(name, version)
+#define WPI_VERSIONED_TYPE_IMPL(name, version) name##version
+
 // Synopsis
 //
 // This header provides macros for using FOO_EXPORT macros with explicit

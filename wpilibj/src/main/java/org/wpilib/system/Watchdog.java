@@ -18,10 +18,13 @@ import org.wpilib.util.WPIUtilJNI;
 /**
  * A class that's a wrapper around a watchdog timer.
  *
- * <p>When the timer expires, a message is printed to the console and an optional user-provided
- * callback is invoked.
+ * <p>When the timer expires, the user-provided callback runs before the timeout warning is reported
+ * to the Driver Station.
  *
  * <p>The watchdog is initialized disabled, so the user needs to call enable() before use.
+ *
+ * <p>Callback failures are reported to the Driver Station so other watchdogs can keep running.
+ * Interrupt status set by callbacks is cleared before dispatching other watchdogs.
  */
 public class Watchdog implements Closeable, Comparable<Watchdog> {
   // Used for timeout print rate-limiting
@@ -32,12 +35,13 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
   private long m_startTime;
   private double m_timeout;
   private long m_expirationTime;
-  private final Runnable m_callback;
+  private Runnable m_callback;
+  private final Object m_callbackMutex = new Object();
   private long m_lastTimeoutPrint; // ns
 
   boolean m_isExpired;
 
-  boolean m_suppressTimeoutMessage;
+  private volatile boolean m_suppressTimeoutMessage;
 
   private final Tracer m_tracer;
 
@@ -73,8 +77,15 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
     this(timeout.in(Seconds), callback);
   }
 
+  /**
+   * Disables the watchdog and prevents any further callbacks. If the callback is running, this
+   * waits for it to finish, so resources the callback uses can be safely closed afterward.
+   */
   @Override
   public void close() {
+    synchronized (m_callbackMutex) {
+      m_callback = () -> {};
+    }
     disable();
   }
 
@@ -122,7 +133,7 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
       m_watchdogs.removeIf(watchdog -> watchdog == this);
       m_expirationTime = m_startTime + Math.round(m_timeout * 1e9);
       m_watchdogs.add(this);
-      updateAlarm();
+      updateAlarm(false);
     } finally {
       m_queueMutex.unlock();
     }
@@ -167,7 +178,7 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
   }
 
   /**
-   * Prints list of epochs added so far and their times.
+   * Queues the current epochs for background reporting to the Driver Station.
    *
    * @see Tracer#printEpochs()
    */
@@ -197,7 +208,7 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
       m_watchdogs.removeIf(watchdog -> watchdog == this);
       m_expirationTime = m_startTime + Math.round(m_timeout * 1e9);
       m_watchdogs.add(this);
-      updateAlarm();
+      updateAlarm(false);
     } finally {
       m_queueMutex.unlock();
     }
@@ -209,7 +220,18 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
     m_queueMutex.lock();
     try {
       m_watchdogs.removeIf(watchdog -> watchdog == this);
-      updateAlarm();
+      updateAlarm(false);
+    } finally {
+      m_queueMutex.unlock();
+    }
+  }
+
+  /** Disables all watchdogs. For internal unit testing in WPILib. */
+  public static void disableAll() {
+    m_queueMutex.lock();
+    try {
+      m_watchdogs.clear();
+      updateAlarm(false);
     } finally {
       m_queueMutex.unlock();
     }
@@ -226,12 +248,27 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
     m_suppressTimeoutMessage = suppress;
   }
 
+  // Package-private so tests can block the reporter without intercepting Driver Station output.
+  void reportTimeout(double timeout) {
+    DriverStationErrors.reportWarning(
+        String.format("Watchdog not fed within %.6fs\n", timeout), false);
+  }
+
+  // Run the user's callback routine. Package-private for testing.
+  void runCallback() {
+    synchronized (m_callbackMutex) {
+      m_callback.run();
+    }
+  }
+
+  // Only the scheduler may acknowledge an alarm. A queue update can race with the
+  // scheduler even before it takes the lock to dispatch the callback.
   @SuppressWarnings("resource")
-  private static void updateAlarm() {
+  private static void updateAlarm(boolean ack) {
     if (m_watchdogs.isEmpty()) {
-      NotifierJNI.cancelNotifierAlarm(m_notifier, true);
+      NotifierJNI.cancelNotifierAlarm(m_notifier, ack);
     } else {
-      NotifierJNI.setNotifierAlarm(m_notifier, m_watchdogs.peek().m_expirationTime, 0, true, true);
+      NotifierJNI.setNotifierAlarm(m_notifier, m_watchdogs.peek().m_expirationTime, 0, true, ack);
     }
   }
 
@@ -242,6 +279,27 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
     return inst;
   }
 
+  @SuppressWarnings("PMD.AvoidCatchingGenericException")
+  private static void reportCallbackFailure(Throwable failure) {
+    String message;
+    StackTraceElement[] stackTrace = {};
+    try {
+      stackTrace = failure.getStackTrace();
+      message = failure.toString();
+    } catch (Throwable ignored) {
+      // User exceptions can override both methods. Keep any trace we already obtained.
+      message = failure.getClass().getName();
+    }
+
+    try {
+      DriverStationErrors.reportError(
+          "Unhandled exception in Watchdog callback: " + message, stackTrace);
+    } catch (Throwable ignored) {
+      // A reporting failure must not stop the shared scheduler.
+    }
+  }
+
+  @SuppressWarnings("PMD.AvoidCatchingGenericException")
   private static void schedulerFunc() {
     while (!Thread.currentThread().isInterrupted()) {
       try {
@@ -254,35 +312,46 @@ public class Watchdog implements Closeable, Comparable<Watchdog> {
 
       m_queueMutex.lock();
       try {
-        if (m_watchdogs.isEmpty()) {
+        // The watchdog that triggered the alarm may have been removed or fed while this thread was
+        // waiting for the mutex. Simulated time can also move backward, so rearm the alarm.
+        if (m_watchdogs.isEmpty() || m_watchdogs.peek().m_expirationTime > curTime) {
+          updateAlarm(true);
           continue;
         }
 
-        // If the condition variable timed out, that means a Watchdog timeout
-        // has occurred, so call its timeout function.
         Watchdog watchdog = m_watchdogs.poll();
+        watchdog.m_isExpired = true;
 
+        // Capture this expiration's timeout before another thread can rearm the watchdog.
+        double timeout = watchdog.m_timeout;
+        boolean reportTimeout = false;
         if (curTime - watchdog.m_lastTimeoutPrint > MIN_PRINT_PERIOD) {
           watchdog.m_lastTimeoutPrint = curTime;
-          if (!watchdog.m_suppressTimeoutMessage) {
-            DriverStationErrors.reportWarning(
-                String.format("Watchdog not fed within %.6fs\n", watchdog.m_timeout), false);
-          }
+          reportTimeout = !watchdog.m_suppressTimeoutMessage;
         }
-
-        // Set expiration flag before calling the callback so any
-        // manipulation of the flag in the callback (e.g., calling
-        // Disable()) isn't clobbered.
-        watchdog.m_isExpired = true;
 
         m_queueMutex.unlock();
         try {
-          watchdog.m_callback.run();
-        } finally {
-          m_queueMutex.lock();
-        }
+          // A slow warning must not delay the callback until after the robot clears its alert.
+          try {
+            watchdog.runCallback();
+          } catch (Throwable throwable) {
+            reportCallbackFailure(throwable);
+          }
 
-        updateAlarm();
+          if (reportTimeout) {
+            try {
+              watchdog.reportTimeout(timeout);
+            } catch (Throwable ignored) {
+              // A reporting failure must not stop the shared scheduler.
+            }
+          }
+        } finally {
+          // User callbacks share this thread and must not interrupt the scheduler.
+          Thread.interrupted();
+          m_queueMutex.lock();
+          updateAlarm(true);
+        }
       } finally {
         m_queueMutex.unlock();
       }

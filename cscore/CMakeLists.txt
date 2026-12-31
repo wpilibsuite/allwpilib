@@ -80,5 +80,6 @@ endif()
 
 if(WPILIB_WITH_TESTS)
     wpilib_add_test(cscore src/test/native/cpp)
+    target_include_directories(cscore_test PRIVATE src/main/native/cpp)
     target_link_libraries(cscore_test cscore)
 endif()
