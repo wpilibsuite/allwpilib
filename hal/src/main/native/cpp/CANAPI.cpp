@@ -588,6 +588,12 @@ bool wpi::hal::WriteCANPacketRepeatingWithCallback(
       param}
       .Send(status, can);
 }
+#else
+int32_t wpi::hal::can::GetCANModuleFromHandle(HAL_CANHandle handle,
+                                              int32_t* status) {
+  auto can = canHandles->Get(handle, status);
+  return can ? static_cast<int32_t>(can->baseId & 0x3f) : -1;
+}
 #endif
 
 extern "C" {

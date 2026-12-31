@@ -7,6 +7,8 @@ package org.wpilib.hardware;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.wpilib.hardware.bus.CANPort;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.hardware.pneumatic.PneumaticHub;
@@ -16,16 +18,21 @@ import org.wpilib.hardware.power.PowerDistribution.ModuleType;
 
 class CANConnectionTest {
   @Test
-  void disconnectedBeforeFirstStatusFrame() {
+  void pneumaticsDisconnectedBeforeFirstStatusFrame() {
     HAL.initialize();
     try (var pcm = new PneumaticsControlModule(CANPort.CAN_S0, 2);
-        var ph = new PneumaticHub(CANPort.CAN_S0, 3);
-        var pdp = new PowerDistribution(CANPort.CAN_S0, 4, ModuleType.CTRE);
-        var pdh = new PowerDistribution(CANPort.CAN_S0, 5, ModuleType.REV)) {
+        var ph = new PneumaticHub(CANPort.CAN_S0, 3)) {
       assertFalse(pcm.isConnected());
       assertFalse(ph.isConnected());
-      assertFalse(pdp.isConnected());
-      assertFalse(pdh.isConnected());
+    }
+  }
+
+  @ParameterizedTest
+  @EnumSource(ModuleType.class)
+  void powerDistributionDisconnectedBeforeFirstStatusFrame(ModuleType type) {
+    HAL.initialize();
+    try (var device = new PowerDistribution(CANPort.CAN_S0, 0, type)) {
+      assertFalse(device.isConnected());
     }
   }
 }

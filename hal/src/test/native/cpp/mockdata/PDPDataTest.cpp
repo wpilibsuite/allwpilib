@@ -6,8 +6,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "wpi/hal/Errors.h"
+#include "wpi/hal/HAL.h"
 #include "wpi/hal/PowerDistribution.h"
 #include "wpi/hal/simulation/PowerDistributionData.h"
+#include "wpi/util/scope"
 
 namespace wpi::hal {
 
@@ -30,12 +33,86 @@ TEST_CASE("PdpSimTest PdpInitialization", "[hal][mockdata]") {
 
   int32_t status = 0;
 
-  // Use out of range index
   gTestPdpCallbackName = "Unset";
-  HAL_InitializePowerDistribution(0, INDEX_TO_TEST, HAL_POWER_DISTRIBUTION_CTRE,
-                                  nullptr, &status);
+  auto handle = HAL_InitializePowerDistribution(
+      0, INDEX_TO_TEST, HAL_POWER_DISTRIBUTION_CTRE, nullptr, &status);
   CHECK(0 == status);
   CHECK("Initialized" == gTestPdpCallbackName);
+  HALSIM_CancelPowerDistributionInitializedCallback(INDEX_TO_TEST, callbackId);
+  HAL_CleanPowerDistribution(handle);
+  CHECK_FALSE(HALSIM_GetPowerDistributionInitialized(INDEX_TO_TEST));
+}
+
+TEST_CASE("Power distribution simulation honors the module type",
+          "[hal][mockdata]") {
+  auto checkModule = [](HAL_PowerDistributionType type, int module,
+                        int channels) {
+    int32_t status = 0;
+    auto handle =
+        HAL_InitializePowerDistribution(0, module, type, nullptr, &status);
+    REQUIRE(status == 0);
+    wpi::util::scope_exit cleanup{[&] {
+      HAL_CleanPowerDistribution(handle);
+      HALSIM_ResetPowerDistributionData(module);
+    }};
+
+    CHECK(HAL_GetPowerDistributionModuleNumber(handle, &status) == module);
+    CHECK(HAL_GetPowerDistributionType(handle, &status) == type);
+    CHECK(HAL_GetPowerDistributionNumChannels(handle, &status) == channels);
+    CHECK(HAL_CheckPowerDistributionChannel(handle, channels - 1));
+    CHECK_FALSE(HAL_CheckPowerDistributionChannel(handle, channels));
+
+    HALSIM_SetPowerDistributionCurrent(module, 15, 2.0);
+    HALSIM_SetPowerDistributionCurrent(module, 23, 4.0);
+    double currents[24]{};
+    HAL_GetPowerDistributionAllChannelCurrents(handle, currents, 24, &status);
+    CHECK(currents[15] == 2.0);
+    CHECK(currents[23] == (channels == 24 ? 4.0 : 0.0));
+    CHECK(HAL_GetPowerDistributionTotalCurrent(handle, &status) ==
+          (channels == 24 ? 6.0 : 2.0));
+    CHECK(status == 0);
+    HAL_GetPowerDistributionChannelCurrent(handle, channels, &status);
+    CHECK(status == HAL_PARAMETER_OUT_OF_RANGE);
+  };
+
+  SECTION("CTRE PDP") {
+    checkModule(HAL_POWER_DISTRIBUTION_CTRE, 2, 16);
+  }
+  SECTION("REV PDH at ID 0") {
+    checkModule(HAL_POWER_DISTRIBUTION_REV, 0, 24);
+  }
+  SECTION("REV PDH at ID 62") {
+    checkModule(HAL_POWER_DISTRIBUTION_REV, 62, 24);
+  }
+  SECTION("ID 63 is outside the REV PDH range") {
+    int32_t status = 0;
+    CHECK_FALSE(
+        HAL_CheckPowerDistributionModule(63, HAL_POWER_DISTRIBUTION_REV));
+    CHECK(HAL_InitializePowerDistribution(0, 63, HAL_POWER_DISTRIBUTION_REV,
+                                          nullptr,
+                                          &status) == HAL_INVALID_HANDLE);
+    HAL_GetLastError(&status);
+    CHECK(status == HAL_RESOURCE_OUT_OF_RANGE);
+  }
+}
+
+TEST_CASE("Power distribution simulation uses the board's default CAN ID",
+          "[hal][mockdata]") {
+  auto checkDefault = [](HAL_PowerDistributionType requested,
+                         HAL_PowerDistributionType expected, int module) {
+    int32_t status = 0;
+    auto handle = HAL_InitializePowerDistribution(
+        0, HAL_DEFAULT_POWER_DISTRIBUTION_MODULE, requested, nullptr, &status);
+    REQUIRE(status == 0);
+    CHECK(HAL_GetPowerDistributionType(handle, &status) == expected);
+    CHECK(HAL_GetPowerDistributionModuleNumber(handle, &status) == module);
+    CHECK(status == 0);
+    HAL_CleanPowerDistribution(handle);
+  };
+  checkDefault(HAL_POWER_DISTRIBUTION_AUTOMATIC, HAL_POWER_DISTRIBUTION_CTRE,
+               0);
+  checkDefault(HAL_POWER_DISTRIBUTION_CTRE, HAL_POWER_DISTRIBUTION_CTRE, 0);
+  checkDefault(HAL_POWER_DISTRIBUTION_REV, HAL_POWER_DISTRIBUTION_REV, 1);
 }
 
 }  // namespace wpi::hal

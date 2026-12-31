@@ -22,7 +22,7 @@ extern "C" {
 /**
  * Initializes a REV Power Distribution Hub (PDH) device.
  *
- * @param module       the device CAN ID (1 .. 63)
+ * @param module       the device CAN ID (0 .. 62)
  * @return the created PDH handle
  */
 HAL_REVPDHHandle HAL_InitializeREVPDH(int32_t busId, int32_t module,
@@ -55,7 +55,7 @@ int32_t HAL_GetREVPDHModuleNumber(HAL_REVPDHHandle handle, int32_t* status);
  *
  * Does not check if a PDH device with this module has been initialized.
  *
- * @param module        module number (1 .. 63)
+ * @param module        module number (0 .. 62)
  * @return 1 if the module number is valid; 0 otherwise
  */
 HAL_Bool HAL_CheckREVPDHModuleNumber(int32_t module);
