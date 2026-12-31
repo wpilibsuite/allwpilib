@@ -4,10 +4,7 @@
 
 #pragma once
 
-#include <atomic>
-
 #include "../PortsInternal.hpp"
-#include "wpi/hal/PowerDistribution.h"
 #include "wpi/hal/simulation/SimDataValue.hpp"
 
 namespace wpi::hal {
@@ -23,8 +20,6 @@ class PowerDistributionData {
   }
 
  public:
-  std::atomic<HAL_PowerDistributionType> type{HAL_POWER_DISTRIBUTION_CTRE};
-
   SimDataValue<HAL_Bool, HAL_MakeBoolean, GetInitializedName> initialized{
       false};
   SimDataValue<double, HAL_MakeDouble, GetTemperatureName> temperature{0.0};

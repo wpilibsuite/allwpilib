@@ -96,6 +96,39 @@ TEST_CASE("Power distribution simulation honors the module type",
   }
 }
 
+TEST_CASE("Power distribution type belongs to the CAN handle",
+          "[hal][mockdata]") {
+  constexpr int module = 2;
+  int32_t status = 0;
+  auto pdp = HAL_InitializePowerDistribution(
+      0, module, HAL_POWER_DISTRIBUTION_CTRE, nullptr, &status);
+  REQUIRE(status == 0);
+  auto pdh = HAL_InitializePowerDistribution(
+      0, module, HAL_POWER_DISTRIBUTION_REV, nullptr, &status);
+  wpi::util::scope_exit cleanup{[&] {
+    HAL_CleanPowerDistribution(pdh);
+    HAL_CleanPowerDistribution(pdp);
+    HALSIM_ResetPowerDistributionData(module);
+  }};
+  REQUIRE(status == 0);
+
+  CHECK(HAL_GetPowerDistributionType(pdp, &status) ==
+        HAL_POWER_DISTRIBUTION_CTRE);
+  CHECK(HAL_GetPowerDistributionType(pdh, &status) ==
+        HAL_POWER_DISTRIBUTION_REV);
+  CHECK(HAL_GetPowerDistributionNumChannels(pdp, &status) == 16);
+  CHECK(HAL_GetPowerDistributionNumChannels(pdh, &status) == 24);
+  CHECK_FALSE(HAL_CheckPowerDistributionChannel(pdp, 23));
+  CHECK(HAL_CheckPowerDistributionChannel(pdh, 23));
+
+  // Simulated readings are shared by numeric ID. Each handle only sees
+  // channels supported by its board.
+  HALSIM_SetPowerDistributionCurrent(module, 23, 4.0);
+  CHECK(HAL_GetPowerDistributionTotalCurrent(pdp, &status) == 0.0);
+  CHECK(HAL_GetPowerDistributionTotalCurrent(pdh, &status) == 4.0);
+  CHECK(status == 0);
+}
+
 TEST_CASE("Power distribution simulation uses the board's default CAN ID",
           "[hal][mockdata]") {
   auto checkDefault = [](HAL_PowerDistributionType requested,
