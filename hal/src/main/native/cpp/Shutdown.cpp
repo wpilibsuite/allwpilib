@@ -11,17 +11,26 @@
 #include "wpi/util/spinlock.hpp"
 
 namespace {
-wpi::util::spinlock shutdownMutex;
-std::vector<std::pair<void*, void (*)(void*)>> shutdownCallbacks;
+struct ShutdownRegistry {
+  wpi::util::spinlock mutex;
+  std::vector<std::pair<void*, void (*)(void*)>> callbacks;
+};
+
+ShutdownRegistry& GetShutdownRegistry() {
+  // Support registration from global constructors regardless of link order.
+  static ShutdownRegistry registry;
+  return registry;
+}
 }  // namespace
 
 extern "C" {
 
 void HAL_Shutdown(void) {
+  auto& registry = GetShutdownRegistry();
   std::vector<std::pair<void*, void (*)(void*)>> callbacks;
   {
-    std::scoped_lock lock{shutdownMutex};
-    callbacks.swap(shutdownCallbacks);
+    std::scoped_lock lock{registry.mutex};
+    callbacks.swap(registry.callbacks);
   }
   for (auto&& [param, func] : std::views::reverse(callbacks)) {
     func(param);
@@ -29,8 +38,9 @@ void HAL_Shutdown(void) {
 }
 
 void HAL_OnShutdown(void* param, void (*func)(void*)) {
-  std::scoped_lock lock{shutdownMutex};
-  shutdownCallbacks.emplace_back(param, func);
+  auto& registry = GetShutdownRegistry();
+  std::scoped_lock lock{registry.mutex};
+  registry.callbacks.emplace_back(param, func);
 }
 
 }  // extern "C"

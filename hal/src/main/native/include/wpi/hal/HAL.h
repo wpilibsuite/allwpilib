@@ -170,6 +170,9 @@ HAL_Bool HAL_Initialize(void);
  * This must be called at termination of the robot program to avoid potential
  * segmentation faults with simulation extensions at exit.
  *
+ * Call before native static teardown begins. Calls during or after native
+ * static teardown are unsupported.
+ *
  * Runs shutdown callbacks on the calling thread in reverse registration order.
  * Each registration is consumed before any callbacks run. Callbacks registered
  * during shutdown are deferred until the next call. Do not call concurrently.
