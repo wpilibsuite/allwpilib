@@ -183,6 +183,9 @@ void HAL_Shutdown(void);
  * Registers a function to be called once by the next HAL_Shutdown(). This is
  * available on all runtimes, including hardware and simulation.
  *
+ * Callbacks run only when HAL_Shutdown() is called. Java robot programs on
+ * Systemcore skip this call during normal exit.
+ *
  * The callback and its parameter data must remain valid until invoked. The
  * callback must not throw exceptions.
  *
