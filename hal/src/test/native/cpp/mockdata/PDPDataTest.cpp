@@ -9,6 +9,7 @@
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/HAL.h"
 #include "wpi/hal/PowerDistribution.h"
+#include "wpi/hal/handles/HandlesInternal.hpp"
 #include "wpi/hal/simulation/PowerDistributionData.h"
 #include "wpi/util/scope"
 
@@ -41,6 +42,50 @@ TEST_CASE("PdpSimTest PdpInitialization", "[hal][mockdata]") {
   HALSIM_CancelPowerDistributionInitializedCallback(INDEX_TO_TEST, callbackId);
   HAL_CleanPowerDistribution(handle);
   CHECK_FALSE(HALSIM_GetPowerDistributionInitialized(INDEX_TO_TEST));
+}
+
+TEST_CASE("Power distribution stays initialized until the last handle closes",
+          "[hal][mockdata]") {
+  constexpr int module = 1;
+  auto open = [](HAL_PowerDistributionType type) {
+    int32_t status = 0;
+    auto handle =
+        HAL_InitializePowerDistribution(0, module, type, nullptr, &status);
+    REQUIRE(status == 0);
+    return handle;
+  };
+
+  auto first = open(HAL_POWER_DISTRIBUTION_REV);
+  SECTION("Two handles to the same board") {
+    auto second = open(HAL_POWER_DISTRIBUTION_REV);
+    HAL_CleanPowerDistribution(first);
+    HAL_CleanPowerDistribution(first);
+    CHECK(HALSIM_GetPowerDistributionInitialized(module));
+    HAL_CleanPowerDistribution(second);
+  }
+  SECTION("Two manufacturers at the same ID") {
+    auto second = open(HAL_POWER_DISTRIBUTION_CTRE);
+    HAL_CleanPowerDistribution(second);
+    CHECK(HALSIM_GetPowerDistributionInitialized(module));
+    HAL_CleanPowerDistribution(first);
+  }
+  SECTION("Resetting data leaves the handles open") {
+    HALSIM_ResetPowerDistributionData(module);
+    CHECK_FALSE(HALSIM_GetPowerDistributionInitialized(module));
+    auto second = open(HAL_POWER_DISTRIBUTION_REV);
+    HAL_CleanPowerDistribution(second);
+    CHECK(HALSIM_GetPowerDistributionInitialized(module));
+    HAL_CleanPowerDistribution(first);
+  }
+  SECTION("Resetting handles releases the slot") {
+    HandleBase::ResetGlobalHandles();
+    CHECK_FALSE(HALSIM_GetPowerDistributionInitialized(module));
+    auto replacement = open(HAL_POWER_DISTRIBUTION_REV);
+    HAL_CleanPowerDistribution(first);
+    CHECK(HALSIM_GetPowerDistributionInitialized(module));
+    HAL_CleanPowerDistribution(replacement);
+  }
+  CHECK_FALSE(HALSIM_GetPowerDistributionInitialized(module));
 }
 
 TEST_CASE("Power distribution simulation honors the module type",

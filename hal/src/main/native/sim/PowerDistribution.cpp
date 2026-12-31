@@ -4,12 +4,16 @@
 
 #include "wpi/hal/PowerDistribution.h"
 
+#include <mutex>
+
 #include "HALInitializer.hpp"
 #include "PortsInternal.hpp"
 #include "mockdata/PowerDistributionDataInternal.hpp"
 #include "wpi/hal/CANAPI.h"
 #include "wpi/hal/ErrorHandling.hpp"
 #include "wpi/hal/Errors.h"
+#include "wpi/hal/handles/HandlesInternal.hpp"
+#include "wpi/util/SmallVector.hpp"
 
 #if __has_include("../CANAPIInternal.hpp")
 #include "../CANAPIInternal.hpp"
@@ -53,10 +57,43 @@ constexpr ModuleInfo GetModuleInfo(HAL_CANManufacturer manufacturer) {
   }
   return {};
 }
+
+// Global resets close CAN handles without calling HAL_CleanPowerDistribution.
+// Track the actual handles so a reset can't discard a newly opened owner.
+struct PowerDistributionHandles final : HandleBase {
+  // Protected by the corresponding initialized value's lock.
+  wpi::util::SmallVector<HAL_CANHandle, 1> owners[NUM_PD_SIM_MODULES];
+
+  void RemoveClosed(int32_t module) {
+    auto& initialized = SimPowerDistributionData[module].initialized;
+    std::unique_lock lock{initialized.GetMutex()};
+    auto& handles = owners[module];
+    auto removed = wpi::util::erase_if(handles, [](HAL_CANHandle handle) {
+      int32_t status = 0;
+      can::GetCANDeviceInfo(handle, &status);
+      return status != 0;
+    });
+    if (removed && handles.empty()) {
+      auto notify = initialized.SetDeferred(false);
+      lock.unlock();
+      notify();
+    }
+  }
+
+  void ResetHandles() override {
+    for (int32_t i = 0; i < NUM_PD_SIM_MODULES; ++i) {
+      RemoveClosed(i);
+    }
+  }
+};
+PowerDistributionHandles* pdHandles;
 }  // namespace
 
 namespace wpi::hal::init {
-void InitializePowerDistribution() {}
+void InitializePowerDistribution() {
+  static PowerDistributionHandles handles;
+  pdHandles = &handles;
+}
 }  // namespace wpi::hal::init
 
 extern "C" {
@@ -88,13 +125,18 @@ HAL_PowerDistributionHandle HAL_InitializePowerDistribution(
     return HAL_INVALID_HANDLE;
   }
   wpi::hal::init::CheckInit();
+  auto& initialized = SimPowerDistributionData[module].initialized;
+  std::unique_lock lock{initialized.GetMutex()};
   auto handle = HAL_InitializeCAN(busId, info.manufacturer, module,
                                   HAL_CAN_DEV_POWER_DISTRIBUTION, status);
   if (*status != 0) {
     return HAL_INVALID_HANDLE;
   }
 
-  SimPowerDistributionData[module].initialized = true;
+  pdHandles->owners[module].push_back(handle);
+  auto notify = initialized.SetDeferred(true);
+  lock.unlock();
+  notify();
   return handle;
 }
 
@@ -132,7 +174,7 @@ void HAL_CleanPowerDistribution(HAL_PowerDistributionHandle handle) {
   auto module = HAL_GetPowerDistributionModuleNumber(handle, &status);
   HAL_CleanCAN(handle);
   if (status == 0) {
-    SimPowerDistributionData[module].initialized = false;
+    pdHandles->RemoveClosed(module);
   }
 }
 
