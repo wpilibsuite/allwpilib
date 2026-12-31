@@ -323,6 +323,60 @@ TEST_CASE_METHOD(CsvExportTest, "CSV decodes protobuf maps, bytes and enums",
 }
 
 TEST_CASE_METHOD(CsvExportTest,
+                 "CSV discovers protobuf defaults and oneofs in map values",
+                 "[datalogtool]") {
+  // Test has map<sint32, Reading> sensors. Reading has an implicit uint32
+  // count and a oneof with active, code and missing.
+  AddDescriptor("proto:test.proto",
+                "Cgp0ZXN0LnByb3RvInYKB1JlYWRpbmcSFAoFY291bnQYASABKA1SBWNvdW50"
+                "EhgKBmFjdGl2ZRgCIAEoCEgAUgZhY3RpdmUSFAoEY29kZRgDIAEoDUgAUgRj"
+                "b2RlEhoKB21pc3NpbmcYBCABKAlIAFIHbWlzc2luZ0IJCgdyZWFkaW5nInoK"
+                "BFRlc3QSLAoHc2Vuc29ycxgBIAMoCzISLlRlc3QuU2Vuc29yc0VudHJ5Ugdz"
+                "ZW5zb3JzGkQKDFNlbnNvcnNFbnRyeRIQCgNrZXkYASABKBFSA2tleRIeCgV2"
+                "YWx1ZRgCIAEoCzIILlJlYWRpbmdSBXZhbHVlOgI4AWIGcHJvdG8z");
+  int entry = writer.Start("test", "proto:Test");
+  // The first reading explicitly sets active to false. The next switches
+  // to code and adds an empty reading under a new key.
+  const uint8_t first[] = {0x0a, 6, 8, 1, 0x12, 2, 0x10, 0};
+  const uint8_t second[] = {0x0a, 6,    8, 1, 0x12, 2,    0x18,
+                            42,   0x0a, 4, 8, 4,    0x12, 0};
+  writer.AppendRaw(entry, first, 1'000'000'000);
+  writer.AppendRaw(entry, second, 2'000'000'000);
+  CHECK(Export({"test"}, true, true) ==
+        "Timestamp,\"test.sensors.-1.active\",\"test.sensors.-1.code\","
+        "\"test.sensors.-1.count\",\"test.sensors.2.count\"\n"
+        "1,false,,0,\n2,,42,0,0\n");
+}
+
+TEST_CASE_METHOD(CsvExportTest,
+                 "CSV merges scalar and repeated paths across protobuf starts",
+                 "[datalogtool]") {
+  // Values has repeated uint32 value, Batches has repeated Values value,
+  // and Single has uint32 value and Values nested.
+  AddDescriptor("proto:shape.proto",
+                "CgtzaGFwZS5wcm90byIXCgZWYWx1ZXMSDQoFdmFsdWUYASADKA0iIQoHQmF0"
+                "Y2hlcxIWCgV2YWx1ZRgBIAMoCzIHLlZhbHVlcyIwCgZTaW5nbGUSDQoFdmFs"
+                "dWUYASABKA0SFwoGbmVzdGVkGAIgASgLMgcuVmFsdWVzYgZwcm90bzM=");
+  int entry = writer.Start("test", "proto:Values");
+  const uint8_t values[] = {0x0a, 2, 3, 4};
+  writer.AppendRaw(entry, values, 1'000'000'000);
+  writer.AppendRaw(entry, std::span<const uint8_t>{}, 2'000'000'000);
+  writer.Finish(entry);
+  entry = writer.Start("test", "proto:Batches");
+  const uint8_t batch[] = {0x0a, 3, 0x0a, 1, 5};
+  writer.AppendRaw(entry, batch, 3'000'000'000);
+  writer.Finish(entry);
+  entry = writer.Start("test", "proto:Single");
+  const uint8_t single[] = {8, 6, 0x12, 3, 0x0a, 1, 7};
+  writer.AppendRaw(entry, single, 4'000'000'000);
+
+  CHECK(Export({"test"}, true, true) ==
+        "Timestamp,\"test.nested.value[0]\",\"test.value\",\"test.value[0]\","
+        "\"test.value[0].value[0]\",\"test.value[1]\"\n"
+        "1,,,3,,4\n2,,,,,\n3,,,,5,\n4,7,6,,,\n");
+}
+
+TEST_CASE_METHOD(CsvExportTest,
                  "CSV preserves selected schema records and empty structs",
                  "[datalogtool]") {
   writer.AddSchema("struct:Empty", "structschema", "", 1);

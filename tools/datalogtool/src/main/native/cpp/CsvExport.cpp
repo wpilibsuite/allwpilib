@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -33,7 +34,9 @@
 #include "CsvTable.hpp"
 #include "wpi/datalog/DataLogReaderThread.hpp"
 #include "wpi/util/Base64.hpp"
+#include "wpi/util/ErrorHandling.hpp"
 #include "wpi/util/StringExtras.hpp"
+#include "wpi/util/StringMap.hpp"
 #include "wpi/util/fmt/raw_ostream.hpp"
 #include "wpi/util/json.hpp"
 #include "wpi/util/print.hpp"
@@ -44,10 +47,13 @@ namespace dlt {
 namespace {
 using wpi::util::json;
 
+struct ProtobufFields;
+
 struct CsvColumns {
   size_t first = 0;
   CsvFields fields;
   bool hasPlainValues = false;
+  std::unique_ptr<ProtobufFields> proto;
 };
 
 struct CsvEntry {
@@ -179,38 +185,69 @@ json ProtobufValueToJson(const upb_FieldDef* field, upb_MessageValue value) {
   return nullptr;
 }
 
-json MapToJson(const upb_MessageDef* entry, const upb_Map* map) {
-  auto result = json::object();
-  if (!map) {
-    return result;
+std::string MapKeyToString(upb_CType type, upb_MessageValue key) {
+  switch (type) {
+    case kUpb_CType_String:
+      return {key.str_val.data, key.str_val.size};
+    case kUpb_CType_Bool:
+      return key.bool_val ? "true" : "false";
+    case kUpb_CType_Int32:
+      return std::to_string(key.int32_val);
+    case kUpb_CType_UInt32:
+      return std::to_string(key.uint32_val);
+    case kUpb_CType_Int64:
+      return std::to_string(key.int64_val);
+    case kUpb_CType_UInt64:
+      return std::to_string(key.uint64_val);
+    default:
+      wpi_unreachable("invalid protobuf map key type");
   }
-  auto* keyDef =
-      upb_MessageDef_FindFieldByNumber(entry, kUpb_MapEntry_KeyFieldNumber);
+}
+
+template <typename F>
+void ForEachMapEntry(const upb_MessageDef* entry, const upb_Map* map,
+                     F callback) {
+  if (!map) {
+    return;
+  }
+  auto keyType = upb_FieldDef_CType(
+      upb_MessageDef_FindFieldByNumber(entry, kUpb_MapEntry_KeyFieldNumber));
   auto* valueDef =
       upb_MessageDef_FindFieldByNumber(entry, kUpb_MapEntry_ValueFieldNumber);
   size_t iter = kUpb_Map_Begin;
   upb_MessageValue key, item;
   while (upb_Map_Next(map, &key, &item, &iter)) {
-    auto k = ProtobufValueToJson(keyDef, key);
-    result[k.is_string() ? k.get_string() : k.to_string()] =
-        ProtobufValueToJson(valueDef, item);
+    callback(MapKeyToString(keyType, key), valueDef, item);
   }
-  return result;
 }
 
-json MessageToJson(const upb_MessageDef* def, const upb_Message* message) {
-  auto result = json::object();
+template <typename F>
+void ForEachMessageField(const upb_MessageDef* def, const upb_Message* message,
+                         F callback) {
+  // Include implicit defaults. upb_Message_Next() skips those fields.
   for (int i = 0; i < upb_MessageDef_FieldCount(def); ++i) {
     auto* field = upb_MessageDef_Field(def, i);
     if (upb_FieldDef_HasPresence(field) &&
         !upb_Message_HasFieldByDef(message, field)) {
       continue;
     }
+    callback(field);
+  }
+}
+
+json MessageToJson(const upb_MessageDef* def, const upb_Message* message) {
+  auto result = json::object();
+  ForEachMessageField(def, message, [&](const upb_FieldDef* field) {
     auto& out = result[upb_FieldDef_Name(field)];
     auto value = upb_Message_GetFieldByDef(message, field);
     // Maps are repeated fields with a distinct in-memory representation.
     if (upb_FieldDef_IsMap(field)) {
-      out = MapToJson(upb_FieldDef_MessageSubDef(field), value.map_val);
+      out = json::object();
+      ForEachMapEntry(upb_FieldDef_MessageSubDef(field), value.map_val,
+                      [&](const std::string& key, const upb_FieldDef* valueDef,
+                          upb_MessageValue item) {
+                        out[key] = ProtobufValueToJson(valueDef, item);
+                      });
     } else if (upb_FieldDef_IsRepeated(field)) {
       auto* array = value.array_val;
       out = ArrayToJson(array ? upb_Array_Size(array) : 0, [&](size_t j) {
@@ -219,17 +256,18 @@ json MessageToJson(const upb_MessageDef* def, const upb_Message* message) {
     } else {
       out = ProtobufValueToJson(field, value);
     }
-  }
+  });
   return result;
 }
 
-std::optional<json> DecodeProtobuf(const upb_MessageDef* def,
-                                   std::span<const uint8_t> data) {
+template <typename F>
+void DecodeProtobuf(const upb_MessageDef* def, std::span<const uint8_t> data,
+                    F callback) {
   // A log may contain millions of samples. Keep only this record's allocations.
   std::unique_ptr<upb_Arena, decltype(&upb_Arena_Free)> arena{upb_Arena_New(),
                                                               &upb_Arena_Free};
   if (!arena) {
-    return std::nullopt;
+    return;
   }
   auto* table = upb_MessageDef_MiniTable(def);
   auto* msg = upb_Message_New(table, arena.get());
@@ -237,9 +275,9 @@ std::optional<json> DecodeProtobuf(const upb_MessageDef* def,
       upb_Decode(reinterpret_cast<const char*>(data.data()), data.size(), msg,
                  table, nullptr, kUpb_DecodeOption_CheckRequired,
                  arena.get()) != kUpb_DecodeStatus_Ok) {
-    return std::nullopt;
+    return;
   }
-  return MessageToJson(def, msg);
+  callback(msg);
 }
 
 void PrintEscapedCsvString(wpi::util::raw_ostream& os, std::string_view str) {
@@ -270,7 +308,12 @@ std::optional<json> DecodeFields(const CsvEntry& entry,
                         record.GetRaw());
   }
   if (entry.messageDef) {
-    return DecodeProtobuf(entry.messageDef, record.GetRaw());
+    std::optional<json> value;
+    DecodeProtobuf(entry.messageDef, record.GetRaw(),
+                   [&](const upb_Message* msg) {
+                     value = MessageToJson(entry.messageDef, msg);
+                   });
+    return value;
   }
   return std::nullopt;
 }
@@ -425,6 +468,87 @@ void CollectFields(const json& value, CsvFieldPath& path, CsvFields& fields) {
   }
 }
 
+// Merge samples into a tree so we only build each full path once. An entry
+// can restart with a different type, so a node can be both a leaf and a group.
+struct ProtobufFields {
+  bool scalar = false;
+  size_t scalarArraySize = 0;
+  wpi::util::StringMap<ProtobufFields> named;
+  std::vector<ProtobufFields> messages;
+
+  void Collect(const upb_MessageDef* def, const upb_Message* message) {
+    ForEachMessageField(def, message, [&](const upb_FieldDef* field) {
+      auto& child = named[upb_FieldDef_Name(field)];
+      auto* subDef = upb_FieldDef_MessageSubDef(field);
+      if (upb_FieldDef_IsMap(field)) {
+        auto* map = upb_Message_GetFieldByDef(message, field).map_val;
+        ForEachMapEntry(
+            subDef, map,
+            [&](std::string key, const upb_FieldDef* valueDef,
+                upb_MessageValue item) {
+              auto& value = child.named[std::move(key)];
+              if (auto* itemDef = upb_FieldDef_MessageSubDef(valueDef)) {
+                value.Collect(itemDef, item.msg_val);
+              } else {
+                value.scalar = true;
+              }
+            });
+      } else if (upb_FieldDef_IsRepeated(field)) {
+        auto* array = upb_Message_GetFieldByDef(message, field).array_val;
+        size_t size = array ? upb_Array_Size(array) : 0;
+        // Only repeated messages can have different fields at each index.
+        if (!subDef) {
+          child.scalarArraySize = std::max(child.scalarArraySize, size);
+          return;
+        }
+        if (size > child.messages.size()) {
+          child.messages.resize(size);
+        }
+        for (size_t i = 0; i < size; ++i) {
+          child.messages[i].Collect(subDef, upb_Array_Get(array, i).msg_val);
+        }
+      } else if (subDef) {
+        child.Collect(subDef,
+                      upb_Message_GetFieldByDef(message, field).msg_val);
+      } else {
+        child.scalar = true;
+      }
+    });
+  }
+
+  bool AddPaths(CsvFieldPath& path, CsvFields& fields,
+                const std::atomic_bool* cancel) const {
+    if (scalar) {
+      fields.insert(path);
+    }
+    for (const auto& [name, child] : named) {
+      if (cancel && cancel->load(std::memory_order_relaxed)) {
+        return false;
+      }
+      path.emplace_back(name);
+      if (!child.AddPaths(path, fields, cancel)) {
+        return false;
+      }
+      path.pop_back();
+    }
+    size_t size = std::max(scalarArraySize, messages.size());
+    for (size_t i = 0; i < size; ++i) {
+      if (cancel && cancel->load(std::memory_order_relaxed)) {
+        return false;
+      }
+      path.emplace_back(i);
+      if (i < scalarArraySize) {
+        fields.insert(path);
+      }
+      if (i < messages.size() && !messages[i].AddPaths(path, fields, cancel)) {
+        return false;
+      }
+      path.pop_back();
+    }
+    return true;
+  }
+};
+
 }  // namespace
 
 CsvFieldDiscovery DiscoverCsvFields(wpi::log::DataLogReaderThread& log,
@@ -444,14 +568,24 @@ CsvFieldDiscovery DiscoverCsvFields(wpi::log::DataLogReaderThread& log,
       log, columns,
       [&](CsvEntry& entry, const wpi::log::DataLogRecord& record) {
         auto& layout = *entry.columns;
-        if (!entry.structDesc && !entry.messageDef) {
+        if (entry.messageDef) {
+          DecodeProtobuf(entry.messageDef, record.GetRaw(),
+                         [&](const upb_Message* msg) {
+                           if (!layout.proto) {
+                             layout.proto = std::make_unique<ProtobufFields>();
+                           }
+                           layout.proto->Collect(entry.messageDef, msg);
+                         });
+          return;
+        }
+        if (!entry.structDesc) {
           // Preserve the paths from other starts of this entry name.
           layout.hasPlainValues = true;
           return;
         }
         // A struct has a fixed layout. Only a longer top-level array can add
         // columns after the first valid sample of this type.
-        if (entry.structDesc && record.GetSize() <= entry.largestStructSample) {
+        if (record.GetSize() <= entry.largestStructSample) {
           return;
         }
         if (auto value = DecodeFields(entry, record)) {
@@ -464,6 +598,12 @@ CsvFieldDiscovery DiscoverCsvFields(wpi::log::DataLogReaderThread& log,
   for (auto& [name, layout] : columns) {
     if (cancel && cancel->load(std::memory_order_relaxed)) {
       return {};
+    }
+    if (layout.proto) {
+      if (!layout.proto->AddPaths(path, layout.fields, cancel)) {
+        return {};
+      }
+      layout.proto.reset();
     }
     if (!layout.fields.empty()) {
       result.emplace(name, CsvEntryFields{std::move(layout.fields),
