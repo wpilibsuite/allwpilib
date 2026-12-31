@@ -4,23 +4,18 @@
 
 #include "Downloader.hpp"
 
-#ifdef _WIN32
-#include <io.h>
-#else
-#include <unistd.h>
-#endif
-
 #include <algorithm>
 #include <filesystem>
 #include <format>
 #include <memory>
-#include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <imgui.h>
 #include <imgui_stdlib.h>
 
+#include "DownloadFile.hpp"
 #include "Sftp.hpp"
 #include "wpi/glass/Storage.hpp"
 #include "wpi/gui/portable-file-dialogs.h"
@@ -188,9 +183,9 @@ size_t Downloader::DisplayFiles() {
 
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
-      ImGui::TextUnformatted(file.name.c_str());
+      ImGui::TextUnformatted(file.entry.name.c_str());
       ImGui::TableNextColumn();
-      auto sizeText = std::format("{}", file.size);
+      auto sizeText = std::format("{}", file.entry.attrs.filesize);
       ImGui::TextUnformatted(sizeText.c_str());
       ImGui::TableNextColumn();
       if (m_state == STATE_DOWNLOAD || m_state == STATE_DOWNLOAD_DONE) {
@@ -204,7 +199,7 @@ size_t Downloader::DisplayFiles() {
           ImGui::TextUnformatted(file.status.c_str());
         }
       } else {
-        auto checkboxLabel = std::format("##{}", file.name);
+        auto checkboxLabel = std::format("##{}", file.entry.name);
         ImGui::Checkbox(checkboxLabel.c_str(), &file.selected);
       }
     }
@@ -350,7 +345,7 @@ void Downloader::ThreadMain() {
               }
             } else if (entry.IsRegularFileWithSize() &&
                        entry.name.ends_with(".wpilog")) {
-              m_fileList.emplace_back(entry.name, entry.attrs.filesize);
+              m_fileList.emplace_back(std::move(entry));
             }
           }
 
@@ -370,66 +365,24 @@ void Downloader::ThreadMain() {
               continue;
             }
 
-            auto remoteFilename =
-                std::format("{}{}{}", m_remoteDir,
-                            m_remoteDir.ends_with('/') ? "" : "/", file.name);
-            auto localFilename = fs::path{m_localDir} / file.name;
-            uint64_t fileSize = file.size;
-
+            auto remoteFilename = std::format(
+                "{}{}{}", m_remoteDir, m_remoteDir.ends_with('/') ? "" : "/",
+                file.entry.name);
+            auto localFilename = fs::path{m_localDir} / file.entry.name;
+            bool deleteAfter = m_deleteAfter;
             lock.unlock();
-
-            // open local file
-            std::error_code ec;
-            fs::file_t of = fs::OpenFileForWrite(localFilename, ec,
-                                                 fs::CD_CreateNew, fs::OF_None);
-            if (ec) {
-              // failed to open
-              lock.lock();
-              file.status = ec.message();
-              continue;
-            }
-            int ofd = fs::FileToFd(of, ec, fs::OF_None);
-            if (ofd == -1 || ec) {
-              // failed to convert to fd
-              lock.lock();
-              file.status = ec.message();
-              continue;
-            }
-
             try {
-              uint64_t total = 0;
-              session->ReadFile(
-                  remoteFilename, fileSize, [&](std::span<const char> data) {
-                    if (write(ofd, data.data(), data.size()) !=
-                        static_cast<int64_t>(data.size())) {
-                      throw sftp::Exception{"error writing local file", false};
-                    }
-                    total += data.size();
-                    std::scoped_lock progressLock{m_mutex};
-                    if (m_state != STATE_DOWNLOAD) {
-                      throw sftp::Exception{"download canceled", false};
-                    }
-                    file.complete = static_cast<float>(total) / fileSize;
-                  });
-
-              // close local file
-              if (close(ofd) != 0) {
-                ofd = -1;
-                fs::remove(localFilename, ec);
-                throw sftp::Exception{"error closing local file", false};
-              }
-              ofd = -1;
-
-              // delete remote file (if enabled)
-              if (m_deleteAfter) {
-                session->Unlink(remoteFilename);
-              }
+              sftp::DownloadFile(*session, file.entry, remoteFilename,
+                                 localFilename, deleteAfter,
+                                 [&](float progress) {
+                                   std::scoped_lock progressLock{m_mutex};
+                                   if (m_state != STATE_DOWNLOAD) {
+                                     return false;
+                                   }
+                                   file.complete = progress;
+                                   return true;
+                                 });
             } catch (sftp::Exception& ex) {
-              if (ofd != -1) {
-                // close local file and delete it (due to failure)
-                close(ofd);
-                fs::remove(localFilename, ec);
-              }
               lock.lock();
               file.status = ex.what();
               if (ex.fatal) {
@@ -438,7 +391,6 @@ void Downloader::ThreadMain() {
               continue;
             }
             lock.lock();
-            file.complete = 1.0f;
           }
           if (m_state == STATE_DOWNLOAD) {
             m_state = STATE_DOWNLOAD_DONE;
@@ -455,9 +407,9 @@ void Downloader::ThreadMain() {
               continue;
             }
 
-            auto remoteFilename =
-                std::format("{}{}{}", m_remoteDir,
-                            m_remoteDir.ends_with('/') ? "" : "/", file.name);
+            auto remoteFilename = std::format(
+                "{}{}{}", m_remoteDir, m_remoteDir.ends_with('/') ? "" : "/",
+                file.entry.name);
 
             lock.unlock();
             try {

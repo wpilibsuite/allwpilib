@@ -4,16 +4,19 @@
 
 #include "Sftp.hpp"
 
-#include <algorithm>
+#include <chrono>
 #include <format>
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "wpi/net/TCPConnector.h"
-#include "wpi/util/Logger.hpp"
+#include "wpi/net/uv/GetAddrInfo.hpp"
+#include "wpi/net/uv/Loop.hpp"
+#include "wpi/net/uv/Tcp.hpp"
+#include "wpi/net/uv/Timer.hpp"
 
 using namespace sftp;
+namespace uv = wpi::net::uv;
 
 namespace {
 using Handle =
@@ -69,6 +72,93 @@ std::string GetError(uint64_t status) {
 }
 }  // namespace
 
+// Run a private loop only for connection setup and teardown. libssh2 owns
+// all I/O on the connected socket until the SSH session has been freed.
+struct Session::Connection {
+  uv::Error error{UV_ETIMEDOUT};
+  std::shared_ptr<uv::Loop> loop = uv::Loop::Create();
+  std::shared_ptr<uv::Tcp> stream;
+
+  ~Connection() {
+    if (stream) {
+      stream->Close();
+      loop->Run();
+    }
+  }
+
+  /**
+   * Connects to the first reachable IPv4 or IPv6 address.
+   *
+   * @param host Server hostname or address.
+   * @param port SSH server port.
+   * @param timeout Time limit for the TCP connection attempts.
+   * @return Connected socket, owned by this connection.
+   */
+  libssh2_socket_t Connect(const std::string& host, int port,
+                           std::chrono::milliseconds timeout) {
+    if (!loop || host.empty()) {
+      throw Exception{"Cannot initialize the SSH connection"};
+    }
+    auto timer = uv::Timer::Create(loop);
+    if (!timer) {
+      throw Exception{"Cannot initialize the connection timer"};
+    }
+    loop->error.connect([this](uv::Error err) { error = err; });
+    timer->timeout.connect([this] {
+      error = uv::Error{UV_ETIMEDOUT};
+      loop->Stop();
+    });
+    // Don't wait out the timeout if all addresses fail immediately.
+    timer->Unreference();
+    addrinfo hints{};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    uv::GetAddrInfo(
+        loop,
+        [&](const addrinfo& addresses) {
+          timer->Start(timeout);
+          for (auto addr = &addresses; addr; addr = addr->ai_next) {
+            if (auto tcp = uv::Tcp::Create(loop)) {
+              tcp->error.connect([this](uv::Error err) {
+                if (err.code() != UV_ECANCELED) {
+                  error = err;
+                }
+              });
+              tcp->Connect(*addr->ai_addr, [this, tcp] {
+                if (!stream && !tcp->IsClosing()) {
+                  stream = tcp;
+                  loop->Stop();
+                }
+              });
+            }
+          }
+        },
+        host, std::to_string(port), hints);
+    loop->Run();
+
+    // Cancel the other attempts and drain their callbacks before returning.
+    loop->Walk([&](uv::Handle& handle) {
+      if (&handle != stream.get()) {
+        handle.Close();
+      }
+    });
+    loop->Run();
+    if (!stream) {
+      throw Exception{std::format("Could not connect to {} port {}: {}", host,
+                                  port, error.str())};
+    }
+    uv_os_fd_t fd;
+    if (int rc = uv_fileno(stream->GetRawHandle(), &fd); rc < 0) {
+      throw Exception{uv_strerror(rc)};
+    }
+#ifdef _WIN32
+    return reinterpret_cast<libssh2_socket_t>(fd);
+#else
+    return fd;
+#endif
+  }
+};
+
 void Session::ThrowError() const {
   char* msg = nullptr;
   int rc = libssh2_session_last_error(m_session.get(), &msg, nullptr, 0);
@@ -86,23 +176,16 @@ void Session::ThrowError() const {
 
 Session::Session(const std::string& host, int port, const std::string& user,
                  const std::string& pass) {
-  constexpr int TIMEOUT_SECONDS = 3;
-  std::string error;
-  wpi::util::Logger logger{[&](unsigned int, const char*, unsigned int,
-                               const char* msg) { error = msg; }};
-  m_stream = wpi::net::TCPConnector::connect(host.c_str(), port, logger,
-                                             TIMEOUT_SECONDS);
-  if (!m_stream) {
-    throw Exception{error};
-  }
+  constexpr std::chrono::milliseconds TIMEOUT{3000};
+  m_connection = std::make_unique<Connection>();
+  auto socket = m_connection->Connect(host, port, TIMEOUT);
 
   m_session.reset(libssh2_session_init());
   if (!m_session) {
     throw Exception{"The SSH session could not be allocated."};
   }
-  libssh2_session_set_timeout(m_session.get(), TIMEOUT_SECONDS * 1000);
-  if (libssh2_session_handshake(m_session.get(), m_stream->getNativeHandle()) !=
-      0) {
+  libssh2_session_set_timeout(m_session.get(), TIMEOUT.count());
+  if (libssh2_session_handshake(m_session.get(), socket) != 0) {
     ThrowError();
   }
   if (libssh2_userauth_password(m_session.get(), user.c_str(), pass.c_str()) !=
@@ -136,6 +219,9 @@ std::vector<DirectoryEntry> Session::ReadDir(const std::string& path) {
       ThrowError();
     }
     if (len == 0) {
+      if (libssh2_sftp_close_handle(dir.release()) != 0) {
+        ThrowError();
+      }
       return entries;
     }
     entries.emplace_back(std::string{name, static_cast<size_t>(len)}, attrs);
@@ -143,7 +229,7 @@ std::vector<DirectoryEntry> Session::ReadDir(const std::string& path) {
 }
 
 void Session::ReadFile(
-    const std::string& filename, uint64_t size,
+    const std::string& filename,
     wpi::util::function_ref<void(std::span<const char>)> onData) {
   Handle file{libssh2_sftp_open(m_sftp, filename.c_str(), LIBSSH2_FXF_READ, 0),
               libssh2_sftp_close_handle};
@@ -152,18 +238,27 @@ void Session::ReadFile(
   }
 
   char buf[32 * 1024];
-  while (size > 0) {
-    auto count = libssh2_sftp_read(file.get(), buf,
-                                   (std::min<uint64_t>)(size, sizeof(buf)));
+  while (true) {
+    auto count = libssh2_sftp_read(file.get(), buf, sizeof(buf));
     if (count < 0) {
       ThrowError();
     }
     if (count == 0) {
-      throw Exception{"unexpected end of file", false};
+      break;
     }
     onData({buf, static_cast<size_t>(count)});
-    size -= count;
   }
+  if (libssh2_sftp_close_handle(file.release()) != 0) {
+    ThrowError();
+  }
+}
+
+DirectoryEntry Session::Lstat(const std::string& filename) {
+  DirectoryEntry entry{filename};
+  if (libssh2_sftp_lstat(m_sftp, filename.c_str(), &entry.attrs) != 0) {
+    ThrowError();
+  }
+  return entry;
 }
 
 void Session::Unlink(const std::string& filename) {

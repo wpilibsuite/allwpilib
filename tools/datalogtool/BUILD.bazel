@@ -61,6 +61,7 @@ cc_test(
     size = "small",
     srcs = glob(["src/test/native/cpp/*.cpp"]) + [
         "src/main/native/cpp/CsvTable.hpp",
+        "src/main/native/cpp/DownloadFile.hpp",
         "src/main/native/cpp/Sftp.hpp",
     ],
     includes = ["src/main/native/cpp"],

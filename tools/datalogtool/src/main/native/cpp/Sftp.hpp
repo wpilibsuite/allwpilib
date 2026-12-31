@@ -17,10 +17,6 @@
 
 #include "wpi/util/function_ref.hpp"
 
-namespace wpi::net {
-class NetworkStream;
-}  // namespace wpi::net
-
 namespace sftp {
 
 /** A directory entry returned by the SFTP server. */
@@ -39,6 +35,21 @@ struct DirectoryEntry {
     return (attrs.flags & LIBSSH2_SFTP_ATTR_PERMISSIONS) &&
            LIBSSH2_SFTP_S_ISREG(attrs.permissions) &&
            (attrs.flags & LIBSSH2_SFTP_ATTR_SIZE);
+  }
+
+  /**
+   * Checks the remote path again before deleting a downloaded log.
+   *
+   * @param current Entry returned by lstat after the download.
+   * @return True if the file is still regular and its size and any previously
+   *     reported modification time match the listing.
+   */
+  bool MatchesDownload(const DirectoryEntry& current) const {
+    return current.IsRegularFileWithSize() &&
+           current.attrs.filesize == attrs.filesize &&
+           (!(attrs.flags & LIBSSH2_SFTP_ATTR_ACMODTIME) ||
+            ((current.attrs.flags & LIBSSH2_SFTP_ATTR_ACMODTIME) &&
+             current.attrs.mtime == attrs.mtime));
   }
 };
 
@@ -83,14 +94,21 @@ class Session {
   std::vector<DirectoryEntry> ReadDir(const std::string& path);
 
   /**
-   * Reads exactly the listed number of bytes, throwing on premature EOF.
+   * Reads a log through EOF and checks that the server closed it successfully.
    *
    * @param filename Remote filename.
-   * @param size Number of bytes to read.
    * @param onData Called with each chunk before the buffer is reused.
    */
-  void ReadFile(const std::string& filename, uint64_t size,
+  void ReadFile(const std::string& filename,
                 wpi::util::function_ref<void(std::span<const char>)> onData);
+
+  /**
+   * Gets the current attributes of a remote path without following symlinks.
+   *
+   * @param filename Remote filename.
+   * @return The path and its attributes.
+   */
+  DirectoryEntry Lstat(const std::string& filename);
 
   /**
    * Deletes a remote file.
@@ -103,7 +121,8 @@ class Session {
   [[noreturn]]
   void ThrowError() const;
 
-  std::unique_ptr<wpi::net::NetworkStream> m_stream;
+  struct Connection;
+  std::unique_ptr<Connection> m_connection;
   std::unique_ptr<LIBSSH2_SESSION, decltype(&libssh2_session_free)> m_session{
       nullptr, libssh2_session_free};
   LIBSSH2_SFTP* m_sftp = nullptr;
