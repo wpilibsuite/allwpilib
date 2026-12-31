@@ -50,14 +50,4 @@ if(WPILIB_WITH_TESTS)
     target_link_libraries(wpilibc_shutdown_test catch2 wpilibc)
     add_test(NAME wpilibc_shutdown_test COMMAND wpilibc_shutdown_test)
     set_tests_properties(wpilibc_shutdown_test PROPERTIES TIMEOUT 15)
-
-    add_executable(
-        wpilibc_early_tracer_shutdown_test
-        src/test/native/shutdown/early/TracerEarlyShutdownTest.cpp
-        src/main/native/cpp/system/Tracer.cpp
-    )
-    wpilib_target_warnings(wpilibc_early_tracer_shutdown_test)
-    target_link_libraries(wpilibc_early_tracer_shutdown_test catch2 wpilibc)
-    add_test(NAME wpilibc_early_tracer_shutdown_test COMMAND wpilibc_early_tracer_shutdown_test)
-    set_tests_properties(wpilibc_early_tracer_shutdown_test PROPERTIES TIMEOUT 15)
 endif()

@@ -59,9 +59,6 @@ DriverStationShutdownCallbacks& GetDriverStationShutdownCallbacks() {
   return callbacks;
 }
 
-struct DriverStationShutdown {
-  ~DriverStationShutdown() { wpi::hal::ShutdownDriverStation(); }
-};
 }  // namespace
 
 namespace wpi::hal {
@@ -381,10 +378,6 @@ namespace wpi::hal {
 void InitializeDriverStation() {
   InitializeDashboardOpMode();
   mrcLibDs = wpi::hal::GetDefaultDriverStationImpl();
-  // Register teardown after the backend and callback storage so callbacks run
-  // while both are still alive, regardless of when a reporter was constructed.
-  GetDriverStationShutdownCallbacks();
-  static DriverStationShutdown shutdown;
 }
 
 void ForceDsInstance(MrcLibDs* ds) {

@@ -175,23 +175,6 @@ model {
         }
     }
     testSuites {
-        wpilibcEarlyTracerShutdownTest(GoogleTestTestSuiteSpec) {
-            testing $.components.wpilibc
-            sources {
-                cpp {
-                    source {
-                        srcDirs 'src/test/native/shutdown/early'
-                        include '*.cpp'
-                    }
-                }
-                tracerCpp(CppSourceSet) {
-                    source {
-                        srcDirs 'src/main/native/cpp/system'
-                        include 'Tracer.cpp'
-                    }
-                }
-            }
-        }
         wpilibcShutdownTest(GoogleTestTestSuiteSpec) {
             testing $.components.wpilibc
             sources {

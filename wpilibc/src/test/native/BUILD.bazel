@@ -26,20 +26,8 @@ cc_test(
 test_suite(
     name = "native",
     tests = [
-        ":wpilibc_early_tracer_shutdown_test",
         ":wpilibc_shutdown_test",
         ":wpilibc_tests",
-    ],
-)
-
-cc_test(
-    name = "wpilibc_early_tracer_shutdown_test",
-    size = "small",
-    srcs = ["shutdown/early/TracerEarlyShutdownTest.cpp"],
-    linkstatic = True,
-    deps = [
-        "//thirdparty/catch2",
-        "//wpilibc",
     ],
 )
 

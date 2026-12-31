@@ -27,9 +27,8 @@ using BackendPrintFunction = std::function<int32_t(
 void InitializeErrorReporting();
 
 /**
- * Registers a callback to run at HAL shutdown and before the default Driver
- * Station backend is destroyed. Callbacks can run more than once and
- * concurrently, without the registry mutex held. If shutdown has already
+ * Registers a callback to run at HAL shutdown. Callbacks can run more than once
+ * and concurrently, without the registry mutex held. If shutdown has already
  * started, the callback runs immediately.
  *
  * @param callback shutdown callback

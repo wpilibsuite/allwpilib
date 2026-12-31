@@ -26,6 +26,8 @@ class ScopedTracer {
   /**
    * Constructs a ScopedTracer instance.
    *
+   * HAL must be initialized before construction.
+   *
    * Do not construct scoped tracers from std::atexit handlers or during static
    * destruction.
    *

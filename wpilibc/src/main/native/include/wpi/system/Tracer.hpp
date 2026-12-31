@@ -34,6 +34,8 @@ class Tracer {
   /**
    * Constructs a Tracer instance.
    *
+   * HAL must be initialized before construction.
+   *
    * Do not construct tracers from std::atexit handlers or during static
    * destruction.
    */
