@@ -24,7 +24,7 @@ std::atomic_int numPrinted{0};
 std::atomic_bool finished{false};
 }  // namespace
 
-TEST_CASE("TracerShutdownTest ActiveReportAndLateHalShutdown", "[wpilibc]") {
+TEST_CASE("TracerShutdownTest ActiveReport", "[wpilibc]") {
   REQUIRE(HAL_Initialize());
   HALSIM_PauseTiming();
   HALSIM_StepTiming(1'100'000'000);
@@ -57,11 +57,6 @@ TEST_CASE("TracerShutdownTest ActiveReportAndLateHalShutdown", "[wpilibc]") {
 }
 
 int main(int argc, char** argv) {
-  // Register before HAL_Initialize(), so this runs after the lazily created
-  // shutdown registry has been destroyed.
-  if (std::atexit(HAL_Shutdown) != 0) {
-    return 1;
-  }
   // The reporter is linked into this executable so CRT cleanup joins its
   // worker before terminating the other threads.
   // Check after the reporter is destroyed. List-only invocations send nothing.

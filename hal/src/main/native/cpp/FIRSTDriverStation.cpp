@@ -4,7 +4,6 @@
 
 #include <atomic>
 #include <chrono>
-#include <climits>
 #include <cstdio>
 #include <cstring>
 #include <format>
@@ -13,12 +12,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-
-#ifdef _WIN32
-#include <windows.h>
-#pragma comment(lib, "ntdll.lib")
-extern "C" NTSYSAPI BOOLEAN NTAPI RtlDllShutdownInProgress(void);
-#endif
 
 #include "wpi/hal/DashboardOpMode.hpp"
 #include "wpi/hal/DriverStation.hpp"
@@ -55,46 +48,7 @@ ErrorReportingState& GetErrorReportingState() {
   return state;
 }
 
-// Negative values reject registry access during and after static teardown.
-constexpr int SHUTDOWN_CALLBACKS_DESTROYED = INT_MIN / 2;
-constinit std::atomic_int shutdownCallbacksActive{0};
-
-class ShutdownCallbacksGuard {
- public:
-  ShutdownCallbacksGuard()
-      : m_active{shutdownCallbacksActive.fetch_add(1) >= 0} {}
-
-  ~ShutdownCallbacksGuard() {
-    if (shutdownCallbacksActive.fetch_sub(1) < 0) {
-      shutdownCallbacksActive.notify_all();
-    }
-  }
-
-  explicit operator bool() const { return m_active; }
-
- private:
-  bool m_active;
-};
-
 struct DriverStationShutdownCallbacks {
-  ~DriverStationShutdownCallbacks() {
-    shutdownCallbacksActive.fetch_add(SHUTDOWN_CALLBACKS_DESTROYED);
-#ifdef _WIN32
-    // DLL cleanup can run after other threads have been terminated with an
-    // access guard still active.
-    if (RtlDllShutdownInProgress()) {
-      return;
-    }
-#endif
-    for (;;) {
-      int active = shutdownCallbacksActive.load();
-      if (active == SHUTDOWN_CALLBACKS_DESTROYED) {
-        break;
-      }
-      shutdownCallbacksActive.wait(active);
-    }
-  }
-
   wpi::util::mutex mutex;
   std::vector<std::function<void()>> callbacks;
   bool shutdown = false;
@@ -128,28 +82,21 @@ void InitializeErrorReporting() {
 }
 
 void RegisterDriverStationShutdownCallback(std::function<void()> callback) {
+  auto& state = GetDriverStationShutdownCallbacks();
   {
-    ShutdownCallbacksGuard guard;
-    if (guard) {
-      auto& state = GetDriverStationShutdownCallbacks();
-      std::scoped_lock lock{state.mutex};
-      if (!state.shutdown) {
-        state.callbacks.emplace_back(std::move(callback));
-        return;
-      }
+    std::scoped_lock lock{state.mutex};
+    if (!state.shutdown) {
+      state.callbacks.emplace_back(std::move(callback));
+      return;
     }
   }
   callback();
 }
 
 void ShutdownDriverStation() {
+  auto& state = GetDriverStationShutdownCallbacks();
   std::vector<std::function<void()>> callbacks;
   {
-    ShutdownCallbacksGuard guard;
-    if (!guard) {
-      return;
-    }
-    auto& state = GetDriverStationShutdownCallbacks();
     std::scoped_lock lock{state.mutex};
     state.shutdown = true;
     callbacks = state.callbacks;
@@ -432,10 +379,6 @@ int32_t HAL_PublishWpilibVersion(const struct WPI_String* version) {
 
 namespace wpi::hal {
 void InitializeDriverStation() {
-  ShutdownCallbacksGuard guard;
-  if (!guard) {
-    return;
-  }
   InitializeDashboardOpMode();
   mrcLibDs = wpi::hal::GetDefaultDriverStationImpl();
   // Register teardown after the backend and callback storage so callbacks run
