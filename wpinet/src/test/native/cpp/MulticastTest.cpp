@@ -3,10 +3,10 @@
 // the WPILib BSD license file in the root directory of this project.
 
 #include <array>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
-#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -17,7 +17,7 @@ TEST_CASE("MulticastServiceAnnouncerTest EmptyText",
           "[multicast][service-discovery]") {
   const std::string_view serviceName = "TestServiceNoText";
   const std::string_view serviceType = "_wpinotxt._tcp";
-  const int port = std::rand();
+  const int port = 1740;
   wpi::net::MulticastServiceAnnouncer announcer(serviceName, serviceType, port);
   wpi::net::MulticastServiceResolver resolver(serviceType);
 
@@ -25,23 +25,22 @@ TEST_CASE("MulticastServiceAnnouncerTest EmptyText",
     announcer.Start();
     resolver.Start();
 
-    std::vector<wpi::net::MulticastServiceResolver::ServiceData> allData;
-
-    for (int i = 0; i < 15; i++) {
-      // GetData gives me new data since last time. This smoketest is just
-      // looking for -any- response
-      allData = resolver.GetData();
-      if (!allData.empty()) {
-        break;
-      }
-
+    std::optional<int> resolvedPort;
+    for (int i = 0; i < 15 && !resolvedPort; i++) {
       std::this_thread::sleep_for(std::chrono::seconds(1));
+      for (const auto& data : resolver.GetData()) {
+        if (data.serviceName == serviceName) {
+          resolvedPort = data.port;
+          break;
+        }
+      }
     }
-
-    REQUIRE(allData.size() > 0ul);
 
     resolver.Stop();
     announcer.Stop();
+
+    REQUIRE(resolvedPort);
+    CHECK(*resolvedPort == port);
   }
 }
 

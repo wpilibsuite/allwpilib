@@ -44,6 +44,8 @@ class MulticastResolverClient
    * @param serviceType mDNS service type
    * @param autoRestart restart the browse every second if true, or keep the
    *                    initial browse running until Close() if false
+   * @return The client, or nullptr if initialization fails. When mDNS is
+   *         unavailable, initialization succeeds only if autoRestart is true.
    */
   static std::shared_ptr<MulticastResolverClient> Create(
       wpi::net::uv::Loop& loop, wpi::util::Logger& logger,

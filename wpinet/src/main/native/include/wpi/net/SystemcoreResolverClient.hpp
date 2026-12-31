@@ -49,6 +49,8 @@ class SystemcoreResolverClient
    *
    * @param loop event loop that receives results
    * @param logger logger for resolver warnings
+   * @return The client, or nullptr if mDNS is unavailable or initialization
+   *         otherwise fails.
    */
   static std::shared_ptr<SystemcoreResolverClient> CreateForDiscovery(
       wpi::net::uv::Loop& loop, wpi::util::Logger& logger);

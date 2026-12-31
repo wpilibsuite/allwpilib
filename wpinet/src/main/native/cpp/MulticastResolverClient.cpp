@@ -72,7 +72,7 @@ bool MulticastResolverClient::Init(bool autoRestart) {
   }
 
   Restart();
-  return true;
+  return autoRestart || m_resolver != nullptr;
 }
 
 void MulticastResolverClient::Close() {

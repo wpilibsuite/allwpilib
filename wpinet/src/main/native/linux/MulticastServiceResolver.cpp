@@ -114,7 +114,7 @@ static void ResolveCallback(AvahiServiceResolver* r, AvahiIfIndex interface,
       } while (true);
 
       data.ipv4Address = ntohl(address->data.ipv4.address);
-      data.port = ntohs(port);
+      data.port = port;  // Avahi supplies the port in host byte order.
       data.serviceName = name;
       data.hostName = std::move(outputHostName);
 

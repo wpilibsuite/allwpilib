@@ -10,6 +10,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "wpi/net/MulticastServiceResolver.hpp"
 #include "wpi/net/uv/Loop.hpp"
 #include "wpi/net/uv/Timer.hpp"
 #include "wpi/util/Logger.hpp"
@@ -51,6 +52,11 @@ TEST_CASE_METHOD(
     "Systemcore discovery preserves service records without restarting",
     "[multicast][service-discovery]") {
   auto client = Client::CreateForDiscovery(*loop, logger);
+  if (!MulticastServiceResolver{"_Systemcore._tcp"}.HasImplementation()) {
+    CHECK_FALSE(client);
+    CHECK(loop->Run(uv::Loop::Mode::NO_WAIT));
+    return;
+  }
   REQUIRE(client);
   CHECK(GetRestartIntervals().empty());
 
