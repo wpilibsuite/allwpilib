@@ -25,6 +25,7 @@
 
 #include "DownloadFile.hpp"
 #include "SftpConnection.hpp"
+#include "wpi/net/uv/Handle.hpp"
 #include "wpi/net/uv/Loop.hpp"
 #include "wpi/net/uv/Tcp.hpp"
 #include "wpi/net/uv/Timer.hpp"
@@ -116,9 +117,15 @@ TEST_CASE("SFTP discovery and direct connections have independent timeouts",
     CHECK_FALSE(stream->IsClosing());
   }
   SECTION("discovery expiring after a refused connection preserves the error") {
-    // Keep the port bound but not listening. Finish the TCP attempt first.
+    server->Listen();
     attempts.Resolved(result, 3s);
-    attempts.loop->Run();
+    // macOS can time out on a bound, non-listening port. Inject the refusal
+    // before the loop can dispatch the connection callback.
+    attempts.loop->Walk([](uv::Handle& handle) {
+      if (handle.GetType() == UV_TCP) {
+        handle.ReportError(UV_ECONNREFUSED);
+      }
+    });
     REQUIRE(attempts.GetError().code() == UV_ECONNREFUSED);
     CHECK_FALSE(attempts.Run(0ms, stopDiscovery));
     CHECK(attempts.GetError().code() == UV_ECONNREFUSED);
