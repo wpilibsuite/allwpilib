@@ -21,6 +21,7 @@ extern "C" NTSYSAPI BOOLEAN NTAPI RtlDllShutdownInProgress(void);
 #endif
 
 #include "wpi/hal/DashboardOpMode.hpp"
+#include "wpi/hal/DriverStation.hpp"
 #include "wpi/hal/UsageReporting.h"
 #include "wpi/hal/cpp/MrcLibDs.hpp"
 #include "wpi/hal/monotonic_clock.hpp"
@@ -110,6 +111,18 @@ struct DriverStationShutdown {
 }  // namespace
 
 namespace wpi::hal {
+int32_t SendError(bool isError, int32_t errorCode, std::string_view details,
+                  std::string_view location, std::string_view callStack,
+                  bool printMsg) {
+  WPI_String detailsWpiStr = wpi::util::make_string(details);
+  WPI_String locationWpiStr = wpi::util::make_string(location);
+  WPI_String callStackWpiStr = wpi::util::make_string(callStack);
+  // MSVC /EHsc assumes extern "C" calls cannot throw. Keep handler exceptions
+  // on the C++ path so callers retain their stack-unwinding cleanup.
+  return mrcLibDs->sendError(isError, errorCode, &detailsWpiStr,
+                             &locationWpiStr, &callStackWpiStr, printMsg);
+}
+
 void InitializeErrorReporting() {
   GetErrorReportingState();
 }

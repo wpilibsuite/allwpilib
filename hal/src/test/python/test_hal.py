@@ -1,3 +1,7 @@
+import subprocess
+import sys
+import textwrap
+
 import hal
 
 
@@ -45,3 +49,41 @@ def test_hal_send_error(capsys):
     hal._wpi_hal.__test_senderr()
     cap = capsys.readouterr()
     assert cap.err == "Error at location: �badmessage\ncallstack\n\n"
+
+
+def test_hal_send_error_handler_exception():
+    # Use a fresh error cache so the rate limit cannot suppress the output hook.
+    code = textwrap.dedent("""
+        import io
+        import sys
+
+        import hal
+
+        class FailingOutput:
+            def write(self, message):
+                raise ValueError("test reporting failure")
+
+        original_stderr = sys.stderr
+        try:
+            sys.stderr = FailingOutput()
+            try:
+                hal._wpi_hal.__test_senderr()
+            except ValueError as error:
+                assert str(error) == "test reporting failure"
+            else:
+                raise AssertionError("reporting exception did not propagate")
+
+            output = io.StringIO()
+            sys.stderr = output
+            hal._wpi_hal.__test_senderr()
+            assert "badmessage" in output.getvalue()
+        finally:
+            sys.stderr = original_stderr
+        """)
+    subprocess.run(
+        [sys.executable, "-c", code],
+        check=True,
+        timeout=15,
+        capture_output=True,
+        text=True,
+    )
