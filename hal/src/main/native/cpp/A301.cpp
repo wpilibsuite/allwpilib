@@ -28,6 +28,7 @@
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/Ports.h"
 #include "wpi/hal/handles/HandlesInternal.hpp"
+#include "wpi/hal/simulation/MockHooks.h"
 #include "wpi/hal/simulation/SimDeviceData.h"
 #include "wpi/util/mutex.hpp"
 #include "wpi/util/scope"
@@ -108,6 +109,7 @@ constexpr uint8_t ParameterSize(Parameter param) {
 
 struct StatusFrame {
   wpi::util::recursive_mutex readMutex;
+  unsigned readDepth = 0;
   int32_t periodMs = -1;  // The initial default is not a re-enable.
   std::optional<int64_t> waitingSince;
   std::array<uint8_t, 8> data{};
@@ -136,9 +138,20 @@ struct A301Obj {
   }
 
   void SetStatusPeriod(size_t index, int32_t periodMs) {
-    std::scoped_lock lock{statusMutex};
+    std::unique_lock lock{statusMutex};
     auto& frame = frames[index];
     if (frame.periodMs == 0 && periodMs != 0) {
+      // With time paused, the one unread packet can have the same timestamp
+      // as the next delivery. Consume it while the frame is still disabled.
+      // Never wait for an in-flight receive or hold statusMutex in a callback.
+      if (frame.readDepth == 0 && HALSIM_IsTimingPaused()) {
+        lock.unlock();
+        HAL_CANReceiveMessage ignored{};
+        int32_t status = 0;
+        HAL_ReadCANPacketNew(canHandle, ApiId(STATUS_IDS[index]), &ignored,
+                             &status);
+        lock.lock();
+      }
       frame.waitingSince = wpi::util::Now();
       ++frame.revision;  // Ignore reads already in flight.
     }
@@ -519,6 +532,7 @@ std::array<uint8_t, 8> ReadPeriodicPacket(A301Obj& a301,
   std::unique_lock lock{a301.statusMutex};
   if (cached.periodMs != 0) {
     auto revision = cached.revision;
+    ++cached.readDepth;
     lock.unlock();
     HAL_CANReceiveMessage message{};
     HAL_ReadCANPacketNew(a301.canHandle, ApiId(STATUS_IDS[frame]), &message,
@@ -526,10 +540,11 @@ std::array<uint8_t, 8> ReadPeriodicPacket(A301Obj& a301,
     if (*status == 0 && !ValidStatusPacket(frame, message.message)) {
       *status = HAL_ERR_CANSessionMux_InvalidBuffer;
     }
+    lock.lock();
+    --cached.readDepth;
     if (*status != 0 && *status != HAL_ERR_CANSessionMux_MessageNotFound) {
       return {};
     }
-    lock.lock();
     // A nested read or re-enable supersedes this delivery even when
     // timestamps tie with the simulation clock paused.
     auto oldest = cached.waitingSince ? cached.waitingSince : cached.timestamp;

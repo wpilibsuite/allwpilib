@@ -720,6 +720,10 @@ TEST_CASE("A301 connection follows fresh enabled status frames",
   HAL_GetA301PeriodicStatus3(motor.handle, &frame, &status);
   CHECK(status == 0);
   CHECK(frame.timestamp == wpi::util::Now());
+
+  // Leave a second packet unread. With time paused it will have the same
+  // timestamp as a packet sent immediately after re-enabling Status 3.
+  controller.nextId = 0x0203b8c5;
   for (auto id : {HAL_A301_STATUS_3, HAL_A301_STATUS_2, HAL_A301_STATUS_1,
                   HAL_A301_STATUS_0}) {
     HAL_SetA301StatusFramePeriod(motor.handle, id, 0, &status);
@@ -738,16 +742,19 @@ TEST_CASE("A301 connection follows fresh enabled status frames",
     REQUIRE(status == 0);
   }
   SECTION("re-enabled by a readback") {
-    // The next delivery can be newer than the cache but predate re-enable.
     HALSIM_StepTiming(2);
+    controller.age = 2;
     REQUIRE(HAL_GetA301StatusFramePeriod(motor.handle, HAL_A301_STATUS_3,
                                          &status) == 20);
     REQUIRE(status == 0);
   }
+  CHECK(controller.nextId == 0);
   CHECK_FALSE(HAL_IsA301Connected(motor.handle, &status));
   HAL_GetA301PeriodicStatus3(motor.handle, &frame, &status);
   CHECK(status == HAL_CAN_TIMEOUT);
   CHECK(frame.timestamp == stoppedAt);
+
+  // A late delivery can be newer than the cache but predate re-enable.
   controller.nextId = 0x0203b8c5;
   controller.age = 1;
   CHECK_FALSE(HAL_IsA301Connected(motor.handle, &status));
