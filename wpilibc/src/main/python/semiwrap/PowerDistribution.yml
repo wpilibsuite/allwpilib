@@ -9,6 +9,7 @@ classes:
         overloads:
           CANPort:
           CANPort, int, ModuleType:
+      IsConnected:
       GetVoltage:
       GetTemperature:
       GetCurrent:

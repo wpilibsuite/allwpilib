@@ -34,6 +34,8 @@ class PneumaticsControlModule : public PneumaticsBase {
 
   ~PneumaticsControlModule() override = default;
 
+  bool IsConnected() const override;
+
   bool GetCompressor() const override;
 
   /**

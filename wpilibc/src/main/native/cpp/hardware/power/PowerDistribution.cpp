@@ -64,6 +64,13 @@ PowerDistribution::PowerDistribution(CANPort busId, int module,
   }
 }
 
+bool PowerDistribution::IsConnected() const {
+  int32_t status = 0;
+  auto result = HAL_IsPowerDistributionConnected(m_handle, &status);
+  WPILIB_ReportError(status, "Module {}", m_module);
+  return result;
+}
+
 int PowerDistribution::GetNumChannels() const {
   int32_t status = 0;
   int32_t size = HAL_GetPowerDistributionNumChannels(m_handle, &status);

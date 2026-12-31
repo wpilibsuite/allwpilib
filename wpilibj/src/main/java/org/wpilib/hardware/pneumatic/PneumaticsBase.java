@@ -38,6 +38,14 @@ public interface PneumaticsBase extends AutoCloseable {
   }
 
   /**
+   * Checks for a recent periodic status frame from this module. The timeout is 100 ms. This sends
+   * no CAN requests. In simulation, status frames come from CAN receive callbacks.
+   *
+   * @return True if a status frame is fresh.
+   */
+  boolean isConnected();
+
+  /**
    * Sets solenoids on a pneumatics module.
    *
    * @param mask Bitmask indicating which solenoids to set. The LSB represents solenoid 0.

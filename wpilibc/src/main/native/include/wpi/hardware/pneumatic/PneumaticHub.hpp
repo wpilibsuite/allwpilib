@@ -34,6 +34,8 @@ class PneumaticHub : public PneumaticsBase {
 
   ~PneumaticHub() override = default;
 
+  bool IsConnected() const override;
+
   bool GetCompressor() const override;
 
   /**

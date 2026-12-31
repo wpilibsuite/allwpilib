@@ -10,6 +10,8 @@
 #include "PortsInternal.hpp"
 #include "mockdata/CTREPCMDataInternal.hpp"
 #include "wpi/hal/Errors.h"
+#include "wpi/hal/can/CANStatus.hpp"
+#include "wpi/hal/can/CTREPCMFrames.hpp"
 #include "wpi/hal/handles/IndexedHandleResource.hpp"
 #include "wpi/util/SmallVector.hpp"
 
@@ -20,6 +22,7 @@ struct PCM {
   int32_t module;
   wpi::util::mutex lock;
   std::string previousAllocation;
+  HAL_CANHandle canHandle;
 };
 }  // namespace
 
@@ -48,6 +51,12 @@ HAL_CTREPCMHandle HAL_InitializeCTREPCM(int32_t busId, int32_t module,
   }
 
   auto [handle, pcm] = *resource;
+  pcm->canHandle = HAL_InitializeCAN(busId, HAL_CAN_MAN_CTRE, module,
+                                     HAL_CAN_DEV_PNEUMATICS, status);
+  if (*status != 0) {
+    pcmHandles->Free(handle);
+    return HAL_INVALID_HANDLE;
+  }
   pcm->previousAllocation = allocationLocation ? allocationLocation : "";
   pcm->module = module;
 
@@ -66,6 +75,7 @@ void HAL_FreeCTREPCM(HAL_CTREPCMHandle handle) {
   }
   SimCTREPCMData[pcm->module].initialized = false;
   pcmHandles->Free(handle);
+  HAL_CleanCAN(pcm->canHandle);
 }
 
 HAL_Bool HAL_CheckCTREPCMSolenoidChannel(int32_t channel) {
@@ -219,3 +229,13 @@ void HAL_FireCTREPCMOneShot(HAL_CTREPCMHandle handle, int32_t index,
                             int32_t* status) {}
 void HAL_SetCTREPCMOneShotDuration(HAL_CTREPCMHandle handle, int32_t index,
                                    int32_t durMs, int32_t* status) {}
+
+HAL_Bool HAL_IsCTREPCMConnected(HAL_CTREPCMHandle handle, int32_t* status) {
+  auto pcm = pcmHandles->Get(handle);
+  if (!pcm) {
+    *status = HAL_HANDLE_ERROR;
+    return false;
+  }
+  return can::HasFreshStatus(pcm->canHandle, can::ctrepcm::StatusFrames,
+                             status);
+}
