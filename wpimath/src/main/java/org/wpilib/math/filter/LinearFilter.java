@@ -249,6 +249,7 @@ public class LinearFilter {
   public void reset() {
     m_inputs.clear();
     m_outputs.clear();
+    m_lastOutput = 0.0;
   }
 
   /**
@@ -274,7 +275,8 @@ public class LinearFilter {
    */
   public void reset(double[] inputBuffer, double[] outputBuffer) {
     // Clear buffers
-    reset();
+    m_inputs.clear();
+    m_outputs.clear();
 
     if (inputBuffer.length != m_inputGains.length || outputBuffer.length != m_outputGains.length) {
       throw new IllegalArgumentException("Incorrect length of inputBuffer or outputBuffer");
@@ -286,6 +288,9 @@ public class LinearFilter {
     for (double output : outputBuffer) {
       m_outputs.addFirst(output);
     }
+
+    // The last element of outputBuffer is the most recent output
+    m_lastOutput = outputBuffer.length == 0 ? 0.0 : outputBuffer[outputBuffer.length - 1];
   }
 
   /**

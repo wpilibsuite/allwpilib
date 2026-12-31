@@ -227,6 +227,39 @@ TEST_CASE_METHOD(OpModeRobotTest, "OpModeRobotTest AddOpMode", "[wpilibc]") {
   CHECK(options[i].backgroundColor == -1);
 }
 
+TEST_CASE_METHOD(OpModeRobotTest, "OpModeRobotTest RetainsFactoryOnReselection",
+                 "[wpilibc]") {
+  struct Robot : MockRobot {
+    using MockRobot::LoopFunc;
+  } robot;
+
+  std::vector<int> calls;
+  auto token = std::make_shared<int>();
+  std::weak_ptr<int> lifetime = token;
+  robot.AddOpModeFactory(wpi::RobotMode::TELEOPERATED, "test",
+                         [&, token = std::move(token), count = 0]() mutable {
+                           calls.push_back(++count);
+                           if (count == 2) {
+                             robot.RemoveOpMode(wpi::RobotMode::TELEOPERATED,
+                                                "test");
+                             CHECK_FALSE(lifetime.expired());
+                           }
+                           return std::make_unique<MockOpMode>();
+                         });
+  robot.PublishOpModes();
+  SelectTeleop(false);
+  robot.LoopFunc();
+  wpi::sim::DriverStationSim::SetOpMode(0);
+  wpi::sim::DriverStationSim::NotifyNewData();
+  robot.LoopFunc();
+  SelectTeleop(false);
+  robot.LoopFunc();
+  robot.EndCompetition();
+
+  CHECK(calls == std::vector<int>{1, 2});
+  CHECK(lifetime.expired());
+}
+
 TEST_CASE_METHOD(OpModeRobotTest, "OpModeRobotTest ClearOpModes", "[wpilibc]") {
   struct MyMockRobot : public MockRobot {
     MyMockRobot() {

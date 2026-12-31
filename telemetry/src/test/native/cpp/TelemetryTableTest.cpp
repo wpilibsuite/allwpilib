@@ -849,6 +849,25 @@ TEST_CASE_METHOD(TelemetryTableTest,
 }
 
 TEST_CASE_METHOD(TelemetryTableTest,
+                 "TelemetryTableTest SavedWarningHandlerSharesState",
+                 "[telemetry]") {
+  using wpi::telemetry::TelemetryRegistry;
+  std::vector<int> calls;
+  TelemetryRegistry::SetReportWarning(
+      [count = 0, &calls](std::string_view, std::string_view) mutable {
+        calls.push_back(++count);
+      });
+  auto saved = TelemetryRegistry::GetReportWarning();
+  TelemetryRegistry::ReportWarning("/path", "first");
+  TelemetryRegistry::ReportWarning("/path", "second");
+  TelemetryRegistry::SetReportWarning(nullptr);
+  saved("/path", "third");
+  TelemetryRegistry::SetReportWarning(saved);
+  TelemetryRegistry::ReportWarning("/path", "fourth");
+  CHECK(calls == std::vector<int>{1, 2, 3, 4});
+}
+
+TEST_CASE_METHOD(TelemetryTableTest,
                  "TelemetryTableTest ReportWarningAllowsReentry",
                  "[telemetry]") {
   std::vector<std::pair<std::string, std::string>> reportedWarnings;

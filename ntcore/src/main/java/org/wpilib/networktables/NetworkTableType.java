@@ -49,7 +49,7 @@ public enum NetworkTableType {
   }
 
   /**
-   * Returns the NetworkTable type value as as string.
+   * Returns the NetworkTable type value as a string.
    *
    * @return The NetworkTable type value as a string.
    */

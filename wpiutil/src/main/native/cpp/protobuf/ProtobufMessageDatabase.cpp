@@ -4,9 +4,23 @@
 
 #include "wpi/util/protobuf/ProtobufMessageDatabase.hpp"
 
-#include "upb/reflection/def.h"
+#include <mutex>
+
+#include <upb/reflection/def.h>
+#include <upb/reflection/descriptor_bootstrap.h>
 
 using namespace wpi::util;
+
+ProtobufMessageDatabase::ProtobufMessageDatabase() {
+  // upb's stage 0 code lazily builds these tables in a shared arena without
+  // synchronization. Initialize both before creating pools or parsing files.
+  static std::once_flag init;
+  std::call_once(init, [] {
+    google__protobuf__FeatureSetDefaults_msg_init();
+    google__protobuf__FileDescriptorProto_msg_init();
+  });
+  m_protoPool = upb_DefPool_New();
+}
 
 ProtobufMessageDatabase::~ProtobufMessageDatabase() {
   if (m_protoPool) {
@@ -18,13 +32,16 @@ ProtobufMessageDatabase::~ProtobufMessageDatabase() {
 }
 
 bool ProtobufMessageDatabase::Add(std::span<const uint8_t> data) {
-  // protobuf descriptor handling
-  if (!m_protoPool || !m_arena) {
+  if (!m_arena) {
     return false;
   }
-  auto* descriptor = google_protobuf_FileDescriptorProto_parse(
-      reinterpret_cast<const char*>(data.data()), data.size(), m_arena);
-  if (!descriptor) {
+  return AddFile(google_protobuf_FileDescriptorProto_parse(
+      reinterpret_cast<const char*>(data.data()), data.size(), m_arena));
+}
+
+bool ProtobufMessageDatabase::AddFile(
+    const google_protobuf_FileDescriptorProto* descriptor) {
+  if (!m_protoPool || !descriptor) {
     return false;
   }
   upb_Status status;

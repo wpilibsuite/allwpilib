@@ -96,7 +96,7 @@ class NetworkClientBase : public INetworkClient {
   std::optional<ServerResolver> m_serverResolver;
   std::vector<std::pair<std::string, unsigned int>> m_resolvedServers;
   std::shared_ptr<wpi::net::MulticastResolverClient> m_mdnsResolver;
-  std::shared_ptr<wpi::net::SystemcoreResolverClient> m_systemCoreResolver;
+  std::shared_ptr<wpi::net::SystemcoreResolverClient> m_systemcoreResolver;
 
   std::pair<std::string, unsigned int> m_dsClientServer{"", 0};
   std::shared_ptr<wpi::net::DsClient> m_dsClient;
@@ -133,6 +133,8 @@ class NetworkClient final : public NetworkClientBase {
   }
 
  private:
+  friend class InstanceResetTest;
+
   void HandleLocal();
   void TcpConnected(wpi::net::uv::Tcp& tcp) final;
   void WsConnected(wpi::net::WebSocket& ws, wpi::net::uv::Tcp& tcp,

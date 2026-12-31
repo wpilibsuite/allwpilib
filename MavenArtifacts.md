@@ -177,7 +177,7 @@ Other third-party software is published from separate repositories:
 * Ceres: https://github.com/wpilibsuite/thirdparty-ceres
 * GTSAM: https://github.com/wpilibsuite/thirdparty-gtsam
 * OpenCV: https://github.com/wpilibsuite/thirdparty-opencv
-* libssh: https://github.com/wpilibsuite/thirdparty-libssh
+* [libssh2](https://github.com/wpilibsuite/thirdparty-libssh) is published as `libssh`.
 * libsdl: https://github.com/wpilibsuite/thirdparty-libsdl
 
 The artifacts are based at `org.wpilib.thirdparty` in the repository.

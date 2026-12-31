@@ -53,9 +53,10 @@ void wpi::glass::DisplayGyro(GyroModel* m) {
   draw->AddCircle(center, radius, primaryColor, 100, 1.5);
 
   // Draw the spokes at every 5 degrees and a "major" spoke every 45 degrees.
+  // Angles are counterclockwise positive, with zero at the top.
   for (int i = -175; i <= 180; i += 5) {
     double radians = i * 2 * std::numbers::pi / 360.0;
-    ImVec2 direction(std::sin(radians), -std::cos(radians));
+    ImVec2 direction(-std::sin(radians), -std::cos(radians));
 
     bool major = i % 45 == 0;
     auto color = major ? primaryColor : disabledColor;
@@ -78,6 +79,6 @@ void wpi::glass::DisplayGyro(GyroModel* m) {
   double radians = value * 2 * std::numbers::pi / 360.0;
   draw->AddLine(
       center - ImVec2(1, 0),
-      center + ImVec2(std::sin(radians), -std::cos(radians)) * radius * 0.95f,
+      center + ImVec2(-std::sin(radians), -std::cos(radians)) * radius * 0.95f,
       secondaryColor, 3);
 }

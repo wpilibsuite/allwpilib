@@ -145,7 +145,7 @@ Java_org_wpilib_util_WPIUtilJNI_enableMockTime
 {
 #ifdef __FIRST_SYSTEMCORE__
   wpi::util::print(stderr,
-                   "WPIUtil: Mocking time is not available on systemcore\n");
+                   "WPIUtil: Mocking time is not available on Systemcore\n");
 #else
   mockTimeEnabled = true;
   mockNow = 0;

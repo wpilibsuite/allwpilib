@@ -61,7 +61,7 @@ cmake -S . -B build \
 
 `AosConfig.cmake` finds the archive in `linux/systemcore/static/` from
 `CMAKE_SYSTEM_NAME` and `CMAKE_SYSTEM_PROCESSOR`, and the tools in
-`linux/x86-64/` from the host. An arm64 Linux target is the SystemCore when
+`linux/x86-64/` from the host. An arm64 Linux target is the Systemcore when
 cross-compiling and a generic Debian trixie machine, `linux/arm64/`, otherwise;
 an arm64 Linux host is always `linux/arm64/`. Set `AOS_PLATFORM` or `AOS_HOST_PLATFORM` to
 override either one. Use `Aos_DIR` rather than `CMAKE_PREFIX_PATH`, because the
@@ -87,7 +87,7 @@ bazel build -c opt --config=systemcore \
 ```
 
 On an arm64 Linux host, Bazel builds for that machine on its own, as a generic
-Debian trixie one rather than a SystemCore. That build is not published, so
+Debian trixie one rather than a Systemcore. That build is not published, so
 build it locally:
 
 ```sh

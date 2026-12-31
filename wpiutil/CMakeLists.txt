@@ -145,4 +145,14 @@ if(WPILIB_WITH_TESTS)
     file(GLOB_RECURSE wpiutil_nanopb_test_src src/generated/test/native/cpp/*.cpp)
     target_sources(wpiutil_test PRIVATE ${wpiutil_nanopb_test_src})
     target_link_libraries(wpiutil_test wpiutil wpiutil_testlib)
+
+    add_executable(
+        wpiutil_shutdown_test
+        src/test/native/shutdown/SynchronizationShutdownTest.cpp
+        src/main/native/cpp/Synchronization.cpp
+    )
+    wpilib_target_warnings(wpiutil_shutdown_test)
+    target_link_libraries(wpiutil_shutdown_test catch2 wpiutil)
+    add_test(NAME wpiutil_shutdown_test COMMAND wpiutil_shutdown_test)
+    set_tests_properties(wpiutil_shutdown_test PROPERTIES TIMEOUT 15)
 endif()

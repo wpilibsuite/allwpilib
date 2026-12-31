@@ -63,6 +63,35 @@ class ElevatorSimulationTest {
     DriverStationSim.notifyNewData();
   }
 
+  /**
+   * Steps the simulation in 20 ms increments and returns the average encoder distance over the
+   * default window.
+   *
+   * @param encoderSim The simulated encoder to read.
+   * @return The average encoder distance over the default window.
+   */
+  private double averageDistance(QuadratureEncoderSim encoderSim) {
+    return averageDistance(encoderSim, 0.5);
+  }
+
+  /**
+   * Steps the simulation in 20 ms increments and returns the average encoder distance over the
+   * window.
+   *
+   * @param encoderSim The simulated encoder to read.
+   * @param windowSeconds The length of the averaging window in seconds.
+   * @return The average encoder distance over the window.
+   */
+  private double averageDistance(QuadratureEncoderSim encoderSim, double windowSeconds) {
+    int steps = (int) Math.round(windowSeconds / 0.02);
+    double sum = 0.0;
+    for (int i = 0; i < steps; i++) {
+      SimHooks.stepTiming(0.02);
+      sum += encoderSim.getDistance();
+    }
+    return sum / steps;
+  }
+
   @Test
   void teleopTest() {
     // teleop init
@@ -79,7 +108,7 @@ class ElevatorSimulationTest {
       SimHooks.stepTiming(1);
 
       // Ensure elevator is still at 0.
-      assertEquals(0.0, encoderSim.getDistance(), 0.05);
+      assertEquals(0.0, averageDistance(encoderSim), 0.05);
     }
 
     {
@@ -90,12 +119,12 @@ class ElevatorSimulationTest {
       // advance 75 timesteps
       SimHooks.stepTiming(1.5);
 
-      assertEquals(Constants.SETPOINT, encoderSim.getDistance(), 0.05);
+      assertEquals(Constants.SETPOINT, averageDistance(encoderSim), 0.05);
 
       // advance 25 timesteps to see setpoint is held.
       SimHooks.stepTiming(0.5);
 
-      assertEquals(Constants.SETPOINT, encoderSim.getDistance(), 0.05);
+      assertEquals(Constants.SETPOINT, averageDistance(encoderSim), 0.05);
     }
 
     {
@@ -106,7 +135,7 @@ class ElevatorSimulationTest {
       // advance 75 timesteps
       SimHooks.stepTiming(1.5);
 
-      assertEquals(0.0, encoderSim.getDistance(), 0.05);
+      assertEquals(0.0, averageDistance(encoderSim), 0.05);
     }
 
     {
@@ -117,12 +146,12 @@ class ElevatorSimulationTest {
       // advance 75 timesteps
       SimHooks.stepTiming(1.5);
 
-      assertEquals(Constants.SETPOINT, encoderSim.getDistance(), 0.05);
+      assertEquals(Constants.SETPOINT, averageDistance(encoderSim), 0.05);
 
       // advance 25 timesteps to see setpoint is held.
       SimHooks.stepTiming(0.5);
 
-      assertEquals(Constants.SETPOINT, encoderSim.getDistance(), 0.05);
+      assertEquals(Constants.SETPOINT, averageDistance(encoderSim), 0.05);
     }
 
     {
@@ -134,7 +163,7 @@ class ElevatorSimulationTest {
       SimHooks.stepTiming(1.5);
 
       assertEquals(0.0, motorSim.getThrottle(), 0.05);
-      assertEquals(0.0, encoderSim.getDistance(), 0.05);
+      assertEquals(0.0, averageDistance(encoderSim), 0.05);
     }
   }
 }

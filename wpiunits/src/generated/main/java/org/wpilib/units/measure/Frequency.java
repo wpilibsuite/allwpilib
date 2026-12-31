@@ -122,8 +122,8 @@ public record Frequency(double magnitude, double baseUnitMagnitude, FrequencyUni
 
 
   @Override
-  public Mult<FrequencyUnit, AngularMomentumUnit> times(AngularMomentum multiplier) {
-    return (Mult<FrequencyUnit, AngularMomentumUnit>) Measure.super.times(multiplier);
+  public Torque times(AngularMomentum multiplier) {
+    return NewtonMeters.of(baseUnitMagnitude() * multiplier.baseUnitMagnitude());
   }
 
   @Override
@@ -196,8 +196,8 @@ public record Frequency(double magnitude, double baseUnitMagnitude, FrequencyUni
 
 
   @Override
-  public Mult<FrequencyUnit, EnergyUnit> times(Energy multiplier) {
-    return (Mult<FrequencyUnit, EnergyUnit>) Measure.super.times(multiplier);
+  public Power times(Energy multiplier) {
+    return Watts.of(baseUnitMagnitude() * multiplier.baseUnitMagnitude());
   }
 
   @Override
@@ -260,8 +260,8 @@ public record Frequency(double magnitude, double baseUnitMagnitude, FrequencyUni
 
 
   @Override
-  public Mult<FrequencyUnit, LinearMomentumUnit> times(LinearMomentum multiplier) {
-    return (Mult<FrequencyUnit, LinearMomentumUnit>) Measure.super.times(multiplier);
+  public Force times(LinearMomentum multiplier) {
+    return Newtons.of(baseUnitMagnitude() * multiplier.baseUnitMagnitude());
   }
 
   @Override

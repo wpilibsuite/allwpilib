@@ -35,9 +35,19 @@ using namespace wpi::tunables;
 static void DefaultReportWarning(std::string_view msg);
 
 namespace {
+using WarningCallback = std::function<void(std::string_view)>;
+
+// GetReportWarning() returns a callable that shares the registered state.
+struct WarningHandler {
+  std::shared_ptr<WarningCallback> callback;
+
+  void operator()(std::string_view msg) const { (*callback)(msg); }
+};
+
 struct Instance {
   util::mutex warningMutex;
-  std::function<void(std::string_view)> reportWarning{DefaultReportWarning};
+  std::shared_ptr<WarningCallback> reportWarning =
+      std::make_shared<WarningCallback>(DefaultReportWarning);
 
   util::mutex tunablesMutex;
   struct TunableInfoImpl {
@@ -76,7 +86,7 @@ struct Instance {
   util::recursive_mutex backendsMutex;
   util::htrie_map<char, std::shared_ptr<TunableBackend>> backends;
   std::vector<std::shared_ptr<TunableBackend>> backendSnapshot;
-  std::function<void()> preUpdateCallback;
+  std::shared_ptr<std::function<void()>> preUpdateCallback;
   std::vector<uint32_t> pendingChangedResets;
   std::vector<std::function<void()>> pendingUpdateCallbacks;
   int updateDepth = 0;
@@ -650,29 +660,32 @@ uint64_t TunableRegistry::GetTuneRevision(const ComplexTunable& tunable) {
 
 void TunableRegistry::SetReportWarning(
     std::function<void(std::string_view)> func) {
+  if (!func) {
+    func = DefaultReportWarning;
+  }
+  // Restoring a saved handler should not add another layer of indirection.
+  auto* saved = func.target<WarningHandler>();
+  auto next = saved ? saved->callback
+                    : std::make_shared<WarningCallback>(std::move(func));
   Instance& inst = GetInstance();
   std::scoped_lock lock{inst.warningMutex};
-  if (func) {
-    inst.reportWarning = std::move(func);
-  } else {
-    inst.reportWarning = DefaultReportWarning;
-  }
+  inst.reportWarning.swap(next);
 }
 
 std::function<void(std::string_view)> TunableRegistry::GetReportWarning() {
   Instance& inst = GetInstance();
   std::scoped_lock lock{inst.warningMutex};
-  return inst.reportWarning;
+  return WarningHandler{inst.reportWarning};
 }
 
 void TunableRegistry::ReportWarning(std::string_view msg) {
   Instance& inst = GetInstance();
-  std::function<void(std::string_view)> reportWarning;
+  std::shared_ptr<WarningCallback> reportWarning;
   {
     std::scoped_lock lock{inst.warningMutex};
     reportWarning = inst.reportWarning;
   }
-  reportWarning(msg);
+  (*reportWarning)(msg);
 }
 
 void TunableRegistry::RegisterBackend(std::string_view prefix,
@@ -1007,6 +1020,7 @@ TunableRegistry::TunableInfo TunableRegistry::GetTunable(uint32_t uid) {
 
 void TunableRegistry::Reset() {
   Instance& inst = GetInstance();
+  std::shared_ptr<std::function<void()>> preUpdateCallback;
   std::scoped_lock updateLock{inst.updateMutex};
   std::vector<std::shared_ptr<TunableBackend>> backends;
   {
@@ -1014,7 +1028,7 @@ void TunableRegistry::Reset() {
     backends = inst.backendSnapshot;
     inst.backends.clear();
     inst.backendSnapshot.clear();
-    inst.preUpdateCallback = nullptr;
+    preUpdateCallback = std::move(inst.preUpdateCallback);
     inst.pendingChangedResets.clear();
     inst.pendingUpdateCallbacks.clear();
     inst.updateDepth = 0;
@@ -1184,7 +1198,7 @@ void TunableRegistry::UnregisterTunable(uint32_t uid) {
 
 void TunableRegistry::MoveTunable(uint32_t uid, detail::TunableBase* tunable) {
   Instance& inst = GetInstance();
-  std::scoped_lock lock{inst.tunablesMutex};
+  std::unique_lock lock{inst.tunablesMutex};
   auto it = inst.tunables.find(uid);
   if (it != inst.tunables.end()) {
     it->second->tunable = tunable;
@@ -1197,6 +1211,7 @@ void TunableRegistry::MoveTunable(uint32_t uid, detail::TunableBase* tunable) {
       }
     }
   } else {
+    lock.unlock();
     ReportWarning(std::format(
         "attempted to move tunable with uid {} that is not registered", uid));
   }
@@ -1204,9 +1219,9 @@ void TunableRegistry::MoveTunable(uint32_t uid, detail::TunableBase* tunable) {
 
 void TunableRegistry::Update() {
   Instance& inst = GetInstance();
+  std::shared_ptr<std::function<void()>> preUpdateCallback;
   std::scoped_lock updateLock{inst.updateMutex};
 
-  std::function<void()> preUpdateCallback;
   {
     std::scoped_lock lock{inst.backendsMutex};
     if (inst.updateDepth == 0) {
@@ -1214,7 +1229,7 @@ void TunableRegistry::Update() {
     }
   }
   if (preUpdateCallback) {
-    preUpdateCallback();
+    (*preUpdateCallback)();
   }
 
   std::vector<std::shared_ptr<TunableBackend>> backends;
@@ -1300,7 +1315,10 @@ wpi::util::recursive_mutex& TunableRegistry::GetUpdateMutex() {
 
 void wpi::tunables::detail::SetTunableRegistryPreUpdateCallback(
     std::function<void()> callback) {
+  auto next = callback
+                  ? std::make_shared<std::function<void()>>(std::move(callback))
+                  : nullptr;
   Instance& inst = GetInstance();
   std::scoped_lock lock{inst.backendsMutex};
-  inst.preUpdateCallback = std::move(callback);
+  inst.preUpdateCallback.swap(next);
 }

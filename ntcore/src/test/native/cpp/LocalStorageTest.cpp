@@ -1202,4 +1202,46 @@ TEST_CASE_METHOD(LocalStorageTest, "LocalStorageTest ReadQueueInitialRemote",
   CheckNetworkCounts(network, 0, 3, 0);
 }
 
+TEST_CASE_METHOD(LocalStorageTest, "LocalStorageTest RemovingTopicFlags",
+                 "[ntcore][local-storage]") {
+  storage.ServerAnnounce(
+      "foo", 0, "int",
+      wpi::util::json::object("persistent", true, "retained", true),
+      std::nullopt);
+  REQUIRE(storage.GetTopicPersistent(fooTopic));
+  REQUIRE(storage.GetTopicRetained(fooTopic));
+
+  SECTION("Remove persistent") {
+    storage.ServerPropertiesUpdate(
+        "foo", wpi::util::json::object("persistent", wpi::util::json{}), false);
+    CHECK_FALSE(storage.GetTopicPersistent(fooTopic));
+    CHECK(storage.GetTopicRetained(fooTopic));
+  }
+
+  SECTION("Remove retained") {
+    storage.ServerPropertiesUpdate(
+        "foo", wpi::util::json::object("retained", wpi::util::json{}), false);
+    CHECK(storage.GetTopicPersistent(fooTopic));
+    CHECK_FALSE(storage.GetTopicRetained(fooTopic));
+  }
+}
+
+TEST_CASE_METHOD(LocalStorageTest, "LocalStorageTest RemovingCachedProperty",
+                 "[ntcore][local-storage]") {
+  auto sub = storage.Subscribe(fooTopic, NT_INTEGER, "int", {});
+  auto id = storage.ServerAnnounce(
+      "foo", 0, "int",
+      wpi::util::json::object("cached", false, "retained", true), std::nullopt);
+  REQUIRE_FALSE(storage.GetTopicCached(fooTopic));
+  storage.ServerSetValue(id, Value::MakeInteger(1, 10'000));
+  CHECK_FALSE(storage.GetEntryValue(sub));
+
+  storage.ServerPropertiesUpdate(
+      "foo", wpi::util::json::object("cached", wpi::util::json{}), false);
+  CHECK(storage.GetTopicCached(fooTopic));
+  CHECK(storage.GetTopicRetained(fooTopic));
+  storage.ServerSetValue(id, Value::MakeInteger(2, 20'000));
+  CHECK(storage.GetEntryValue(sub) == Value::MakeInteger(2, 20'000));
+}
+
 }  // namespace wpi::nt

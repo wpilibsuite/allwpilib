@@ -385,7 +385,7 @@ class OpModeRobotBase : public RobotBase {
     OpModeFactory factory;
   };
 
-  wpi::util::DenseMap<int64_t, OpModeData> m_opModes;
+  wpi::util::DenseMap<int64_t, std::shared_ptr<OpModeData>> m_opModes;
   wpi::util::mutex m_opModeMutex;
 
   wpi::internal::PeriodicPriorityQueue m_callbacks;

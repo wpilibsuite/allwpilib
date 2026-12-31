@@ -28,5 +28,19 @@ cc_test(
 
 test_suite(
     name = "native",
-    tests = [":wpiutil_tests"],
+    tests = [
+        ":wpiutil_shutdown_test",
+        ":wpiutil_tests",
+    ],
+)
+
+cc_test(
+    name = "wpiutil_shutdown_test",
+    size = "small",
+    srcs = ["shutdown/SynchronizationShutdownTest.cpp"],
+    linkstatic = True,
+    deps = [
+        "//thirdparty/catch2",
+        "//wpiutil",
+    ],
 )
