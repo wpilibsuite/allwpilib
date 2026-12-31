@@ -10,11 +10,11 @@ import com.sun.source.tree.LiteralTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.NewClassTree;
+import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.TaskEvent;
 import com.sun.source.util.TaskListener;
 import com.sun.source.util.TreePath;
-import com.sun.source.util.TreeScanner;
 import com.sun.source.util.Trees;
 import java.util.HashSet;
 import java.util.List;
@@ -22,9 +22,10 @@ import java.util.Set;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
-import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
-import javax.tools.Diagnostic;
+import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.Types;
 
 public class MatrixSizeListener implements TaskListener {
   private final JavacTask m_task;
@@ -41,11 +42,12 @@ public class MatrixSizeListener implements TaskListener {
     }
   }
 
-  private final class Scanner extends TreeScanner<Void, Void> {
+  private final class Scanner extends WPILibTreeScanner<Void, Void> {
     private final CompilationUnitTree m_root;
     private final Trees m_trees;
 
     Scanner(CompilationUnitTree compilationUnit) {
+      super(compilationUnit, MatrixSizeListener.this.m_task);
       m_root = compilationUnit;
       m_trees = Trees.instance(m_task);
     }
@@ -97,12 +99,17 @@ public class MatrixSizeListener implements TaskListener {
         if (thirdArgPath == null) {
           return;
         }
-        actualElements =
-            switch (m_trees.getTypeMirror(thirdArgPath)) {
-              case null -> null;
-              case ArrayType _ -> getArraySize(thirdArg);
-              default -> 1;
-            };
+        TypeMirror thirdArgType = m_trees.getTypeMirror(thirdArgPath);
+        if (thirdArgType == null) {
+          return;
+        }
+        Types types = m_task.getTypes();
+        TypeMirror doubleArrayType = types.getArrayType(types.getPrimitiveType(TypeKind.DOUBLE));
+        if (types.isAssignable(thirdArgType, doubleArrayType)) {
+          actualElements = getArraySize(thirdArg);
+        } else {
+          actualElements = 1;
+        }
       } else if (args.size() > 3) {
         actualElements = args.size() - 2;
       } else if (!isMatBuilderMethod && args.size() == 2) {
@@ -112,13 +119,12 @@ public class MatrixSizeListener implements TaskListener {
       }
 
       if (actualElements != null && actualElements != expectedElements) {
-        m_trees.printMessage(
-            Diagnostic.Kind.ERROR,
+        printError(
             String.format(
                 "Invalid matrix data provided. Wanted %d x %d matrix, but got %d elements",
                 rows, cols, actualElements),
             node,
-            m_root);
+            null);
       }
     }
 
@@ -159,6 +165,9 @@ public class MatrixSizeListener implements TaskListener {
     }
 
     private Integer getArraySize(ExpressionTree expr) {
+      if (expr instanceof ParenthesizedTree t) {
+        return getArraySize(t.getExpression());
+      }
       if (expr instanceof NewArrayTree arrayTree) {
         if (arrayTree.getInitializers() != null) {
           return arrayTree.getInitializers().size();

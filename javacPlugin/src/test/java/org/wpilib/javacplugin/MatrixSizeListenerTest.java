@@ -159,7 +159,7 @@ class MatrixSizeListenerTest {
     System.out.println(errors);
     assertEquals(1, errors.size());
     assertEquals(
-        "Invalid matrix data provided. Wanted 3 x 2 matrix, but got 4 elements",
+        "[WPILib] Invalid matrix data provided. Wanted 3 x 2 matrix, but got 4 elements.",
         errors.get(0).getMessage(null));
   }
 
@@ -226,7 +226,7 @@ class MatrixSizeListenerTest {
     var errors = compilation.errors();
     assertEquals(1, errors.size());
     assertEquals(
-        "Invalid matrix data provided. Wanted 3 x 2 matrix, but got 2 elements",
+        "[WPILib] Invalid matrix data provided. Wanted 3 x 2 matrix, but got 2 elements.",
         errors.get(0).getMessage(null));
   }
 
@@ -295,7 +295,7 @@ class MatrixSizeListenerTest {
     var errors = compilation.errors();
     assertEquals(1, errors.size());
     assertEquals(
-        "Invalid matrix data provided. Wanted 3 x 2 matrix, but got 4 elements",
+        "[WPILib] Invalid matrix data provided. Wanted 3 x 2 matrix, but got 4 elements.",
         errors.get(0).getMessage(null));
   }
 
@@ -330,7 +330,152 @@ class MatrixSizeListenerTest {
     var errors = compilation.errors();
     assertEquals(1, errors.size());
     assertEquals(
-        "Invalid matrix data provided. Wanted 3 x 2 matrix, but got 0 elements",
+        "[WPILib] Invalid matrix data provided. Wanted 3 x 2 matrix, but got 0 elements.",
+        errors.get(0).getMessage(null));
+  }
+
+  @Test
+  void matBuilderFillWithCapturedWildcardArray() {
+    String source =
+        """
+        package wpilib.robot;
+
+        import org.wpilib.math.linalg.MatBuilder;
+        import org.wpilib.math.util.Nat;
+        import org.wpilib.math.linalg.Matrix;
+        import org.wpilib.math.numbers.*;
+
+        class Example {
+          static class Box<T> {
+            T data;
+            Box(T data) { this.data = data; }
+          }
+
+          void run() {
+            Box<? extends double[]> box = new Box<>(new double[] {1.0, 2.0, 3.0, 4.0});
+            var mat = MatBuilder.fill(Nat.N2(), Nat.N2(), box.data);
+          }
+        }
+        """;
+
+    Compilation compilation =
+        javac()
+            .withOptions(CompileTestUtils.JAVA_VERSION_OPTIONS)
+            .compile(
+                NAT,
+                N3,
+                N2,
+                MATRIX,
+                MAT_BUILDER,
+                JavaFileObjects.forSourceString("wpilib.robot.Example", source));
+
+    assertThat(compilation).succeededWithoutWarnings();
+  }
+
+  @Test
+  void matrixConstructorWithCapturedWildcardArray() {
+    String source =
+        """
+        package wpilib.robot;
+
+        import org.wpilib.math.linalg.MatBuilder;
+        import org.wpilib.math.util.Nat;
+        import org.wpilib.math.linalg.Matrix;
+        import org.wpilib.math.numbers.*;
+
+        class Example {
+          static class Box<T> {
+            T data;
+            Box(T data) { this.data = data; }
+          }
+
+          void run() {
+            Box<? extends double[]> box = new Box<>(new double[] {1.0, 2.0, 3.0, 4.0});
+            var mat = new Matrix<>(Nat.N2(), Nat.N2(), box.data);
+          }
+        }
+        """;
+
+    Compilation compilation =
+        javac()
+            .withOptions(CompileTestUtils.JAVA_VERSION_OPTIONS)
+            .compile(
+                NAT,
+                N3,
+                N2,
+                MATRIX,
+                MAT_BUILDER,
+                JavaFileObjects.forSourceString("wpilib.robot.Example", source));
+
+    assertThat(compilation).succeededWithoutWarnings();
+  }
+
+  @Test
+  void matBuilderFillWithParenthesizedArrayValid() {
+    String source =
+        """
+        package wpilib.robot;
+
+        import org.wpilib.math.linalg.MatBuilder;
+        import org.wpilib.math.util.Nat;
+        import org.wpilib.math.linalg.Matrix;
+        import org.wpilib.math.numbers.*;
+
+        class Example {
+          Matrix<N3, N2> mat = MatBuilder.fill(
+            Nat.N3(), Nat.N2(), ((new double[] { 1.0, 2.0, 3.0, 4.0, 5.0, 6.0 }))
+          );
+        }
+        """;
+
+    Compilation compilation =
+        javac()
+            .withOptions(CompileTestUtils.JAVA_VERSION_OPTIONS)
+            .compile(
+                NAT,
+                N3,
+                N2,
+                MATRIX,
+                MAT_BUILDER,
+                JavaFileObjects.forSourceString("wpilib.robot.Example", source));
+
+    assertThat(compilation).succeededWithoutWarnings();
+  }
+
+  @Test
+  void matBuilderFillWithParenthesizedArrayInvalid() {
+    String source =
+        """
+        package wpilib.robot;
+
+        import org.wpilib.math.linalg.MatBuilder;
+        import org.wpilib.math.util.Nat;
+        import org.wpilib.math.linalg.Matrix;
+        import org.wpilib.math.numbers.*;
+
+        class Example {
+          Matrix<N3, N2> mat = MatBuilder.fill(
+            Nat.N3(), Nat.N2(), ((new double[] { 1.0, 2.0, 3.0, 4.0 }))
+          );
+        }
+        """;
+
+    Compilation compilation =
+        javac()
+            .withOptions(CompileTestUtils.JAVA_VERSION_OPTIONS)
+            .compile(
+                NAT,
+                N3,
+                N2,
+                MATRIX,
+                MAT_BUILDER,
+                JavaFileObjects.forSourceString("wpilib.robot.Example", source));
+
+    assertThat(compilation).failed();
+    var errors = compilation.errors();
+    assertEquals(1, errors.size());
+    assertEquals(
+        "[WPILib] Invalid matrix data provided. Wanted 3 x 2 matrix, but got 4 elements.",
         errors.get(0).getMessage(null));
   }
 
