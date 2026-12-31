@@ -563,6 +563,57 @@ class MaxLengthDetectorTest {
   }
 
   @Test
+  void anonymousClassConstructorInvocationChecksArguments() {
+    String source =
+        """
+        package wpilib.robot;
+
+        import org.wpilib.annotation.MaxLength;
+
+        class Example {
+          static final String LONG = "long";
+
+          static class Base {
+            Base(@MaxLength(1) String s) {}
+          }
+
+          static void test() {
+            new Base("x") {}; // passes
+            new Base(LONG) {}; // fails
+            new Base("y") { // passes
+              void foo() {}
+            };
+            new Base(LONG) { // fails
+              void foo() {}
+            };
+          }
+        }
+        """;
+    compileAndExpectErrors(source, new ExpectedError("long", 1), new ExpectedError("long", 1));
+  }
+
+  @Test
+  void enumConstantBodyConstructorInvocationChecksArguments() {
+    String source =
+        """
+        package wpilib.robot;
+
+        import org.wpilib.annotation.MaxLength;
+
+        enum Example {
+          A("x") {}, // passes
+          B("long") {}, // fails
+          C("long"); // fails
+
+          static final String LONG = "long";
+
+          Example(@MaxLength(1) String s) {}
+        }
+        """;
+    compileAndExpectErrors(source, new ExpectedError("long", 1), new ExpectedError("long", 1));
+  }
+
+  @Test
   void tooManyArgumentsProduceOnlyJavacError() {
     String source =
         """
@@ -608,6 +659,62 @@ class MaxLengthDetectorTest {
   }
 
   @Test
+  void invalidMaxLengthValuesFailGracefully() {
+    String source =
+        """
+        package wpilib.robot;
+
+        import org.wpilib.annotation.MaxLength;
+
+        class Example {
+          Example(@MaxLength(NOT_RESOLVED) String arg) {}
+
+          Example(@MaxLength(1.0) String arg0, Object x) {}
+
+          Example(@MaxLength("notanint") String arg0, Object x, Object y) {}
+
+          static {
+            new Example("");
+            new Example("", null);
+            new Example("", null, null);
+          }
+        }
+        """;
+
+    Compilation compilation = compile(source);
+
+    assertThat(compilation).failed();
+    var errors = compilation.errors();
+    assertEquals(3, errors.size());
+
+    var error = errors.get(0);
+    assertEquals(
+        """
+        cannot find symbol
+          symbol:   variable NOT_RESOLVED
+          location: class wpilib.robot.Example
+        """
+            .trim(),
+        error.getMessage(null));
+
+    error = errors.get(1);
+    assertEquals(
+        """
+        incompatible types: possible lossy conversion from double to int
+        """
+            .trim(),
+        error.getMessage(null));
+
+    error = errors.get(2);
+    assertEquals(
+        """
+        incompatible types: java.lang.String cannot be converted to int
+        """
+            .trim(),
+        error.getMessage(null));
+  }
+
+  @Test
   void stringLiteralLongerThanConfiguredMaxLength() {
     String source =
         """
@@ -634,6 +741,38 @@ class MaxLengthDetectorTest {
     assertEquals(
         "[WPILib] String exceeds maximum length: \"abcdefghijklmnopqrstuvwxyz1234567890\""
             + " (36 characters) is longer than 1 character.",
+        error.getMessage(null));
+  }
+
+  @Test
+  void invalidTypeProvided() {
+    String source =
+        """
+        package wpilib.robot;
+
+        import org.wpilib.annotation.MaxLength;
+
+        class Example {
+          Example(@MaxLength(1) String arg) {
+          }
+
+          Example() {
+            // Fails - passing a double to a String parameter
+            // We should get an error reported by the Java compiler,
+            // rather than a crash in the MaxLengthDetector plugin.
+            this(1.0);
+          }
+        }
+        """;
+
+    Compilation compilation = compile(source);
+
+    assertThat(compilation).failed();
+    var errors = compilation.errors();
+    assertEquals(1, errors.size());
+    var error = errors.get(0);
+    assertEquals(
+        "incompatible types: double cannot be converted to java.lang.String",
         error.getMessage(null));
   }
 

@@ -7,18 +7,23 @@ package org.wpilib.javacplugin;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.BinaryTree;
+import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LiteralTree;
 import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ParenthesizedTree;
+import com.sun.source.tree.Tree;
 import com.sun.source.tree.Tree.Kind;
 import com.sun.source.tree.UnaryTree;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.TaskEvent;
 import com.sun.source.util.TaskListener;
 import com.sun.source.util.TreePath;
+import java.lang.annotation.AnnotationTypeMismatchException;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -74,25 +79,48 @@ public class MaxLengthDetector implements TaskListener {
 
     @Override
     public Void visitNewClass(NewClassTree node, Void unused) {
-      TreePath path = m_trees.getPath(m_root, node);
-      Element element = path != null ? m_trees.getElement(path) : null;
-      if (element instanceof ExecutableElement method) {
+      ExecutableElement method = null;
+      if (node.getClassBody() != null) {
+        // For anonymous classes (including enum constants with bodies), the resolved constructor is
+        // a generated one without the parameter annotations. Check against the superclass
+        // constructor targeted by the generated super(...) call instead.
+        method = getGeneratedSuperConstructor(node.getClassBody());
+      } else {
+        TreePath path = m_trees.getPath(m_root, node);
+        Element element = path != null ? m_trees.getElement(path) : null;
+        if (element instanceof ExecutableElement constructor) {
+          method = constructor;
+        }
+      }
+
+      if (method != null) {
         checkArguments(node.getArguments(), method);
       }
 
       return super.visitNewClass(node, unused);
     }
 
+    private ExecutableElement getGeneratedSuperConstructor(ClassTree classBody) {
+      for (Tree member : classBody.getMembers()) {
+        if (member instanceof MethodTree constructor
+            && constructor.getName().contentEquals("<init>")
+            && constructor.getBody() != null
+            && !constructor.getBody().getStatements().isEmpty()
+            && constructor.getBody().getStatements().getFirst()
+                instanceof ExpressionStatementTree statement
+            && statement.getExpression() instanceof MethodInvocationTree superCall) {
+          TreePath selectPath = m_trees.getPath(m_root, superCall.getMethodSelect());
+          Element element = selectPath != null ? m_trees.getElement(selectPath) : null;
+          return element instanceof ExecutableElement superConstructor ? superConstructor : null;
+        }
+      }
+      return null;
+    }
+
     private void checkArguments(List<? extends ExpressionTree> args, ExecutableElement method) {
       List<? extends VariableElement> params = method.getParameters();
 
       for (int i = 0; i < args.size(); i++) {
-        ExpressionTree argument = args.get(i);
-        String string = getStringConstant(argument);
-        if (string == null) {
-          continue;
-        }
-
         // Determine which parameter this argument maps to (accounting for varargs)
         int paramIndex = i;
         if (!params.isEmpty() && method.isVarArgs()) {
@@ -104,16 +132,35 @@ public class MaxLengthDetector implements TaskListener {
         }
 
         VariableElement param = params.get(paramIndex);
-        var maxLength = param.getAnnotation(MaxLength.class);
-        if (maxLength == null || string.length() <= maxLength.value()) {
+        var maxLengthAnn = param.getAnnotation(MaxLength.class);
+        if (maxLengthAnn == null) {
+          continue;
+        }
+
+        int maxLength;
+        try {
+          maxLength = maxLengthAnn.value();
+        } catch (AnnotationTypeMismatchException e) {
+          // The @MaxLength annotation is malformed (such as referencing an unresolved constant
+          // value). Skip this argument; the Java compiler will report an error for the malformed
+          // annotation on its own.
+          continue;
+        }
+
+        // Compute the string value only after verifying @MaxLength annotation is present.
+        ExpressionTree argument = args.get(i);
+        String string = getStringConstant(argument);
+        if (string == null || string.length() <= maxLength) {
+          // Skip if we can't compute the string value (such as if a non-string value is passed
+          // or if passed a dynamic value from a method call), or if the string's known value is
+          // a permissible length.
           continue;
         }
 
         printError(
             ("String exceeds maximum length: \"%s\""
                     + " (%d characters) is longer than %d character%s.")
-                .formatted(
-                    string, string.length(), maxLength.value(), maxLength.value() == 1 ? "" : "s"),
+                .formatted(string, string.length(), maxLength, maxLength == 1 ? "" : "s"),
             argument,
             null // not suppressible
             );
