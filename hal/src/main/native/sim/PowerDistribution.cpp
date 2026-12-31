@@ -19,11 +19,29 @@
 
 using namespace wpi::hal;
 
-static constexpr HAL_CANManufacturer manufacturer =
-    HAL_CANManufacturer::HAL_CAN_MAN_CTRE;
+namespace {
+struct ModuleInfo {
+  HAL_CANManufacturer manufacturer;
+  int32_t firstModule;
+  int32_t lastModule;
+  int32_t channels;
+  const char* name;
+};
 
-static constexpr HAL_CANDeviceType deviceType =
-    HAL_CANDeviceType::HAL_CAN_DEV_POWER_DISTRIBUTION;
+constexpr ModuleInfo GetModuleInfo(HAL_PowerDistributionType type) {
+  switch (type) {
+    case HAL_POWER_DISTRIBUTION_CTRE:
+      return {HAL_CAN_MAN_CTRE, 0, NUM_CTREPDP_MODULES - 1,
+              NUM_CTREPDP_CHANNELS, "CTRE PDP"};
+    case HAL_POWER_DISTRIBUTION_REV:
+      return {HAL_CAN_MAN_REV, 1, NUM_REVPDH_MODULES, NUM_REVPDH_CHANNELS,
+              "REV PDH"};
+    case HAL_POWER_DISTRIBUTION_AUTOMATIC:
+      break;
+  }
+  return {};
+}
+}  // namespace
 
 namespace wpi::hal::init {
 void InitializePowerDistribution() {}
@@ -41,33 +59,30 @@ HAL_PowerDistributionHandle HAL_InitializePowerDistribution(
       return HAL_INVALID_HANDLE;
     }
 
-    // TODO Make this not matter
     type = HAL_POWER_DISTRIBUTION_CTRE;
     module = 0;
   }
 
-  if (!HAL_CheckPowerDistributionModule(module, type)) {
-    if (type == HAL_PowerDistributionType::HAL_POWER_DISTRIBUTION_CTRE) {
-      *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE,
-                                         "Invalid Index for CTRE PDP", 0,
-                                         NUM_CTREPDP_MODULES - 1, module);
-    } else {
-      *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE,
-                                         "Invalid Index for REV PDH", 1,
-                                         NUM_REVPDH_MODULES, module);
-    }
+  auto info = GetModuleInfo(type);
+  if (!info.name) {
+    *status = HAL_PARAMETER_OUT_OF_RANGE;
+    return HAL_INVALID_HANDLE;
+  }
+  if (module < info.firstModule || module > info.lastModule) {
+    *status =
+        MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE, info.name,
+                                 info.firstModule, info.lastModule, module);
     return HAL_INVALID_HANDLE;
   }
   wpi::hal::init::CheckInit();
-  SimPowerDistributionData[module].initialized = true;
-  auto handle =
-      HAL_InitializeCAN(busId, manufacturer, module, deviceType, status);
-
+  auto handle = HAL_InitializeCAN(busId, info.manufacturer, module,
+                                  HAL_CAN_DEV_POWER_DISTRIBUTION, status);
   if (*status != 0) {
-    HAL_CleanCAN(handle);
     return HAL_INVALID_HANDLE;
   }
 
+  SimPowerDistributionData[module].type = type;
+  SimPowerDistributionData[module].initialized = true;
   return handle;
 }
 
@@ -82,40 +97,39 @@ int32_t HAL_GetPowerDistributionModuleNumber(HAL_PowerDistributionHandle handle,
 
 HAL_Bool HAL_CheckPowerDistributionModule(int32_t module,
                                           HAL_PowerDistributionType type) {
-  if (type == HAL_PowerDistributionType::HAL_POWER_DISTRIBUTION_CTRE) {
-    return module < NUM_CTREPDP_MODULES && module >= 0;
-  } else {
-    return module <= NUM_REVPDH_MODULES && module >= 1;
-  }
+  auto info = GetModuleInfo(type);
+  return info.name && module >= info.firstModule && module <= info.lastModule;
 }
 
 HAL_Bool HAL_CheckPowerDistributionChannel(HAL_PowerDistributionHandle handle,
                                            int32_t channel) {
-  // TODO make this grab from the handle directly
-  if (false) {
-    return channel < NUM_CTREPDP_CHANNELS && channel >= 0;
-  } else {
-    return channel < NUM_REVPDH_CHANNELS && channel >= 0;
-  }
+  int32_t status = 0;
+  return channel >= 0 &&
+         channel < HAL_GetPowerDistributionNumChannels(handle, &status);
 }
 
 HAL_PowerDistributionType HAL_GetPowerDistributionType(
     HAL_PowerDistributionHandle handle, int32_t* status) {
-  return HAL_PowerDistributionType::HAL_POWER_DISTRIBUTION_CTRE;
+  auto module = wpi::hal::can::GetCANModuleFromHandle(handle, status);
+  if (*status != 0) {
+    return HAL_POWER_DISTRIBUTION_CTRE;
+  }
+  return SimPowerDistributionData[module].type;
 }
 
 int32_t HAL_GetPowerDistributionNumChannels(HAL_PowerDistributionHandle handle,
                                             int32_t* status) {
-  // TODO make this grab from the handle directly
-  if (false) {
-    return NUM_CTREPDP_CHANNELS;
-  } else {
-    return NUM_REVPDH_CHANNELS;
-  }
+  auto type = HAL_GetPowerDistributionType(handle, status);
+  return *status == 0 ? GetModuleInfo(type).channels : 0;
 }
 
 void HAL_CleanPowerDistribution(HAL_PowerDistributionHandle handle) {
+  int32_t status = 0;
+  auto module = wpi::hal::can::GetCANModuleFromHandle(handle, &status);
   HAL_CleanCAN(handle);
+  if (status == 0) {
+    SimPowerDistributionData[module].initialized = false;
+  }
 }
 
 double HAL_GetPowerDistributionTemperature(HAL_PowerDistributionHandle handle,
@@ -140,7 +154,12 @@ double HAL_GetPowerDistributionChannelCurrent(
   if (*status != 0) {
     return 0.0;
   }
-  return SimPowerDistributionData[module].current[channel];
+  auto& data = SimPowerDistributionData[module];
+  if (channel < 0 || channel >= GetModuleInfo(data.type).channels) {
+    *status = HAL_PARAMETER_OUT_OF_RANGE;
+    return 0.0;
+  }
+  return data.current[channel];
 }
 void HAL_GetPowerDistributionAllChannelCurrents(
     HAL_PowerDistributionHandle handle, double* currents,
@@ -151,7 +170,7 @@ void HAL_GetPowerDistributionAllChannelCurrents(
   }
 
   auto& data = SimPowerDistributionData[module];
-  int toCopy = (std::min)(currentsLength, NUM_PD_SIM_CHANNELS);
+  int toCopy = (std::min)(currentsLength, GetModuleInfo(data.type).channels);
   for (int i = 0; i < toCopy; i++) {
     currents[i] = data.current[i];
   }
@@ -165,7 +184,8 @@ double HAL_GetPowerDistributionTotalCurrent(HAL_PowerDistributionHandle handle,
 
   double total = 0.0;
   auto& data = SimPowerDistributionData[module];
-  for (int i = 0; i < NUM_PD_SIM_CHANNELS; i++) {
+  int channels = GetModuleInfo(data.type).channels;
+  for (int i = 0; i < channels; i++) {
     total += data.current[i];
   }
   return total;

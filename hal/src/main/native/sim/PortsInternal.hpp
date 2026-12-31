@@ -30,7 +30,8 @@ constexpr int32_t NUM_CTREPDP_MODULES = 63;
 constexpr int32_t NUM_CTREPDP_CHANNELS = 16;
 constexpr int32_t NUM_REVPDH_MODULES = 63;
 constexpr int32_t NUM_REVPDH_CHANNELS = 24;
-constexpr int32_t NUM_PD_SIM_MODULES = NUM_REVPDH_MODULES;
+// Simulation indexes by CAN ID. REV PDH IDs start at 1.
+constexpr int32_t NUM_PD_SIM_MODULES = NUM_REVPDH_MODULES + 1;
 constexpr int32_t NUM_PD_SIM_CHANNELS = NUM_REVPDH_CHANNELS;
 constexpr int32_t NUM_DUTY_CYCLES = 6;
 constexpr int32_t NUM_ADDRESSABLE_LE_DS = 6;
