@@ -169,8 +169,24 @@ HAL_Bool HAL_Initialize(void);
  *
  * This must be called at termination of the robot program to avoid potential
  * segmentation faults with simulation extensions at exit.
+ *
+ * Runs shutdown callbacks on the calling thread in reverse registration order.
+ * Each registration is consumed before any callbacks run. Callbacks registered
+ * during shutdown are deferred until the next call. Do not call concurrently.
  */
 void HAL_Shutdown(void);
+
+/**
+ * Registers a function to be called once by the next HAL_Shutdown(). This is
+ * available on all runtimes, including hardware and simulation.
+ *
+ * The callback and its parameter data must remain valid until invoked. The
+ * callback must not throw exceptions.
+ *
+ * @param param parameter data to pass to callback function
+ * @param func callback function
+ */
+void HAL_OnShutdown(void* param, void (*func)(void*));
 
 /**
  * Calls registered SimPeriodic "before" callbacks (only in simulation mode).
