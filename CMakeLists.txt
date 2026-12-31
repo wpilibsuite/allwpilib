@@ -338,6 +338,11 @@ if(WPILIB_WITH_GUI)
     else()
         find_package(SDL3 CONFIG REQUIRED)
     endif()
+    # SDL marks its entire include prefix as non-system. Keep bundled headers
+    # such as upb ahead of any other packages installed there by Homebrew.
+    if(TARGET SDL3::Headers)
+        set_property(TARGET SDL3::Headers PROPERTY SYSTEM ON)
+    endif()
     add_subdirectory(thirdparty/imgui_suite)
     add_subdirectory(wpigui)
     add_subdirectory(glass)
