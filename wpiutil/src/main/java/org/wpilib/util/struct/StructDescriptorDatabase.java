@@ -64,7 +64,7 @@ public class StructDescriptorDatabase {
         }
 
         // cannot combine array and bitfield (shouldn't parse, but double-check)
-        if (decl.arraySize > 1) {
+        if (decl.isArray) {
           throw new BadSchemaException(decl.name, "cannot combine array and bitfield");
         }
       }
@@ -101,6 +101,7 @@ public class StructDescriptorDatabase {
               type,
               size,
               decl.arraySize,
+              decl.isArray,
               decl.bitWidth,
               decl.enumValues,
               structDesc);

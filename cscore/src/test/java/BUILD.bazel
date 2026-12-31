@@ -6,5 +6,6 @@ wpilib_java_junit5_test(
     deps = [
         "//cscore/src/main/java",
         "//wpiutil/src/main/java",
+        "@bzlmodrio-opencv//libraries/java/opencv",
     ],
 )

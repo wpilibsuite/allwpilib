@@ -197,11 +197,11 @@ RobotBase::RobotBase() {
   // subscribe to "" to force persistent values to propagate to local
   wpi::nt::SubscribeMultiple(inst.GetHandle(), {{std::string_view{}}},
                              {.disableSignal = true});
+  wpi::nt::ServerOptions serverOptions{.mdnsService = "robot"};
   if constexpr (!IsSimulation()) {
-    inst.StartServer("/home/systemcore/networktables.json", "", "robot");
-  } else {
-    inst.StartServer("networktables.json", "", "robot");
+    serverOptions.persistFilename = "/home/systemcore/networktables.json";
   }
+  inst.StartServer(serverOptions);
 
   wpi::telemetry::TelemetryRegistry::SetReportWarning(
       [warningReporter](std::string_view path, std::string_view msg) {

@@ -3123,7 +3123,7 @@ namespace wpi::units {
 	/**
 	 * @ingroup		CompileTimeUnitManipulators
 	 * @brief		adds two unit_value_t types at compile-time
-	 * @details		The resulting unit will the the `unit_type` of `U1`
+	 * @details		The resulting unit will be the `unit_type` of `U1`
 	 * @tparam		U1	left-hand `unit_value_t`
 	 * @tparam		U2	right-hand `unit_value_t`
 	 * @sa			unit_value_t_traits to access information about the properties of the class,
@@ -3172,7 +3172,7 @@ namespace wpi::units {
 	/**
 	 * @ingroup		CompileTimeUnitManipulators
 	 * @brief		subtracts two unit_value_t types at compile-time
-	 * @details		The resulting unit will the the `unit_type` of `U1`
+	 * @details		The resulting unit will be the `unit_type` of `U1`
 	 * @tparam		U1	left-hand `unit_value_t`
 	 * @tparam		U2	right-hand `unit_value_t`
 	 * @sa			unit_value_t_traits to access information about the properties of the class,
@@ -3222,7 +3222,7 @@ namespace wpi::units {
 	/**
 	 * @ingroup		CompileTimeUnitManipulators
 	 * @brief		multiplies two unit_value_t types at compile-time
-	 * @details		The resulting unit will the the `unit_type` of `U1 * U2`
+	 * @details		The resulting unit will be the `unit_type` of `U1 * U2`
 	 * @tparam		U1	left-hand `unit_value_t`
 	 * @tparam		U2	right-hand `unit_value_t`
 	 * @sa			unit_value_t_traits to access information about the properties of the class,
@@ -3272,7 +3272,7 @@ namespace wpi::units {
 	/**
 	 * @ingroup		CompileTimeUnitManipulators
 	 * @brief		divides two unit_value_t types at compile-time
-	 * @details		The resulting unit will the the `unit_type` of `U1`
+	 * @details		The resulting unit will be the `unit_type` of `U1`
 	 * @tparam		U1	left-hand `unit_value_t`
 	 * @tparam		U2	right-hand `unit_value_t`
 	 * @sa			unit_value_t_traits to access information about the properties of the class,

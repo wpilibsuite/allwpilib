@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include <string_view>
+#include <utility>
 
 #include <opencv2/core/mat.hpp>
 
@@ -22,6 +23,9 @@ namespace wpi::cs {
  *
  * This is not dependent on any opencv binary ABI, and can be used
  * with versions of most versions of OpenCV.
+ *
+ * With PixelFormat::UNKNOWN, MJPEG frames are returned as single-column
+ * CV_8UC1 matrices with one row per encoded byte.
  */
 class CvSink : public ImageSink {
  public:
@@ -103,14 +107,7 @@ class CvSink : public ImageSink {
     rawFrame.pixelFormat = static_cast<int>(pixelFormat);
     auto timestamp =
         GrabSinkFrameTimeout(m_handle, rawFrame, timeout, &m_status);
-    if (m_status != CS_OK) {
-      return 0;
-    }
-    image =
-        cv::Mat{rawFrame.height, rawFrame.width,
-                GetCvFormat(static_cast<WPI_PixelFormat>(rawFrame.pixelFormat)),
-                rawFrame.data, static_cast<size_t>(rawFrame.stride)};
-    return timestamp;
+    return FinishGrab(image, timestamp);
   }
 
   /**
@@ -130,14 +127,7 @@ class CvSink : public ImageSink {
     rawFrame.stride = 0;
     rawFrame.pixelFormat = static_cast<int>(pixelFormat);
     auto timestamp = GrabSinkFrame(m_handle, rawFrame, &m_status);
-    if (m_status != CS_OK) {
-      return 0;
-    }
-    image =
-        cv::Mat{rawFrame.height, rawFrame.width,
-                GetCvFormat(static_cast<WPI_PixelFormat>(rawFrame.pixelFormat)),
-                rawFrame.data, static_cast<size_t>(rawFrame.stride)};
-    return timestamp;
+    return FinishGrab(image, timestamp);
   }
 
   /**
@@ -166,14 +156,7 @@ class CvSink : public ImageSink {
     rawFrame.pixelFormat = static_cast<int>(pixelFormat);
     auto timestamp = GrabSinkFrameTimeoutLastTime(m_handle, rawFrame, timeout,
                                                   lastFrameTime, &m_status);
-    if (m_status != CS_OK) {
-      return 0;
-    }
-    image =
-        cv::Mat{rawFrame.height, rawFrame.width,
-                GetCvFormat(static_cast<WPI_PixelFormat>(rawFrame.pixelFormat)),
-                rawFrame.data, static_cast<size_t>(rawFrame.stride)};
-    return timestamp;
+    return FinishGrab(image, timestamp);
   }
 
   /**
@@ -198,6 +181,24 @@ class CvSink : public ImageSink {
   }
 
  private:
+  int64_t FinishGrab(cv::Mat& image, int64_t timestamp) {
+    if (m_status != CS_OK || timestamp == 0) {
+      return 0;
+    }
+    auto format = static_cast<WPI_PixelFormat>(rawFrame.pixelFormat);
+    if (format == WPI_PIXFMT_MJPEG) {
+      if (!std::in_range<int>(rawFrame.size)) {
+        return 0;
+      }
+      image =
+          cv::Mat{static_cast<int>(rawFrame.size), 1, CV_8UC1, rawFrame.data};
+    } else {
+      image = cv::Mat{rawFrame.height, rawFrame.width, GetCvFormat(format),
+                      rawFrame.data, static_cast<size_t>(rawFrame.stride)};
+    }
+    return timestamp;
+  }
+
   constexpr int GetCvFormat(WPI_PixelFormat pixelFormat) {
     int type = 0;
     switch (pixelFormat) {

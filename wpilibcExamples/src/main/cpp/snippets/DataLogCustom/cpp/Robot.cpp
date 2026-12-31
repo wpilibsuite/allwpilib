@@ -7,7 +7,7 @@
 #include "wpi/system/DataLogManager.hpp"
 
 /**
- * Snippets that logs custom data to the WPILib data log for wpilib-docs.
+ * Snippets that log custom data to the WPILib data log for wpilib-docs.
  * https://docs.wpilib.org/en/stable/docs/software/telemetry/datalog.html
  */
 class Robot : public wpi::TimedRobot {

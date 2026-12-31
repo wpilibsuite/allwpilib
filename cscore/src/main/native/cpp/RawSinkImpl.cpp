@@ -54,12 +54,6 @@ int64_t RawSinkImpl::GrabFrame(WPI_RawFrame& image) {
   }
 
   auto frame = source->GetNextFrame();  // blocks
-  if (!frame) {
-    // Bad frame; sleep for 20 ms so we don't consume all processor time.
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    return 0;  // signal error
-  }
-
   return GrabFrameImpl(image, frame);
 }
 
@@ -79,17 +73,19 @@ int64_t RawSinkImpl::GrabFrame(WPI_RawFrame& image, double timeout,
   }
 
   auto frame = source->GetNextFrame(timeout, lastFrameTime);  // blocks
-  if (!frame) {
-    // Bad frame; sleep for 20 ms so we don't consume all processor time.
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    return 0;  // signal error
-  }
-
   return GrabFrameImpl(image, frame);
 }
 
 int64_t RawSinkImpl::GrabFrameImpl(WPI_RawFrame& rawFrame,
                                    Frame& incomingFrame) {
+  // Zero signals a failed grab. Leave the caller's buffer untouched on failure.
+  auto timestamp = incomingFrame.GetTime();
+  if (!incomingFrame || timestamp == 0) {
+    // Avoid busy polling on bad frames.
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    return 0;
+  }
+
   Image* newImage = nullptr;
 
   if (rawFrame.pixelFormat == WPI_PixelFormat::WPI_PIXFMT_UNKNOWN) {
@@ -121,10 +117,10 @@ int64_t RawSinkImpl::GrabFrameImpl(WPI_RawFrame& rawFrame,
   rawFrame.pixelFormat = static_cast<int>(newImage->pixelFormat);
   rawFrame.size = newImage->size();
   std::copy(newImage->data(), newImage->data() + rawFrame.size, rawFrame.data);
-  rawFrame.timestamp = incomingFrame.GetTime();
+  rawFrame.timestamp = timestamp;
   rawFrame.timestampSrc = incomingFrame.GetTimeSource();
 
-  return incomingFrame.GetTime();
+  return timestamp;
 }
 
 // Send HTTP response and a stream of JPG-frames

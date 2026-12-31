@@ -1399,16 +1399,12 @@ public final class NetworkTablesJNI {
   public static native void stopLocal(int inst);
 
   /**
-   * Starts a server using the specified filename, listening address, and port.
+   * Starts a NetworkTables server.
    *
    * @param inst NT instance handle.
-   * @param persistFilename the name of the persist file to use
-   * @param listenAddress the address to listen on, or empty to listen on any address
-   * @param mdnsService the mDNS service name to advertise, or empty to not advertise
-   * @param port port to communicate over
+   * @param options server startup options
    */
-  public static native void startServer(
-      int inst, String persistFilename, String listenAddress, String mdnsService, int port);
+  public static native void startServer(int inst, ServerOptions options);
 
   /**
    * Stops the server if it is running.
@@ -1423,8 +1419,9 @@ public final class NetworkTablesJNI {
    *
    * @param inst NT instance handle.
    * @param identity network identity to advertise (cannot be empty string)
+   * @param options client startup options
    */
-  public static native void startClient(int inst, String identity);
+  public static native void startClient(int inst, String identity, ClientOptions options);
 
   /**
    * Stops the client if it is running.

@@ -4,9 +4,23 @@
 
 #include "wpi/util/protobuf/ProtobufMessageDatabase.hpp"
 
-#include "upb/reflection/def.h"
+#include <mutex>
+
+#include <upb/reflection/def.h>
+#include <upb/reflection/descriptor_bootstrap.h>
 
 using namespace wpi::util;
+
+ProtobufMessageDatabase::ProtobufMessageDatabase() {
+  // upb's stage 0 code lazily builds these tables in a shared arena without
+  // synchronization. Initialize both before creating pools or parsing files.
+  static std::once_flag init;
+  std::call_once(init, [] {
+    google__protobuf__FeatureSetDefaults_msg_init();
+    google__protobuf__FileDescriptorProto_msg_init();
+  });
+  m_protoPool = upb_DefPool_New();
+}
 
 ProtobufMessageDatabase::~ProtobufMessageDatabase() {
   if (m_protoPool) {

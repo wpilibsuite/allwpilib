@@ -6,6 +6,9 @@
 
 #include <atomic>
 #include <chrono>
+#include <exception>
+#include <memory>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -29,6 +32,22 @@ static std::chrono::nanoseconds ToNanoseconds(wpi::units::second_t time) {
       std::chrono::duration<double>{time.value()});
 }
 
+static void ReportCallbackFailure(const std::exception_ptr& failure) {
+  try {
+    std::rethrow_exception(failure);
+  } catch (const RuntimeError& e) {
+    // Use the error code and stack trace captured at the throw site.
+    e.Report();
+  } catch (const std::exception& e) {
+    WPILIB_ReportError(
+        err::Error, "Unhandled exception in Watchdog callback: {}", e.what());
+  } catch (...) {
+    WPILIB_ReportError(
+        err::Error,
+        "Unhandled exception in Watchdog callback: unknown exception");
+  }
+}
+
 class Watchdog::Impl {
  public:
   Impl();
@@ -47,17 +66,26 @@ class Watchdog::Impl {
                             DerefGreater<Watchdog*>>
       m_watchdogs;
 
-  // The watchdog whose callback is running outside of m_mutex. This may dangle
-  // if the callback destroys it, so it must not be dereferenced.
-  Watchdog* m_running = nullptr;
+  // Track callback ownership independently of watchdog addresses, which can be
+  // reused or moved while a callback is running. A weak reference also covers
+  // capture destruction without keeping the captures alive.
+  std::weak_ptr<std::function<void()>> m_runningCallback;
   wpi::util::condition_variable m_callbackDone;
 
   void Shutdown();
 
-  void UpdateAlarm();
+  // Only Main may acknowledge an alarm. A queue update can race with the
+  // scheduler even before it takes the lock to dispatch the callback.
+  void UpdateAlarm(bool ack = false);
 
   bool RunningOnCallbackThread() const {
     return std::this_thread::get_id() == m_thread.get_id();
+  }
+
+  bool IsCallbackRunning(const Watchdog& watchdog) const {
+    const auto& callback = watchdog.m_callback;
+    return callback && !m_runningCallback.owner_before(callback) &&
+           !callback.owner_before(m_runningCallback);
   }
 
  private:
@@ -90,7 +118,7 @@ void Watchdog::Impl::Shutdown() {
   }
 }
 
-void Watchdog::Impl::UpdateAlarm() {
+void Watchdog::Impl::UpdateAlarm(bool ack) {
   int32_t status = 0;
   // Return if we are being destructed, or were not created successfully
   auto notifier = m_notifier.load();
@@ -98,10 +126,10 @@ void Watchdog::Impl::UpdateAlarm() {
     return;
   }
   if (m_watchdogs.empty()) {
-    HAL_CancelNotifierAlarm(notifier, true, &status);
+    HAL_CancelNotifierAlarm(notifier, ack, &status);
   } else {
     HAL_SetNotifierAlarm(notifier, m_watchdogs.top()->m_expirationTime.count(),
-                         0, true, true, &status);
+                         0, true, ack, &status);
   }
   WPILIB_CheckErrorStatus(status, "updating watchdog notifier alarm");
 }
@@ -123,48 +151,77 @@ void Watchdog::Impl::Main() {
     // this thread was waiting for the mutex. Simulated time can also move
     // backward, so rearm the alarm.
     if (m_watchdogs.empty() || m_watchdogs.top()->m_expirationTime > curTime) {
-      UpdateAlarm();
+      UpdateAlarm(true);
       continue;
     }
 
-    // If the condition variable timed out, that means a Watchdog timeout
-    // has occurred, so call its timeout function.
     auto watchdog = m_watchdogs.pop();
-
-    if (curTime - watchdog->m_lastTimeoutPrintTime > MIN_PRINT_PERIOD) {
-      watchdog->m_lastTimeoutPrintTime = curTime;
-      if (!watchdog->m_suppressTimeoutMessage) {
-        WPILIB_ReportWarning("Watchdog not fed within {:.6f}s",
-                             watchdog->m_timeout.value());
-      }
-    }
-
-    // Set expiration flag before calling the callback so any manipulation
-    // of the flag in the callback (e.g., calling Disable()) isn't
-    // clobbered.
     watchdog->m_isExpired = true;
 
-    m_running = watchdog;
+    // The callback can rearm, move, or destroy the watchdog.
+    auto timeout = watchdog->m_timeout;
+    bool reportTimeout = false;
+    if (curTime - watchdog->m_lastTimeoutPrintTime > MIN_PRINT_PERIOD) {
+      watchdog->m_lastTimeoutPrintTime = curTime;
+      reportTimeout = !watchdog->m_suppressTimeoutMessage;
+    }
+
+    auto callback = watchdog->m_callback;
+    m_runningCallback = callback;
     lock.unlock();
-    watchdog->m_callback();
+    std::exception_ptr failure;
+    if (callback) {
+      try {
+        (*callback)();
+      } catch (...) {
+        failure = std::current_exception();
+      }
+      // Capture destructors can also access watchdogs.
+      callback.reset();
+    }
     lock.lock();
-    m_running = nullptr;
+    m_runningCallback.reset();
     m_callbackDone.notify_all();
 
-    UpdateAlarm();
+    // Release callback waiters before reporting either diagnostic.
+    if (failure || reportTimeout) {
+      lock.unlock();
+      if (failure) {
+        try {
+          ReportCallbackFailure(failure);
+        } catch (...) {
+          // Still attempt to report the timeout.
+        }
+        // Exception destructors can also access watchdogs.
+        failure = nullptr;
+      }
+      if (reportTimeout) {
+        try {
+          WPILIB_ReportWarning("Watchdog not fed within {:.6f}s",
+                               timeout.value());
+        } catch (...) {
+          // A reporting failure must not stop the shared scheduler.
+        }
+      }
+      lock.lock();
+    }
+
+    UpdateAlarm(true);
   }
 }
 
 Watchdog::Watchdog(wpi::units::second_t timeout, std::function<void()> callback)
-    : m_timeout(timeout), m_callback(std::move(callback)) {}
+    : m_timeout(timeout),
+      m_callback(std::make_shared<std::function<void()>>(std::move(callback))) {
+}
 
 Watchdog::~Watchdog() {
   try {
     std::unique_lock lock(m_impl->m_mutex);
     // Wait for the callback to finish, unless called from within a callback
     if (!m_impl->RunningOnCallbackThread()) {
-      m_impl->m_callbackDone.wait(lock,
-                                  [&] { return m_impl->m_running != this; });
+      m_impl->m_callbackDone.wait(
+          lock, [&] { return !m_impl->IsCallbackRunning(*this); });
     }
     if (m_impl->m_watchdogs.remove(this)) {
       m_impl->UpdateAlarm();
@@ -182,11 +239,14 @@ Watchdog& Watchdog::operator=(Watchdog&& rhs) {
   if (this == &rhs) {
     return *this;
   }
+  // Release the old callback after unlocking so captures can reenter Watchdog.
+  decltype(m_callback) oldCallback;
   std::unique_lock lock(m_impl->m_mutex);
   // Wait for both callbacks to finish, unless called from within a callback.
   if (!m_impl->RunningOnCallbackThread()) {
     m_impl->m_callbackDone.wait(lock, [&] {
-      return m_impl->m_running != this && m_impl->m_running != &rhs;
+      return !m_impl->IsCallbackRunning(*this) &&
+             !m_impl->IsCallbackRunning(rhs);
     });
   }
   if (m_impl->m_watchdogs.remove(this)) {
@@ -195,7 +255,7 @@ Watchdog& Watchdog::operator=(Watchdog&& rhs) {
   m_startTime = rhs.m_startTime;
   m_timeout = rhs.m_timeout;
   m_expirationTime = rhs.m_expirationTime;
-  m_callback = std::move(rhs.m_callback);
+  oldCallback = std::exchange(m_callback, std::move(rhs.m_callback));
   m_lastTimeoutPrintTime = rhs.m_lastTimeoutPrintTime;
   m_suppressTimeoutMessage = rhs.m_suppressTimeoutMessage;
   m_tracer = std::move(rhs.m_tracer);
@@ -268,6 +328,7 @@ void Watchdog::Disable() {
 }
 
 void Watchdog::SuppressTimeoutMessage(bool suppress) {
+  std::scoped_lock lock(m_impl->m_mutex);
   m_suppressTimeoutMessage = suppress;
 }
 

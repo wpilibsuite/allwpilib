@@ -358,5 +358,15 @@
     ],
     "foldername": "DataLogCustom",
     "gradlebase": "cpp"
+  },
+  {
+    "name": "Field2dTrajectory",
+    "description": "Display a trajectory on a Field2d for wpilib-docs.",
+    "tags": [
+      "Telemetry",
+      "Trajectory"
+    ],
+    "foldername": "Field2dTrajectory",
+    "gradlebase": "cpp"
   }
 ]

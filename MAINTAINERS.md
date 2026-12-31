@@ -1,5 +1,5 @@
 ## Publishing Third Party Dependencies
-Currently the 3rd party external deps are opencv, libssh, ceres, and gtsam.
+Currently the 3rd party external deps are opencv, libssh2, ceres, and gtsam.
 
 For publishing these dependencies, the version needs to be manually updated in the publish.gradle file of their respective repository.
 Then, upload a new tag for the dependency you want to build for, which will automatically start a build.

@@ -6,6 +6,8 @@
 #include <string>
 #include <utility>
 
+#include <gilsafe_object.h>
+
 #include "PyTunable.h"
 #include "TunableStorage.h"
 #include "wpi/tunables/ComplexTunable.hpp"
@@ -102,6 +104,10 @@ void UpdateMutexContext::Exit() {
 void SetReportWarning(std::optional<ReportWarningCallback> callback) {
   if (!callback) {
     wpi::tunables::TunableRegistry::SetReportWarning(nullptr);
+    return;
+  }
+  // Prevent __del__ from installing a new handler during module cleanup.
+  if (Py_IsFinalizing()) {
     return;
   }
 

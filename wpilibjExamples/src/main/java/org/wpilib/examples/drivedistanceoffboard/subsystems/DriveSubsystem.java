@@ -99,7 +99,7 @@ public class DriveSubsystem extends SubsystemBase {
     rightLeader.setSetpoint(
         ExampleSmartMotorController.PIDMode.POSITION,
         currentRight.position,
-        feedforward.calculate(currentLeft.velocity, nextLeft.velocity)
+        feedforward.calculate(currentRight.velocity, nextRight.velocity)
             / RobotController.getBatteryVoltage());
   }
 

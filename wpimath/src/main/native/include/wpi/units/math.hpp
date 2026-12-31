@@ -75,7 +75,7 @@ constexpr dimensionless::scalar_t cos(const AngleUnit angle) noexcept {
  * @details The input value can be in any unit of angle, including radians or
  *          degrees.
  * @tparam AngleUnit  any `unit_t` type of `category::angle_unit`.
- * @param[in] angle angle to compute the since of
+ * @param[in] angle angle to compute the sine of
  * @returns Returns the sine of <i>angle</i>
  */
 #if !defined(DISABLE_PREDEFINED_UNITS) || defined(ENABLE_PREDEFINED_ANGLE_UNITS)

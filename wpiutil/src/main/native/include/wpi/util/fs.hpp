@@ -173,7 +173,7 @@ inline file_t OpenFileForReadWrite(const path& Path, std::error_code& EC,
  * Opens the file with the given name in a read-only mode, returning
  * its open file descriptor.
  *
- * The caller is responsible for closing the freeing the file once they are
+ * The caller is responsible for closing and freeing the file once they are
  * finished with it.
  *
  * @param Path The path of the file to open, relative or absolute.

@@ -82,6 +82,7 @@ public class Parser {
       }
       getNextToken();
       expect(TokenKind.RIGHT_BRACKET);
+      decl.isArray = true;
       getNextToken();
     } else if (m_token == TokenKind.COLON) {
       getNextToken();

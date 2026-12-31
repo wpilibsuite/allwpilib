@@ -63,7 +63,16 @@ public interface Struct<T> {
    * @return type string
    */
   default String getTypeString() {
-    return "struct:" + getTypeName();
+    return StructTypeStrings.get(getTypeName());
+  }
+
+  /**
+   * Clears the cache of type strings returned by {@link #getTypeString()}. The cache retains every
+   * distinct type name until cleared; this can be used to release type strings for struct types
+   * that are no longer in use.
+   */
+  static void clearTypeStringCache() {
+    StructTypeStrings.clear();
   }
 
   /**

@@ -174,7 +174,7 @@ int32_t HAL_GetJoystickDescriptor(int32_t joystickNum,
                                   HAL_JoystickDescriptor* desc);
 
 /**
- * Gets whether a specific joystick is considered to be an Gamepad.
+ * Gets whether a specific joystick is considered to be a gamepad.
  *
  * @param joystickNum the joystick number
  * @return true if gamepad, false otherwise
@@ -298,7 +298,7 @@ void HAL_RemoveNewDataEventHandle(WPI_EventHandle handle);
 /**
  * Sets the program starting flag in the DS.
  *
- * This is what changes the DS to showing robot code ready.
+ * This is what changes the DS to show robot code ready.
  */
 void HAL_ObserveUserProgramStarting(void);
 

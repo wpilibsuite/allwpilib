@@ -49,8 +49,9 @@ class SelectableBase : public wpi::tunables::ComplexTunable {
 template <class T>
   requires std::copy_constructible<T> && std::default_initializable<T>
 class Selectable final : public detail::SelectableBase {
+  using Listener = std::function<void(std::string, T)>;
   wpi::util::StringMap<T> m_map;
-  std::function<void(std::string, T)> m_listener;
+  std::shared_ptr<Listener> m_listener;
   template <class U>
   static U _unwrap_smart_ptr(const U& value) {
     return value;
@@ -207,19 +208,20 @@ class Selectable final : public detail::SelectableBase {
   /**
    * Bind a listener that's called when the selected value changes.
    * Only one listener can be bound. Calling this function will replace the
-   * previous listener.
+   * previous listener. A listener may replace or clear itself while running.
    * @param listener The function to call that accepts the new value
    */
   void OnChange(std::function<void(std::string, T)> listener) {
-    m_listener = listener;
+    m_listener =
+        listener ? std::make_shared<Listener>(std::move(listener)) : nullptr;
   }
 
  protected:
   void Changed(std::string_view val) override {
-    if (m_listener) {
+    if (auto listener = m_listener) {
       auto it = FindSelectedOrDefault(val);
       if (it != m_map.end()) {
-        m_listener(it->first, it->second);
+        (*listener)(it->first, it->second);
       }
     }
   }
