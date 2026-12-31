@@ -20,12 +20,21 @@ static constexpr uv::Timer::Time RECONNECT_TIME{1000};
 std::shared_ptr<MulticastResolverClient> MulticastResolverClient::Create(
     wpi::net::uv::Loop& loop, wpi::util::Logger& logger,
     std::string_view serviceType) {
+  return Create(loop, logger, serviceType, true);
+}
+
+std::shared_ptr<MulticastResolverClient> MulticastResolverClient::Create(
+    wpi::net::uv::Loop& loop, wpi::util::Logger& logger,
+    std::string_view serviceType, bool autoRestart) {
   if (loop.IsClosing()) {
     return nullptr;
   }
   auto client = std::make_shared<MulticastResolverClient>(
       loop, logger, serviceType, private_init{});
-  client->Init();
+  if (!client->Init(autoRestart)) {
+    client->Close();
+    return nullptr;
+  }
   return client;
 }
 
@@ -37,11 +46,10 @@ MulticastResolverClient::MulticastResolverClient(wpi::net::uv::Loop& loop,
 
 MulticastResolverClient::~MulticastResolverClient() = default;
 
-void MulticastResolverClient::Init() {
+bool MulticastResolverClient::Init(bool autoRestart) {
   m_resolverData = uv::Async<ResolverData>::Create(m_loop);
-  m_timer = uv::Timer::Create(m_loop);
-  if (!m_resolverData || !m_timer) {
-    return;
+  if (!m_resolverData) {
+    return false;
   }
 
   auto selfWeak = weak_from_this();
@@ -50,14 +58,21 @@ void MulticastResolverClient::Init() {
       self->HandleResolved(std::move(data));
     }
   });
-  m_timer->timeout.connect([selfWeak] {
-    if (auto self = selfWeak.lock()) {
-      self->Restart();
+  if (autoRestart) {
+    m_timer = uv::Timer::Create(m_loop);
+    if (!m_timer) {
+      return false;
     }
-  });
+    m_timer->timeout.connect([selfWeak] {
+      if (auto self = selfWeak.lock()) {
+        self->Restart();
+      }
+    });
+    m_timer->Start(RECONNECT_TIME, RECONNECT_TIME);
+  }
 
   Restart();
-  m_timer->Start(RECONNECT_TIME, RECONNECT_TIME);
+  return true;
 }
 
 void MulticastResolverClient::Close() {

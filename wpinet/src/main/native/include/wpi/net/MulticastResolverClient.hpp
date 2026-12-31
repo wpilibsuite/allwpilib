@@ -36,6 +36,19 @@ class MulticastResolverClient
       wpi::net::uv::Loop& loop, wpi::util::Logger& logger,
       std::string_view serviceType);
 
+  /**
+   * Starts browsing for a multicast service.
+   *
+   * @param loop event loop that receives results
+   * @param logger logger for resolver warnings
+   * @param serviceType mDNS service type
+   * @param autoRestart restart the browse every second if true, or keep the
+   *                    initial browse running until Close() if false
+   */
+  static std::shared_ptr<MulticastResolverClient> Create(
+      wpi::net::uv::Loop& loop, wpi::util::Logger& logger,
+      std::string_view serviceType, bool autoRestart);
+
   MulticastResolverClient(wpi::net::uv::Loop& loop, wpi::util::Logger& logger,
                           std::string_view serviceType, const private_init&);
   ~MulticastResolverClient();
@@ -52,7 +65,7 @@ class MulticastResolverClient
     ServiceData data;
   };
 
-  void Init();
+  bool Init(bool autoRestart);
   void Restart();
   void Stop();
   void HandleResolved(ResolverData data);
