@@ -27,6 +27,45 @@
 #include "wpi/util/fs.hpp"
 #include "wpi/util/scope"
 
+TEST_CASE("SFTP uses team-filtered discovery alongside the fixed team address",
+          "[datalogtool]") {
+  sftp::detail::ServerTarget target{" 0294 "};
+  CHECK(target.team == "294");
+  CHECK(target.host == "10.2.94.2");
+  CHECK_FALSE(target.IsLocal());
+  CHECK_FALSE(target.MatchesHost("robot.local."));
+
+  CHECK(sftp::detail::ServerTarget{"25599"}.host == "10.255.99.2");
+  sftp::detail::ServerTarget large{"25600"};
+  CHECK(large.host.empty());
+  CHECK(large.team == "25600");
+}
+
+TEST_CASE("SFTP mDNS matches only the requested local hostname",
+          "[datalogtool]") {
+  sftp::detail::ServerTarget target{" robot.local "};
+  CHECK(target.team.empty());
+  CHECK(target.host == "robot.local");
+  CHECK(target.IsLocal());
+  CHECK(target.MatchesHost("RoBoT.Local."));
+  CHECK(sftp::detail::ServerTarget{"ROBOT.LOCAL."}.MatchesHost("robot.local"));
+  CHECK_FALSE(target.MatchesHost("other-robot.local."));
+  CHECK_FALSE(target.MatchesHost("robot.local.example."));
+  CHECK_FALSE(target.MatchesHost("robot"));
+}
+
+TEST_CASE("SFTP keeps direct addresses and other hostnames out of discovery",
+          "[datalogtool]") {
+  for (auto host : {"10.2.94.2", "::1", "fe80::1%3", "localhost",
+                    "robot.local.example", "notlocal"}) {
+    sftp::detail::ServerTarget target{host};
+    CHECK(target.host == host);
+    CHECK(target.team.empty());
+    CHECK_FALSE(target.IsLocal());
+    CHECK_FALSE(target.MatchesHost(host));
+  }
+}
+
 TEST_CASE("SFTP identifies directories by their permission bits",
           "[datalogtool]") {
   sftp::DirectoryEntry entry;
