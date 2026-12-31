@@ -33,6 +33,9 @@ class Tracer {
  public:
   /**
    * Constructs a Tracer instance.
+   *
+   * Do not construct tracers from std::atexit handlers or during static
+   * destruction.
    */
   Tracer();
 

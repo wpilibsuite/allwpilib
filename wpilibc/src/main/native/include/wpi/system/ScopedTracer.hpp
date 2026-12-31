@@ -26,6 +26,9 @@ class ScopedTracer {
   /**
    * Constructs a ScopedTracer instance.
    *
+   * Do not construct scoped tracers from std::atexit handlers or during static
+   * destruction.
+   *
    * @param name The name of the epoch.
    * @param os A reference to the wpi::util::raw_ostream to print data to.
    */
