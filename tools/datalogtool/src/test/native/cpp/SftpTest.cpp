@@ -24,8 +24,14 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "DownloadFile.hpp"
+#include "SftpConnection.hpp"
+#include "wpi/net/uv/Loop.hpp"
+#include "wpi/net/uv/Tcp.hpp"
+#include "wpi/net/uv/Timer.hpp"
 #include "wpi/util/fs.hpp"
 #include "wpi/util/scope"
+
+namespace uv = wpi::net::uv;
 
 TEST_CASE("SFTP uses team-filtered discovery alongside the fixed team address",
           "[datalogtool]") {
@@ -64,6 +70,64 @@ TEST_CASE("SFTP keeps direct addresses and other hostnames out of discovery",
     CHECK_FALSE(target.IsLocal());
     CHECK_FALSE(target.MatchesHost(host));
   }
+}
+
+TEST_CASE("SFTP discovery and direct connections have independent timeouts",
+          "[datalogtool]") {
+  using namespace std::chrono_literals;
+  auto loop = uv::Loop::Create();
+  REQUIRE(loop);
+  auto server = uv::Tcp::Create(loop);
+  REQUIRE(server);
+  auto cleanup = wpi::util::scope_exit{[&] {
+    server->Close();
+    loop->Run();
+  }};
+  server->Bind("127.0.0.1", 0);
+  auto address = server->GetSock();
+  REQUIRE(address.ss_family == AF_INET);
+  addrinfo result{};
+  result.ai_addr = reinterpret_cast<sockaddr*>(&address);
+
+  sftp::detail::ConnectionAttempts attempts;
+  int stops = 0;
+  auto stopDiscovery = [&] { ++stops; };
+  SECTION("a system lookup finishing after discovery can still connect") {
+    server->Listen();
+    SECTION("no matching announcements") {}
+    SECTION("the same address was pending when discovery expired") {
+      attempts.StartAttempt(*result.ai_addr);
+    }
+    bool resolvedAfterDiscovery = false;
+    uv::Timer::SingleShot(attempts.loop, 1ms, [&] {
+      resolvedAfterDiscovery = stops == 1;
+      attempts.Resolved(result, 3s);
+    });
+    auto stream = attempts.Run(0ms, stopDiscovery);
+    CHECK(resolvedAfterDiscovery);
+    REQUIRE(stream);
+    CHECK_FALSE(stream->IsClosing());
+  }
+  SECTION("discovery expiring leaves a pending direct connection open") {
+    server->Listen();
+    attempts.Resolved(result, 3s);
+    auto stream = attempts.Run(0ms, stopDiscovery);
+    REQUIRE(stream);
+    CHECK_FALSE(stream->IsClosing());
+  }
+  SECTION("discovery expiring after a refused connection preserves the error") {
+    // Keep the port bound but not listening. Finish the TCP attempt first.
+    attempts.Resolved(result, 3s);
+    attempts.loop->Run();
+    REQUIRE(attempts.GetError().code() == UV_ECONNREFUSED);
+    CHECK_FALSE(attempts.Run(0ms, stopDiscovery));
+    CHECK(attempts.GetError().code() == UV_ECONNREFUSED);
+  }
+  SECTION("discovery without any addresses times out") {
+    CHECK_FALSE(attempts.Run(0ms, stopDiscovery));
+    CHECK(attempts.GetError().code() == UV_ETIMEDOUT);
+  }
+  CHECK(stops == 1);
 }
 
 TEST_CASE("SFTP identifies directories by their permission bits",

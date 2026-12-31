@@ -9,16 +9,13 @@
 #include <format>
 #include <memory>
 #include <string>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
+#include "SftpConnection.hpp"
 #include "wpi/net/MulticastResolverClient.hpp"
 #include "wpi/net/SystemcoreResolverClient.hpp"
 #include "wpi/net/uv/GetAddrInfo.hpp"
-#include "wpi/net/uv/Loop.hpp"
-#include "wpi/net/uv/Tcp.hpp"
-#include "wpi/net/uv/Timer.hpp"
 #include "wpi/net/uv/util.hpp"
 #include "wpi/util/Logger.hpp"
 
@@ -82,16 +79,7 @@ std::string GetError(uint64_t status) {
 // Run a private loop only for connection setup and teardown. libssh2 owns
 // all I/O on the connected socket until the SSH session has been freed.
 struct Session::Connection {
-  uv::Error error{UV_ETIMEDOUT};
-  std::shared_ptr<uv::Loop> loop = uv::Loop::Create();
-  std::shared_ptr<uv::Tcp> stream;
-
-  ~Connection() {
-    if (stream) {
-      stream->Close();
-      loop->Run();
-    }
-  }
+  detail::ConnectionAttempts attempts;
 
   /**
    * Connects to the first reachable direct or discovered address.
@@ -104,20 +92,12 @@ struct Session::Connection {
   libssh2_socket_t Connect(const std::string& host, int port,
                            std::chrono::milliseconds timeout) {
     detail::ServerTarget target{host};
-    if (!loop || (target.host.empty() && target.team.empty())) {
+    if (target.host.empty() && target.team.empty()) {
       throw Exception{"Cannot initialize the SSH connection"};
     }
-    auto timer = uv::Timer::Create(loop);
-    if (!timer) {
-      throw Exception{"Cannot initialize the connection timer"};
-    }
-    loop->error.connect([this](uv::Error err) { error = err; });
-    timer->timeout.connect([this] {
-      error = uv::Error{UV_ETIMEDOUT};
-      loop->Stop();
-    });
 
     // Systemcore advertises its own service port. Always use the SSH port.
+    auto& loop = attempts.loop;
     wpi::util::Logger logger;
     std::shared_ptr<wpi::net::SystemcoreResolverClient> systemcore;
     std::vector<std::shared_ptr<wpi::net::MulticastResolverClient>> resolvers;
@@ -129,7 +109,7 @@ struct Session::Connection {
           sockaddr_in addr;
           if (uv::NameToAddr(data.host, data.port, &addr) == 0 &&
               addr.sin_addr.s_addr != 0) {
-            StartAttempt(reinterpret_cast<const sockaddr&>(addr));
+            attempts.StartAttempt(reinterpret_cast<const sockaddr&>(addr));
           }
         });
       }
@@ -138,67 +118,46 @@ struct Session::Connection {
         auto resolver =
             wpi::net::MulticastResolverClient::Create(*loop, logger, type);
         if (resolver) {
-          resolver->serviceResolved.connect(
-              [this, &target, port](const auto& data) {
-                if (data.ipv4Address && target.MatchesHost(data.hostName)) {
-                  sockaddr_in addr{};
-                  addr.sin_family = AF_INET;
-                  addr.sin_port = htons(static_cast<uint16_t>(port));
-                  addr.sin_addr.s_addr = htonl(data.ipv4Address);
-                  StartAttempt(reinterpret_cast<const sockaddr&>(addr));
-                }
-              });
+          resolver->serviceResolved.connect([this, &target,
+                                             port](const auto& data) {
+            if (data.ipv4Address && target.MatchesHost(data.hostName)) {
+              sockaddr_in addr{};
+              addr.sin_family = AF_INET;
+              addr.sin_port = htons(static_cast<uint16_t>(port));
+              addr.sin_addr.s_addr = htonl(data.ipv4Address);
+              attempts.StartAttempt(reinterpret_cast<const sockaddr&>(addr));
+            }
+          });
           resolvers.emplace_back(std::move(resolver));
         }
       }
     }
 
-    if (systemcore || !resolvers.empty()) {
-      // Discovery may still succeed after all direct attempts have failed.
-      timer->Start(timeout);
-    } else {
-      timer->Unreference();
-    }
     if (!target.host.empty()) {
       addrinfo hints{};
       hints.ai_family = AF_UNSPEC;
       hints.ai_socktype = SOCK_STREAM;
       uv::GetAddrInfo(
           loop,
-          [this, timer, timeout](const addrinfo& addresses) {
-            if (loop->IsClosing()) {
-              return;
-            }
-            if (!timer->IsActive()) {
-              timer->Start(timeout);
-            }
-            for (auto addr = &addresses; addr; addr = addr->ai_next) {
-              StartAttempt(*addr->ai_addr);
-            }
+          [this, timeout](const addrinfo& addresses) {
+            attempts.Resolved(addresses, timeout);
           },
           target.host, std::to_string(port), hints);
     }
-    loop->Run();
-
-    // Ignore late DNS results and stop discovery before closing its handles.
-    loop->SetClosing();
-    if (systemcore) {
-      systemcore->Close();
-    }
-    for (auto&& resolver : resolvers) {
-      resolver->Close();
-    }
-    loop->Walk([&](uv::Handle& handle) {
-      if (&handle != stream.get()) {
-        handle.Close();
+    auto stopDiscovery = [&] {
+      if (systemcore) {
+        systemcore->Close();
       }
-    });
-    // An in-flight OS lookup can't always be canceled. If mDNS won, start
-    // SSH immediately and drain any remaining lookup during teardown.
-    loop->Run(stream ? uv::Loop::Mode::NO_WAIT : uv::Loop::Mode::DEFAULT);
+      for (auto&& resolver : resolvers) {
+        resolver->Close();
+      }
+    };
+    auto stream = systemcore || !resolvers.empty()
+                      ? attempts.Run(timeout, stopDiscovery)
+                      : attempts.Run(timeout, nullptr);
     if (!stream) {
       throw Exception{std::format("Could not connect to {} port {}: {}", host,
-                                  port, error.str())};
+                                  port, attempts.GetError().str())};
     }
     uv_os_fd_t fd;
     if (int rc = uv_fileno(stream->GetRawHandle(), &fd); rc < 0) {
@@ -210,32 +169,6 @@ struct Session::Connection {
     return fd;
 #endif
   }
-
- private:
-  void StartAttempt(const sockaddr& address) {
-    // DNS, fixed addresses and repeated announcements can overlap.
-    if (address.sa_family == AF_INET) {
-      auto ip = reinterpret_cast<const sockaddr_in&>(address).sin_addr.s_addr;
-      if (!m_attempted.insert(ip).second) {
-        return;
-      }
-    }
-    if (auto tcp = uv::Tcp::Create(loop)) {
-      tcp->error.connect([this](uv::Error err) {
-        if (err.code() != UV_ECANCELED) {
-          error = err;
-        }
-      });
-      tcp->Connect(address, [this, tcp] {
-        if (!stream && !tcp->IsClosing()) {
-          stream = tcp;
-          loop->Stop();
-        }
-      });
-    }
-  }
-
-  std::unordered_set<uint32_t> m_attempted;
 };
 
 void Session::ThrowError() const {
