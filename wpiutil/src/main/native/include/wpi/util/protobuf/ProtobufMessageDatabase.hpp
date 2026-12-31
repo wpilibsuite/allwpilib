@@ -38,9 +38,18 @@ class ProtobufMessageDatabase {
    * the data.
    *
    * @param data FileDescriptorProto serialized data
-   * @return False if data could not be parsed
+   * @return False if the descriptor could not be parsed or registered
    */
   bool Add(std::span<const uint8_t> data);
+
+  /**
+   * Registers a parsed file descriptor. If imports are missing, the same
+   * descriptor can be retried after registering its dependencies.
+   *
+   * @param descriptor File descriptor, valid for the duration of this call
+   * @return True if the descriptor was registered
+   */
+  bool AddFile(const google_protobuf_FileDescriptorProto* descriptor);
 
   /**
    * Finds a message definition in the database by name.
