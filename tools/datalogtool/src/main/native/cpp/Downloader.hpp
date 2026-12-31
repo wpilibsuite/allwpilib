@@ -9,6 +9,7 @@
 #include <thread>
 #include <vector>
 
+#include "Sftp.hpp"
 #include "wpi/util/condition_variable.hpp"
 #include "wpi/util/mutex.hpp"
 
@@ -63,10 +64,7 @@ class Downloader {
 
   std::vector<std::string> m_dirList;
   struct FileState {
-    FileState(std::string_view name, uint64_t size) : name{name}, size{size} {}
-
-    std::string name;
-    uint64_t size;
+    sftp::DirectoryEntry entry;
     bool selected = true;
     float complete = 0.0;
     std::string status;

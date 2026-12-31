@@ -4,195 +4,269 @@
 
 #include "Sftp.hpp"
 
+#include <algorithm>
+#include <chrono>
+#include <format>
+#include <memory>
 #include <string>
-#include <utility>
 #include <vector>
 
+#include "wpi/net/uv/GetAddrInfo.hpp"
+#include "wpi/net/uv/Loop.hpp"
+#include "wpi/net/uv/Tcp.hpp"
+#include "wpi/net/uv/Timer.hpp"
+
 using namespace sftp;
+namespace uv = wpi::net::uv;
 
-Attributes::Attributes(sftp_attributes&& attr)
-    : name{attr->name}, flags{attr->flags}, type{attr->type}, size{attr->size} {
-  sftp_attributes_free(attr);
-}
+namespace {
+using Handle =
+    std::unique_ptr<LIBSSH2_SFTP_HANDLE, decltype(&libssh2_sftp_close_handle)>;
 
-static std::string GetError(sftp_session sftp) {
-  switch (sftp_get_error(sftp)) {
-    case SSH_FX_EOF:
+std::string GetError(uint64_t status) {
+  switch (status) {
+    case LIBSSH2_FX_EOF:
       return "end of file";
-    case SSH_FX_NO_SUCH_FILE:
+    case LIBSSH2_FX_NO_SUCH_FILE:
       return "no such file";
-    case SSH_FX_PERMISSION_DENIED:
+    case LIBSSH2_FX_PERMISSION_DENIED:
       return "permission denied";
-    case SSH_FX_FAILURE:
+    case LIBSSH2_FX_FAILURE:
       return "SFTP failure";
-    case SSH_FX_BAD_MESSAGE:
+    case LIBSSH2_FX_BAD_MESSAGE:
       return "SFTP bad message";
-    case SSH_FX_NO_CONNECTION:
+    case LIBSSH2_FX_NO_CONNECTION:
       return "SFTP no connection";
-    case SSH_FX_CONNECTION_LOST:
+    case LIBSSH2_FX_CONNECTION_LOST:
       return "SFTP connection lost";
-    case SSH_FX_OP_UNSUPPORTED:
+    case LIBSSH2_FX_OP_UNSUPPORTED:
       return "SFTP operation unsupported";
-    case SSH_FX_INVALID_HANDLE:
+    case LIBSSH2_FX_INVALID_HANDLE:
       return "SFTP invalid handle";
-    case SSH_FX_NO_SUCH_PATH:
+    case LIBSSH2_FX_NO_SUCH_PATH:
       return "no such path";
-    case SSH_FX_FILE_ALREADY_EXISTS:
+    case LIBSSH2_FX_FILE_ALREADY_EXISTS:
       return "file already exists";
-    case SSH_FX_WRITE_PROTECT:
+    case LIBSSH2_FX_WRITE_PROTECT:
       return "write protected filesystem";
-    case SSH_FX_NO_MEDIA:
+    case LIBSSH2_FX_NO_MEDIA:
       return "no media inserted";
+    case LIBSSH2_FX_NO_SPACE_ON_FILESYSTEM:
+      return "no space left on the remote filesystem";
+    case LIBSSH2_FX_QUOTA_EXCEEDED:
+      return "remote storage quota exceeded";
+    case LIBSSH2_FX_UNKNOWN_PRINCIPAL:
+      return "unknown user or group";
+    case LIBSSH2_FX_LOCK_CONFLICT:
+      return "file lock conflict";
+    case LIBSSH2_FX_DIR_NOT_EMPTY:
+      return "directory is not empty";
+    case LIBSSH2_FX_NOT_A_DIRECTORY:
+      return "path is not a directory";
+    case LIBSSH2_FX_INVALID_FILENAME:
+      return "invalid filename";
+    case LIBSSH2_FX_LINK_LOOP:
+      return "symbolic link loop detected";
     default:
-      return ssh_get_error(sftp->session);
+      return std::format("SFTP error {}", status);
   }
 }
+}  // namespace
 
-Exception::Exception(sftp_session sftp)
-    : runtime_error{GetError(sftp)}, err{sftp_get_error(sftp)} {}
+// Run a private loop only for connection setup and teardown. libssh2 owns
+// all I/O on the connected socket until the SSH session has been freed.
+struct Session::Connection {
+  uv::Error error{UV_ETIMEDOUT};
+  std::shared_ptr<uv::Loop> loop = uv::Loop::Create();
+  std::shared_ptr<uv::Tcp> stream;
 
-File::~File() {
-  if (m_handle) {
-    sftp_close(m_handle);
+  ~Connection() {
+    if (stream) {
+      stream->Close();
+      loop->Run();
+    }
   }
-}
 
-Attributes File::Stat() const {
-  sftp_attributes attr = sftp_fstat(m_handle);
-  if (!attr) {
-    throw Exception{m_handle->sftp};
+  /**
+   * Connects to the first reachable IPv4 or IPv6 address.
+   *
+   * @param host Server hostname or address.
+   * @param port SSH server port.
+   * @param timeout Time limit for the TCP connection attempts.
+   * @return Connected socket, owned by this connection.
+   */
+  libssh2_socket_t Connect(const std::string& host, int port,
+                           std::chrono::milliseconds timeout) {
+    if (!loop || host.empty()) {
+      throw Exception{"Cannot initialize the SSH connection"};
+    }
+    auto timer = uv::Timer::Create(loop);
+    if (!timer) {
+      throw Exception{"Cannot initialize the connection timer"};
+    }
+    loop->error.connect([this](uv::Error err) { error = err; });
+    timer->timeout.connect([this] {
+      error = uv::Error{UV_ETIMEDOUT};
+      loop->Stop();
+    });
+    // Don't wait out the timeout if all addresses fail immediately.
+    timer->Unreference();
+    addrinfo hints{};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    uv::GetAddrInfo(
+        loop,
+        [&](const addrinfo& addresses) {
+          timer->Start(timeout);
+          for (auto addr = &addresses; addr; addr = addr->ai_next) {
+            if (auto tcp = uv::Tcp::Create(loop)) {
+              tcp->error.connect([this](uv::Error err) {
+                if (err.code() != UV_ECANCELED) {
+                  error = err;
+                }
+              });
+              tcp->Connect(*addr->ai_addr, [this, tcp] {
+                if (!stream && !tcp->IsClosing()) {
+                  stream = tcp;
+                  loop->Stop();
+                }
+              });
+            }
+          }
+        },
+        host, std::to_string(port), hints);
+    loop->Run();
+
+    // Cancel the other attempts and drain their callbacks before returning.
+    loop->Walk([&](uv::Handle& handle) {
+      if (&handle != stream.get()) {
+        handle.Close();
+      }
+    });
+    loop->Run();
+    if (!stream) {
+      throw Exception{std::format("Could not connect to {} port {}: {}", host,
+                                  port, error.str())};
+    }
+    uv_os_fd_t fd;
+    if (int rc = uv_fileno(stream->GetRawHandle(), &fd); rc < 0) {
+      throw Exception{uv_strerror(rc)};
+    }
+#ifdef _WIN32
+    return reinterpret_cast<libssh2_socket_t>(fd);
+#else
+    return fd;
+#endif
   }
-  return Attributes{std::move(attr)};
-}
+};
 
-size_t File::Read(void* buf, uint32_t count) {
-  auto rv = sftp_read(m_handle, buf, count);
-  if (rv < 0) {
-    throw Exception{m_handle->sftp};
+void Session::ThrowError() const {
+  char* msg = nullptr;
+  int rc = libssh2_session_last_error(m_session.get(), &msg, nullptr, 0);
+  // The SFTP status is only valid for a protocol error.
+  if (rc == LIBSSH2_ERROR_SFTP_PROTOCOL && m_sftp) {
+    auto status = libssh2_sftp_last_error(m_sftp);
+    if (status != LIBSSH2_FX_OK) {
+      bool fatal = status == LIBSSH2_FX_NO_CONNECTION ||
+                   status == LIBSSH2_FX_CONNECTION_LOST;
+      throw Exception{GetError(status), fatal};
+    }
   }
-  return rv;
+  throw Exception{msg && *msg ? msg : std::format("SSH error {}", rc)};
 }
 
-size_t File::Write(std::span<const uint8_t> data) {
-  auto rv = sftp_write(m_handle, data.data(), data.size());
-  if (rv < 0) {
-    throw Exception{m_handle->sftp};
-  }
-  return rv;
-}
+Session::Session(const std::string& host, int port, const std::string& user,
+                 const std::string& pass) {
+  constexpr std::chrono::milliseconds TIMEOUT{3000};
+  m_connection = std::make_unique<Connection>();
+  auto socket = m_connection->Connect(host, port, TIMEOUT);
 
-void File::Seek(uint64_t offset) {
-  if (sftp_seek64(m_handle, offset) < 0) {
-    throw Exception{m_handle->sftp};
-  }
-}
-
-uint64_t File::Tell() const {
-  return sftp_tell64(m_handle);
-}
-
-void File::Rewind() {
-  sftp_rewind(m_handle);
-}
-
-void File::Sync() {
-  if (sftp_fsync(m_handle) < 0) {
-    throw Exception{m_handle->sftp};
-  }
-}
-
-Session::Session(std::string_view host, int port, std::string_view user,
-                 std::string_view pass)
-    : m_host{host}, m_port{port}, m_username{user}, m_password{pass} {
-  // Create a new SSH session.
-  m_session = ssh_new();
+  m_session.reset(libssh2_session_init());
   if (!m_session) {
     throw Exception{"The SSH session could not be allocated."};
   }
-
-  // Set the host, user, and port.
-  ssh_options_set(m_session, SSH_OPTIONS_HOST, m_host.c_str());
-  ssh_options_set(m_session, SSH_OPTIONS_USER, m_username.c_str());
-  ssh_options_set(m_session, SSH_OPTIONS_PORT, &m_port);
-
-  // Set timeout to 3 seconds.
-  int64_t timeout = 3L;
-  ssh_options_set(m_session, SSH_OPTIONS_TIMEOUT, &timeout);
-
-  // Set other miscellaneous options.
-  ssh_options_set(m_session, SSH_OPTIONS_STRICTHOSTKEYCHECK, "no");
+  libssh2_session_set_timeout(m_session.get(), TIMEOUT.count());
+  if (libssh2_session_handshake(m_session.get(), socket) != 0) {
+    ThrowError();
+  }
+  if (libssh2_userauth_password(m_session.get(), user.c_str(), pass.c_str()) !=
+      0) {
+    ThrowError();
+  }
+  m_sftp = libssh2_sftp_init(m_session.get());
+  if (!m_sftp) {
+    ThrowError();
+  }
 }
 
 Session::~Session() {
-  if (m_sftp) {
-    sftp_free(m_sftp);
-  }
-  if (m_session) {
-    ssh_free(m_session);
-  }
+  libssh2_sftp_shutdown(m_sftp);
+  libssh2_session_disconnect(m_session.get(), "Disconnecting");
 }
 
-void Session::Connect() {
-  // Connect to the server.
-  int rc = ssh_connect(m_session);
-  if (rc != SSH_OK) {
-    throw Exception{ssh_get_error(m_session)};
-  }
-
-  // Authenticate with password.
-  rc = ssh_userauth_password(m_session, nullptr, m_password.c_str());
-  if (rc != SSH_AUTH_SUCCESS) {
-    throw Exception{ssh_get_error(m_session)};
-  }
-
-  // Allocate the SFTP session.
-  m_sftp = sftp_new(m_session);
-  if (!m_sftp) {
-    throw Exception{ssh_get_error(m_session)};
-  }
-
-  // Initialize.
-  rc = sftp_init(m_sftp);
-  if (rc != SSH_OK) {
-    sftp_free(m_sftp);
-    m_sftp = nullptr;
-    throw Exception{ssh_get_error(m_session)};
-  }
-}
-
-void Session::Disconnect() {
-  if (m_sftp) {
-    sftp_free(m_sftp);
-    m_sftp = nullptr;
-  }
-  ssh_disconnect(m_session);
-}
-
-std::vector<Attributes> Session::ReadDir(const std::string& path) {
-  sftp_dir dir = sftp_opendir(m_sftp, path.c_str());
+std::vector<DirectoryEntry> Session::ReadDir(const std::string& path) {
+  Handle dir{libssh2_sftp_opendir(m_sftp, path.c_str()),
+             libssh2_sftp_close_handle};
   if (!dir) {
-    throw Exception{m_sftp};
+    ThrowError();
   }
 
-  std::vector<Attributes> rv;
-  while (sftp_attributes attr = sftp_readdir(m_sftp, dir)) {
-    rv.emplace_back(std::move(attr));
+  std::vector<DirectoryEntry> entries;
+  char name[4096];
+  while (true) {
+    LIBSSH2_SFTP_ATTRIBUTES attrs{};
+    int len = libssh2_sftp_readdir(dir.get(), name, sizeof(name), &attrs);
+    if (len < 0) {
+      ThrowError();
+    }
+    if (len == 0) {
+      if (libssh2_sftp_close_handle(dir.release()) != 0) {
+        ThrowError();
+      }
+      return entries;
+    }
+    entries.emplace_back(std::string{name, static_cast<size_t>(len)}, attrs);
+  }
+}
+
+void Session::ReadFile(
+    const std::string& filename,
+    wpi::util::function_ref<void(std::span<const char>)> onData,
+    uint64_t maxBytes) {
+  Handle file{libssh2_sftp_open(m_sftp, filename.c_str(), LIBSSH2_FXF_READ, 0),
+              libssh2_sftp_close_handle};
+  if (!file) {
+    ThrowError();
   }
 
-  sftp_closedir(dir);
-  return rv;
+  char buf[32 * 1024];
+  while (maxBytes != 0) {
+    auto len = static_cast<size_t>(std::min<uint64_t>(maxBytes, sizeof(buf)));
+    auto count = libssh2_sftp_read(file.get(), buf, len);
+    if (count < 0) {
+      ThrowError();
+    }
+    if (count == 0) {
+      break;
+    }
+    onData({buf, static_cast<size_t>(count)});
+    maxBytes -= count;
+  }
+  if (libssh2_sftp_close_handle(file.release()) != 0) {
+    ThrowError();
+  }
+}
+
+DirectoryEntry Session::Lstat(const std::string& filename) {
+  DirectoryEntry entry{filename};
+  if (libssh2_sftp_lstat(m_sftp, filename.c_str(), &entry.attrs) != 0) {
+    ThrowError();
+  }
+  return entry;
 }
 
 void Session::Unlink(const std::string& filename) {
-  if (sftp_unlink(m_sftp, filename.c_str()) < 0) {
-    throw Exception{m_sftp};
+  if (libssh2_sftp_unlink(m_sftp, filename.c_str()) < 0) {
+    ThrowError();
   }
-}
-
-File Session::Open(const std::string& filename, int accesstype, mode_t mode) {
-  sftp_file f = sftp_open(m_sftp, filename.c_str(), accesstype, mode);
-  if (!f) {
-    throw Exception{m_sftp};
-  }
-  return File{std::move(f)};
 }
