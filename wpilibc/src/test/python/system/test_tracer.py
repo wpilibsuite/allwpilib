@@ -46,8 +46,9 @@ def test_print_epochs_shares_rate_limit_with_get_epochs(monkeypatch):
     assert "\tTracerTestAsync: 1.250000s\n" in message
 
 
-def test_shutdown_during_report():
-    # Run a real interpreter shutdown with a report waiting to reacquire the GIL.
+@pytest.mark.parametrize("shutdown", ["exit", "hal"])
+def test_shutdown_during_report(shutdown):
+    # Run shutdown in a fresh interpreter with a report waiting for the GIL.
     code = textwrap.dedent("""
         import atexit
         import io
@@ -81,69 +82,22 @@ def test_shutdown_during_report():
         tracer.add_epoch("TracerTestExit")
         tracer.print_epochs()
         assert started.wait(5)
+
+        if sys.argv[1] == "hal":
+            import hal
+
+            # HAL shutdown must wait for the active report before returning.
+            timer = threading.Timer(0.1, release.set)
+            timer.start()
+            hal.shutdown()
+            assert done.is_set()
+            timer.join()
         """)
     result = subprocess.run(
-        [sys.executable, "-c", code],
+        [sys.executable, "-c", code, shutdown],
         check=True,
         timeout=15,
         capture_output=True,
         text=True,
     )
     assert "report finished True" in result.stdout
-
-
-def test_hal_shutdown_from_report():
-    # Exercise shutdown from the output hook while another thread also joins it.
-    code = textwrap.dedent("""
-        import hal
-        import io
-        import sys
-        import threading
-
-        from wpilib import Tracer
-        from wpilib.simulation import pause_timing, step_timing
-
-        started = threading.Event()
-        release = threading.Event()
-        stopping = threading.Event()
-        done = threading.Event()
-
-        class Output(io.StringIO):
-            def write(self, message):
-                if "TracerTestHalShutdown" in message:
-                    started.set()
-                    assert release.wait(5)
-                    hal.shutdown()
-                    done.set()
-                return super().write(message)
-
-        pause_timing()
-        step_timing(1.1)
-        sys.stderr = Output()
-        tracer = Tracer()
-        tracer.add_epoch("TracerTestHalShutdown")
-        tracer.print_epochs()
-        assert started.wait(5)
-
-        def shutdown():
-            stopping.set()
-            hal.shutdown()
-
-        thread = threading.Thread(target=shutdown)
-        thread.start()
-        assert stopping.wait(5)
-        release.set()
-        thread.join(5)
-        assert not thread.is_alive()
-        assert done.is_set()
-        hal.shutdown()
-        print("report shutdown finished")
-        """)
-    result = subprocess.run(
-        [sys.executable, "-c", code],
-        check=True,
-        timeout=15,
-        capture_output=True,
-        text=True,
-    )
-    assert "report shutdown finished" in result.stdout

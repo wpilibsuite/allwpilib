@@ -10,7 +10,6 @@
 #include <functional>
 #include <iterator>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "wpi/hal/DashboardOpMode.hpp"
@@ -48,17 +47,6 @@ ErrorReportingState& GetErrorReportingState() {
   return state;
 }
 
-struct DriverStationShutdownCallbacks {
-  wpi::util::mutex mutex;
-  std::vector<std::function<void()>> callbacks;
-  bool shutdown = false;
-};
-
-DriverStationShutdownCallbacks& GetDriverStationShutdownCallbacks() {
-  static DriverStationShutdownCallbacks callbacks;
-  return callbacks;
-}
-
 }  // namespace
 
 namespace wpi::hal {
@@ -76,31 +64,6 @@ int32_t SendError(bool isError, int32_t errorCode, std::string_view details,
 
 void InitializeErrorReporting() {
   GetErrorReportingState();
-}
-
-void RegisterDriverStationShutdownCallback(std::function<void()> callback) {
-  auto& state = GetDriverStationShutdownCallbacks();
-  {
-    std::scoped_lock lock{state.mutex};
-    if (!state.shutdown) {
-      state.callbacks.emplace_back(std::move(callback));
-      return;
-    }
-  }
-  callback();
-}
-
-void ShutdownDriverStation() {
-  auto& state = GetDriverStationShutdownCallbacks();
-  std::vector<std::function<void()>> callbacks;
-  {
-    std::scoped_lock lock{state.mutex};
-    state.shutdown = true;
-    callbacks = state.callbacks;
-  }
-  for (auto& callback : callbacks) {
-    callback();
-  }
 }
 
 int32_t DefaultSendErrorImpl(bool isError, int32_t errorCode,

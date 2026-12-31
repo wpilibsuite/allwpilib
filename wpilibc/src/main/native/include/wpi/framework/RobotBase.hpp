@@ -17,7 +17,6 @@
 #include "wpi/nt/StringTopic.hpp"
 #include "wpi/system/Errors.hpp"
 #include "wpi/system/RuntimeType.hpp"
-#include "wpi/system/Tracer.hpp"
 #include "wpi/util/RuntimeCheck.h"
 #include "wpi/util/condition_variable.hpp"
 #include "wpi/util/mutex.hpp"
@@ -132,7 +131,6 @@ int StartRobot() {
 #ifndef __FIRST_SYSTEMCORE__
   wpi::impl::ResetMotorSafety();
 #endif
-  wpi::impl::ShutdownEpochReporter();
   HAL_Shutdown();
 
   return 0;

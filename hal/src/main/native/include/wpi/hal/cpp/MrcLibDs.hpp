@@ -26,18 +26,6 @@ using BackendPrintFunction = std::function<int32_t(
  */
 void InitializeErrorReporting();
 
-/**
- * Registers a callback to run at HAL shutdown. Callbacks can run more than once
- * and concurrently, without the registry mutex held. If shutdown has already
- * started, the callback runs immediately.
- *
- * @param callback shutdown callback
- */
-void RegisterDriverStationShutdownCallback(std::function<void()> callback);
-
-/** Runs Driver Station shutdown callbacks, waiting for them to finish. */
-void ShutdownDriverStation();
-
 int32_t DefaultSendErrorImpl(bool isError, int32_t errorCode,
                              const struct WPI_String* details,
                              const struct WPI_String* location,
