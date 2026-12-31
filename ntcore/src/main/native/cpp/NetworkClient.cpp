@@ -160,14 +160,14 @@ void NetworkClientBase::StartResolvers() {
 
   if (m_serverResolver->kind == ServerResolver::Kind::SYSTEMCORE) {
     if (m_serverResolver->team) {
-      m_systemCoreResolver = wpi::net::SystemcoreResolverClient::Create(
+      m_systemcoreResolver = wpi::net::SystemcoreResolverClient::Create(
           m_loop, m_logger, *m_serverResolver->team, m_serverResolver->port);
     } else {
-      m_systemCoreResolver = wpi::net::SystemcoreResolverClient::Create(
+      m_systemcoreResolver = wpi::net::SystemcoreResolverClient::Create(
           m_loop, m_logger, m_serverResolver->port);
     }
-    if (m_systemCoreResolver) {
-      m_systemCoreResolver->serverResolved.connect(
+    if (m_systemcoreResolver) {
+      m_systemcoreResolver->serverResolved.connect(
           [this](wpi::net::SystemcoreResolverClient::ServerData data) {
             ProcessSystemcoreData(std::move(data));
           });
@@ -190,9 +190,9 @@ void NetworkClientBase::StopResolvers() {
     m_mdnsResolver->Close();
     m_mdnsResolver.reset();
   }
-  if (m_systemCoreResolver) {
-    m_systemCoreResolver->Close();
-    m_systemCoreResolver.reset();
+  if (m_systemcoreResolver) {
+    m_systemcoreResolver->Close();
+    m_systemcoreResolver.reset();
   }
 }
 

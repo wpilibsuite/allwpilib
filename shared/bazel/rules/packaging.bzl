@@ -130,7 +130,7 @@ def package_default_jni_project(
     This assumes that shared and static libraries exist for the project, and
     that they are compatible with the relevant architectures.  This triggers the
     transitions, packages them up, and deploys them for all native platforms
-    plus systemcore.
+    plus Systemcore.
     """
     pkg_files(
         name = "{}-static-files".format(name),
@@ -184,7 +184,7 @@ def package_default_cc_project(
     This assumes that shared and static libraries exist for the project, and
     that they are compatible with the relevant architectures.  This triggers the
     transitions, packages them up, and deploys them for all native platforms
-    plus systemcore.
+    plus Systemcore.
     """
     pkg_files(
         name = "{}-static-files".format(name),
@@ -300,7 +300,7 @@ def package_shared_cc_project(
     This assumes that shared libraries exist for the project, and that they
     are compatible with the relevant architectures.  This triggers the
     transitions, packages them up, and deploys them for all native platforms
-    plus systemcore.
+    plus Systemcore.
 
     include_headers / include_sources can be turned off to match projects
     which do not publish those zips in gradle.
@@ -362,7 +362,7 @@ def package_static_cc_project(
     This assumes that static libraries exist for the project, and that they
     are compatible with the relevant architectures.  This triggers the
     transitions, packages them up, and deploys them for all native platforms
-    plus systemcore.
+    plus Systemcore.
     """
     pkg_files(
         name = "{}-static-files".format(name),
