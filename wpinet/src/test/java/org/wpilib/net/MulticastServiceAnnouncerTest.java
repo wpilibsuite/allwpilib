@@ -11,8 +11,18 @@ import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 
 class MulticastServiceAnnouncerTest {
+  @Test
+  @EnabledOnOs({OS.LINUX, OS.MAC})
+  void resolverReportsImmediateStartupFailure() {
+    try (MulticastServiceResolver resolver = new MulticastServiceResolver("")) {
+      assertFalse(resolver.tryStart());
+    }
+  }
+
   @Test
   void emptyText() throws InterruptedException, UnknownHostException {
     final String serviceName = "Foaksdfjasklfj";
@@ -25,7 +35,8 @@ class MulticastServiceAnnouncerTest {
       assertTrue(announcer.hasImplementation() && resolver.hasImplementation());
 
       announcer.start();
-      resolver.start();
+      assertTrue(resolver.tryStart());
+      assertTrue(resolver.tryStart(), "Starting an active resolver should succeed");
 
       List<ServiceData> allData = new ArrayList<>();
 

@@ -54,11 +54,6 @@ class MulticastServiceResolver {
   bool SetMoveCallback(std::function<void(ServiceData&&)> callback);
 
   /**
-   * Starts multicast service resolver.
-   */
-  void Start();
-
-  /**
    * Starts the multicast service resolver and reports immediate failures.
    *
    * @return True if the request was accepted or the resolver was already

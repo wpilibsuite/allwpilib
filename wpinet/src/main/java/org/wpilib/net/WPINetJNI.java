@@ -155,11 +155,12 @@ public class WPINetJNI {
   public static native void freeMulticastServiceResolver(int handle);
 
   /**
-   * Starts MulticastServiceResolver.
+   * Starts the multicast service resolver.
    *
    * @param handle MulticastServiceResolver handle.
+   * @return True if the request was accepted or the resolver was already started.
    */
-  public static native void startMulticastServiceResolver(int handle);
+  public static native boolean tryStartMulticastServiceResolver(int handle);
 
   /**
    * Stops MulticastServiceResolver.

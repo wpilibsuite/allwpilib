@@ -32,7 +32,7 @@ TEST_CASE("Multicast browse startup failure preserves automatic retries",
   CHECK_FALSE(MulticastResolverClient::Create(*loop, logger, "", false));
   CHECK(loop->Run(uv::Loop::Mode::NO_WAIT));
 
-  auto client = MulticastResolverClient::Create(*loop, logger, "", true);
+  auto client = MulticastResolverClient::Create(*loop, logger, "");
   REQUIRE(client);
   uv::Timer::Time retryInterval{0};
   loop->Walk([&](uv::Handle& handle) {
@@ -80,7 +80,7 @@ TEST_CASE("MulticastServiceAnnouncerTest EmptyText",
 TEST_CASE("MulticastServiceAnnouncerTest SingleText",
           "[multicast][service-discovery]") {
   const std::string_view serviceName = "TestServiceSingle";
-  const std::string_view serviceType = "_wpitxt";
+  const std::string_view serviceType = "_wpitxt._tcp";
   const int port = std::rand();
   std::array<std::pair<std::string, std::string>, 1> txt = {
       std::pair{"hello", "world"}};
@@ -90,7 +90,7 @@ TEST_CASE("MulticastServiceAnnouncerTest SingleText",
 
   if (announcer.HasImplementation() && resolver.HasImplementation()) {
     announcer.Start();
-    resolver.Start();
+    REQUIRE(resolver.TryStart());
 
     std::this_thread::sleep_for(std::chrono::seconds(1));
   }

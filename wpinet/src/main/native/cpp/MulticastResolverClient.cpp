@@ -19,12 +19,6 @@ static constexpr uv::Timer::Time RECONNECT_TIME{1000};
 
 std::shared_ptr<MulticastResolverClient> MulticastResolverClient::Create(
     wpi::net::uv::Loop& loop, wpi::util::Logger& logger,
-    std::string_view serviceType) {
-  return Create(loop, logger, serviceType, true);
-}
-
-std::shared_ptr<MulticastResolverClient> MulticastResolverClient::Create(
-    wpi::net::uv::Loop& loop, wpi::util::Logger& logger,
     std::string_view serviceType, bool autoRestart) {
   if (loop.IsClosing()) {
     return nullptr;

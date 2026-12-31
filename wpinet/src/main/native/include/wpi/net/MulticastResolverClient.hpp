@@ -32,10 +32,6 @@ class MulticastResolverClient
  public:
   using ServiceData = MulticastServiceResolver::ServiceData;
 
-  static std::shared_ptr<MulticastResolverClient> Create(
-      wpi::net::uv::Loop& loop, wpi::util::Logger& logger,
-      std::string_view serviceType);
-
   /**
    * Starts browsing for a multicast service.
    *
@@ -49,7 +45,7 @@ class MulticastResolverClient
    */
   static std::shared_ptr<MulticastResolverClient> Create(
       wpi::net::uv::Loop& loop, wpi::util::Logger& logger,
-      std::string_view serviceType, bool autoRestart);
+      std::string_view serviceType, bool autoRestart = true);
 
   MulticastResolverClient(wpi::net::uv::Loop& loop, wpi::util::Logger& logger,
                           std::string_view serviceType, const private_init&);
