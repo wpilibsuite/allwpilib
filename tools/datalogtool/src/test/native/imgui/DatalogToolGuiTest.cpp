@@ -23,6 +23,7 @@
 
 void Application(std::string_view saveDir,
                  std::span<const std::string_view> filenames);
+void AddInputFile(std::string_view filename);
 
 namespace {
 bool WaitForRow(ImGuiTestContext* ctx, const std::filesystem::path& path,
@@ -295,6 +296,66 @@ void RegisterDatalogToolGuiTests(ImGuiTestEngine* engine) {
     IM_CHECK(!ctx->ItemIsChecked("right"));
     IM_CHECK(!ctx->ItemIsChecked("single"));
     IM_CHECK(ctx->ItemIsChecked("whole"));
+    ctx->SetRef("Output");
+    ctx->ItemUncheck("Expand struct and protobuf fields");
+    ctx->ComboClick("Style/List");
+  };
+
+  test = IM_REGISTER_TEST(engine, "datalogtool", "pending_fields");
+  test->TestFunc = [](ImGuiTestContext* ctx) {
+    auto dir = std::filesystem::path{wpi::glass::GetStorageDir()} / "pending";
+    std::filesystem::create_directory(dir);
+    auto& storage = wpi::glass::GetStorageRoot().GetChild("output");
+    storage.GetString("outputFolder") = dir.string();
+    auto first = (dir / "previous.wpilog").string();
+    auto second = (dir / "next.wpilog").string();
+    for (const auto& filename : {first, second}) {
+      std::error_code ec;
+      wpi::log::DataLogWriter writer{filename, ec};
+      IM_CHECK(!ec);
+      writer.AddSchema("struct:Pair", "structschema", "uint8 x; uint8 y");
+      const uint8_t data[] = {7, 8};
+      writer.AppendRaw(writer.Start("pair", "struct:Pair"), data,
+                       1'000'000'000);
+      if (filename == first) {
+        writer.AppendRaw(writer.Start("changed", "struct:Pair"), data,
+                         1'000'000'000);
+      } else {
+        writer.AppendString(writer.Start("changed", "string"), "plain",
+                            1'000'000'000);
+      }
+      writer.Flush();
+    }
+
+    AddInputFile(first);
+    ctx->SetRef("Output");
+    ctx->ComboClick("Style/Table");
+    ctx->ItemCheck("Expand struct and protobuf fields");
+    ctx->Yield(3);
+    ctx->SetRef("Entries/Entries");
+    ctx->ItemOpen("pair");
+    ctx->ItemUncheck("pair/$$0/y");
+    ctx->ItemOpen("changed");
+    ctx->ItemUncheck("changed/$$0/y");
+
+    // List mode delays discovery until after the original input closes.
+    ctx->SetRef("Output");
+    ctx->ComboClick("Style/List");
+    AddInputFile(second);
+    ctx->Yield(3);
+    ctx->SetRef("Input Files/Input Files");
+    ctx->ItemClick("previous/X");
+    ctx->SetRef("Output");
+    ctx->ComboClick("Style/Table");
+    ctx->Yield(3);
+    ctx->ItemClick("Export CSV");
+    IM_CHECK(WaitForRow(ctx, dir / "next.csv",
+                        R"(Timestamp,"/.schema/struct:Pair","pair.x")"));
+    IM_CHECK(WaitForRow(ctx, dir / "next.csv", "1,,7"));
+    ctx->SetRef("Entries/Entries");
+    IM_CHECK(ctx->ItemIsChecked("pair/$$0/x"));
+    IM_CHECK(!ctx->ItemIsChecked("pair/$$0/y"));
+    IM_CHECK(!ctx->ItemIsChecked("changed"));
     ctx->SetRef("Output");
     ctx->ItemUncheck("Expand struct and protobuf fields");
     ctx->ComboClick("Style/List");

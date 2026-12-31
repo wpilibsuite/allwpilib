@@ -100,6 +100,7 @@ struct Entry {
   std::set<InputFile*> inputFiles;
   bool typeConflict = false;
   bool metadataConflict = false;
+  bool fieldsChanged = false;
   std::map<dlt::CsvFieldPath, bool> fieldSelection;
   std::vector<EntryTreeNode> fields;
   // Whole-entry selections include plain values and newly discovered fields.
@@ -112,6 +113,7 @@ struct Entry {
 
 static bool gExpandFields = false;
 static bool gSelectionChanged = true;
+static bool gInputsChanged = false;
 static wpi::util::mutex gEntriesMutex;
 static std::map<std::string, std::unique_ptr<Entry>, std::less<>> gEntries;
 static std::vector<EntryTreeNode> gEntryTree;
@@ -178,12 +180,17 @@ void Entry::SetSelected(bool checked) {
 // Each input has its own schemas and array lengths. Show the union of its
 // fields with the other inputs, preserving choices for paths still present.
 void Entry::RebuildFields() {
+  // Keep the previous choices while a remaining log may still supply a
+  // selected path. Discovery may not even have started yet in List mode.
+  if (!fieldsChanged || std::ranges::any_of(inputFiles, [](auto* file) {
+        return !file->fields;
+      })) {
+    return;
+  }
+  fieldsChanged = false;
   fields.clear();
   auto previous = std::exchange(fieldSelection, {});
   for (auto* file : inputFiles) {
-    if (!file->fields) {
-      continue;
-    }
     auto it = file->fields->find(name);
     if (it == file->fields->end()) {
       continue;
@@ -232,18 +239,19 @@ static void UpdateFields() {
       std::scoped_lock lock{gEntriesMutex};
       file->fields = file->discovery.get();
       for (auto& [name, paths] : *file->fields) {
-        gEntries.find(name)->second->RebuildFields();
+        gEntries.find(name)->second->fieldsChanged = true;
       }
+      // Even a file with no fields can complete a pending rebuild.
+      gInputsChanged = true;
     }
   }
 }
 
-// The reader builds its schema databases after indexing the entire log.
-static bool AreInputsReady() {
-  return std::ranges::all_of(gInputFiles, [](const auto& file) {
+static bool AreInputsReady(bool requireFields = gExpandFields) {
+  return std::ranges::all_of(gInputFiles, [=](const auto& file) {
     return !file.second->datalog ||
            (file.second->datalog->IsDone() &&
-            (!gExpandFields || file.second->fields.has_value()));
+            (!requireFields || file.second->fields.has_value()));
   });
 }
 
@@ -279,16 +287,29 @@ InputFile::~InputFile() {
   // Stop a reader that's still adding entries before removing them.
   datalog.reset();
   std::scoped_lock lock{gEntriesMutex};
+  for (auto& [name, entry] : gEntries) {
+    if (entry->inputFiles.erase(this)) {
+      entry->fieldsChanged = true;
+    }
+  }
+  gInputsChanged = true;
+}
+
+// A reader still indexing another log can add a reference to an entry
+// after its last known input closes. Wait before discarding its selection.
+static void RefreshEntries() {
+  if (!gInputsChanged || !AreInputsReady(false)) {
+    return;
+  }
+  gInputsChanged = false;
+  std::scoped_lock lock{gEntriesMutex};
   bool changed = false;
   for (auto it = gEntries.begin(); it != gEntries.end();) {
-    bool removed = it->second->inputFiles.erase(this) != 0;
     if (it->second->inputFiles.empty()) {
       it = gEntries.erase(it);
       changed = true;
     } else {
-      if (removed && !it->second->fields.empty()) {
-        it->second->RebuildFields();
-      }
+      it->second->RebuildFields();
       ++it;
     }
   }
@@ -383,6 +404,8 @@ void DisplayInputFiles() {
     ImGui::EndTable();
   }
   ImGui::End();
+
+  RefreshEntries();
 
   // Load data file(s)
   if (dataFileSelector && dataFileSelector->ready(0)) {
