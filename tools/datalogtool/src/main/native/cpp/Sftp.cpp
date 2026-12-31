@@ -47,6 +47,22 @@ std::string GetError(uint64_t status) {
       return "write protected filesystem";
     case LIBSSH2_FX_NO_MEDIA:
       return "no media inserted";
+    case LIBSSH2_FX_NO_SPACE_ON_FILESYSTEM:
+      return "no space left on the remote filesystem";
+    case LIBSSH2_FX_QUOTA_EXCEEDED:
+      return "remote storage quota exceeded";
+    case LIBSSH2_FX_UNKNOWN_PRINCIPAL:
+      return "unknown user or group";
+    case LIBSSH2_FX_LOCK_CONFLICT:
+      return "file lock conflict";
+    case LIBSSH2_FX_DIR_NOT_EMPTY:
+      return "directory is not empty";
+    case LIBSSH2_FX_NOT_A_DIRECTORY:
+      return "path is not a directory";
+    case LIBSSH2_FX_INVALID_FILENAME:
+      return "invalid filename";
+    case LIBSSH2_FX_LINK_LOOP:
+      return "symbolic link loop detected";
     default:
       return std::format("SFTP error {}", status);
   }
