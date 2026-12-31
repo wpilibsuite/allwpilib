@@ -11,7 +11,7 @@ import org.wpilib.framework.RobotBase;
  * Class for interacting with the Filesystem, particularly, interacting with WPILib-related paths on
  * the system, such as the launch and deploy directories.
  *
- * <p>This class is primarily used for obtaining resources in src/main/deploy, and the systemcore
+ * <p>This class is primarily used for obtaining resources in src/main/deploy, and the Systemcore
  * path /home/systemcore in a simulation-compatible way.
  */
 public final class Filesystem {
@@ -34,7 +34,7 @@ public final class Filesystem {
   }
 
   /**
-   * Obtains the operating directory of the program. On the systemcore, this is /home/systemcore. In
+   * Obtains the operating directory of the program. On the Systemcore, this is /home/systemcore. In
    * simulation, it is where the simulation was launched from (`pwd`).
    *
    * @return The operating directory
@@ -49,7 +49,7 @@ public final class Filesystem {
 
   /**
    * Obtains the 'deploy' directory of the program, located at src/main/deploy, which is deployed by
-   * default. On the systemcore, this is /home/systemcore/deploy. In simulation, it is where the
+   * default. On the Systemcore, this is /home/systemcore/deploy. In simulation, it is where the
    * simulation was launched from, in the subdirectory "src/main/deploy" (`pwd`/src/main/deploy).
    *
    * @return The 'deploy' directory

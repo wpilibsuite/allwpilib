@@ -37,7 +37,7 @@ struct UsbDevice {
 };
 
 /**
- * Detects devices associated with one of the four physical SystemCore USB
+ * Detects devices associated with one of the four physical Systemcore USB
  * ports.
  *
  * The detector reports the physical USB device and actionable child devices

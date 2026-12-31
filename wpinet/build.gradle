@@ -69,7 +69,7 @@ ext {
     splitSetup = {
         if (it.targetPlatform.name == nativeUtils.wpi.platforms.systemcore) {
             it.sources {
-                wpinetSystemCoreCpp(CppSourceSet) {
+                wpinetSystemcoreCpp(CppSourceSet) {
                     source {
                         srcDirs 'src/main/native/systemcore'
                         include '**/*.cpp'
