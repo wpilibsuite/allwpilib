@@ -146,8 +146,12 @@ void DownloadFile(SessionT& session, const DirectoryEntry& entry,
   // Keep the verified file open across the final network request so its ID
   // cannot be reused if another process removes it.
   checkRemote();
+  if (!progress(1.0f)) {
+    return;
+  }
+  download.FinishVerification();
+  // Disconnect can arrive while checking or closing a file on a slow volume.
   if (progress(1.0f)) {
-    download.FinishVerification();
     session.Unlink(remoteFilename);
   }
 }

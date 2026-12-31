@@ -14,6 +14,7 @@
 
 #include <errno.h>
 #include <stdio.h>
+#include <sys/stat.h>
 
 #include <algorithm>
 #include <span>
@@ -32,6 +33,29 @@ using namespace sftp::detail;
 
 namespace {
 
+int OpenForVerification(const fs::path& path) {
+#ifdef _WIN32
+  auto file = CreateFileW(
+      path.c_str(), GENERIC_READ,
+      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+      OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+  if (file == INVALID_HANDLE_VALUE) {
+    return -1;
+  }
+  std::error_code ec;
+  return fs::FileToFd(file, ec, fs::OF_None);
+#else
+  // A replacement FIFO would block a normal open before we could check its ID.
+  uv_fs_t req;
+  int fd = uv_fs_open(
+      nullptr, &req, path.c_str(),
+      UV_FS_O_RDONLY | UV_FS_O_NONBLOCK | UV_FS_O_NOFOLLOW | UV_FS_O_NOCTTY, 0,
+      nullptr);
+  uv_fs_req_cleanup(&req);
+  return fd;
+#endif
+}
+
 // Use libuv's file IDs on all platforms. The Windows CRT reports zero for
 // st_ino, which cannot distinguish a replacement with identical metadata.
 bool StatFile(int fd, uv_stat_t& result) {
@@ -44,16 +68,33 @@ bool StatFile(int fd, uv_stat_t& result) {
   return true;
 }
 
+bool IsRegularFile(const uv_stat_t& stat) {
+#ifdef _WIN32
+  return (stat.st_mode & _S_IFMT) == _S_IFREG;
+#else
+  return S_ISREG(stat.st_mode);
+#endif
+}
+
 bool StatPath(const fs::path& path, uv_stat_t& result) {
-  auto name = path.u8string();
+#ifdef _WIN32
+  // libuv's Windows path and handle queries can report different widths for
+  // the volume serial number. Compare file IDs from handles on both sides.
+  int fd = OpenForVerification(path);
+  if (fd < 0) {
+    return false;
+  }
+  bool ok = StatFile(fd, result);
+  return close(fd) == 0 && ok;
+#else
   uv_fs_t req;
   auto cleanup = wpi::util::scope_exit{[&] { uv_fs_req_cleanup(&req); }};
-  if (uv_fs_lstat(nullptr, &req, reinterpret_cast<const char*>(name.c_str()),
-                  nullptr) < 0) {
+  if (uv_fs_lstat(nullptr, &req, path.c_str(), nullptr) < 0) {
     return false;
   }
   result = req.statbuf;
   return true;
+#endif
 }
 
 // std::filesystem::rename can overwrite a file created during the transfer.
@@ -149,14 +190,13 @@ void LocalDownload::BeginVerification() {
   if (m_inode == 0) {
     throw Exception{"local file ID unavailable, skipping deletion", false};
   }
-  std::error_code ec;
-  auto file = fs::OpenFileForRead(m_destination, ec);
-  if (ec) {
+  int fd = OpenForVerification(m_destination);
+  if (fd < 0) {
     throw Exception{"could not reopen local file, skipping deletion", false};
   }
-  m_fd = fs::FileToFd(file, ec, fs::OF_None);
+  m_fd = fd;
   uv_stat_t opened;
-  if (m_fd == -1 || ec || !StatFile(m_fd, opened) ||
+  if (!StatFile(m_fd, opened) || !IsRegularFile(opened) ||
       opened.st_dev != m_device || opened.st_ino != m_inode) {
     throw Exception{"local file changed, skipping deletion", false};
   }

@@ -4,10 +4,17 @@
 
 #include "Sftp.hpp"
 
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 #include <stdint.h>
 
 #include <chrono>
 #include <functional>
+#include <future>
 #include <iterator>
 #include <optional>
 #include <span>
@@ -55,6 +62,7 @@ struct TestSession {
   std::string data = "test";
   std::optional<std::string> replacement;
   std::function<void()> onCopyClose;
+  std::function<void()> onFirstStat;
   std::function<void()> onFinalStat;
   int reads = 0;
   int stats = 0;
@@ -94,6 +102,9 @@ struct TestSession {
 
   sftp::DirectoryEntry Lstat(const std::string&) {
     ++stats;
+    if (stats == 1 && onFirstStat) {
+      onFirstStat();
+    }
     if (stats == 2 && onFinalStat) {
       onFinalStat();
     }
@@ -180,6 +191,51 @@ TEST_CASE("SFTP snapshots and automatic deletion", "[datalogtool]") {
     CHECK_FALSE(session.deleted);
     CHECK(readLocal() == "other");
     checkNoTempFiles();
+  }
+#ifndef _WIN32
+  SECTION("verification rejects a replacement before the second remote read") {
+    auto original = dir / "original";
+    auto replacement = dir / "replacement";
+    SECTION("FIFO with no writer") {
+      REQUIRE(mkfifo(replacement.c_str(), 0600) == 0);
+    }
+    SECTION("symlink back to the downloaded file") {
+      fs::create_symlink(original, replacement);
+    }
+    session.onFirstStat = [&] {
+      fs::rename(local, original);
+      fs::rename(replacement, local);
+    };
+
+    auto transfer = std::async(std::launch::async, download);
+    if (transfer.wait_for(std::chrono::seconds{2}) !=
+        std::future_status::ready) {
+      // Unblock a regressed FIFO open before the future joins the worker.
+      int fd = open(local.c_str(), O_WRONLY | O_NONBLOCK);
+      if (fd != -1) {
+        close(fd);
+      }
+      FAIL("Verification blocked while reopening the destination");
+    }
+    CHECK_THROWS_AS(transfer.get(), sftp::Exception);
+    CHECK(session.reads == 1);
+    CHECK_FALSE(session.deleted);
+    CHECK(fs::file_size(original) == listed.attrs.filesize);
+  }
+#endif
+  SECTION("disconnect after the final remote check cancels deletion") {
+    bool disconnect = false;
+    sftp::DownloadFile(session, listed, listed.name, local, true, [&](float) {
+      if (disconnect) {
+        return false;
+      }
+      // Request Disconnect just after the poll preceding local verification.
+      disconnect = session.stats == 2;
+      return true;
+    });
+    CHECK(disconnect);
+    CHECK_FALSE(session.deleted);
+    CHECK(readLocal() == "test");
   }
   SECTION("the verified destination must survive the final remote check") {
     SECTION("removed") {
