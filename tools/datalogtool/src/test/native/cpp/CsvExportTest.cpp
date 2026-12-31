@@ -349,6 +349,34 @@ TEST_CASE_METHOD(CsvExportTest,
 }
 
 TEST_CASE_METHOD(CsvExportTest,
+                 "CSV preserves fields across empty protobuf map values",
+                 "[datalogtool]") {
+  // Event has map<uint32, Track> tracks. Track has optional value and next,
+  // repeated uint32 ids and repeated Track sub.
+  AddDescriptor("proto:sparse.proto",
+                "CgxzcGFyc2UucHJvdG8iZQoFVHJhY2sSFAoFdmFsdWUYASABKA1SBXZhbHVl"
+                "EhAKA2lkcxgCIAMoDVIDaWRzEhgKA3N1YhgDIAMoCzIGLlRyYWNrUgNzdWIS"
+                "GgoEbmV4dBgEIAEoCzIGLlRyYWNrUgRuZXh0InYKBUV2ZW50EioKBnRyYWNr"
+                "cxgBIAMoCzISLkV2ZW50LlRyYWNrc0VudHJ5UgZ0cmFja3MaQQoLVHJhY2tz"
+                "RW50cnkSEAoDa2V5GAEgASgNUgNrZXkSHAoFdmFsdWUYAiABKAsyBi5UcmFj"
+                "a1IFdmFsdWU6AjgB");
+  int entry = writer.Start("event", "proto:Event");
+  // Key 1 becomes empty, key 2 gains a nested field, and key 3 contains
+  // only empty submessages.
+  const uint8_t first[] = {0x0a, 6, 8,    1, 0x12, 2, 8,    7,
+                           0x0a, 4, 8,    2, 0x12, 0, 0x0a, 8,
+                           8,    3, 0x12, 4, 0x1a, 0, 0x22, 0};
+  const uint8_t second[] = {0x0a, 4, 8,    1, 0x12, 0, 0x0a, 12, 8,    2,
+                            0x12, 8, 0x1a, 0, 0x1a, 4, 0x22, 2,  0x10, 9};
+  writer.AppendRaw(entry, first, 1'000'000'000);
+  writer.AppendRaw(entry, second, 2'000'000'000);
+  CHECK(Export({"event"}, true, true) ==
+        "Timestamp,\"event.tracks.1.value\","
+        "\"event.tracks.2.sub[1].next.ids[0]\"\n"
+        "1,7,\n2,,9\n");
+}
+
+TEST_CASE_METHOD(CsvExportTest,
                  "CSV merges scalar and repeated paths across protobuf starts",
                  "[datalogtool]") {
   // Values has repeated uint32 value, Batches has repeated Values value,

@@ -476,44 +476,66 @@ struct ProtobufFields {
   wpi::util::StringMap<ProtobufFields> named;
   std::vector<ProtobufFields> messages;
 
-  void Collect(const upb_MessageDef* def, const upb_Message* message) {
+  bool CollectMapValue(std::string&& key, const upb_FieldDef* valueDef,
+                       upb_MessageValue item) {
+    auto* itemDef = upb_FieldDef_MessageSubDef(valueDef);
+    if (!itemDef) {
+      named[std::move(key)].scalar = true;
+      return true;
+    }
+    auto it = named.lower_bound(key);
+    if (it != named.end() && it->first == key) {
+      return it->second.Collect(itemDef, item.msg_val);
+    }
+    // A log can contain many distinct keys whose values have no CSV fields.
+    // Only insert a new key once we find a field to export.
+    ProtobufFields value;
+    if (!value.Collect(itemDef, item.msg_val)) {
+      return false;
+    }
+    named.try_emplace(it, std::move(key), std::move(value));
+    return true;
+  }
+
+  // Return whether this sample contributes any fields, including nested ones.
+  bool Collect(const upb_MessageDef* def, const upb_Message* message) {
+    bool hasFields = false;
     ForEachMessageField(def, message, [&](const upb_FieldDef* field) {
       auto& child = named[upb_FieldDef_Name(field)];
       auto* subDef = upb_FieldDef_MessageSubDef(field);
       if (upb_FieldDef_IsMap(field)) {
         auto* map = upb_Message_GetFieldByDef(message, field).map_val;
-        ForEachMapEntry(
-            subDef, map,
-            [&](std::string key, const upb_FieldDef* valueDef,
-                upb_MessageValue item) {
-              auto& value = child.named[std::move(key)];
-              if (auto* itemDef = upb_FieldDef_MessageSubDef(valueDef)) {
-                value.Collect(itemDef, item.msg_val);
-              } else {
-                value.scalar = true;
-              }
-            });
+        ForEachMapEntry(subDef, map,
+                        [&](std::string key, const upb_FieldDef* valueDef,
+                            upb_MessageValue item) {
+                          hasFields |= child.CollectMapValue(std::move(key),
+                                                             valueDef, item);
+                        });
       } else if (upb_FieldDef_IsRepeated(field)) {
         auto* array = upb_Message_GetFieldByDef(message, field).array_val;
         size_t size = array ? upb_Array_Size(array) : 0;
         // Only repeated messages can have different fields at each index.
         if (!subDef) {
           child.scalarArraySize = std::max(child.scalarArraySize, size);
+          hasFields |= size != 0;
           return;
         }
         if (size > child.messages.size()) {
           child.messages.resize(size);
         }
         for (size_t i = 0; i < size; ++i) {
-          child.messages[i].Collect(subDef, upb_Array_Get(array, i).msg_val);
+          hasFields |= child.messages[i].Collect(
+              subDef, upb_Array_Get(array, i).msg_val);
         }
       } else if (subDef) {
-        child.Collect(subDef,
-                      upb_Message_GetFieldByDef(message, field).msg_val);
+        hasFields |= child.Collect(
+            subDef, upb_Message_GetFieldByDef(message, field).msg_val);
       } else {
         child.scalar = true;
+        hasFields = true;
       }
     });
+    return hasFields;
   }
 
   bool AddPaths(CsvFieldPath& path, CsvFields& fields,
