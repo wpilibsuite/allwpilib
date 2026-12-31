@@ -22,7 +22,7 @@ TEST_CASE("Multicast browse startup failure preserves automatic retries",
           "[multicast][service-discovery]") {
   using namespace wpi::net;
 
-  // Bonjour and a running Avahi daemon reject an empty service type.
+  // An empty service type must fail even when the Avahi daemon is offline.
   MulticastServiceResolver resolver{""};
   CHECK_FALSE(resolver.TryStart());
   CHECK(resolver.SetMoveCallback({}));

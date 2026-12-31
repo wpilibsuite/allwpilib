@@ -159,12 +159,12 @@ static void ClientCallback(AvahiClient* client, AvahiClientState state,
 }
 
 bool MulticastServiceResolver::TryStart() {
-  if (!pImpl->table.IsValid()) {
+  if (pImpl->serviceType.empty() || !pImpl->table.IsValid()) {
     return false;
   }
   std::scoped_lock lock{*pImpl->thread};
   if (pImpl->client) {
-    return true;
+    return !pImpl->startFailed;
   }
 
   // client_new invokes ClientCallback synchronously. A connecting client
