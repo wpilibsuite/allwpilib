@@ -338,15 +338,46 @@ void RegisterDatalogToolGuiTests(ImGuiTestEngine* engine) {
     ctx->ItemOpen("changed");
     ctx->ItemUncheck("changed/$$0/y");
 
-    // List mode delays discovery until after the original input closes.
+    // Closing the original log must resolve the selection even before we
+    // switch back to expanded mode. Only pair still has the selected x.
     ctx->SetRef("Output");
+    ctx->ItemUncheck("Expand struct and protobuf fields");
     ctx->ComboClick("Style/List");
     AddInputFile(second);
     ctx->Yield(3);
     ctx->SetRef("Input Files/Input Files");
     ctx->ItemClick("previous/X");
+    ctx->SetRef("Entries/Entries");
+    for (int i = 0; i < 100 && ctx->ItemIsChecked("changed"); ++i) {
+      ctx->Yield();
+    }
+    IM_CHECK(!ctx->ItemIsChecked("changed"));
+    IM_CHECK(ctx->ItemIsChecked("pair"));
+
     ctx->SetRef("Output");
+    auto list = dir / "list";
+    std::filesystem::create_directory(list);
+    storage.GetString("outputFolder") = list.string();
+    ctx->ItemClick("Export CSV");
+    IM_CHECK(WaitForRow(ctx, list / "next.csv", "Timestamp,Name,Value"));
+    std::ifstream input{list / "next.csv"};
+    bool sawPair = false;
+    for (std::string line; std::getline(input, line);) {
+      IM_CHECK(!line.starts_with(R"(1,"changed",)"));
+      sawPair |= line.starts_with(R"(1,"pair",)");
+    }
+    IM_CHECK(sawPair);
+
+    auto table = dir / "table";
+    std::filesystem::create_directory(table);
+    storage.GetString("outputFolder") = table.string();
     ctx->ComboClick("Style/Table");
+    ctx->ItemClick("Export CSV");
+    IM_CHECK(WaitForRow(ctx, table / "next.csv",
+                        R"(Timestamp,"/.schema/struct:Pair","pair")"));
+
+    storage.GetString("outputFolder") = dir.string();
+    ctx->ItemCheck("Expand struct and protobuf fields");
     ctx->Yield(3);
     ctx->ItemClick("Export CSV");
     IM_CHECK(WaitForRow(ctx, dir / "next.csv",

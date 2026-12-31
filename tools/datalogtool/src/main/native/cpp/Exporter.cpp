@@ -58,6 +58,7 @@ struct InputFile {
   std::atomic_bool cancelDiscovery{false};
   std::future<dlt::CsvFieldDiscovery> discovery;
   std::optional<dlt::CsvFieldDiscovery> fields;
+  bool resolveSelection = false;
   std::string status;
   bool highlight = false;
 };
@@ -180,11 +181,21 @@ void Entry::SetSelected(bool checked) {
 // Each input has its own schemas and array lengths. Show the union of its
 // fields with the other inputs, preserving choices for paths still present.
 void Entry::RebuildFields() {
-  // Keep the previous choices while a remaining log may still supply a
-  // selected path. Discovery may not even have started yet in List mode.
-  if (!fieldsChanged || std::ranges::any_of(inputFiles, [](auto* file) {
-        return !file->fields;
-      })) {
+  if (!fieldsChanged) {
+    return;
+  }
+  // After a log closes, even an unexpanded export needs to know whether
+  // any selected path still exists. Keep the choices until that scan ends.
+  bool pending = false;
+  for (auto* file : inputFiles) {
+    if (!file->fields) {
+      pending = true;
+      if (selection.any && !selection.all) {
+        file->resolveSelection = true;
+      }
+    }
+  }
+  if (pending) {
     return;
   }
   fieldsChanged = false;
@@ -222,9 +233,14 @@ void Entry::RebuildFields() {
   gSelectionChanged = true;
 }
 
+static bool NeedsFields(const InputFile& file) {
+  return file.datalog && !file.fields &&
+         (gExpandFields || file.resolveSelection);
+}
+
 static void UpdateFields() {
   for (auto& [stem, file] : gInputFiles) {
-    if (!file->datalog || !file->datalog->IsDone() || file->fields) {
+    if (!NeedsFields(*file) || !file->datalog->IsDone()) {
       continue;
     }
     if (!file->discovery.valid()) {
@@ -247,12 +263,17 @@ static void UpdateFields() {
   }
 }
 
-static bool AreInputsReady(bool requireFields = gExpandFields) {
-  return std::ranges::all_of(gInputFiles, [=](const auto& file) {
-    return !file.second->datalog ||
-           (file.second->datalog->IsDone() &&
-            (!requireFields || file.second->fields.has_value()));
+static bool AreInputsIndexed() {
+  return std::ranges::all_of(gInputFiles, [](const auto& file) {
+    return !file.second->datalog || file.second->datalog->IsDone();
   });
+}
+
+static bool AreInputsReady() {
+  return !gInputsChanged && AreInputsIndexed() &&
+         std::ranges::none_of(gInputFiles, [](const auto& file) {
+           return NeedsFields(*file.second);
+         });
 }
 
 InputFile::InputFile(wpi::log::DataLogReader reader)
@@ -298,7 +319,7 @@ InputFile::~InputFile() {
 // A reader still indexing another log can add a reference to an entry
 // after its last known input closes. Wait before discarding its selection.
 static void RefreshEntries() {
-  if (!gInputsChanged || !AreInputsReady(false)) {
+  if (!gInputsChanged || !AreInputsIndexed()) {
     return;
   }
   gInputsChanged = false;
@@ -345,9 +366,7 @@ void AddInputFile(std::string_view filename) {
 void DisplayInputFiles() {
   static std::unique_ptr<pfd::open_file> dataFileSelector;
 
-  if (gExpandFields) {
-    UpdateFields();
-  }
+  UpdateFields();
 
   SetNextWindowPos(ImVec2{0, 20}, ImGuiCond_FirstUseEver);
   SetNextWindowSize(ImVec2{375, 230}, ImGuiCond_FirstUseEver);
@@ -382,11 +401,11 @@ void DisplayInputFiles() {
 
       ImGui::TableNextColumn();
       if (it->second->datalog) {
-        ImGui::Text(
-            "%u records, %u entries%s", it->second->datalog->GetNumRecords(),
-            it->second->datalog->GetNumEntries(),
-            !it->second->datalog->IsDone()         ? " (working)"
-            : gExpandFields && !it->second->fields ? " (scanning fields)"
+        ImGui::Text("%u records, %u entries%s",
+                    it->second->datalog->GetNumRecords(),
+                    it->second->datalog->GetNumEntries(),
+                    !it->second->datalog->IsDone() ? " (working)"
+                    : NeedsFields(*it->second)     ? " (scanning fields)"
                                                    : "");
       } else {
         ImGui::TextUnformatted(it->second->status.c_str());

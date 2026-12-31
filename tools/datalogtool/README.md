@@ -30,6 +30,9 @@ fields or array elements. Checking a parent selects all its descendants.
 A partially filled entry checkbox means you selected individual fields,
 even if you checked every field. Check the entry itself to select the
 whole entry. Closing a log or switching modes preserves that distinction.
+If you close a log with individual fields selected, the tool may scan the
+remaining logs before enabling export, even in List mode. This checks
+which selected fields are still present.
 
 The tool scans each open log for fields, including those that only appear in
 later samples. Field selection becomes available when all scans finish.
