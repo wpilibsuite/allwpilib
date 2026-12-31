@@ -42,7 +42,7 @@ bool UsbDeviceDetector::HasImplementation() const {
   return m_impl != nullptr;
 }
 
-std::optional<int> wpi::net::detail::GetSystemCoreUsbPort(
+std::optional<int> wpi::net::detail::GetSystemcoreUsbPort(
     std::string_view sysname) {
   constexpr std::string_view prefix = "3-1.";
   if (!sysname.starts_with(prefix) || sysname.size() <= prefix.size()) {

@@ -37,7 +37,7 @@ def _split_debug_symbols_impl(ctx):
     """This splits debug symbols out from the main shared library where supported.
 
     WPILIB doesn't split them out for osx or Windows, so just pass them through.
-    For some builds, like for the systemcore, we don't want them split.
+    For some builds, like for the Systemcore, we don't want them split.
 
     Args:
       copy: If true, pass the file right on through, though make sure the name
