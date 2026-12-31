@@ -4,6 +4,7 @@
 
 #include "Sftp.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <format>
 #include <memory>
@@ -230,7 +231,8 @@ std::vector<DirectoryEntry> Session::ReadDir(const std::string& path) {
 
 void Session::ReadFile(
     const std::string& filename,
-    wpi::util::function_ref<void(std::span<const char>)> onData) {
+    wpi::util::function_ref<void(std::span<const char>)> onData,
+    uint64_t maxBytes) {
   Handle file{libssh2_sftp_open(m_sftp, filename.c_str(), LIBSSH2_FXF_READ, 0),
               libssh2_sftp_close_handle};
   if (!file) {
@@ -238,8 +240,9 @@ void Session::ReadFile(
   }
 
   char buf[32 * 1024];
-  while (true) {
-    auto count = libssh2_sftp_read(file.get(), buf, sizeof(buf));
+  while (maxBytes != 0) {
+    auto len = static_cast<size_t>(std::min<uint64_t>(maxBytes, sizeof(buf)));
+    auto count = libssh2_sftp_read(file.get(), buf, len);
     if (count < 0) {
       ThrowError();
     }
@@ -247,6 +250,7 @@ void Session::ReadFile(
       break;
     }
     onData({buf, static_cast<size_t>(count)});
+    maxBytes -= count;
   }
   if (libssh2_sftp_close_handle(file.release()) != 0) {
     ThrowError();

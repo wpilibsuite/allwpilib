@@ -94,13 +94,15 @@ class Session {
   std::vector<DirectoryEntry> ReadDir(const std::string& path);
 
   /**
-   * Reads a log through EOF and checks that the server closed it successfully.
+   * Reads a log up to a byte limit or EOF and checks for a successful close.
    *
    * @param filename Remote filename.
    * @param onData Called with each chunk before the buffer is reused.
+   * @param maxBytes Maximum bytes to read. Defaults to reading through EOF.
    */
   void ReadFile(const std::string& filename,
-                wpi::util::function_ref<void(std::span<const char>)> onData);
+                wpi::util::function_ref<void(std::span<const char>)> onData,
+                uint64_t maxBytes = UINT64_MAX);
 
   /**
    * Gets the current attributes of a remote path without following symlinks.

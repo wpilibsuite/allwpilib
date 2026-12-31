@@ -12,6 +12,7 @@
 
 #include <stdint.h>
 
+#include <algorithm>
 #include <span>
 #include <string>
 #include <system_error>
@@ -25,16 +26,18 @@
 namespace sftp {
 
 /**
- * Copies a listed log into a new local file and optionally deletes the remote
- * copy. A failed transfer discards the partial local file. A failed deletion
- * preserves the completed local file.
+ * Copies the listed bytes of a log into a new local file. Automatic deletion
+ * requires a complete read through EOF and a second pass to verify the saved
+ * contents. A failed transfer discards the partial local file. A failed
+ * verification or deletion preserves the completed local file.
  *
  * @param session Connected SFTP session.
  * @param entry Remote directory entry selected for download.
  * @param remoteFilename Remote path to read.
  * @param localFilename Local path to create.
  * @param deleteAfter Whether to remove the remote file after a successful copy.
- * @param progress Reports the fraction copied and returns false to cancel.
+ * @param progress Reports copy and verification progress and returns false to
+ *     cancel.
  */
 template <typename SessionT>
 void DownloadFile(SessionT& session, const DirectoryEntry& entry,
@@ -58,10 +61,12 @@ void DownloadFile(SessionT& session, const DirectoryEntry& entry,
     throw Exception{ec.message(), false};
   }
 
-  // Read through EOF even for an empty listing. A live log may have grown.
+  // A copy-only snapshot can stop at the listed size even if logging continues.
+  // For deletion, read through EOF to detect growth even for an empty listing.
   uint64_t size = entry.attrs.filesize;
+  float copyFraction = deleteAfter ? 0.5f : 1.0f;
   uint64_t total = 0;
-  session.ReadFile(remoteFilename, [&](std::span<const char> data) {
+  auto writeChunk = [&](std::span<const char> data) {
     if (data.size() > size - total) {
       throw Exception{"remote file grew during download", false};
     }
@@ -70,10 +75,11 @@ void DownloadFile(SessionT& session, const DirectoryEntry& entry,
       throw Exception{"error writing local file", false};
     }
     total += data.size();
-    if (!progress(static_cast<float>(total) / size)) {
+    if (!progress(copyFraction * static_cast<float>(total) / size)) {
       throw Exception{"download canceled", false};
     }
-  });
+  };
+  session.ReadFile(remoteFilename, writeChunk, deleteAfter ? UINT64_MAX : size);
   if (total != size) {
     throw Exception{"unexpected end of file", false};
   }
@@ -82,12 +88,51 @@ void DownloadFile(SessionT& session, const DirectoryEntry& entry,
   }
   cleanup.release();
 
-  // Recheck the path after both files close, then poll for cancellation one
-  // last time in case Disconnect arrived during close or lstat.
-  if (deleteAfter && !entry.MatchesDownload(session.Lstat(remoteFilename))) {
-    throw Exception{"remote file changed, skipping deletion", false};
+  if (!progress(copyFraction) || !deleteAfter) {
+    return;
   }
-  if (progress(1.0f) && deleteAfter) {
+
+  auto checkRemote = [&](float fraction) {
+    if (!entry.MatchesDownload(session.Lstat(remoteFilename))) {
+      throw Exception{"remote file changed, skipping deletion", false};
+    }
+    return progress(fraction);
+  };
+  if (!checkRemote(copyFraction)) {
+    return;
+  }
+
+  // SFTP v3 timestamps have only second precision. Reopen the path to catch a
+  // same-size replacement that would pass both attribute checks.
+  fs::ifstream local{localFilename, std::ios::binary};
+  if (!local) {
+    throw Exception{"could not reopen local file, skipping deletion", false};
+  }
+  std::string buffer;
+  uint64_t verified = 0;
+  session.ReadFile(remoteFilename, [&](std::span<const char> data) {
+    buffer.resize(data.size());
+    if (data.size() > size - verified ||
+        !local.read(buffer.data(), static_cast<std::streamsize>(data.size())) ||
+        !std::ranges::equal(data, buffer)) {
+      throw Exception{"file contents differ, skipping deletion", false};
+    }
+    verified += data.size();
+    if (!progress(0.5f + 0.5f * static_cast<float>(verified) / size)) {
+      throw Exception{"download canceled", false};
+    }
+  });
+  if (verified != size || local.peek() != std::char_traits<char>::eof() ||
+      local.bad()) {
+    throw Exception{"file contents differ, skipping deletion", false};
+  }
+  local.close();
+  if (local.fail()) {
+    throw Exception{"error closing local file, skipping deletion", false};
+  }
+
+  // Check the path again and poll for Disconnect after the final lstat.
+  if (checkRemote(1.0f)) {
     session.Unlink(remoteFilename);
   }
 }
