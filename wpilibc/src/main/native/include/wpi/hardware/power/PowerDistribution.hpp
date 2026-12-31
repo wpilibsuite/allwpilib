@@ -140,6 +140,13 @@ class PowerDistribution : public wpi::telemetry::TelemetryLoggable {
   void ClearStickyFaults();
 
   /**
+   * Gets the CAN bus this module is on.
+   *
+   * @return The CAN bus.
+   */
+  CANPort GetBusId() const { return m_busId; }
+
+  /**
    * Gets module number (CAN ID).
    */
   int GetModule() const;
@@ -354,6 +361,7 @@ class PowerDistribution : public wpi::telemetry::TelemetryLoggable {
  private:
   wpi::util::Handle<HAL_PowerDistributionHandle, HAL_CleanPowerDistribution>
       m_handle;
+  CANPort m_busId;
   int m_module;
 };
 

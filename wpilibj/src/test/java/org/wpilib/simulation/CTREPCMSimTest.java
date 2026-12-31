@@ -23,6 +23,20 @@ class CTREPCMSimTest {
   private static final CANPort BUS = CANPort.CAN_S0;
 
   @Test
+  void sameIdOnDifferentBuses() {
+    HAL.initialize();
+    try (var first = new PneumaticsControlModule(CANPort.CAN_S0, 1);
+        var second = new PneumaticsControlModule(CANPort.CAN_S1, 1)) {
+      var firstSim = new CTREPCMSim(first);
+      var secondSim = new CTREPCMSim(second);
+      firstSim.setCompressorOn(false);
+      secondSim.setCompressorOn(true);
+      assertFalse(first.getCompressor());
+      assertTrue(second.getCompressor());
+    }
+  }
+
+  @Test
   void testInitialization() {
     HAL.initialize();
 

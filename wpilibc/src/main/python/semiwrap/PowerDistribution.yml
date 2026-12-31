@@ -17,6 +17,7 @@ classes:
       GetTotalEnergy:
       ResetTotalEnergy:
       ClearStickyFaults:
+      GetBusId:
       GetModule:
       GetType:
       GetSwitchableChannel:

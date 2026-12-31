@@ -21,8 +21,8 @@
 #include "wpi/hal/ErrorHandling.hpp"
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/Types.h"
+#include "wpi/hal/handles/CANHandleResource.hpp"
 #include "wpi/hal/handles/HandlesInternal.hpp"
-#include "wpi/hal/handles/IndexedHandleResource.hpp"
 #include "wpi/util/mutex.hpp"
 
 using namespace wpi::hal;
@@ -145,15 +145,15 @@ struct PCM {
 };
 }  // namespace
 
-static IndexedHandleResource<HAL_CTREPCMHandle, PCM, NUM_CTREPCM_MODULES,
-                             HAL_HandleEnum::CTRE_PCM>* pcmHandles;
+using Handles =
+    CANHandleResource<HAL_CTREPCMHandle, PCM, NUM_CAN_BUSES,
+                      NUM_CTREPCM_MODULES, HAL_HandleEnum::CTRE_PCM>;
+static Handles* pcmHandles;
 
 namespace wpi::hal::init {
 void InitializeCTREPCM() {
-  static IndexedHandleResource<HAL_CTREPCMHandle, PCM, NUM_CTREPCM_MODULES,
-                               HAL_HandleEnum::CTRE_PCM>
-      pH;
-  pcmHandles = &pH;
+  static Handles handles;
+  pcmHandles = &handles;
 }
 }  // namespace wpi::hal::init
 
@@ -225,9 +225,7 @@ HAL_CTREPCMHandle HAL_InitializeCTREPCM(int32_t busId, int32_t module,
                                         const char* allocationLocation,
                                         int32_t* status) {
   wpi::hal::init::CheckInit();
-
-  auto resource = pcmHandles->Allocate(module, "CTRE PCM");
-
+  auto resource = pcmHandles->Allocate(busId, module, "CTRE PCM");
   if (!resource) {
     *status = resource.error();
     return HAL_INVALID_HANDLE;  // failed to allocate. Pass error back.

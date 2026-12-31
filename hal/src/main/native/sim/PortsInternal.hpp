@@ -30,7 +30,8 @@ constexpr int32_t NUM_CTREPDP_MODULES = 63;
 constexpr int32_t NUM_CTREPDP_CHANNELS = 16;
 constexpr int32_t NUM_REVPDH_MODULES = 63;
 constexpr int32_t NUM_REVPDH_CHANNELS = 24;
-constexpr int32_t NUM_PD_SIM_MODULES = NUM_REVPDH_MODULES;
+// Each bus has a separate simulation slot for each 6-bit CAN ID.
+constexpr int32_t NUM_CAN_SIM_MODULES = NUM_CAN_BUSES * 64;
 constexpr int32_t NUM_PD_SIM_CHANNELS = NUM_REVPDH_CHANNELS;
 constexpr int32_t NUM_DUTY_CYCLES = 6;
 constexpr int32_t NUM_ADDRESSABLE_LE_DS = 6;

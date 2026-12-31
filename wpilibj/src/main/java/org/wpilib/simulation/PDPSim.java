@@ -4,8 +4,10 @@
 
 package org.wpilib.simulation;
 
+import org.wpilib.hardware.bus.CANPort;
 import org.wpilib.hardware.hal.simulation.NotifyCallback;
 import org.wpilib.hardware.hal.simulation.PowerDistributionDataJNI;
+import org.wpilib.hardware.hal.simulation.SimulatorJNI;
 import org.wpilib.hardware.power.PowerDistribution;
 
 /** Class to control a simulated Power Distribution Panel (PDP). */
@@ -18,12 +20,22 @@ public class PDPSim {
   }
 
   /**
-   * Constructs from a PDP module number (CAN ID).
+   * Constructs from a PDP module number (CAN ID) on CAN S0.
    *
    * @param module module number
    */
   public PDPSim(int module) {
-    m_index = module;
+    this(CANPort.CAN_S0, module);
+  }
+
+  /**
+   * Constructs for a module on the specified CAN bus.
+   *
+   * @param busId The CAN bus.
+   * @param module The CAN ID.
+   */
+  public PDPSim(CANPort busId, int module) {
+    m_index = SimulatorJNI.getCANModuleIndex(busId.value, module);
   }
 
   /**
@@ -32,7 +44,7 @@ public class PDPSim {
    * @param pdp PowerDistribution to simulate
    */
   public PDPSim(PowerDistribution pdp) {
-    m_index = pdp.getModule();
+    this(pdp.getBusId(), pdp.getModule());
   }
 
   /**

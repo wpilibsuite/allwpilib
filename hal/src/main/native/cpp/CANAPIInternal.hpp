@@ -10,7 +10,6 @@
 
 namespace wpi::hal::can {
 #ifndef __FIRST_SYSTEMCORE__
-int32_t GetCANModuleFromHandle(HAL_CANHandle handle, int32_t* status);
 bool IsInMessageCallback();
 #else
 constexpr bool IsInMessageCallback() {

@@ -6,6 +6,7 @@
 
 #include <memory>
 
+#include "wpi/hardware/bus/CANPort.hpp"
 #include "wpi/simulation/CallbackStore.hpp"
 
 namespace wpi {
@@ -20,11 +21,19 @@ namespace sim {
 class PowerDistributionSim {
  public:
   /**
-   * Constructs from a PowerDistribution module number (CAN ID).
+   * Constructs from a PowerDistribution module number (CAN ID) on CAN S0.
    *
    * @param module module number
    */
   explicit PowerDistributionSim(int module = 0);
+
+  /**
+   * Constructs for a module on the specified CAN bus.
+   *
+   * @param busId The CAN bus.
+   * @param module The CAN ID.
+   */
+  PowerDistributionSim(CANPort busId, int module);
 
   /**
    * Constructs from a PowerDistribution object.

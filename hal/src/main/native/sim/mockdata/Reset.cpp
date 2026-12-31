@@ -30,7 +30,7 @@ extern "C" void HALSIM_ResetAllSimData(void) {
 
   HALSIM_ResetCanData();
 
-  for (int32_t i = 0; i < wpi::hal::NUM_CTREPCM_MODULES; i++) {
+  for (int32_t i = 0; i < wpi::hal::NUM_CAN_SIM_MODULES; i++) {
     HALSIM_ResetCTREPCMData(i);
   }
 
@@ -52,7 +52,7 @@ extern "C" void HALSIM_ResetAllSimData(void) {
     HALSIM_ResetI2CData(i);
   }
 
-  for (int32_t i = 0; i < wpi::hal::NUM_PD_SIM_MODULES; i++) {
+  for (int32_t i = 0; i < wpi::hal::NUM_CAN_SIM_MODULES; i++) {
     HALSIM_ResetPowerDistributionData(i);
   }
 
@@ -60,7 +60,7 @@ extern "C" void HALSIM_ResetAllSimData(void) {
     HALSIM_ResetPWMData(i);
   }
 
-  for (int32_t i = 0; i < wpi::hal::NUM_REVPH_MODULES; i++) {
+  for (int32_t i = 0; i < wpi::hal::NUM_CAN_SIM_MODULES; i++) {
     HALSIM_ResetREVPHData(i);
   }
 

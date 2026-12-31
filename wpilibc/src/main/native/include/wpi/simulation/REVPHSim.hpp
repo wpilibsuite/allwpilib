@@ -17,21 +17,29 @@ class Compressor;
 namespace sim {
 
 /**
- * Class to control a simulated Pneumatic Control Module (PCM).
+ * Class to control a simulated Pneumatic Hub (PH).
  */
 class REVPHSim : public PneumaticsBaseSim {
  public:
   /**
-   * Constructs with the default PCM module number (CAN ID).
+   * Constructs with the default PH module number (CAN ID) on CAN S0.
    */
   REVPHSim();
 
   /**
-   * Constructs from a PCM module number (CAN ID).
+   * Constructs from a PH module number (CAN ID) on CAN S0.
    *
    * @param module module number
    */
   explicit REVPHSim(int module);
+
+  /**
+   * Constructs for a module on the specified CAN bus.
+   *
+   * @param busId The CAN bus.
+   * @param module The CAN ID.
+   */
+  REVPHSim(CANPort busId, int module);
 
   explicit REVPHSim(const PneumaticsBase& pneumatics);
 

@@ -6,6 +6,7 @@
 
 #include <memory>
 
+#include "wpi/hal/simulation/CanData.h"
 #include "wpi/hardware/pneumatic/PneumaticsModuleType.hpp"
 #include "wpi/simulation/CTREPCMSim.hpp"
 #include "wpi/simulation/REVPHSim.hpp"
@@ -29,7 +30,14 @@ std::shared_ptr<PneumaticsBaseSim> PneumaticsBaseSim::GetForType(
   }
 }
 
-PneumaticsBaseSim::PneumaticsBaseSim(int module) : m_index{module} {}
+PneumaticsBaseSim::PneumaticsBaseSim(int module)
+    : PneumaticsBaseSim{CANPort::CAN_S0, module} {}
+
+PneumaticsBaseSim::PneumaticsBaseSim(CANPort busId, int module)
+    : m_index{HALSIM_GetCANModuleIndex(static_cast<int>(busId), module)} {
+  WPILIB_AssertMessage(m_index >= 0, "Invalid CAN bus {} or module {}",
+                       static_cast<int>(busId), module);
+}
 
 PneumaticsBaseSim::PneumaticsBaseSim(const PneumaticsBase& module)
-    : m_index{module.GetModuleNumber()} {}
+    : PneumaticsBaseSim{module.GetBusId(), module.GetModuleNumber()} {}

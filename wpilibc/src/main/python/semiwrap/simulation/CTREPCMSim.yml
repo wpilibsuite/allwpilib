@@ -12,6 +12,7 @@ classes:
         overloads:
           '':
           int:
+          CANPort, int:
           const PneumaticsBase&:
       RegisterInitializedCallback:
       GetInitialized:

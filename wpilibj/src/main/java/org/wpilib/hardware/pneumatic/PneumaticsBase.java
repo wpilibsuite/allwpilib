@@ -54,6 +54,13 @@ public interface PneumaticsBase extends AutoCloseable {
   int getSolenoids();
 
   /**
+   * Gets the CAN bus this module is on.
+   *
+   * @return The CAN bus.
+   */
+  CANPort getBusId();
+
+  /**
    * Get module number for this module.
    *
    * @return module number

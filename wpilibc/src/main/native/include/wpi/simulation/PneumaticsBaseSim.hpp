@@ -188,6 +188,14 @@ class PneumaticsBaseSim {
   explicit PneumaticsBaseSim(const int index);
 
   /**
+   * Constructs for a module on the specified CAN bus.
+   *
+   * @param busId The CAN bus.
+   * @param module The CAN ID.
+   */
+  PneumaticsBaseSim(CANPort busId, int module);
+
+  /**
    * Constructs a PneumaticsBaseSim for the given module.
    *
    * @param module The module.

@@ -4,6 +4,7 @@
 
 #include "SimulatorJNI.hpp"
 
+#include "../HALUtil.hpp"
 #include "BufferCallbackStore.hpp"
 #include "CallbackStore.hpp"
 #include "ConstBufferCallbackStore.hpp"
@@ -12,6 +13,7 @@
 #include "org_wpilib_hardware_hal_simulation_SimulatorJNI.h"
 #include "wpi/hal/HAL.h"
 #include "wpi/hal/handles/HandlesInternal.hpp"
+#include "wpi/hal/simulation/CanData.h"
 #include "wpi/hal/simulation/MockHooks.h"
 #include "wpi/util/jni_util.hpp"
 
@@ -277,5 +279,22 @@ Java_org_wpilib_hardware_hal_simulation_SimulatorJNI_resetHandles
   (JNIEnv*, jclass)
 {
   wpi::hal::HandleBase::ResetGlobalHandles();
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_simulation_SimulatorJNI
+ * Method:    getCANModuleIndex
+ * Signature: (II)I
+ */
+JNIEXPORT jint JNICALL
+Java_org_wpilib_hardware_hal_simulation_SimulatorJNI_getCANModuleIndex
+  (JNIEnv* env, jclass, jint busId, jint module)
+{
+  int index = HALSIM_GetCANModuleIndex(busId, module);
+  if (index < 0) {
+    wpi::hal::ThrowIllegalArgumentException(env,
+                                            "CAN bus or module out of range");
+  }
+  return index;
 }
 }  // extern "C"

@@ -14,10 +14,9 @@
 #include "wpi/hal/CAN.h"
 #include "wpi/hal/CANAPI.h"
 #include "wpi/hal/CANAPITypes.h"
-#include "wpi/hal/ErrorHandling.hpp"
 #include "wpi/hal/Errors.h"
+#include "wpi/hal/handles/CANHandleResource.hpp"
 #include "wpi/hal/handles/HandlesInternal.hpp"
-#include "wpi/hal/handles/IndexedHandleResource.hpp"
 
 using namespace wpi::hal;
 
@@ -32,6 +31,7 @@ static constexpr int32_t DEFAULT_CONTROL_PERIOD = 50;
 namespace {
 
 struct REV_PDHObj {
+  int32_t module;
   int32_t controlPeriod;
   HAL_CANHandle hcan;
   std::string previousAllocation;
@@ -72,15 +72,15 @@ static constexpr int32_t PDH_FRAME_STATUS2TIMEOUT = 20;
 static constexpr int32_t PDH_FRAME_STATUS3TIMEOUT = 20;
 static constexpr int32_t PDH_FRAME_STATUS4TIMEOUT = 20;
 
-static IndexedHandleResource<HAL_REVPDHHandle, REV_PDHObj, NUM_REVPDH_MODULES,
-                             HAL_HandleEnum::REV_PDH>* REVPDHHandles;
+using Handles =
+    CANHandleResource<HAL_REVPDHHandle, REV_PDHObj, NUM_CAN_BUSES,
+                      NUM_REVPDH_MODULES, HAL_HandleEnum::REV_PDH, 1>;
+static Handles* REVPDHHandles;
 
 namespace wpi::hal::init {
 void InitializeREVPDH() {
-  static IndexedHandleResource<HAL_REVPDHHandle, REV_PDHObj, NUM_REVPDH_MODULES,
-                               HAL_HandleEnum::REV_PDH>
-      rH;
-  REVPDHHandles = &rH;
+  static Handles handles;
+  REVPDHHandles = &handles;
 }
 }  // namespace wpi::hal::init
 
@@ -190,15 +190,7 @@ HAL_REVPDHHandle HAL_InitializeREVPDH(int32_t busId, int32_t module,
                                       const char* allocationLocation,
                                       int32_t* status) {
   wpi::hal::init::CheckInit();
-  if (!HAL_CheckREVPDHModuleNumber(module)) {
-    *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE,
-                                       "Invalid Index for REV PDH", 1,
-                                       NUM_REVPDH_MODULES, module);
-    return HAL_INVALID_HANDLE;
-  }
-
-  // Module starts at 1
-  auto resource = REVPDHHandles->Allocate(module - 1, "REV PDH", 1);
+  auto resource = REVPDHHandles->Allocate(busId, module, "REV PDH");
   if (!resource) {
     *status = resource.error();
     return HAL_INVALID_HANDLE;  // failed to allocate. Pass error back.
@@ -213,6 +205,7 @@ HAL_REVPDHHandle HAL_InitializeREVPDH(int32_t busId, int32_t module,
     return HAL_INVALID_HANDLE;
   }
 
+  hpdh->module = module;
   hpdh->previousAllocation = allocationLocation ? allocationLocation : "";
   hpdh->hcan = hcan;
   hpdh->controlPeriod = DEFAULT_CONTROL_PERIOD;
@@ -233,7 +226,12 @@ void HAL_FreeREVPDH(HAL_REVPDHHandle handle) {
 }
 
 int32_t HAL_GetREVPDHModuleNumber(HAL_REVPDHHandle handle, int32_t* status) {
-  return wpi::hal::getHandleIndex(handle);
+  auto hpdh = REVPDHHandles->Get(handle);
+  if (!hpdh) {
+    *status = HAL_HANDLE_ERROR;
+    return 0;
+  }
+  return hpdh->module;
 }
 
 HAL_Bool HAL_CheckREVPDHModuleNumber(int32_t module) {

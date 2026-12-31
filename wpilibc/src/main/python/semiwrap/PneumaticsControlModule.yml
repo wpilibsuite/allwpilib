@@ -29,6 +29,7 @@ classes:
       ClearAllStickyFaults:
       SetSolenoids:
       GetSolenoids:
+      GetBusId:
       GetModuleNumber:
       GetSolenoidDisabledList:
       FireOneShot:

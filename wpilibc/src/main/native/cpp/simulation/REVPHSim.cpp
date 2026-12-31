@@ -16,6 +16,9 @@ REVPHSim::REVPHSim() : PneumaticsBaseSim{SensorUtil::GetDefaultREVPHModule()} {}
 
 REVPHSim::REVPHSim(int module) : PneumaticsBaseSim{module} {}
 
+REVPHSim::REVPHSim(CANPort busId, int module)
+    : PneumaticsBaseSim{busId, module} {}
+
 REVPHSim::REVPHSim(const PneumaticsBase& pneumatics)
     : PneumaticsBaseSim{pneumatics} {}
 

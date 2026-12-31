@@ -9,7 +9,7 @@ using namespace wpi::hal;
 
 namespace wpi::hal::init {
 void InitializeCTREPCMData() {
-  static CTREPCMData spd[NUM_CTREPCM_MODULES];
+  static CTREPCMData spd[NUM_CAN_SIM_MODULES];
   ::wpi::hal::SimCTREPCMData = spd;
 }
 }  // namespace wpi::hal::init

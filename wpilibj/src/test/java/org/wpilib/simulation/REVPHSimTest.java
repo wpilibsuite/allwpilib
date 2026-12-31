@@ -24,10 +24,24 @@ class REVPHSimTest {
   private static final CANPort BUS = CANPort.CAN_S1;
 
   @Test
+  void sameIdOnDifferentBuses() {
+    HAL.initialize();
+    try (var first = new PneumaticHub(CANPort.CAN_S0, 1);
+        var second = new PneumaticHub(CANPort.CAN_S1, 1)) {
+      var firstSim = new REVPHSim(first);
+      var secondSim = new REVPHSim(second);
+      firstSim.setCompressorOn(false);
+      secondSim.setCompressorOn(true);
+      assertFalse(first.getCompressor());
+      assertTrue(second.getCompressor());
+    }
+  }
+
+  @Test
   void testInitialization() {
     HAL.initialize();
 
-    REVPHSim sim = new REVPHSim(1);
+    REVPHSim sim = new REVPHSim(BUS, 1);
     sim.resetData();
     assertFalse(sim.getInitialized());
 
@@ -98,7 +112,7 @@ class REVPHSimTest {
   void setCompressorOnTest() {
     HAL.initialize();
 
-    REVPHSim sim = new REVPHSim(1);
+    REVPHSim sim = new REVPHSim(BUS, 1);
     sim.resetData();
     BooleanCallback callback = new BooleanCallback();
 
@@ -118,7 +132,7 @@ class REVPHSimTest {
   void setEnableDigital() {
     HAL.initialize();
 
-    REVPHSim sim = new REVPHSim(1);
+    REVPHSim sim = new REVPHSim(BUS, 1);
     sim.resetData();
     EnumCallback callback = new EnumCallback();
 
@@ -139,7 +153,7 @@ class REVPHSimTest {
   void setEnableAnalog() {
     HAL.initialize();
 
-    REVPHSim sim = new REVPHSim(1);
+    REVPHSim sim = new REVPHSim(BUS, 1);
     sim.resetData();
     EnumCallback callback = new EnumCallback();
 
@@ -160,7 +174,7 @@ class REVPHSimTest {
   void setEnableHybrid() {
     HAL.initialize();
 
-    REVPHSim sim = new REVPHSim(1);
+    REVPHSim sim = new REVPHSim(BUS, 1);
     sim.resetData();
     EnumCallback callback = new EnumCallback();
 
@@ -181,7 +195,7 @@ class REVPHSimTest {
   void setPressureSwitchEnabledTest() {
     HAL.initialize();
 
-    REVPHSim sim = new REVPHSim(1);
+    REVPHSim sim = new REVPHSim(BUS, 1);
     sim.resetData();
     BooleanCallback callback = new BooleanCallback();
 
@@ -201,7 +215,7 @@ class REVPHSimTest {
   void setCompressorCurrentTest() {
     HAL.initialize();
 
-    REVPHSim sim = new REVPHSim(1);
+    REVPHSim sim = new REVPHSim(BUS, 1);
     sim.resetData();
     DoubleCallback callback = new DoubleCallback();
 

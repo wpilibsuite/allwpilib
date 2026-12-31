@@ -9,7 +9,7 @@ using namespace wpi::hal;
 
 namespace wpi::hal::init {
 void InitializePowerDistributionData() {
-  static PowerDistributionData spd[NUM_PD_SIM_MODULES];
+  static PowerDistributionData spd[NUM_CAN_SIM_MODULES];
   ::wpi::hal::SimPowerDistributionData = spd;
 }
 }  // namespace wpi::hal::init

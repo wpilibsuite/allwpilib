@@ -4,6 +4,7 @@
 
 package org.wpilib.simulation;
 
+import org.wpilib.hardware.bus.CANPort;
 import org.wpilib.hardware.hal.simulation.NotifyCallback;
 import org.wpilib.hardware.hal.simulation.REVPHDataJNI;
 import org.wpilib.hardware.pneumatic.PneumaticHub;
@@ -17,7 +18,7 @@ public class REVPHSim extends PneumaticsBaseSim {
   }
 
   /**
-   * Constructs from a PH module number (CAN ID).
+   * Constructs from a PH module number (CAN ID) on CAN S0.
    *
    * @param module module number
    */
@@ -26,9 +27,19 @@ public class REVPHSim extends PneumaticsBaseSim {
   }
 
   /**
-   * Constructs from a PneumaticHum object.
+   * Constructs for a module on the specified CAN bus.
    *
-   * @param module PCM module to simulate
+   * @param busId The CAN bus.
+   * @param module The CAN ID.
+   */
+  public REVPHSim(CANPort busId, int module) {
+    super(busId, module);
+  }
+
+  /**
+   * Constructs from a PneumaticHub object.
+   *
+   * @param module PH module to simulate
    */
   public REVPHSim(PneumaticHub module) {
     super(module);

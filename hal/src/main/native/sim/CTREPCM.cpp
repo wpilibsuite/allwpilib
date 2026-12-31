@@ -10,28 +10,29 @@
 #include "PortsInternal.hpp"
 #include "mockdata/CTREPCMDataInternal.hpp"
 #include "wpi/hal/Errors.h"
-#include "wpi/hal/handles/IndexedHandleResource.hpp"
+#include "wpi/hal/handles/CANHandleResource.hpp"
+#include "wpi/hal/simulation/CanData.h"
 #include "wpi/util/SmallVector.hpp"
 
 using namespace wpi::hal;
 
 namespace {
 struct PCM {
-  int32_t module;
+  int32_t index;
   wpi::util::mutex lock;
   std::string previousAllocation;
 };
 }  // namespace
 
-static IndexedHandleResource<HAL_CTREPCMHandle, PCM, NUM_CTREPCM_MODULES,
-                             HAL_HandleEnum::CTRE_PCM>* pcmHandles;
+using Handles =
+    CANHandleResource<HAL_CTREPCMHandle, PCM, NUM_CAN_BUSES,
+                      NUM_CTREPCM_MODULES, HAL_HandleEnum::CTRE_PCM>;
+static Handles* pcmHandles;
 
 namespace wpi::hal::init {
 void InitializeCTREPCM() {
-  static IndexedHandleResource<HAL_CTREPCMHandle, PCM, NUM_CTREPCM_MODULES,
-                               HAL_HandleEnum::CTRE_PCM>
-      pH;
-  pcmHandles = &pH;
+  static Handles handles;
+  pcmHandles = &handles;
 }
 }  // namespace wpi::hal::init
 
@@ -39,9 +40,7 @@ HAL_CTREPCMHandle HAL_InitializeCTREPCM(int32_t busId, int32_t module,
                                         const char* allocationLocation,
                                         int32_t* status) {
   wpi::hal::init::CheckInit();
-
-  auto resource = pcmHandles->Allocate(module, "CTRE PCM");
-
+  auto resource = pcmHandles->Allocate(busId, module, "CTRE PCM");
   if (!resource) {
     *status = resource.error();
     return HAL_INVALID_HANDLE;  // failed to allocate. Pass error back.
@@ -49,11 +48,11 @@ HAL_CTREPCMHandle HAL_InitializeCTREPCM(int32_t busId, int32_t module,
 
   auto [handle, pcm] = *resource;
   pcm->previousAllocation = allocationLocation ? allocationLocation : "";
-  pcm->module = module;
+  pcm->index = HALSIM_GetCANModuleIndex(busId, module);
 
-  SimCTREPCMData[module].initialized = true;
+  SimCTREPCMData[pcm->index].initialized = true;
   // Enable closed loop
-  SimCTREPCMData[module].closedLoopEnabled = true;
+  SimCTREPCMData[pcm->index].closedLoopEnabled = true;
 
   return handle;
 }
@@ -64,7 +63,7 @@ void HAL_FreeCTREPCM(HAL_CTREPCMHandle handle) {
     pcmHandles->Free(handle);
     return;
   }
-  SimCTREPCMData[pcm->module].initialized = false;
+  SimCTREPCMData[pcm->index].initialized = false;
   pcmHandles->Free(handle);
 }
 
@@ -79,7 +78,7 @@ HAL_Bool HAL_GetCTREPCMCompressor(HAL_CTREPCMHandle handle, int32_t* status) {
     return false;
   }
 
-  return SimCTREPCMData[pcm->module].compressorOn;
+  return SimCTREPCMData[pcm->index].compressorOn;
 }
 
 void HAL_SetCTREPCMClosedLoopControl(HAL_CTREPCMHandle handle, HAL_Bool enabled,
@@ -90,7 +89,7 @@ void HAL_SetCTREPCMClosedLoopControl(HAL_CTREPCMHandle handle, HAL_Bool enabled,
     return;
   }
 
-  SimCTREPCMData[pcm->module].closedLoopEnabled = enabled;
+  SimCTREPCMData[pcm->index].closedLoopEnabled = enabled;
 }
 
 HAL_Bool HAL_GetCTREPCMClosedLoopControl(HAL_CTREPCMHandle handle,
@@ -101,7 +100,7 @@ HAL_Bool HAL_GetCTREPCMClosedLoopControl(HAL_CTREPCMHandle handle,
     return false;
   }
 
-  return SimCTREPCMData[pcm->module].closedLoopEnabled;
+  return SimCTREPCMData[pcm->index].closedLoopEnabled;
 }
 
 HAL_Bool HAL_GetCTREPCMPressureSwitch(HAL_CTREPCMHandle handle,
@@ -112,7 +111,7 @@ HAL_Bool HAL_GetCTREPCMPressureSwitch(HAL_CTREPCMHandle handle,
     return false;
   }
 
-  return SimCTREPCMData[pcm->module].pressureSwitch;
+  return SimCTREPCMData[pcm->index].pressureSwitch;
 }
 
 double HAL_GetCTREPCMCompressorCurrent(HAL_CTREPCMHandle handle,
@@ -123,7 +122,7 @@ double HAL_GetCTREPCMCompressorCurrent(HAL_CTREPCMHandle handle,
     return 0;
   }
 
-  return SimCTREPCMData[pcm->module].compressorCurrent;
+  return SimCTREPCMData[pcm->index].compressorCurrent;
 }
 
 HAL_Bool HAL_GetCTREPCMCompressorCurrentTooHighFault(HAL_CTREPCMHandle handle,
@@ -164,7 +163,7 @@ int32_t HAL_GetCTREPCMSolenoids(HAL_CTREPCMHandle handle, int32_t* status) {
   }
 
   std::scoped_lock lock{pcm->lock};
-  auto& data = SimCTREPCMData[pcm->module].solenoidOutput;
+  auto& data = SimCTREPCMData[pcm->index].solenoidOutput;
   uint8_t ret = 0;
   for (int i = 0; i < NUM_CTRE_SOLENOID_CHANNELS; i++) {
     ret |= (data[i] << i);
@@ -179,7 +178,7 @@ void HAL_SetCTREPCMSolenoids(HAL_CTREPCMHandle handle, int32_t mask,
     return;
   }
 
-  auto& data = SimCTREPCMData[pcm->module].solenoidOutput;
+  auto& data = SimCTREPCMData[pcm->index].solenoidOutput;
   wpi::util::SmallVector<decltype(data[0].SetDeferred(false)),
                          NUM_CTRE_SOLENOID_CHANNELS>
       notifications;

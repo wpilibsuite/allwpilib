@@ -4,7 +4,9 @@
 
 package org.wpilib.simulation;
 
+import org.wpilib.hardware.bus.CANPort;
 import org.wpilib.hardware.hal.simulation.NotifyCallback;
+import org.wpilib.hardware.hal.simulation.SimulatorJNI;
 import org.wpilib.hardware.pneumatic.PneumaticsBase;
 import org.wpilib.hardware.pneumatic.PneumaticsModuleType;
 
@@ -33,7 +35,17 @@ public abstract class PneumaticsBaseSim {
    * @param index The index.
    */
   protected PneumaticsBaseSim(int index) {
-    m_index = index;
+    this(CANPort.CAN_S0, index);
+  }
+
+  /**
+   * Constructs for a module on the specified CAN bus.
+   *
+   * @param busId The CAN bus.
+   * @param module The CAN ID.
+   */
+  protected PneumaticsBaseSim(CANPort busId, int module) {
+    m_index = SimulatorJNI.getCANModuleIndex(busId.value, module);
   }
 
   /**
@@ -42,7 +54,7 @@ public abstract class PneumaticsBaseSim {
    * @param module The module.
    */
   protected PneumaticsBaseSim(PneumaticsBase module) {
-    this(module.getModuleNumber());
+    this(module.getBusId(), module.getModuleNumber());
   }
 
   /**

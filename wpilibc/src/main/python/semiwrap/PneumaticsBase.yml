@@ -17,6 +17,7 @@ classes:
       GetCompressorConfigType:
       SetSolenoids:
       GetSolenoids:
+      GetBusId:
       GetModuleNumber:
       GetSolenoidDisabledList:
       FireOneShot:

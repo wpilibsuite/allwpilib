@@ -18,7 +18,8 @@ import org.wpilib.util.UsageReporting;
  * Distribution Panel (PDP) or REV Power Distribution Hub (PDH) over CAN.
  */
 public class PowerDistribution implements TelemetryLoggable, AutoCloseable {
-  private final int m_handle;
+  private int m_handle;
+  private final CANPort m_busId;
   private final int m_module;
 
   /** Default module number. */
@@ -47,6 +48,7 @@ public class PowerDistribution implements TelemetryLoggable, AutoCloseable {
    * @param moduleType Module type (CTRE or REV).
    */
   public PowerDistribution(CANPort busId, int module, ModuleType moduleType) {
+    m_busId = busId;
     m_handle = PowerDistributionJNI.initialize(busId.value, module, moduleType.value);
     m_module = PowerDistributionJNI.getModuleNumber(m_handle);
 
@@ -65,6 +67,7 @@ public class PowerDistribution implements TelemetryLoggable, AutoCloseable {
    * @param busId The bus ID
    */
   public PowerDistribution(CANPort busId) {
+    m_busId = busId;
     m_handle =
         PowerDistributionJNI.initialize(
             busId.value, DEFAULT_MODULE, PowerDistributionJNI.AUTOMATIC_TYPE);
@@ -78,7 +81,10 @@ public class PowerDistribution implements TelemetryLoggable, AutoCloseable {
   }
 
   @Override
-  public void close() {}
+  public void close() {
+    PowerDistributionJNI.free(m_handle);
+    m_handle = 0;
+  }
 
   /**
    * Gets the number of channels for this power distribution object.
@@ -171,6 +177,15 @@ public class PowerDistribution implements TelemetryLoggable, AutoCloseable {
   /** Clear all PDP/PDH sticky faults. */
   public void clearStickyFaults() {
     PowerDistributionJNI.clearStickyFaults(m_handle);
+  }
+
+  /**
+   * Gets the CAN bus this module is on.
+   *
+   * @return The CAN bus.
+   */
+  public CANPort getBusId() {
+    return m_busId;
   }
 
   /**

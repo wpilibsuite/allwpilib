@@ -138,6 +138,13 @@ class PneumaticsBase {
   virtual int GetSolenoids() const = 0;
 
   /**
+   * Gets the CAN bus this module is on.
+   *
+   * @return The CAN bus.
+   */
+  virtual CANPort GetBusId() const = 0;
+
+  /**
    * Get module number for this module.
    *
    * @return module number

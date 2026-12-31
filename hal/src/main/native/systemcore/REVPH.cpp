@@ -21,8 +21,8 @@
 #include "wpi/hal/ErrorHandling.hpp"
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/Types.h"
+#include "wpi/hal/handles/CANHandleResource.hpp"
 #include "wpi/hal/handles/HandlesInternal.hpp"
-#include "wpi/hal/handles/IndexedHandleResource.hpp"
 #include "wpi/util/mutex.hpp"
 
 using namespace wpi::hal;
@@ -79,15 +79,14 @@ struct REV_PHObj {
 
 }  // namespace
 
-static IndexedHandleResource<HAL_REVPHHandle, REV_PHObj, 63,
-                             HAL_HandleEnum::REV_PH>* REVPHHandles;
+using Handles = CANHandleResource<HAL_REVPHHandle, REV_PHObj, NUM_CAN_BUSES,
+                                  NUM_REVPH_MODULES, HAL_HandleEnum::REV_PH, 1>;
+static Handles* REVPHHandles;
 
 namespace wpi::hal::init {
 void InitializeREVPH() {
-  static IndexedHandleResource<HAL_REVPHHandle, REV_PHObj, NUM_REVPH_MODULES,
-                               HAL_HandleEnum::REV_PH>
-      rH;
-  REVPHHandles = &rH;
+  static Handles handles;
+  REVPHHandles = &handles;
 }
 }  // namespace wpi::hal::init
 
@@ -203,15 +202,7 @@ HAL_REVPHHandle HAL_InitializeREVPH(int32_t busId, int32_t module,
                                     const char* allocationLocation,
                                     int32_t* status) {
   wpi::hal::init::CheckInit();
-  if (!HAL_CheckREVPHModuleNumber(module)) {
-    *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE,
-                                       "Invalid Index for REV PH", 1,
-                                       NUM_REVPH_MODULES, module);
-    return HAL_INVALID_HANDLE;
-  }
-
-  // Module starts at 1
-  auto resource = REVPHHandles->Allocate(module - 1, "REV PH", 1);
+  auto resource = REVPHHandles->Allocate(busId, module, "REV PH");
   if (!resource) {
     *status = resource.error();
     return HAL_INVALID_HANDLE;  // failed to allocate. Pass error back.

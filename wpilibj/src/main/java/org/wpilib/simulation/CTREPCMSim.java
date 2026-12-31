@@ -4,6 +4,7 @@
 
 package org.wpilib.simulation;
 
+import org.wpilib.hardware.bus.CANPort;
 import org.wpilib.hardware.hal.simulation.CTREPCMDataJNI;
 import org.wpilib.hardware.hal.simulation.NotifyCallback;
 import org.wpilib.hardware.pneumatic.PneumaticsControlModule;
@@ -17,12 +18,22 @@ public class CTREPCMSim extends PneumaticsBaseSim {
   }
 
   /**
-   * Constructs from a PCM module number (CAN ID).
+   * Constructs from a PCM module number (CAN ID) on CAN S0.
    *
    * @param module module number
    */
   public CTREPCMSim(int module) {
     super(module);
+  }
+
+  /**
+   * Constructs for a module on the specified CAN bus.
+   *
+   * @param busId The CAN bus.
+   * @param module The CAN ID.
+   */
+  public CTREPCMSim(CANPort busId, int module) {
+    super(busId, module);
   }
 
   /**

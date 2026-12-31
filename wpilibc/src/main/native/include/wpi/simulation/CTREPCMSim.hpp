@@ -18,16 +18,24 @@ namespace wpi::sim {
 class CTREPCMSim : public PneumaticsBaseSim {
  public:
   /**
-   * Constructs with the default PCM module number (CAN ID).
+   * Constructs with the default PCM module number (CAN ID) on CAN S0.
    */
   CTREPCMSim();
 
   /**
-   * Constructs from a PCM module number (CAN ID).
+   * Constructs from a PCM module number (CAN ID) on CAN S0.
    *
    * @param module module number
    */
   explicit CTREPCMSim(int module);
+
+  /**
+   * Constructs for a module on the specified CAN bus.
+   *
+   * @param busId The CAN bus.
+   * @param module The CAN ID.
+   */
+  CTREPCMSim(CANPort busId, int module);
 
   explicit CTREPCMSim(const PneumaticsBase& pneumatics);
 

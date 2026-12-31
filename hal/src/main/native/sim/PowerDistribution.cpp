@@ -4,30 +4,62 @@
 
 #include "wpi/hal/PowerDistribution.h"
 
+#include <memory>
+#include <string>
+
 #include "HALInitializer.hpp"
 #include "PortsInternal.hpp"
 #include "mockdata/PowerDistributionDataInternal.hpp"
 #include "wpi/hal/CANAPI.h"
 #include "wpi/hal/ErrorHandling.hpp"
 #include "wpi/hal/Errors.h"
-
-#if __has_include("../CANAPIInternal.hpp")
-#include "../CANAPIInternal.hpp"
-#else
-#include "../cpp/CANAPIInternal.hpp"
-#endif
+#include "wpi/hal/handles/CANHandleResource.hpp"
+#include "wpi/hal/simulation/CanData.h"
 
 using namespace wpi::hal;
 
-static constexpr HAL_CANManufacturer manufacturer =
-    HAL_CANManufacturer::HAL_CAN_MAN_CTRE;
+namespace {
+struct PowerDistribution {
+  HAL_CANHandle canHandle;
+  int32_t module;
+  int32_t index;
+  std::string previousAllocation;
+};
 
-static constexpr HAL_CANDeviceType deviceType =
-    HAL_CANDeviceType::HAL_CAN_DEV_POWER_DISTRIBUTION;
+using PDPHandles =
+    CANHandleResource<HAL_PowerDistributionHandle, PowerDistribution,
+                      NUM_CAN_BUSES, NUM_CTREPDP_MODULES,
+                      HAL_HandleEnum::CTRE_PDP>;
+using PDHHandles =
+    CANHandleResource<HAL_PowerDistributionHandle, PowerDistribution,
+                      NUM_CAN_BUSES, NUM_REVPDH_MODULES,
+                      HAL_HandleEnum::REV_PDH, 1>;
+PDPHandles* pdpHandles;
+PDHHandles* pdhHandles;
+}  // namespace
 
 namespace wpi::hal::init {
-void InitializePowerDistribution() {}
+void InitializePowerDistribution() {
+  static PDPHandles pdp;
+  static PDHHandles pdh;
+  pdpHandles = &pdp;
+  pdhHandles = &pdh;
+}
 }  // namespace wpi::hal::init
+
+static bool IsCtre(HAL_PowerDistributionHandle handle) {
+  return isHandleType(handle, HAL_HandleEnum::CTRE_PDP);
+}
+
+static std::shared_ptr<PowerDistribution> GetModule(
+    HAL_PowerDistributionHandle handle, int32_t* status) {
+  auto device =
+      IsCtre(handle) ? pdpHandles->Get(handle) : pdhHandles->Get(handle);
+  if (!device) {
+    *status = HAL_HANDLE_ERROR;
+  }
+  return device;
+}
 
 extern "C" {
 HAL_PowerDistributionHandle HAL_InitializePowerDistribution(
@@ -41,43 +73,43 @@ HAL_PowerDistributionHandle HAL_InitializePowerDistribution(
       return HAL_INVALID_HANDLE;
     }
 
-    // TODO Make this not matter
     type = HAL_POWER_DISTRIBUTION_CTRE;
-    module = 0;
   }
 
-  if (!HAL_CheckPowerDistributionModule(module, type)) {
-    if (type == HAL_PowerDistributionType::HAL_POWER_DISTRIBUTION_CTRE) {
-      *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE,
-                                         "Invalid Index for CTRE PDP", 0,
-                                         NUM_CTREPDP_MODULES - 1, module);
+  wpi::hal::init::CheckInit();
+  bool ctre = type == HAL_POWER_DISTRIBUTION_CTRE;
+  if (module == HAL_DEFAULT_POWER_DISTRIBUTION_MODULE) {
+    module = ctre ? 0 : 1;
+  }
+  auto resource = ctre ? pdpHandles->Allocate(busId, module, "CTRE PDP")
+                       : pdhHandles->Allocate(busId, module, "REV PDH");
+  if (!resource) {
+    *status = resource.error();
+    return HAL_INVALID_HANDLE;
+  }
+  auto [handle, device] = *resource;
+  device->canHandle =
+      HAL_InitializeCAN(busId, ctre ? HAL_CAN_MAN_CTRE : HAL_CAN_MAN_REV,
+                        module, HAL_CAN_DEV_POWER_DISTRIBUTION, status);
+  if (*status != 0) {
+    if (ctre) {
+      pdpHandles->Free(handle);
     } else {
-      *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE,
-                                         "Invalid Index for REV PDH", 1,
-                                         NUM_REVPDH_MODULES, module);
+      pdhHandles->Free(handle);
     }
     return HAL_INVALID_HANDLE;
   }
-  wpi::hal::init::CheckInit();
-  SimPowerDistributionData[module].initialized = true;
-  auto handle =
-      HAL_InitializeCAN(busId, manufacturer, module, deviceType, status);
-
-  if (*status != 0) {
-    HAL_CleanCAN(handle);
-    return HAL_INVALID_HANDLE;
-  }
-
+  device->previousAllocation = allocationLocation ? allocationLocation : "";
+  device->module = module;
+  device->index = HALSIM_GetCANModuleIndex(busId, module);
+  SimPowerDistributionData[device->index].initialized = true;
   return handle;
 }
 
 int32_t HAL_GetPowerDistributionModuleNumber(HAL_PowerDistributionHandle handle,
                                              int32_t* status) {
-  auto module = wpi::hal::can::GetCANModuleFromHandle(handle, status);
-  if (*status != 0) {
-    return 0;
-  }
-  return module;
+  auto device = GetModule(handle, status);
+  return device ? device->module : 0;
 }
 
 HAL_Bool HAL_CheckPowerDistributionModule(int32_t module,
@@ -91,8 +123,7 @@ HAL_Bool HAL_CheckPowerDistributionModule(int32_t module,
 
 HAL_Bool HAL_CheckPowerDistributionChannel(HAL_PowerDistributionHandle handle,
                                            int32_t channel) {
-  // TODO make this grab from the handle directly
-  if (false) {
+  if (IsCtre(handle)) {
     return channel < NUM_CTREPDP_CHANNELS && channel >= 0;
   } else {
     return channel < NUM_REVPDH_CHANNELS && channel >= 0;
@@ -101,13 +132,13 @@ HAL_Bool HAL_CheckPowerDistributionChannel(HAL_PowerDistributionHandle handle,
 
 HAL_PowerDistributionType HAL_GetPowerDistributionType(
     HAL_PowerDistributionHandle handle, int32_t* status) {
-  return HAL_PowerDistributionType::HAL_POWER_DISTRIBUTION_CTRE;
+  return IsCtre(handle) ? HAL_POWER_DISTRIBUTION_CTRE
+                        : HAL_POWER_DISTRIBUTION_REV;
 }
 
 int32_t HAL_GetPowerDistributionNumChannels(HAL_PowerDistributionHandle handle,
                                             int32_t* status) {
-  // TODO make this grab from the handle directly
-  if (false) {
+  if (IsCtre(handle)) {
     return NUM_CTREPDP_CHANNELS;
   } else {
     return NUM_REVPDH_CHANNELS;
@@ -115,57 +146,68 @@ int32_t HAL_GetPowerDistributionNumChannels(HAL_PowerDistributionHandle handle,
 }
 
 void HAL_CleanPowerDistribution(HAL_PowerDistributionHandle handle) {
-  HAL_CleanCAN(handle);
+  int32_t status = 0;
+  if (auto device = GetModule(handle, &status)) {
+    HAL_CleanCAN(device->canHandle);
+    SimPowerDistributionData[device->index].initialized = false;
+    if (IsCtre(handle)) {
+      pdpHandles->Free(handle);
+    } else {
+      pdhHandles->Free(handle);
+    }
+  }
 }
 
 double HAL_GetPowerDistributionTemperature(HAL_PowerDistributionHandle handle,
                                            int32_t* status) {
-  auto module = wpi::hal::can::GetCANModuleFromHandle(handle, status);
-  if (*status != 0) {
+  auto device = GetModule(handle, status);
+  if (!device) {
     return 0.0;
   }
-  return SimPowerDistributionData[module].temperature;
+  return SimPowerDistributionData[device->index].temperature;
 }
 double HAL_GetPowerDistributionVoltage(HAL_PowerDistributionHandle handle,
                                        int32_t* status) {
-  auto module = wpi::hal::can::GetCANModuleFromHandle(handle, status);
-  if (*status != 0) {
+  auto device = GetModule(handle, status);
+  if (!device) {
     return 0.0;
   }
-  return SimPowerDistributionData[module].voltage;
+  return SimPowerDistributionData[device->index].voltage;
 }
 double HAL_GetPowerDistributionChannelCurrent(
     HAL_PowerDistributionHandle handle, int32_t channel, int32_t* status) {
-  auto module = wpi::hal::can::GetCANModuleFromHandle(handle, status);
-  if (*status != 0) {
+  auto device = GetModule(handle, status);
+  if (!device) {
     return 0.0;
   }
-  return SimPowerDistributionData[module].current[channel];
+  return SimPowerDistributionData[device->index].current[channel];
 }
 void HAL_GetPowerDistributionAllChannelCurrents(
     HAL_PowerDistributionHandle handle, double* currents,
     int32_t currentsLength, int32_t* status) {
-  auto module = wpi::hal::can::GetCANModuleFromHandle(handle, status);
-  if (*status != 0) {
+  auto device = GetModule(handle, status);
+  if (!device) {
     return;
   }
 
-  auto& data = SimPowerDistributionData[module];
-  int toCopy = (std::min)(currentsLength, NUM_PD_SIM_CHANNELS);
+  auto& data = SimPowerDistributionData[device->index];
+  int toCopy = (std::min)(currentsLength,
+                          HAL_GetPowerDistributionNumChannels(handle, status));
   for (int i = 0; i < toCopy; i++) {
     currents[i] = data.current[i];
   }
 }
 double HAL_GetPowerDistributionTotalCurrent(HAL_PowerDistributionHandle handle,
                                             int32_t* status) {
-  auto module = wpi::hal::can::GetCANModuleFromHandle(handle, status);
-  if (*status != 0) {
+  auto device = GetModule(handle, status);
+  if (!device) {
     return 0.0;
   }
 
   double total = 0.0;
-  auto& data = SimPowerDistributionData[module];
-  for (int i = 0; i < NUM_PD_SIM_CHANNELS; i++) {
+  auto& data = SimPowerDistributionData[device->index];
+  int channels = HAL_GetPowerDistributionNumChannels(handle, status);
+  for (int i = 0; i < channels; i++) {
     total += data.current[i];
   }
   return total;

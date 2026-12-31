@@ -156,6 +156,8 @@ class PneumaticsControlModule : public PneumaticsBase {
 
   int GetSolenoids() const override;
 
+  CANPort GetBusId() const override { return m_busId; }
+
   int GetModuleNumber() const override;
 
   int GetSolenoidDisabledList() const override;

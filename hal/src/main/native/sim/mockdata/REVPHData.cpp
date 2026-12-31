@@ -9,7 +9,7 @@ using namespace wpi::hal;
 
 namespace wpi::hal::init {
 void InitializeREVPHData() {
-  static REVPHData spd[NUM_REVPH_MODULES];
+  static REVPHData spd[NUM_CAN_SIM_MODULES];
   ::wpi::hal::SimREVPHData = spd;
 }
 }  // namespace wpi::hal::init

@@ -9,6 +9,7 @@ classes:
       PowerDistributionSim:
         overloads:
           int:
+          CANPort, int:
           const PowerDistribution&:
       RegisterInitializedCallback:
       GetInitialized:

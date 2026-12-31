@@ -19,8 +19,8 @@
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/PowerDistribution.h"
 #include "wpi/hal/Types.h"
+#include "wpi/hal/handles/CANHandleResource.hpp"
 #include "wpi/hal/handles/HandlesInternal.hpp"
-#include "wpi/hal/handles/IndexedHandleResource.hpp"
 
 using namespace wpi::hal;
 
@@ -113,6 +113,7 @@ union PdpStatusEnergy {
 
 namespace {
 struct PDP {
+  int32_t module;
   HAL_CANHandle canHandle;
   std::string previousAllocation;
   bool streamHandleAllocated{false};
@@ -120,15 +121,15 @@ struct PDP {
 };
 }  // namespace
 
-static IndexedHandleResource<HAL_PDPHandle, PDP, NUM_CTREPDP_MODULES,
-                             HAL_HandleEnum::CTRE_PDP>* pdpHandles;
+using Handles =
+    CANHandleResource<HAL_PDPHandle, PDP, NUM_CAN_BUSES, NUM_CTREPDP_MODULES,
+                      HAL_HandleEnum::CTRE_PDP>;
+static Handles* pdpHandles;
 
 namespace wpi::hal::init {
 void InitializeCTREPDP() {
-  static IndexedHandleResource<HAL_PDPHandle, PDP, NUM_CTREPDP_MODULES,
-                               HAL_HandleEnum::CTRE_PDP>
-      pH;
-  pdpHandles = &pH;
+  static Handles handles;
+  pdpHandles = &handles;
 }
 }  // namespace wpi::hal::init
 
@@ -138,15 +139,7 @@ HAL_PDPHandle HAL_InitializePDP(int32_t busId, int32_t module,
                                 const char* allocationLocation,
                                 int32_t* status) {
   wpi::hal::init::CheckInit();
-  if (!HAL_CheckPDPModule(module)) {
-    *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE,
-                                       "Invalid Index for CTRE PDP", 0,
-                                       NUM_CTREPDP_MODULES - 1, module);
-    return HAL_INVALID_HANDLE;
-  }
-
-  auto resource = pdpHandles->Allocate(module, "CTRE PDP");
-
+  auto resource = pdpHandles->Allocate(busId, module, "CTRE PDP");
   if (!resource) {
     *status = resource.error();
     return HAL_INVALID_HANDLE;  // failed to allocate. Pass error back.
@@ -160,6 +153,7 @@ HAL_PDPHandle HAL_InitializePDP(int32_t busId, int32_t module,
     return HAL_INVALID_HANDLE;
   }
 
+  pdp->module = module;
   pdp->previousAllocation = allocationLocation ? allocationLocation : "";
 
   return handle;
@@ -174,7 +168,12 @@ void HAL_CleanPDP(HAL_PDPHandle handle) {
 }
 
 int32_t HAL_GetPDPModuleNumber(HAL_PDPHandle handle, int32_t* status) {
-  return wpi::hal::getHandleIndex(handle);
+  auto pdp = pdpHandles->Get(handle);
+  if (!pdp) {
+    *status = HAL_HANDLE_ERROR;
+    return 0;
+  }
+  return pdp->module;
 }
 
 HAL_Bool HAL_CheckPDPModule(int32_t module) {

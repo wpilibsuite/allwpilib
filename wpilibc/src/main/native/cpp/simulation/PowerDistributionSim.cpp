@@ -6,16 +6,25 @@
 
 #include <memory>
 
+#include "wpi/hal/simulation/CanData.h"
 #include "wpi/hal/simulation/PowerDistributionData.h"
 #include "wpi/hardware/power/PowerDistribution.hpp"
+#include "wpi/system/Errors.hpp"
 
 using namespace wpi;
 using namespace wpi::sim;
 
-PowerDistributionSim::PowerDistributionSim(int module) : m_index{module} {}
+PowerDistributionSim::PowerDistributionSim(int module)
+    : PowerDistributionSim{CANPort::CAN_S0, module} {}
+
+PowerDistributionSim::PowerDistributionSim(CANPort busId, int module)
+    : m_index{HALSIM_GetCANModuleIndex(static_cast<int>(busId), module)} {
+  WPILIB_AssertMessage(m_index >= 0, "Invalid CAN bus {} or module {}",
+                       static_cast<int>(busId), module);
+}
 
 PowerDistributionSim::PowerDistributionSim(const PowerDistribution& pdp)
-    : m_index{pdp.GetModule()} {}
+    : PowerDistributionSim{pdp.GetBusId(), pdp.GetModule()} {}
 
 std::unique_ptr<CallbackStore>
 PowerDistributionSim::RegisterInitializedCallback(NotifyCallback callback,

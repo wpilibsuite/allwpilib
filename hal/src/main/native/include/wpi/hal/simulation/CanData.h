@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "wpi/hal/Ports.h"
 #include "wpi/hal/Types.h"
 
 #ifdef __cplusplus
@@ -41,6 +42,22 @@ typedef void (*HAL_CAN_GetCANStatusCallback)(
     const char* name, void* param, int32_t busId, float* percentBusUtilization,
     uint32_t* busOffCount, uint32_t* txFullCount, uint32_t* receiveErrorCount,
     uint32_t* transmitErrorCount, int32_t* status);
+
+/**
+ * Gets the simulation data index for a CAN module. Each bus has a separate
+ * slot for every six-bit CAN ID. Bus zero retains the original module indices.
+ *
+ * @param busId CAN bus ID
+ * @param module CAN device ID (0-63)
+ * @return the simulation index, or -1 for an invalid bus or module
+ */
+static inline int32_t HALSIM_GetCANModuleIndex(int32_t busId, int32_t module) {
+  if (busId < 0 || busId >= HAL_GetNumCanBuses() || module < 0 ||
+      module >= 64) {
+    return -1;
+  }
+  return busId * 64 + module;
+}
 
 void HALSIM_ResetCanData(void);
 

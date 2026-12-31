@@ -17,8 +17,11 @@ CTREPCMSim::CTREPCMSim()
 
 CTREPCMSim::CTREPCMSim(int module) : PneumaticsBaseSim{module} {}
 
+CTREPCMSim::CTREPCMSim(CANPort busId, int module)
+    : PneumaticsBaseSim{busId, module} {}
+
 CTREPCMSim::CTREPCMSim(const PneumaticsBase& pneumatics)
-    : PneumaticsBaseSim{pneumatics.GetModuleNumber()} {}
+    : PneumaticsBaseSim{pneumatics} {}
 
 std::unique_ptr<CallbackStore> CTREPCMSim::RegisterInitializedCallback(
     NotifyCallback callback, bool initialNotify) {

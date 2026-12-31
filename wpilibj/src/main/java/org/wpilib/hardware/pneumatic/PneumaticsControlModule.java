@@ -196,6 +196,11 @@ public class PneumaticsControlModule implements PneumaticsBase {
   }
 
   @Override
+  public CANPort getBusId() {
+    return m_dataStore.m_busId;
+  }
+
+  @Override
   public int getModuleNumber() {
     return m_dataStore.m_module;
   }

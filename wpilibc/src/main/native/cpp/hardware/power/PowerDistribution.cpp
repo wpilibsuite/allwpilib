@@ -24,7 +24,7 @@ static_assert(wpi::PowerDistribution::DEFAULT_MODULE ==
 
 using namespace wpi;
 
-PowerDistribution::PowerDistribution(CANPort busId) {
+PowerDistribution::PowerDistribution(CANPort busId) : m_busId{busId} {
   auto stack = wpi::util::GetStackTrace(1);
 
   int32_t status = 0;
@@ -45,7 +45,8 @@ PowerDistribution::PowerDistribution(CANPort busId) {
 }
 
 PowerDistribution::PowerDistribution(CANPort busId, int module,
-                                     ModuleType moduleType) {
+                                     ModuleType moduleType)
+    : m_busId{busId} {
   auto stack = wpi::util::GetStackTrace(1);
 
   int32_t status = 0;
