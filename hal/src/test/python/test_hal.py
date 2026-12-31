@@ -1,6 +1,7 @@
-import subprocess
+import io
 import sys
-import textwrap
+
+import pytest
 
 import hal
 
@@ -51,39 +52,19 @@ def test_hal_send_error(capsys):
     assert cap.err == "Error at location: �badmessage\ncallstack\n\n"
 
 
-def test_hal_send_error_handler_exception():
-    # Use a fresh error cache so the rate limit cannot suppress the output hook.
-    code = textwrap.dedent("""
-        import io
-        import sys
+def test_hal_send_error_handler_exception(monkeypatch):
+    # Use a distinct message so HAL's rate limit cannot suppress the output hook.
+    message = "test_hal_send_error_handler_exception"
 
-        import hal
+    class FailingOutput:
+        def write(self, message):
+            raise ValueError("test reporting failure")
 
-        class FailingOutput:
-            def write(self, message):
-                raise ValueError("test reporting failure")
+    monkeypatch.setattr(sys, "stderr", FailingOutput())
+    with pytest.raises(ValueError, match="^test reporting failure$"):
+        hal._wpi_hal.__test_senderr(message)
 
-        original_stderr = sys.stderr
-        try:
-            sys.stderr = FailingOutput()
-            try:
-                hal._wpi_hal.__test_senderr()
-            except ValueError as error:
-                assert str(error) == "test reporting failure"
-            else:
-                raise AssertionError("reporting exception did not propagate")
-
-            output = io.StringIO()
-            sys.stderr = output
-            hal._wpi_hal.__test_senderr()
-            assert "badmessage" in output.getvalue()
-        finally:
-            sys.stderr = original_stderr
-        """)
-    subprocess.run(
-        [sys.executable, "-c", code],
-        check=True,
-        timeout=15,
-        capture_output=True,
-        text=True,
-    )
+    output = io.StringIO()
+    monkeypatch.setattr(sys, "stderr", output)
+    hal._wpi_hal.__test_senderr(message)
+    assert output.getvalue() == f"Error at location: {message}\ncallstack\n\n"
