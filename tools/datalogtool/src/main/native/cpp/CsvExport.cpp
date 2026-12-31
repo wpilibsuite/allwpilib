@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cmath>
 #include <format>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -474,26 +475,23 @@ struct ProtobufFields {
   bool scalar = false;
   size_t scalarArraySize = 0;
   wpi::util::StringMap<ProtobufFields> named;
-  std::vector<ProtobufFields> messages;
+  std::map<size_t, ProtobufFields> messages;
 
-  bool CollectMapValue(std::string&& key, const upb_FieldDef* valueDef,
-                       upb_MessageValue item) {
-    auto* itemDef = upb_FieldDef_MessageSubDef(valueDef);
-    if (!itemDef) {
-      named[std::move(key)].scalar = true;
-      return true;
+  // Keep a map key or repeated index only when its message has a CSV field.
+  // Empty samples must leave fields found at that position earlier intact.
+  static bool CollectMessage(auto& children, auto&& key,
+                             const upb_MessageDef* def,
+                             const upb_Message* message) {
+    auto it = children.lower_bound(key);
+    if (it != children.end() && it->first == key) {
+      return it->second.Collect(def, message);
     }
-    auto it = named.lower_bound(key);
-    if (it != named.end() && it->first == key) {
-      return it->second.Collect(itemDef, item.msg_val);
-    }
-    // A log can contain many distinct keys whose values have no CSV fields.
-    // Only insert a new key once we find a field to export.
     ProtobufFields value;
-    if (!value.Collect(itemDef, item.msg_val)) {
+    if (!value.Collect(def, message)) {
       return false;
     }
-    named.try_emplace(it, std::move(key), std::move(value));
+    children.try_emplace(it, std::forward<decltype(key)>(key),
+                         std::move(value));
     return true;
   }
 
@@ -501,37 +499,48 @@ struct ProtobufFields {
   bool Collect(const upb_MessageDef* def, const upb_Message* message) {
     bool hasFields = false;
     ForEachMessageField(def, message, [&](const upb_FieldDef* field) {
-      auto& child = named[upb_FieldDef_Name(field)];
+      auto* name = upb_FieldDef_Name(field);
       auto* subDef = upb_FieldDef_MessageSubDef(field);
       if (upb_FieldDef_IsMap(field)) {
         auto* map = upb_Message_GetFieldByDef(message, field).map_val;
-        ForEachMapEntry(subDef, map,
-                        [&](std::string key, const upb_FieldDef* valueDef,
-                            upb_MessageValue item) {
-                          hasFields |= child.CollectMapValue(std::move(key),
-                                                             valueDef, item);
-                        });
+        if (!map) {
+          return;
+        }
+        auto& child = named[name];
+        ForEachMapEntry(
+            subDef, map,
+            [&](std::string key, const upb_FieldDef* valueDef,
+                upb_MessageValue item) {
+              if (auto* itemDef = upb_FieldDef_MessageSubDef(valueDef)) {
+                hasFields |= CollectMessage(child.named, std::move(key),
+                                            itemDef, item.msg_val);
+              } else {
+                child.named[std::move(key)].scalar = true;
+                hasFields = true;
+              }
+            });
       } else if (upb_FieldDef_IsRepeated(field)) {
         auto* array = upb_Message_GetFieldByDef(message, field).array_val;
         size_t size = array ? upb_Array_Size(array) : 0;
+        if (size == 0) {
+          return;
+        }
+        auto& child = named[name];
         // Only repeated messages can have different fields at each index.
         if (!subDef) {
           child.scalarArraySize = std::max(child.scalarArraySize, size);
-          hasFields |= size != 0;
+          hasFields = true;
           return;
         }
-        if (size > child.messages.size()) {
-          child.messages.resize(size);
-        }
         for (size_t i = 0; i < size; ++i) {
-          hasFields |= child.messages[i].Collect(
-              subDef, upb_Array_Get(array, i).msg_val);
+          hasFields |= CollectMessage(child.messages, i, subDef,
+                                      upb_Array_Get(array, i).msg_val);
         }
       } else if (subDef) {
-        hasFields |= child.Collect(
+        hasFields |= named[name].Collect(
             subDef, upb_Message_GetFieldByDef(message, field).msg_val);
       } else {
-        child.scalar = true;
+        named[name].scalar = true;
         hasFields = true;
       }
     });
@@ -543,28 +552,28 @@ struct ProtobufFields {
     if (scalar) {
       fields.insert(path);
     }
-    for (const auto& [name, child] : named) {
-      if (cancel && cancel->load(std::memory_order_relaxed)) {
-        return false;
+    auto addChildren = [&](const auto& children) {
+      for (const auto& [key, child] : children) {
+        if (cancel && cancel->load(std::memory_order_relaxed)) {
+          return false;
+        }
+        path.emplace_back(key);
+        if (!child.AddPaths(path, fields, cancel)) {
+          return false;
+        }
+        path.pop_back();
       }
-      path.emplace_back(name);
-      if (!child.AddPaths(path, fields, cancel)) {
-        return false;
-      }
-      path.pop_back();
+      return true;
+    };
+    if (!addChildren(named) || !addChildren(messages)) {
+      return false;
     }
-    size_t size = std::max(scalarArraySize, messages.size());
-    for (size_t i = 0; i < size; ++i) {
+    for (size_t i = 0; i < scalarArraySize; ++i) {
       if (cancel && cancel->load(std::memory_order_relaxed)) {
         return false;
       }
       path.emplace_back(i);
-      if (i < scalarArraySize) {
-        fields.insert(path);
-      }
-      if (i < messages.size() && !messages[i].AddPaths(path, fields, cancel)) {
-        return false;
-      }
+      fields.insert(path);
       path.pop_back();
     }
     return true;

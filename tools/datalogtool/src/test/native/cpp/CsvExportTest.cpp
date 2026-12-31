@@ -376,6 +376,31 @@ TEST_CASE_METHOD(CsvExportTest,
         "1,7,\n2,,9\n");
 }
 
+TEST_CASE_METHOD(
+    CsvExportTest,
+    "CSV preserves sparse repeated protobuf indices across samples",
+    "[datalogtool]") {
+  // Event has repeated Group groups and uint32 count. Each group has
+  // repeated Reading cells with an optional uint32 value.
+  AddDescriptor(
+      "proto:groups.proto",
+      "Cgxncm91cHMucHJvdG8iLgoHUmVhZGluZxIZCgV2YWx1ZRgBIAEoDUgAUgV2YWx1"
+      "ZYgBAUIICgZfdmFsdWUiJwoFR3JvdXASHgoFY2VsbHMYASADKAsyCC5SZWFkaW5n"
+      "UgVjZWxscyI9CgVFdmVudBIeCgZncm91cHMYASADKAsyBi5Hcm91cFIGZ3JvdXBz"
+      "EhQKBWNvdW50GAIgASgNUgVjb3VudGIGcHJvdG8z");
+  int entry = writer.Start("event", "proto:Event");
+  // Only groups[1].cells[2] has a value, then only groups[0].cells[1].
+  const uint8_t first[] = {10, 0, 10, 8, 10, 0, 10, 0, 10, 2, 8, 7};
+  const uint8_t second[] = {10, 6, 10, 0, 10, 2, 8,  0,
+                            10, 6, 10, 0, 10, 0, 10, 0};
+  writer.AppendRaw(entry, first, 1'000'000'000);
+  writer.AppendRaw(entry, second, 2'000'000'000);
+  CHECK(Export({"event"}, true, true) ==
+        "Timestamp,\"event.count\",\"event.groups[0].cells[1].value\","
+        "\"event.groups[1].cells[2].value\"\n"
+        "1,0,,7\n2,0,0,\n");
+}
+
 TEST_CASE_METHOD(CsvExportTest,
                  "CSV merges scalar and repeated paths across protobuf starts",
                  "[datalogtool]") {
