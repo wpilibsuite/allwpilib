@@ -94,6 +94,9 @@ public class MatrixSizeListener implements TaskListener {
       if (args.size() == 3) {
         var thirdArg = args.get(2);
         var thirdArgPath = m_trees.getPath(m_root, thirdArg);
+        if (thirdArgPath == null) {
+          return;
+        }
         actualElements =
             switch (m_trees.getTypeMirror(thirdArgPath)) {
               case null -> null;
