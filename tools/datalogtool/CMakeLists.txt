@@ -58,8 +58,9 @@ endif()
 
 if(WPILIB_WITH_TESTS)
     wpilib_add_test(datalogtool src/test/native/cpp)
+    target_sources(datalogtool_test PRIVATE src/main/native/cpp/DownloadFile.cpp)
     target_include_directories(datalogtool_test PRIVATE src/main/native/cpp)
-    target_link_libraries(datalogtool_test libssh2::libssh2 wpiutil)
+    target_link_libraries(datalogtool_test libssh2::libssh2 wpinet wpiutil)
 endif()
 
 if(WPILIB_WITH_IMGUI_TESTS)

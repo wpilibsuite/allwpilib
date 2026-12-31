@@ -4,31 +4,75 @@
 
 #pragma once
 
-#ifdef _WIN32
-#include <io.h>
-#else
-#include <unistd.h>
-#endif
-
 #include <stdint.h>
 
-#include <algorithm>
 #include <span>
 #include <string>
-#include <system_error>
-#include <utility>
 
 #include "Sftp.hpp"
 #include "wpi/util/fs.hpp"
 #include "wpi/util/function_ref.hpp"
-#include "wpi/util/scope"
 
 namespace sftp {
 
+namespace detail {
+
+/** Stages one download alongside its destination. */
+class LocalDownload {
+ public:
+  /**
+   * Creates an exclusive temporary file.
+   *
+   * @param destination Path to publish after a successful transfer.
+   */
+  explicit LocalDownload(const fs::path& destination);
+  LocalDownload(const LocalDownload&) = delete;
+  LocalDownload& operator=(const LocalDownload&) = delete;
+
+  /** Discards any unpublished temporary file. */
+  ~LocalDownload();
+
+  /**
+   * Appends a chunk to the temporary file.
+   *
+   * @param data Downloaded bytes.
+   */
+  void Write(std::span<const char> data);
+
+  /** Closes and publishes the download without replacing an existing file. */
+  void Publish();
+
+  /** Reopens the published file and checks its identity for verification. */
+  void BeginVerification();
+
+  /**
+   * Compares the next chunk with the saved copy.
+   *
+   * @param data Bytes read from the reopened remote path.
+   */
+  void Verify(std::span<const char> data);
+
+  /** Rechecks the destination and closes the verified file. */
+  void FinishVerification();
+
+ private:
+  fs::path m_destination;
+  fs::path m_temp;
+  std::string m_buffer;
+  int m_fd = -1;
+  uint64_t m_device = 0;
+  uint64_t m_inode = 0;
+  uint64_t m_size = 0;
+  int64_t m_mtimeSeconds = 0;
+  int64_t m_mtimeNanoseconds = 0;
+};
+
+}  // namespace detail
+
 /**
- * Copies the listed bytes of a log into a new local file. Automatic deletion
- * requires a complete read through EOF and a second pass to verify the saved
- * contents. A failed transfer discards the partial local file. A failed
+ * Publishes a complete log snapshot without overwriting a local file. Automatic
+ * deletion requires a complete read through EOF and a second pass to verify the
+ * saved contents. A failed transfer discards the partial local file. A failed
  * verification or deletion preserves the completed local file.
  *
  * @param session Connected SFTP session.
@@ -44,22 +88,7 @@ void DownloadFile(SessionT& session, const DirectoryEntry& entry,
                   const std::string& remoteFilename,
                   const fs::path& localFilename, bool deleteAfter,
                   wpi::util::function_ref<bool(float)> progress) {
-  std::error_code ec;
-  auto file =
-      fs::OpenFileForWrite(localFilename, ec, fs::CD_CreateNew, fs::OF_None);
-  if (ec) {
-    throw Exception{ec.message(), false};
-  }
-  int fd = fs::FileToFd(file, ec, fs::OF_None);
-  auto cleanup = wpi::util::scope_exit{[&] {
-    if (fd != -1) {
-      close(fd);
-    }
-    fs::remove(localFilename, ec);
-  }};
-  if (fd == -1 || ec) {
-    throw Exception{ec.message(), false};
-  }
+  detail::LocalDownload download{localFilename};
 
   // A copy-only snapshot can stop at the listed size even if logging continues.
   // For deletion, read through EOF to detect growth even for an empty listing.
@@ -70,10 +99,7 @@ void DownloadFile(SessionT& session, const DirectoryEntry& entry,
     if (data.size() > size - total) {
       throw Exception{"remote file grew during download", false};
     }
-    if (write(fd, data.data(), data.size()) !=
-        static_cast<int64_t>(data.size())) {
-      throw Exception{"error writing local file", false};
-    }
+    download.Write(data);
     total += data.size();
     if (!progress(copyFraction * static_cast<float>(total) / size)) {
       throw Exception{"download canceled", false};
@@ -83,56 +109,45 @@ void DownloadFile(SessionT& session, const DirectoryEntry& entry,
   if (total != size) {
     throw Exception{"unexpected end of file", false};
   }
-  if (close(std::exchange(fd, -1)) != 0) {
-    throw Exception{"error closing local file", false};
-  }
-  cleanup.release();
+  download.Publish();
 
   if (!progress(copyFraction) || !deleteAfter) {
     return;
   }
 
-  auto checkRemote = [&](float fraction) {
+  auto checkRemote = [&] {
     if (!entry.MatchesDownload(session.Lstat(remoteFilename))) {
       throw Exception{"remote file changed, skipping deletion", false};
     }
-    return progress(fraction);
   };
-  if (!checkRemote(copyFraction)) {
+  checkRemote();
+  if (!progress(copyFraction)) {
     return;
   }
 
   // SFTP v3 timestamps have only second precision. Reopen the path to catch a
   // same-size replacement that would pass both attribute checks.
-  fs::ifstream local{localFilename, std::ios::binary};
-  if (!local) {
-    throw Exception{"could not reopen local file, skipping deletion", false};
-  }
-  std::string buffer;
+  download.BeginVerification();
   uint64_t verified = 0;
   session.ReadFile(remoteFilename, [&](std::span<const char> data) {
-    buffer.resize(data.size());
-    if (data.size() > size - verified ||
-        !local.read(buffer.data(), static_cast<std::streamsize>(data.size())) ||
-        !std::ranges::equal(data, buffer)) {
+    if (data.size() > size - verified) {
       throw Exception{"file contents differ, skipping deletion", false};
     }
+    download.Verify(data);
     verified += data.size();
     if (!progress(0.5f + 0.5f * static_cast<float>(verified) / size)) {
       throw Exception{"download canceled", false};
     }
   });
-  if (verified != size || local.peek() != std::char_traits<char>::eof() ||
-      local.bad()) {
+  if (verified != size) {
     throw Exception{"file contents differ, skipping deletion", false};
   }
-  local.close();
-  if (local.fail()) {
-    throw Exception{"error closing local file, skipping deletion", false};
-  }
 
-  // Check the path again and poll for Disconnect after the final lstat.
-  if (checkRemote(1.0f)) {
+  // Keep the verified file open across the final network request so its ID
+  // cannot be reused if another process removes it.
+  checkRemote();
+  if (progress(1.0f)) {
+    download.FinishVerification();
     session.Unlink(remoteFilename);
   }
 }

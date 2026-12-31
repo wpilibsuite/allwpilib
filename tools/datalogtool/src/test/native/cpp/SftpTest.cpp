@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include <chrono>
+#include <functional>
 #include <iterator>
 #include <optional>
 #include <span>
@@ -53,6 +54,8 @@ struct TestSession {
   sftp::DirectoryEntry current;
   std::string data = "test";
   std::optional<std::string> replacement;
+  std::function<void()> onCopyClose;
+  std::function<void()> onFinalStat;
   int reads = 0;
   int stats = 0;
   int failOnClose = 0;
@@ -77,6 +80,9 @@ struct TestSession {
     if (!bytes.empty()) {
       onData(bytes);
     }
+    if (reads == 1 && onCopyClose) {
+      onCopyClose();
+    }
     if (reads == failOnClose) {
       throw sftp::Exception{"close failed", false};
     }
@@ -88,6 +94,9 @@ struct TestSession {
 
   sftp::DirectoryEntry Lstat(const std::string&) {
     ++stats;
+    if (stats == 2 && onFinalStat) {
+      onFinalStat();
+    }
     canceled |= stats == cancelOnStat;
     return current;
   }
@@ -119,6 +128,11 @@ TEST_CASE("SFTP snapshots and automatic deletion", "[datalogtool]") {
     fs::ifstream file{local, std::ios::binary};
     return std::string{std::istreambuf_iterator<char>{file}, {}};
   };
+  auto checkNoTempFiles = [&] {
+    for (auto&& file : fs::directory_iterator{dir}) {
+      CHECK(file.path() == local);
+    }
+  };
   bool deleteAfter = true;
   float progress = 0;
   auto download = [&] {
@@ -129,6 +143,80 @@ TEST_CASE("SFTP snapshots and automatic deletion", "[datalogtool]") {
                        });
   };
 
+  SECTION("existing destination is never opened for writing") {
+    fs::ofstream{local} << "existing";
+    CHECK_THROWS_AS(download(), sftp::Exception);
+    CHECK(session.reads == 0);
+    CHECK_FALSE(session.deleted);
+    CHECK(readLocal() == "existing");
+    checkNoTempFiles();
+  }
+  SECTION("a destination created during transfer belongs to someone else") {
+    session.onCopyClose = [&] {
+      CHECK_FALSE(fs::exists(local));
+      fs::ofstream{local} << "other";
+    };
+    SECTION("publish collision") {
+      deleteAfter = true;
+    }
+    SECTION("copy-only close failure") {
+      deleteAfter = false;
+      session.failOnClose = 1;
+    }
+    CHECK_THROWS_AS(download(), sftp::Exception);
+    CHECK(session.reads == 1);
+    CHECK_FALSE(session.deleted);
+    CHECK(readLocal() == "other");
+    checkNoTempFiles();
+  }
+  SECTION("disconnect during the copy preserves a new destination") {
+    CHECK_THROWS_AS(
+        sftp::DownloadFile(session, listed, listed.name, local, true,
+                           [&](float) {
+                             fs::ofstream{local} << "other";
+                             return false;
+                           }),
+        sftp::Exception);
+    CHECK_FALSE(session.deleted);
+    CHECK(readLocal() == "other");
+    checkNoTempFiles();
+  }
+  SECTION("the verified destination must survive the final remote check") {
+    SECTION("removed") {
+      session.onFinalStat = [&] { REQUIRE(fs::remove(local)); };
+      CHECK_THROWS_AS(download(), sftp::Exception);
+      CHECK_FALSE(fs::exists(local));
+    }
+    SECTION("replaced with the same size and modification time") {
+      session.onFinalStat = [&] {
+        auto other = dir / "other";
+        fs::ofstream{other} << "next";
+        fs::last_write_time(other, fs::last_write_time(local));
+        fs::rename(local, dir / "original");
+        fs::rename(other, local);
+        fs::remove(dir / "original");
+      };
+      CHECK_THROWS_AS(download(), sftp::Exception);
+      CHECK(readLocal() == "next");
+    }
+    SECTION("truncated in place") {
+      session.onFinalStat = [&] { fs::resize_file(local, 0); };
+      CHECK_THROWS_AS(download(), sftp::Exception);
+      CHECK(fs::file_size(local) == 0);
+    }
+    SECTION("modified in place without changing size") {
+      session.onFinalStat = [&] {
+        auto modified = fs::last_write_time(local) + std::chrono::seconds{10};
+        fs::ofstream{local} << "next";
+        fs::last_write_time(local, modified);
+      };
+      CHECK_THROWS_AS(download(), sftp::Exception);
+      CHECK(readLocal() == "next");
+    }
+    CHECK(session.stats == 2);
+    CHECK_FALSE(session.deleted);
+    checkNoTempFiles();
+  }
   SECTION("copy only stops at the listed size") {
     deleteAfter = false;
     SECTION("log grew") {
@@ -145,6 +233,7 @@ TEST_CASE("SFTP snapshots and automatic deletion", "[datalogtool]") {
     CHECK(session.reads == 1);
     CHECK(session.stats == 0);
     CHECK_FALSE(session.deleted);
+    checkNoTempFiles();
   }
   SECTION("copy only rejects a short read") {
     deleteAfter = false;
@@ -169,12 +258,13 @@ TEST_CASE("SFTP snapshots and automatic deletion", "[datalogtool]") {
     CHECK(session.deleted);
     CHECK(fs::file_size(local) == listed.attrs.filesize);
     CHECK(readLocal() == session.data);
+    checkNoTempFiles();
   }
   SECTION("remote close failed") {
     session.failOnClose = 1;
     CHECK_THROWS_AS(download(), sftp::Exception);
     CHECK_FALSE(session.deleted);
-    CHECK_FALSE(fs::exists(local));
+    CHECK(fs::is_empty(dir));
   }
   SECTION("changed size during transfer") {
     SECTION("short read") {
