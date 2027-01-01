@@ -56,11 +56,12 @@ public class MatrixSizeListener implements TaskListener {
 
     @Override
     public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
-      var name = switch (node.getMethodSelect()) {
-        case IdentifierTree id -> id.getName();
-        case MemberSelectTree member -> member.getIdentifier();
-        default -> null;
-      };
+      var name =
+          switch (node.getMethodSelect()) {
+            case IdentifierTree id -> id.getName();
+            case MemberSelectTree member -> member.getIdentifier();
+            default -> null;
+          };
       // Skip if the method invocation isn't a fill() call
       if (name == null || !name.contentEquals("fill")) {
         return super.visitMethodInvocation(node, unused);
