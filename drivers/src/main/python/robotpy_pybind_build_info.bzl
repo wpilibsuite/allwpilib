@@ -20,6 +20,8 @@ def drivers_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
         "--name-transform-known-word",
         "5V",
         "--name-transform-known-word",
+        "A301",
+        "--name-transform-known-word",
         "CAN",
         "--name-transform-known-word",
         "CPU",
@@ -76,6 +78,8 @@ def drivers_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
         "--name-transform-known-word",
         "RIO",
         "--name-transform-known-word",
+        "RPM",
+        "--name-transform-known-word",
         "SPI",
         "--name-transform-known-word",
         "TX",
@@ -94,6 +98,43 @@ def drivers_extension(srcs = [], header_to_dat_deps = [], extra_hdrs = [], inclu
     ]
 
     DRIVERS_HEADER_GEN = [
+        struct(
+            class_name = "A301Error",
+            yml_file = "semiwrap/A301Error.yml",
+            header_root = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)",
+            header_file = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)/wpi/drivers/motor/A301Error.hpp",
+            tmpl_class_names = [],
+            trampolines = [],
+        ),
+        struct(
+            class_name = "A301StatusSignal",
+            yml_file = "semiwrap/A301StatusSignal.yml",
+            header_root = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)",
+            header_file = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)/wpi/drivers/motor/A301StatusSignal.hpp",
+            tmpl_class_names = [
+                ("A301StatusSignal_tmpl1", "A301BooleanStatusSignal"),
+                ("A301StatusSignal_tmpl2", "A301DoubleStatusSignal"),
+                ("A301StatusSignal_tmpl3", "A301FaultsStatusSignal"),
+                ("A301StatusSignal_tmpl4", "A301WarningsStatusSignal"),
+                ("A301StatusSignal_tmpl5", "A301GearboxRPMStatusSignal"),
+            ],
+            trampolines = [
+                ("wpi::A301StatusSignal", "wpi__A301StatusSignal.hpp"),
+            ],
+        ),
+        struct(
+            class_name = "A301",
+            yml_file = "semiwrap/A301.yml",
+            header_root = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)",
+            header_file = "$(execpath //drivers:robotpy-native-wpilib-drivers.copy_headers)/wpi/drivers/motor/A301.hpp",
+            tmpl_class_names = [],
+            trampolines = [
+                ("wpi::A301", "wpi__A301.hpp"),
+                ("wpi::A301::FirmwareVersion", "wpi__A301__FirmwareVersion.hpp"),
+                ("wpi::A301::Faults", "wpi__A301__Faults.hpp"),
+                ("wpi::A301::Warnings", "wpi__A301__Warnings.hpp"),
+            ],
+        ),
         struct(
             class_name = "LimelightBarcodeTarget",
             yml_file = "semiwrap/LimelightBarcodeTarget.yml",
