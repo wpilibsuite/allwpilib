@@ -36,7 +36,7 @@ public class SteamControllerSim extends GenericHIDSim {
 
   private void configureDevice() {
     setAxesAvailable(0x3F);
-    setButtonsAvailable(0x3FFFFFFL);
+    setButtonsAvailable(0x3FFFFFL);
     setPOVsAvailable(0);
     setGamepadType(GenericHID.HIDType.STEAM);
     setSupportedOutputs(SteamController.getSupportedOutputCapabilities());
@@ -292,41 +292,5 @@ public class SteamControllerSim extends GenericHIDSim {
    */
   public void setRightTouchpadButton(boolean value) {
     setRawButton(SteamController.Button.RIGHT_TOUCHPAD.value, value);
-  }
-
-  /**
-   * Change the value of the Left Stick Touch button on the controller.
-   *
-   * @param value the new value
-   */
-  public void setLeftStickTouchButton(boolean value) {
-    setRawButton(SteamController.Button.LEFT_STICK_TOUCH.value, value);
-  }
-
-  /**
-   * Change the value of the Right Stick Touch button on the controller.
-   *
-   * @param value the new value
-   */
-  public void setRightStickTouchButton(boolean value) {
-    setRawButton(SteamController.Button.RIGHT_STICK_TOUCH.value, value);
-  }
-
-  /**
-   * Change the value of the Left Grip Touch button on the controller.
-   *
-   * @param value the new value
-   */
-  public void setLeftGripTouchButton(boolean value) {
-    setRawButton(SteamController.Button.LEFT_GRIP_TOUCH.value, value);
-  }
-
-  /**
-   * Change the value of the Right Grip Touch button on the controller.
-   *
-   * @param value the new value
-   */
-  public void setRightGripTouchButton(boolean value) {
-    setRawButton(SteamController.Button.RIGHT_GRIP_TOUCH.value, value);
   }
 }

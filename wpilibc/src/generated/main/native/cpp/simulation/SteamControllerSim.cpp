@@ -13,7 +13,7 @@ using namespace wpi::sim;
 SteamControllerSim::SteamControllerSim(const SteamController& joystick)
     : GenericHIDSim{joystick.GetHID()} {
   SetAxesAvailable(0x3F);
-  SetButtonsAvailable(0x3FFFFFFULL);
+  SetButtonsAvailable(0x3FFFFFULL);
   SetPOVsAvailable(0);
   SetGamepadType(GenericHID::HIDType::STEAM);
   SetSupportedOutputs(SteamController::SUPPORTED_OUTPUTS);
@@ -21,7 +21,7 @@ SteamControllerSim::SteamControllerSim(const SteamController& joystick)
 
 SteamControllerSim::SteamControllerSim(int port) : GenericHIDSim{port} {
   SetAxesAvailable(0x3F);
-  SetButtonsAvailable(0x3FFFFFFULL);
+  SetButtonsAvailable(0x3FFFFFULL);
   SetPOVsAvailable(0);
   SetGamepadType(GenericHID::HIDType::STEAM);
   SetSupportedOutputs(SteamController::SUPPORTED_OUTPUTS);
@@ -137,20 +137,4 @@ void SteamControllerSim::SetLeftTouchpadButton(bool value) {
 
 void SteamControllerSim::SetRightTouchpadButton(bool value) {
   SetRawButton(static_cast<int>(SteamController::Button::RIGHT_TOUCHPAD), value);
-}
-
-void SteamControllerSim::SetLeftStickTouchButton(bool value) {
-  SetRawButton(static_cast<int>(SteamController::Button::LEFT_STICK_TOUCH), value);
-}
-
-void SteamControllerSim::SetRightStickTouchButton(bool value) {
-  SetRawButton(static_cast<int>(SteamController::Button::RIGHT_STICK_TOUCH), value);
-}
-
-void SteamControllerSim::SetLeftGripTouchButton(bool value) {
-  SetRawButton(static_cast<int>(SteamController::Button::LEFT_GRIP_TOUCH), value);
-}
-
-void SteamControllerSim::SetRightGripTouchButton(bool value) {
-  SetRawButton(static_cast<int>(SteamController::Button::RIGHT_GRIP_TOUCH), value);
 }

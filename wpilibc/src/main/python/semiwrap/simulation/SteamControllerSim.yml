@@ -39,7 +39,3 @@ classes:
       SetLeftPaddle2Button:
       SetLeftTouchpadButton:
       SetRightTouchpadButton:
-      SetLeftStickTouchButton:
-      SetRightStickTouchButton:
-      SetLeftGripTouchButton:
-      SetRightGripTouchButton:
