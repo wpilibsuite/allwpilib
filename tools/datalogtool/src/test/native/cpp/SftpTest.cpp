@@ -162,6 +162,25 @@ TEST_CASE("SFTP discovery and direct connections have independent timeouts",
     CHECK_FALSE(attempts.Run(0ms, stopDiscovery));
     CHECK(attempts.GetError().code() == UV_ECONNREFUSED);
   }
+  SECTION("a discovered connection timeout takes precedence over a DNS error") {
+    server->Listen();
+    attempts.StartAttempt(*result.ai_addr);
+    SECTION("DNS fails before the discovery deadline") {
+      attempts.loop->ReportError(UV_EAI_NONAME);
+    }
+    SECTION("DNS fails after the discovery deadline") {
+      uv::Timer::SingleShot(attempts.loop, 1ms,
+                            [&] { attempts.loop->ReportError(UV_EAI_NONAME); });
+    }
+    // Expire discovery before the pending connection callback can run.
+    CHECK_FALSE(attempts.Run(0ms, stopDiscovery));
+    CHECK(attempts.GetError().code() == UV_ETIMEDOUT);
+  }
+  SECTION("a DNS error is preserved when discovery finds no addresses") {
+    attempts.loop->ReportError(UV_EAI_NONAME);
+    CHECK_FALSE(attempts.Run(0ms, stopDiscovery));
+    CHECK(attempts.GetError().code() == UV_EAI_NONAME);
+  }
   SECTION("discovery without any addresses times out") {
     CHECK_FALSE(attempts.Run(0ms, stopDiscovery));
     CHECK(attempts.GetError().code() == UV_ETIMEDOUT);

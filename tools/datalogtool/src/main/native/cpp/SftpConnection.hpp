@@ -153,6 +153,10 @@ class ConnectionAttempts {
             if (tcp->IsClosing() || tcp == m_stream) {
               return false;
             }
+            // Prefer the TCP timeout over a DNS error, even if DNS fails later.
+            if (!m_tcpError) {
+              m_tcpError = uv::Error{UV_ETIMEDOUT};
+            }
             tcp->Close();
             return true;
           });
