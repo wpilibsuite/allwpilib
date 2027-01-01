@@ -82,14 +82,14 @@ class ParallelGroupBuilderTest extends CommandTestBase {
   class WhenReusingBuilders {
     @Test
     void reusingBuilderDoesNotChangePreviouslyBuiltGroup() {
-      var requiredA = Command.noRequirements(Coroutine::park).named("RequiredA");
-      var requiredB = Command.noRequirements(Coroutine::park).named("RequiredB");
-      var optionalA = Command.noRequirements(Coroutine::park).named("OptionalA");
-      var optionalB = Command.noRequirements(Coroutine::park).named("OptionalB");
+      final var requiredA = Command.noRequirements(Coroutine::park).named("RequiredA");
+      final var requiredB = Command.noRequirements(Coroutine::park).named("RequiredB");
+      final var optionalA = Command.noRequirements(Coroutine::park).named("OptionalA");
+      final var optionalB = Command.noRequirements(Coroutine::park).named("OptionalB");
 
-      var builder = new ParallelGroupBuilder();
-      var first = builder.requiring(requiredA).optional(optionalA).withAutomaticName();
-      var second = builder.requiring(requiredB).optional(optionalB).withAutomaticName();
+      final var builder = new ParallelGroupBuilder();
+      final var first = builder.requiring(requiredA).optional(optionalA).withAutomaticName();
+      final var second = builder.requiring(requiredB).optional(optionalB).withAutomaticName();
 
       assertEquals(Set.of(requiredA), first.getRequiredCommands());
       assertEquals(Set.of(optionalA), first.getOptionalCommands());
@@ -101,14 +101,15 @@ class ParallelGroupBuilderTest extends CommandTestBase {
 
     @Test
     void reusingBuilderDoesNotChangePreviouslyBuiltEndCondition() {
-      var firstEndCondition = new AtomicBoolean(false);
-      var secondEndCondition = new AtomicBoolean(true);
-      var firstChild = Command.noRequirements(Coroutine::park).named("First Child");
-      var secondChild = Command.noRequirements(Coroutine::park).named("Second Child");
+      final var firstEndCondition = new AtomicBoolean(false);
+      final var secondEndCondition = new AtomicBoolean(true);
+      final var firstChild = Command.noRequirements(Coroutine::park).named("First Child");
+      final var secondChild = Command.noRequirements(Coroutine::park).named("Second Child");
 
-      var builder = new ParallelGroupBuilder();
-      var first = builder.requiring(firstChild).until(firstEndCondition::get).named("First");
-      var second = builder.requiring(secondChild).until(secondEndCondition::get).named("Second");
+      final var builder = new ParallelGroupBuilder();
+      final var first = builder.requiring(firstChild).until(firstEndCondition::get).named("First");
+      final var second =
+          builder.requiring(secondChild).until(secondEndCondition::get).named("Second");
 
       assertEquals("First", first.name());
       assertEquals("Second", second.name());
