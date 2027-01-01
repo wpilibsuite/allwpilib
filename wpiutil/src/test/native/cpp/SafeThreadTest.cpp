@@ -36,7 +36,7 @@ class ExitingThread : public wpi::util::SafeThread {
         state->exiting.release();
         // A join that skips SignalWait() must still be able to return.
         state->timedOut =
-            !state->finish.try_acquire_for(std::chrono::seconds{30});
+            !state->finish.try_acquire_for(std::chrono::seconds{5});
         state->finished = true;
       }
     };
