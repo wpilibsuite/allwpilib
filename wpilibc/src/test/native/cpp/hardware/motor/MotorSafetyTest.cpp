@@ -11,6 +11,7 @@
 #include <functional>
 #include <future>
 #include <memory>
+#include <semaphore>
 #include <string>
 #include <thread>
 #include <utility>
@@ -21,6 +22,7 @@
 #include "wpi/drive/MecanumDrive.hpp"
 #include "wpi/hal/cpp/MrcLibDs.hpp"
 #include "wpi/simulation/DriverStationSim.hpp"
+#include "wpi/util/detail/WaitSignal.hpp"
 #include "wpi/util/mutex.hpp"
 
 namespace wpi::impl {
@@ -47,8 +49,7 @@ class RecordingDs : public wpi::hal::MrcLibDs {
                            [this] { return m_provided; });
   }
 
-  std::promise<void> removing;
-  std::promise<void> finishRemoval;
+  std::binary_semaphore finishRemoval{0};
 
   bool IsRemoved() {
     std::scoped_lock lock{m_mutex};
@@ -148,8 +149,7 @@ class RecordingDs : public wpi::hal::MrcLibDs {
     m_cond.notify_all();
   }
   void removeNewDataEventHandle(WPI_EventHandle handle) override {
-    removing.set_value();
-    finishRemoval.get_future().wait();
+    finishRemoval.acquire();
     m_ds->removeNewDataEventHandle(handle);
     std::scoped_lock lock{m_mutex};
     m_removed = true;
@@ -263,20 +263,16 @@ TEST_CASE("MotorSafetyTest ResetJoinsThread", "[wpilibc]") {
     provided = ds.WaitForProvided();
   }
 
-  auto reset = std::async(std::launch::async, [&] {
-    wpi::impl::ResetMotorSafety();
-    return ds.IsRemoved();
-  });
-  auto removing = ds.removing.get_future().wait_for(std::chrono::seconds{30});
-  auto status = reset.wait_for(std::chrono::seconds{0});
-  ds.finishRemoval.set_value();
-  bool joined = reset.get();
+  // Let the worker finish only when reset enters the native join.
+  bool joined = wpi::util::detail::ObserveWait(ds.finishRemoval,
+                                               wpi::impl::ResetMotorSafety);
+  bool removedOnReturn = ds.IsRemoved();
+  // A detached worker must finish using ds before we restore the default.
   bool removed = ds.WaitForRemoved();
   wpi::hal::ForceDsInstance(wpi::hal::GetDefaultDriverStationImpl());
 
   CHECK(provided);
-  CHECK(removing == std::future_status::ready);
-  CHECK(status == std::future_status::timeout);
   CHECK(joined);
+  CHECK(removedOnReturn);
   CHECK(removed);
 }
