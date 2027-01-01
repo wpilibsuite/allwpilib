@@ -7,7 +7,10 @@ package org.wpilib.networktables;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.EnumSet;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,6 +33,19 @@ class TableListenerTest {
     m_inst.getDoubleTopic("/foo/foovalue").publish();
     m_inst.getDoubleTopic("/foo/bar/barvalue").publish();
     m_inst.getDoubleTopic("/baz/bazvalue").publish();
+  }
+
+  @Test
+  void testCloseStopsListenerThread() throws Exception {
+    var thread = new CompletableFuture<Thread>();
+    m_inst.addListener(
+        new String[] {"/foo"},
+        EnumSet.of(NetworkTableEvent.Kind.PUBLISH),
+        event -> thread.complete(Thread.currentThread()));
+    publishTopics();
+    Thread listener = thread.get(30, TimeUnit.SECONDS);
+    m_inst.close();
+    assertTrue(listener.join(Duration.ofSeconds(30)), "Listener still waiting on a closed poller");
   }
 
   @Test

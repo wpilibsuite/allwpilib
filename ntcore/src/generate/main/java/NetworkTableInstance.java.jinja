@@ -496,6 +496,7 @@ public final class NetworkTableInstance implements AutoCloseable {
 
   private static class ListenerStorage implements AutoCloseable {
     private final ReentrantLock m_lock = new ReentrantLock();
+    private final Object m_pollLock = new Object();
     private final Map<Integer, Consumer<NetworkTableEvent>> m_listeners = new HashMap<>();
 
     @SuppressWarnings("PMD.SingularField")
@@ -574,22 +575,44 @@ public final class NetworkTableInstance implements AutoCloseable {
 
     @Override
     public void close() {
-      if (m_poller != 0) {
-        NetworkTablesJNI.destroyListenerPoller(m_poller);
+      m_lock.lock();
+      try {
+        if (m_poller != 0) {
+          // End the native wait before the handle can be reused by another instance.
+          // The poll lock is never held while running user callbacks.
+          m_waitQueueEvent.set();
+          synchronized (m_pollLock) {
+            NetworkTablesJNI.destroyListenerPoller(m_poller);
+            m_poller = 0;
+          }
+          m_listeners.clear();
+          m_waitQueue = false;
+          m_waitQueueCond.signalAll();
+        }
+      } finally {
+        m_lock.unlock();
       }
-      m_poller = 0;
     }
 
     @SuppressWarnings("PMD.AvoidCatchingGenericException")
     private void startThread() {
+      int wakeup = m_waitQueueEvent.getHandle();
+      int[] handles = {m_poller, wakeup};
       m_thread =
           new Thread(
               () -> {
                 boolean wasInterrupted = false;
-                int[] handles = new int[] { m_poller, m_waitQueueEvent.getHandle() };
                 while (!Thread.interrupted()) {
+                  int[] signaled;
+                  NetworkTableEvent[] events;
                   try {
-                    WPIUtilJNI.waitForObjects(handles);
+                    synchronized (m_pollLock) {
+                      if (m_poller == 0) {
+                        return;
+                      }
+                      signaled = WPIUtilJNI.waitForObjects(handles);
+                      events = NetworkTablesJNI.readListenerQueue(m_inst, m_poller);
+                    }
                   } catch (InterruptedException ex) {
                     m_lock.lock();
                     try {
@@ -605,8 +628,7 @@ public final class NetworkTableInstance implements AutoCloseable {
                     wasInterrupted = true;
                     break;
                   }
-                  for (NetworkTableEvent event :
-                      NetworkTablesJNI.readListenerQueue(m_inst, m_poller)) {
+                  for (NetworkTableEvent event : events) {
                     Consumer<NetworkTableEvent> listener;
                     m_lock.lock();
                     try {
@@ -627,7 +649,8 @@ public final class NetworkTableInstance implements AutoCloseable {
                   }
                   m_lock.lock();
                   try {
-                    if (m_waitQueue) {
+                    // A drain requested during a callback belongs to the next batch.
+                    if (m_waitQueue && Arrays.stream(signaled).anyMatch(h -> h == wakeup)) {
                       m_waitQueue = false;
                       m_waitQueueCond.signalAll();
                     }
