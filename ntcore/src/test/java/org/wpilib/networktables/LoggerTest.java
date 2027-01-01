@@ -29,9 +29,10 @@ class LoggerTest {
   @Test
   void addMessageTest() throws InterruptedException {
     var logged = new AtomicBoolean();
-    int handle = m_clientInst.addLogger(LogMessage.INFO, 100, event -> logged.set(true));
+    final int handle = m_clientInst.addLogger(LogMessage.INFO, 100, event -> logged.set(true));
 
     m_clientInst.startClient("client");
+    assertTrue(m_clientInst.getNetworkMode().contains(NetworkTableInstance.NetworkMode.CLIENT));
     m_clientInst.setServer("127.0.0.1", 10000);
     assertFalse(WPIUtilJNI.waitForObjectTimeout(handle, 30.0));
     assertTrue(m_clientInst.waitForListenerQueue(30.0));
