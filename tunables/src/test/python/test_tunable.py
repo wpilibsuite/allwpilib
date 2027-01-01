@@ -320,46 +320,33 @@ with tunables.TunableRegistry.with_update_mutex():
 
 def test_update_mutex_context_rejects_enter_while_same_object_is_acquiring():
     code = """
-import sys
-import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import tunables
+from tunables import _tunables
 
 
-sys.setswitchinterval(10.0)
-blocker = tunables.TunableRegistry.with_update_mutex()
-blocker.__enter__()
 context = tunables.TunableRegistry.with_update_mutex()
-owner_attempting = threading.Event()
-owner_acquired = threading.Event()
-errors = []
+attempt = _tunables._UpdateMutexWait()
 
 
 def owner():
-    try:
-        owner_attempting.set()
-        context.__enter__()
-        owner_acquired.set()
-        context.__exit__(None, None, None)
-    except BaseException as exc:
-        errors.append(exc)
+    with context:
+        pass
 
 
-owner_thread = threading.Thread(target=owner)
-owner_thread.start()
-owner_attempting.wait()
-assert not owner_acquired.is_set(), "owner acquired while blocker held the mutex"
-try:
-    context.__enter__()
-except RuntimeError as exc:
-    assert "already entered" in str(exc)
-else:
-    raise AssertionError("concurrent enter unexpectedly succeeded")
-
-blocker.__exit__(None, None, None)
-owner_thread.join()
-assert owner_acquired.is_set()
-assert errors == []
+with ThreadPoolExecutor(max_workers=1) as worker:
+    with tunables.TunableRegistry.with_update_mutex():
+        pending = worker.submit(attempt.observe, owner)
+        attempt.wait()
+        assert not pending.done(), "owner acquired while blocker held the mutex"
+        try:
+            context.__enter__()
+        except RuntimeError as exc:
+            assert "already entered" in str(exc)
+        else:
+            raise AssertionError("concurrent enter unexpectedly succeeded")
+    assert pending.result()
 with context:
     pass
 """
@@ -470,9 +457,10 @@ with ThreadPoolExecutor(max_workers=1) as worker:
 
 def test_update_mutex_waits_do_not_hold_gil():
     code = """
-import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import tunables
+from tunables import _tunables
 
 
 def acquire_context():
@@ -481,30 +469,15 @@ def acquire_context():
 
 
 def run_waiting_call(waiting_call):
-    entered = threading.Event()
-    attempting = threading.Event()
-    done = threading.Event()
-
-    def holder():
+    attempt = _tunables._UpdateMutexWait()
+    with ThreadPoolExecutor(max_workers=1) as worker:
         with tunables.TunableRegistry.with_update_mutex():
-            entered.set()
-            attempting.wait()
-
-    def waiter():
-        attempting.set()
-        waiting_call()
-        done.set()
-
-    holder_thread = threading.Thread(target=holder)
-    waiter_thread = threading.Thread(target=waiter)
-
-    holder_thread.start()
-    entered.wait()
-
-    waiter_thread.start()
-    holder_thread.join()
-    waiter_thread.join()
-    assert done.is_set()
+            pending = worker.submit(attempt.observe, waiting_call)
+            # The native binding signals just before releasing the GIL.
+            # We must regain it to exit this context and unblock the worker.
+            attempt.wait()
+            assert not pending.done(), "call completed while the mutex was held"
+        assert pending.result(), "call did not reach the native update mutex"
 
 
 run_waiting_call(acquire_context)

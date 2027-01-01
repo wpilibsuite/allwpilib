@@ -13,6 +13,7 @@
 #include "wpi/tunables/ComplexTunable.hpp"
 #include "wpi/tunables/TunableRegistry.hpp"
 #include "wpi/tunables/Tunables.hpp"
+#include "wpi/util/detail/WaitSignal.hpp"
 
 namespace py = pybind11;
 
@@ -58,6 +59,8 @@ void UpdateMutexContext::Enter(py::object self) {
                         std::defer_lock};
   try {
     {
+      // Signal while holding the GIL so the Python owner cannot exit early.
+      wpi::util::detail::SignalWait();
       py::gil_scoped_release release;
       lock.lock();
     }
@@ -167,6 +170,8 @@ void Remove(RemovableValue value) {
 }
 
 void Update() {
+  // As in Enter(), the owner needs the GIL to release the update mutex.
+  wpi::util::detail::SignalWait();
   py::gil_scoped_release release;
   wpi::tunables::TunableRegistry::Update();
 }
