@@ -39,6 +39,16 @@ void ReportUsage(std::string_view resource, int32_t instanceNumber,
                  std::string_view data);
 
 /**
+ * Reports an additional programming language under "Language/Extra". Call this
+ * from the robot constructor. Repeated calls replace only the additional
+ * language, leaving the startup language unchanged.
+ *
+ * @param language the language name, for example "Rust". Empty names are
+ *                 ignored.
+ */
+void ReportAdditionalLanguage(std::string_view language);
+
+/**
  * Sets the implementation used by ReportUsage().
  *
  * @param func function called by ReportUsage(); pass nullptr to restore the
