@@ -5,6 +5,7 @@
 #include "wpi/util/SafeThread.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <semaphore>
 #include <utility>
@@ -18,6 +19,7 @@ namespace {
 struct ExitState {
   std::binary_semaphore exiting{0};
   std::binary_semaphore finish{0};
+  std::atomic<bool> timedOut{false};
   std::atomic<bool> finished{false};
 };
 
@@ -32,7 +34,9 @@ class ExitingThread : public wpi::util::SafeThread {
 
       ~OnExit() {
         state->exiting.release();
-        state->finish.acquire();
+        // A join that skips SignalWait() must still be able to return.
+        state->timedOut =
+            !state->finish.try_acquire_for(std::chrono::seconds{30});
         state->finished = true;
       }
     };
@@ -61,6 +65,7 @@ TEST_CASE("SafeThreadTest JoinAfterThreadObjectDestruction", "[wpiutil]") {
     bool finished = state->finished;
     CHECK(expired);
     CHECK(joining);
+    CHECK_FALSE(state->timedOut.load());
     CHECK(finished);
   };
 

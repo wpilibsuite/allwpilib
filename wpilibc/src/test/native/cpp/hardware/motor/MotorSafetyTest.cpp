@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <functional>
@@ -50,6 +51,7 @@ class RecordingDs : public wpi::hal::MrcLibDs {
   }
 
   std::binary_semaphore finishRemoval{0};
+  std::atomic<bool> removalTimedOut{false};
 
   bool IsRemoved() {
     std::scoped_lock lock{m_mutex};
@@ -149,7 +151,8 @@ class RecordingDs : public wpi::hal::MrcLibDs {
     m_cond.notify_all();
   }
   void removeNewDataEventHandle(WPI_EventHandle handle) override {
-    finishRemoval.acquire();
+    // Finish cleanup even if the join skips SignalWait().
+    removalTimedOut = !finishRemoval.try_acquire_for(std::chrono::seconds{30});
     m_ds->removeNewDataEventHandle(handle);
     std::scoped_lock lock{m_mutex};
     m_removed = true;
@@ -273,6 +276,7 @@ TEST_CASE("MotorSafetyTest ResetJoinsThread", "[wpilibc]") {
 
   CHECK(provided);
   CHECK(joined);
+  CHECK_FALSE(ds.removalTimedOut.load());
   CHECK(removedOnReturn);
   CHECK(removed);
 }
