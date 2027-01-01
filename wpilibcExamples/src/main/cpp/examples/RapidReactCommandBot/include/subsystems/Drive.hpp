@@ -13,8 +13,9 @@
 #include "wpi/drivers/motor/PWMSparkMax.hpp"
 #include "wpi/hardware/imu/OnboardIMU.hpp"
 #include "wpi/hardware/rotation/QuadratureEncoder.hpp"
-#include "wpi/math/controller/ProfiledPIDController.hpp"
+#include "wpi/math/controller/PIDController.hpp"
 #include "wpi/math/controller/SimpleMotorFeedforward.hpp"
+#include "wpi/math/trajectory/Rotation2dTrapezoidProfile.hpp"
 #include "wpi/units/angle.hpp"
 #include "wpi/units/length.hpp"
 
@@ -67,11 +68,16 @@ class Drive : public wpi::cmd::SubsystemBase {
 
   wpi::OnboardIMU imu{wpi::OnboardIMU::FLAT};
 
-  wpi::math::ProfiledPIDController<wpi::units::radians> controller{
-      DriveConstants::TURN_P,
-      DriveConstants::TURN_I,
-      DriveConstants::TURN_D,
-      {DriveConstants::MAX_TURN_RATE, DriveConstants::MAX_TURN_ACCELERATION}};
+  wpi::math::PIDController controller{
+      DriveConstants::TURN_P, DriveConstants::TURN_I, DriveConstants::TURN_D};
+
+  // Limits on how fast the robot turns
+  wpi::math::Rotation2dTrapezoidProfile::Constraints turnConstraints{
+      DriveConstants::MAX_TURN_RATE, DriveConstants::MAX_TURN_ACCELERATION};
+
+  // The turning motion profile's current setpoint
+  wpi::math::Rotation2dTrapezoidProfile::State turnSetpoint;
+
   wpi::math::SimpleMotorFeedforward<wpi::units::radians> feedforward{
       DriveConstants::ks, DriveConstants::kv, DriveConstants::ka};
 };

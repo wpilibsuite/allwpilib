@@ -2,6 +2,7 @@
 
 #include "wpi/units/acceleration.hpp"
 #include "wpi/units/angle.hpp"
+#include "wpi/units/angular_acceleration.hpp"
 #include "wpi/units/angular_velocity.hpp"
 #include "wpi/units/length.hpp"
 #include "wpi/units/time.hpp"
@@ -94,6 +95,12 @@ template <>
 struct handle_type_name<wpi::units::unit_t<
     wpi::units::compound_unit<wpi::units::meters_per_second_squared, wpi::units::inverse<wpi::units::volts>>>> {
   static constexpr auto name = _("wpimath.units.meters_per_second_squared_per_volt");
+};
+
+template <>
+struct handle_type_name<wpi::units::unit_t<
+    wpi::units::compound_unit<wpi::units::radians_per_second_squared, wpi::units::inverse<wpi::units::volts>>>> {
+  static constexpr auto name = _("wpimath.units.radians_per_second_squared_per_volt");
 };
 
 } // namespace detail

@@ -42,6 +42,9 @@ import org.wpilib.util.struct.StructSerializable;
  * determine when the profile has completed by comparing against `duration()`.
  */
 public final class ExponentialProfile extends Trajectory<ExponentialProfileSample> {
+  // The derivation of this profile's closed-form solution and input direction heuristic is in
+  // wpimath/docs/ExponentialProfile/ExponentialProfile.md.
+
   private static int instances;
 
   private final Constraints m_constraints;
@@ -256,7 +259,7 @@ public final class ExponentialProfile extends Trajectory<ExponentialProfileSampl
    * @param input The input.
    * @return The acceleration.
    */
-  private static double accelerationAt(Constraints constraints, double velocity, double input) {
+  static double accelerationAt(Constraints constraints, double velocity, double input) {
     // dv/dt = Av + Bu
     return constraints.A * velocity + constraints.B * input;
   }
@@ -323,7 +326,11 @@ public final class ExponentialProfile extends Trajectory<ExponentialProfileSampl
         t_to_solvable_v = 0;
         x_at_solvable_v = current.position;
       } else {
-        if (Math.abs(current.velocity) > constraints.maxVelocity()) {
+        // The current velocity approaches the inflection velocity from above
+        // only if it's past the max velocity in the direction of the input.
+        // Past the max velocity in the other direction, the input first slows
+        // it, then it approaches from below like any other current velocity.
+        if (Math.signum(u) * current.velocity > constraints.maxVelocity()) {
           solvableV += Math.signum(u) * epsilon;
         } else {
           solvableV -= Math.signum(u) * epsilon;
@@ -358,7 +365,7 @@ public final class ExponentialProfile extends Trajectory<ExponentialProfileSampl
    * @param initial The initial state.
    * @return The distance travelled by this profile.
    */
-  private static double computeDistanceFromTime(
+  static double computeDistanceFromTime(
       Constraints constraints, double t, double input, State initial) {
     var A = constraints.A;
     var B = constraints.B;
@@ -377,7 +384,7 @@ public final class ExponentialProfile extends Trajectory<ExponentialProfileSampl
    * @param initial The initial state.
    * @return The distance travelled by this profile.
    */
-  private static double computeVelocityFromTime(
+  static double computeVelocityFromTime(
       Constraints constraints, double t, double input, State initial) {
     var A = constraints.A;
     var B = constraints.B;
@@ -414,7 +421,7 @@ public final class ExponentialProfile extends Trajectory<ExponentialProfileSampl
    * @param initial The initial state.
    * @return The distance reached when the given velocity is reached.
    */
-  private static double computeDistanceFromVelocity(
+  static double computeDistanceFromVelocity(
       Constraints constraints, double velocity, double input, State initial) {
     var A = constraints.A;
     var B = constraints.B;

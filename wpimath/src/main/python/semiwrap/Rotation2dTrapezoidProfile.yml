@@ -1,0 +1,35 @@
+extra_includes:
+- format
+
+classes:
+  wpi::math::Rotation2dTrapezoidProfile:
+    force_no_trampoline: true
+    force_type_casters:
+    - wpi::units::second_t
+    - wpi::units::radians_per_second
+    - wpi::units::radians_per_second_squared
+    methods:
+      Interpolate:
+      Generate:
+  wpi::math::Rotation2dTrapezoidProfile::State:
+    attributes:
+      position:
+      velocity:
+    methods:
+      operator==:
+    inline_code: |
+      .def(
+        py::init<wpi::math::Rotation2d, wpi::math::Rotation2dTrapezoidProfile::Velocity_t>(),
+        py::arg("position"),
+        py::arg("velocity") = 0
+      )
+      .def("__repr__", [](const wpi::math::Rotation2dTrapezoidProfile::State& self) {
+        return std::format(
+          "Rotation2dTrapezoidProfile.State(position=Rotation2d({}), velocity={})",
+          self.position.Radians().value(),
+          self.velocity.value());
+      })
+
+inline_code: |
+  cls_Rotation2dTrapezoidProfile.attr("Constraints") =
+    py::type::of<wpi::math::Rotation2dTrapezoidProfile::Constraints>();

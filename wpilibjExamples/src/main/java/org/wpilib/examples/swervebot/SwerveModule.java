@@ -5,13 +5,14 @@
 package org.wpilib.examples.swervebot;
 
 import org.wpilib.drivers.motor.PWMSparkMax;
+import org.wpilib.framework.TimedRobot;
 import org.wpilib.hardware.rotation.QuadratureEncoder;
 import org.wpilib.math.controller.PIDController;
-import org.wpilib.math.controller.ProfiledPIDController;
 import org.wpilib.math.controller.SimpleMotorFeedforward;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.kinematics.SwerveModulePosition;
 import org.wpilib.math.kinematics.SwerveModuleVelocity;
+import org.wpilib.math.trajectory.Rotation2dTrapezoidProfile;
 import org.wpilib.math.trajectory.TrapezoidProfile;
 
 public class SwerveModule {
@@ -32,13 +33,16 @@ public class SwerveModule {
   private final PIDController drivePIDController = new PIDController(1, 0, 0);
 
   // Gains are for example purposes only - must be determined for your own robot!
-  private final ProfiledPIDController turningPIDController =
-      new ProfiledPIDController(
-          1,
-          0,
-          0,
-          new TrapezoidProfile.Constraints(
-              MODULE_MAX_ANGULAR_VELOCITY, MODULE_MAX_ANGULAR_ACCELERATION));
+  private final PIDController turningPIDController = new PIDController(1, 0, 0);
+
+  // Limits on how fast the module turns. The turning setpoint follows a motion profile within these
+  // limits instead of jumping straight to the desired angle.
+  private final TrapezoidProfile.Constraints turningConstraints =
+      new TrapezoidProfile.Constraints(
+          MODULE_MAX_ANGULAR_VELOCITY, MODULE_MAX_ANGULAR_ACCELERATION);
+
+  // The turning motion profile's current setpoint
+  private Rotation2dTrapezoidProfile.State turningSetpoint = new Rotation2dTrapezoidProfile.State();
 
   // Gains are for example purposes only - must be determined for your own robot!
   private final SimpleMotorFeedforward driveFeedforward = new SimpleMotorFeedforward(1, 3);
@@ -122,10 +126,22 @@ public class SwerveModule {
         drivePIDController.calculate(driveEncoder.getRate(), velocity.velocity)
             + driveFeedforward.calculate(desiredVelocity.velocity);
 
+    // Advance the turning setpoint one step along a motion profile toward the desired angle. The
+    // profile turns whichever way around reaches the desired angle soonest.
+    var turningSample =
+        Rotation2dTrapezoidProfile.generate(
+                turningConstraints,
+                turningSetpoint,
+                new Rotation2dTrapezoidProfile.State(velocity.angle, 0.0))
+            .sampleAt(TimedRobot.DEFAULT_PERIOD);
+    turningSetpoint =
+        new Rotation2dTrapezoidProfile.State(turningSample.position, turningSample.velocity);
+
     // Calculate the turning motor output from the turning PID controller and feedforward.
     final double turnOutput =
-        turningPIDController.calculate(turningEncoder.getDistance(), velocity.angle.getRadians())
-            + turnFeedforward.calculate(turningPIDController.getSetpoint().velocity);
+        turningPIDController.calculate(
+                turningEncoder.getDistance(), turningSetpoint.position.getRadians())
+            + turnFeedforward.calculate(turningSetpoint.velocity);
 
     driveMotor.setVoltage(driveOutput);
     turningMotor.setVoltage(turnOutput);

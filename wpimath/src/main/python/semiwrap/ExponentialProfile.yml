@@ -18,6 +18,7 @@ classes:
       )
     force_type_casters:
     - wpi::units::meters_per_second_t
+    - wpi::units::radians_per_second
     template_params:
     - Distance
     - Input
@@ -60,4 +61,11 @@ templates:
     qualname: wpi::math::ExponentialProfile
     params:
     - wpi::units::meter
+    - wpi::units::volt
+
+  # needed for Rotation2dExponentialProfile
+  ExponentialProfileRadians:
+    qualname: wpi::math::ExponentialProfile
+    params:
+    - wpi::units::radian
     - wpi::units::volt

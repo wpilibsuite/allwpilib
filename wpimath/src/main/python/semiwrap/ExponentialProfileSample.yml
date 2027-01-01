@@ -8,6 +8,8 @@ classes:
     - wpi::units::second_t
     - wpi::units::meters_per_second_t
     - wpi::units::meters_per_second_squared_t
+    - wpi::units::radians_per_second
+    - wpi::units::radians_per_second_squared
     template_params:
     - Distance
     - Input
@@ -44,4 +46,10 @@ templates:
     qualname: wpi::math::ExponentialProfileSample
     params:
     - wpi::units::meter
+    - wpi::units::volt
+
+  ExponentialProfileRadiansSample:
+    qualname: wpi::math::ExponentialProfileSample
+    params:
+    - wpi::units::radian
     - wpi::units::volt

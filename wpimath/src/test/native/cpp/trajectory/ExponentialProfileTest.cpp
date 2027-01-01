@@ -236,6 +236,72 @@ TEST_CASE("ExponentialProfileTest HighInitialVelocityBackward", "[wpimath]") {
   CHECK(state == goal);
 }
 
+// Checks that a long trajectory starting faster than the max velocity, moving
+// away from the goal, reverses and cruises toward the goal at the max velocity
+TEST_CASE("ExponentialProfileTest HighInitialVelocityAwayFromGoal",
+          "[wpimath]") {
+  wpi::math::ExponentialProfile<wpi::units::meter,
+                                wpi::units::volts>::Constraints constraints{
+      12_V, -kV / kA, 1 / kA};
+  wpi::math::SimpleMotorFeedforward<wpi::units::meter> feedforward{
+      0_V, 2.5629_V / 1_mps, 0.43277_V / 1_mps_sq, DT};
+  wpi::math::ExponentialProfile<wpi::units::meter, wpi::units::volts>::State
+      goal{40_m, 0_mps};
+  wpi::math::ExponentialProfile<wpi::units::meter, wpi::units::volts>::State
+      state{0_m, -5_mps};
+
+  auto prediction =
+      wpi::math::ExponentialProfile<wpi::units::meter,
+                                    wpi::units::volts>::Generate(constraints,
+                                                                 state, goal)
+          .Duration();
+  CHECK(prediction > 0_s);
+  auto reachedGoal = false;
+
+  for (int i = 0; i < 1500; ++i) {
+    state = CheckDynamics(constraints, feedforward, state, goal);
+    if (!reachedGoal && state == goal) {
+      CHECK_NEAR_UNITS(prediction, i * 10_ms, 250_ms);
+      reachedGoal = true;
+    }
+  }
+
+  CHECK(state == goal);
+}
+
+// Checks that a long trajectory starting faster than the max velocity, moving
+// away from the goal, reverses and cruises toward the goal at the max velocity
+TEST_CASE("ExponentialProfileTest HighInitialVelocityAwayFromGoalBackward",
+          "[wpimath]") {
+  wpi::math::ExponentialProfile<wpi::units::meter,
+                                wpi::units::volts>::Constraints constraints{
+      12_V, -kV / kA, 1 / kA};
+  wpi::math::SimpleMotorFeedforward<wpi::units::meter> feedforward{
+      0_V, 2.5629_V / 1_mps, 0.43277_V / 1_mps_sq, DT};
+  wpi::math::ExponentialProfile<wpi::units::meter, wpi::units::volts>::State
+      goal{-40_m, 0_mps};
+  wpi::math::ExponentialProfile<wpi::units::meter, wpi::units::volts>::State
+      state{0_m, 5_mps};
+
+  auto prediction =
+      wpi::math::ExponentialProfile<wpi::units::meter,
+                                    wpi::units::volts>::Generate(constraints,
+                                                                 state, goal)
+          .Duration();
+  CHECK(prediction > 0_s);
+  auto reachedGoal = false;
+
+  for (int i = 0; i < 1500; ++i) {
+    state = CheckDynamics(constraints, feedforward, state, goal);
+    if (!reachedGoal && state == goal) {
+      CHECK_NEAR_UNITS(prediction, i * 10_ms, 250_ms);
+      reachedGoal = true;
+    }
+  }
+
+  CHECK(state == goal);
+}
+
 TEST_CASE("ExponentialProfileTest SamplesArePhaseTransitions", "[wpimath]") {
   using Profile =
       wpi::math::ExponentialProfile<wpi::units::meter, wpi::units::volts>;

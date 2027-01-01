@@ -6,6 +6,7 @@
 
 #include <numbers>
 
+#include "wpi/framework/TimedRobot.hpp"
 #include "wpi/math/geometry/Rotation2d.hpp"
 
 SwerveModule::SwerveModule(const int driveMotorChannel,
@@ -31,9 +32,8 @@ SwerveModule::SwerveModule(const int driveMotorChannel,
 
   // Limit the PID Controller's input range between -pi and pi and set the input
   // to be continuous.
-  turningPIDController.EnableContinuousInput(
-      -wpi::units::radian_t{std::numbers::pi},
-      wpi::units::radian_t{std::numbers::pi});
+  turningPIDController.EnableContinuousInput(-std::numbers::pi,
+                                             std::numbers::pi);
 }
 
 wpi::math::SwerveModulePosition SwerveModule::GetPosition() const {
@@ -64,13 +64,21 @@ void SwerveModule::SetDesiredVelocity(
           driveEncoder.GetRate(), velocity.velocity.value())} +
       driveFeedforward.Calculate(velocity.velocity);
 
+  // Advance the turning setpoint one step along a motion profile toward the
+  // desired angle. The profile turns whichever way around reaches the desired
+  // angle soonest.
+  auto turningSample =
+      wpi::math::Rotation2dTrapezoidProfile::Generate(
+          turningConstraints, turningSetpoint, {velocity.angle, 0_rad_per_s})
+          .SampleAt(wpi::TimedRobot::DEFAULT_PERIOD);
+  turningSetpoint = {turningSample.position, turningSample.velocity};
+
   // Calculate the turning motor output from the turning PID controller and
   // feedforward.
-  const auto turnOutput =
-      wpi::units::volt_t{turningPIDController.Calculate(
-          wpi::units::radian_t{turningEncoder.GetDistance()},
-          velocity.angle.Radians())} +
-      turnFeedforward.Calculate(turningPIDController.GetSetpoint().velocity);
+  const auto turnOutput = wpi::units::volt_t{turningPIDController.Calculate(
+                              turningEncoder.GetDistance(),
+                              turningSetpoint.position.Radians().value())} +
+                          turnFeedforward.Calculate(turningSetpoint.velocity);
 
   // Set the motor outputs.
   driveMotor.SetVoltage(driveOutput);

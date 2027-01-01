@@ -5,6 +5,7 @@
 #
 
 from collections.abc import Callable
+import math
 
 from commands2 import Command, Subsystem
 import wpilib
@@ -47,15 +48,18 @@ class Drive(Subsystem):
         )
 
         self.imu = wpilib.OnboardIMU(wpilib.OnboardIMU.MountOrientation.FLAT)
-        self.controller = wpimath.ProfiledPIDController(
-            DriveConstants.TURN_P,
-            DriveConstants.TURN_I,
-            DriveConstants.TURN_D,
-            wpimath.TrapezoidProfile.Constraints(
-                DriveConstants.MAX_TURN_RATE_DEG_PER_S,
-                DriveConstants.MAX_TURN_ACCELERATION_DEG_PER_S_SQUARED,
-            ),
+        self.controller = wpimath.PIDController(
+            DriveConstants.TURN_P, DriveConstants.TURN_I, DriveConstants.TURN_D
         )
+
+        # Limits on how fast the robot turns, converted to radians for the motion profile
+        self.turn_constraints = wpimath.Rotation2dTrapezoidProfile.Constraints(
+            math.radians(DriveConstants.MAX_TURN_RATE_DEG_PER_S),
+            math.radians(DriveConstants.MAX_TURN_ACCELERATION_DEG_PER_S_SQUARED),
+        )
+
+        # The turning motion profile's current setpoint
+        self.turn_setpoint = wpimath.Rotation2dTrapezoidProfile.State()
         self.feedforward = wpimath.SimpleMotorFeedforwardMeters(
             DriveConstants.S, DriveConstants.V, DriveConstants.A
         )
@@ -130,15 +134,33 @@ class Drive(Subsystem):
         :param angleDeg: The angle to turn to
         """
 
+        goal = wpimath.Rotation2dTrapezoidProfile.State(
+            wpimath.Rotation2d.from_degrees(angle_deg), 0.0
+        )
+
         def _reset() -> None:
-            self.controller.reset(self.imu.get_rotation2d().degrees())
+            # Start the motion profile from the robot's current heading
+            self.controller.reset()
+            self.turn_setpoint = wpimath.Rotation2dTrapezoidProfile.State(
+                self.imu.get_rotation2d(), 0.0
+            )
 
         def _run() -> None:
+            # Advance the setpoint one step along a motion profile toward the goal. The profile
+            # turns whichever way around reaches the goal soonest.
+            sample = wpimath.Rotation2dTrapezoidProfile.generate(
+                self.turn_constraints, self.turn_setpoint, goal
+            ).sample_at(wpilib.TimedRobot.DEFAULT_PERIOD)
+            self.turn_setpoint = wpimath.Rotation2dTrapezoidProfile.State(
+                sample.position, sample.velocity
+            )
+
             rotation_output = self.controller.calculate(
-                self.imu.get_rotation2d().degrees(), angle_deg
+                self.imu.get_rotation2d().degrees(),
+                self.turn_setpoint.position.degrees(),
             )
             feedforward = self.feedforward.calculate(
-                self.controller.get_setpoint().velocity
+                math.degrees(self.turn_setpoint.velocity)
             )
             self.drive.arcade_drive(
                 0,
@@ -146,8 +168,13 @@ class Drive(Subsystem):
                 + feedforward / wpilib.RobotController.get_battery_voltage(),
             )
 
+        def _done() -> bool:
+            # The turn is done once the profile has reached the goal and the robot has settled
+            # there
+            return self.turn_setpoint == goal and self.controller.at_setpoint()
+
         return (
             self.start_run(_reset, _run)
-            .until(self.controller.at_goal)
+            .until(_done)
             .finally_do(lambda interrupted: self.drive.arcade_drive(0, 0))
         )
