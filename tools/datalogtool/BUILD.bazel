@@ -66,6 +66,7 @@ cc_test(
         "src/main/native/cpp/DownloadFile.cpp",
         "src/main/native/cpp/DownloadFile.hpp",
         "src/main/native/cpp/Sftp.hpp",
+        "src/main/native/cpp/SftpConnection.hpp",
     ],
     includes = ["src/main/native/cpp"],
     deps = [

@@ -290,10 +290,7 @@ void Downloader::ThreadMain() {
     try {
       switch (m_state) {
         case STATE_CONNECTING: {
-          std::string host = m_serverTeam;
-          if (auto team = wpi::util::parse_integer<unsigned int>(host, 10)) {
-            host = std::format("10.{}.{}.2", *team / 100, *team % 100);
-          }
+          auto host = m_serverTeam;
           auto username = m_username;
           auto password = m_password;
           lock.unlock();
