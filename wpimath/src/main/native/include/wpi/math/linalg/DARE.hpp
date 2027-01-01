@@ -4,11 +4,13 @@
 
 #pragma once
 
+#include <cmath>
 #include <expected>
 #include <string_view>
 
 #include <Eigen/Cholesky>
 #include <Eigen/Core>
+#include <Eigen/Eigenvalues>
 #include <Eigen/LU>
 
 #include "wpi/math/system/LinearSystemUtil.hpp"
@@ -31,6 +33,8 @@ enum class DAREError {
   ABNotStabilizable,
   /// (A, C) pair where Q = CᵀC was not detectable.
   ACNotDetectable,
+  /// Solver did not converge to a stabilizing solution.
+  DidNotConverge,
 };
 
 /**
@@ -50,6 +54,8 @@ constexpr std::string_view to_string(const DAREError& error) {
       return "(A, B) pair was not stabilizable.";
     case DAREError::ACNotDetectable:
       return "(A, C) pair where Q = CᵀC was not detectable.";
+    case DAREError::DidNotConverge:
+      return "DARE solver did not converge to a stabilizing solution.";
   }
 
   return "";
@@ -64,7 +70,8 @@ namespace detail {
  *   AᵀXA − X − AᵀXB(BᵀXB + R)⁻¹BᵀXA + Q = 0
  *
  * This internal function skips expensive precondition checks for increased
- * performance. The solver may hang if any of the following occur:
+ * performance. The solver may return an incorrect solution or fail to converge
+ * if any of the following occur:
  * <ul>
  *   <li>Q isn't symmetric positive semidefinite</li>
  *   <li>R isn't symmetric positive definite</li>
@@ -79,14 +86,19 @@ namespace detail {
  * @param B The input matrix.
  * @param Q The state cost matrix.
  * @param R_llt The LLT decomposition of the input cost matrix.
- * @return Solution to the DARE.
+ * @param requireConvergence Whether to return an error if the solver doesn't
+ *   converge. If false, the approximate finite-horizon cost-to-go is returned
+ *   instead if it's finite.
+ * @return Solution to the DARE on success, or DAREError::DidNotConverge on
+ *   failure.
  */
 template <int States, int Inputs>
-Eigen::Matrix<double, States, States> DARE(
+std::expected<Eigen::Matrix<double, States, States>, DAREError> DARE(
     const Eigen::Matrix<double, States, States>& A,
     const Eigen::Matrix<double, States, Inputs>& B,
     const Eigen::Matrix<double, States, States>& Q,
-    const Eigen::LLT<Eigen::Matrix<double, Inputs, Inputs>>& R_llt) {
+    const Eigen::LLT<Eigen::Matrix<double, Inputs, Inputs>>& R_llt,
+    bool requireConvergence) {
   using StateMatrix = Eigen::Matrix<double, States, States>;
 
   // Implements SDA algorithm on p. 5 of [1] (initial A, G, H are from (4)).
@@ -96,6 +108,12 @@ Eigen::Matrix<double, States, States> DARE(
   //     International Journal of Control, 77:8, 767-788, 2004.
   //     DOI: 10.1080/00207170410001714988
 
+  // Hₖ is the optimal cost-to-go matrix over a horizon of 2ᵏ timesteps, so
+  // solutions typically converge in fewer than 40 iterations. If it takes much
+  // longer, roundoff error is preventing convergence or a stabilizing solution
+  // doesn't exist.
+  constexpr int MAX_ITERATIONS = 100;
+
   // A₀ = A
   // G₀ = BR⁻¹Bᵀ
   // H₀ = Q
@@ -104,7 +122,7 @@ Eigen::Matrix<double, States, States> DARE(
   StateMatrix H_k;
   StateMatrix H_k1 = Q;
 
-  do {
+  for (int i = 0; i < MAX_ITERATIONS; ++i) {
     H_k = H_k1;
 
     // W = I + GₖHₖ
@@ -128,10 +146,77 @@ Eigen::Matrix<double, States, States> DARE(
     H_k1 = H_k + V_1.transpose() * H_k * A_k;
     A_k *= V_1;
 
-    // while |Hₖ₊₁ − Hₖ| > ε |Hₖ₊₁|
-  } while ((H_k1 - H_k).norm() > 1e-10 * H_k1.norm());
+    // Eigen 5.0.1 and older's stableNorm() fails an assertion in debug builds
+    // for fixed-size matrices, and only reads the first column in release
+    // builds for expressions of them. Reshaping to a vector avoids both.
+    //
+    // TODO: Remove `reshaped()` workaround after the next Eigen release
+    //
+    // Stop if the solution diverged, and discard the non-finite iterate
+    double H_k1_norm = H_k1.reshaped().stableNorm();
+    if (!std::isfinite(H_k1_norm)) {
+      H_k1 = H_k;
+      break;
+    }
 
-  return H_k1;
+    // Converged when |Hₖ₊₁ − Hₖ| ≤ ε |Hₖ₊₁|
+    if ((H_k1 - H_k).reshaped().stableNorm() <= 1e-10 * H_k1_norm) {
+      return H_k1;
+    }
+  }
+
+  // If the DARE hasn't converged, return the approximate finite-horizon
+  // cost-to-go
+  if (!requireConvergence && H_k1.allFinite()) {
+    return H_k1;
+  }
+
+  return std::unexpected{DAREError::DidNotConverge};
+}
+
+/**
+ * Returns true if the DARE solution X stabilizes the system.
+ *
+ * If the (A, B) pair is close to unstabilizable or the (A, C) pair is close to
+ * undetectable, roundoff error can make the solver converge to a solution that
+ * leaves the closed-loop system unstable.
+ *
+ * @tparam States Number of states.
+ * @tparam Inputs Number of inputs.
+ * @param A The system matrix.
+ * @param B The input matrix.
+ * @param R The input cost matrix.
+ * @param X The DARE solution.
+ */
+template <int States, int Inputs>
+bool IsStabilizing(const Eigen::Matrix<double, States, States>& A,
+                   const Eigen::Matrix<double, States, Inputs>& B,
+                   const Eigen::Matrix<double, Inputs, Inputs>& R,
+                   const Eigen::Matrix<double, States, States>& X) {
+  // R̄ = BᵀXB + R
+  // K = R̄⁻¹BᵀXA
+  Eigen::Matrix<double, Inputs, Inputs> R_bar = B.transpose() * X * B + R;
+  auto R_bar_llt = R_bar.llt();
+
+  // Roundoff error can make R̄ singular if R is much smaller than BᵀXB
+  if (R_bar_llt.info() != Eigen::Success) {
+    return false;
+  }
+
+  Eigen::Matrix<double, Inputs, States> K =
+      R_bar_llt.solve(B.transpose() * X * A);
+  Eigen::Matrix<double, States, States> A_cl = A - B * K;
+
+  // EigenSolver asserts if the matrix isn't finite
+  if (!A_cl.allFinite()) {
+    return false;
+  }
+
+  Eigen::EigenSolver<Eigen::Matrix<double, States, States>> es{A_cl, false};
+
+  // Roundoff error can move an eigenvalue on the unit circle slightly inside
+  // it. This matches the tolerance in IsStabilizable().
+  return es.eigenvalues().cwiseAbs().maxCoeff() < 1.0 - 1e-9;
 }
 
 }  // namespace detail
@@ -142,6 +227,10 @@ Eigen::Matrix<double, States, States> DARE(
  *
  *   AᵀXA − X − AᵀXB(BᵀXB + R)⁻¹BᵀXA + Q = 0
  *
+ * The solver may fail to converge even though a solution exists if (A, B) is
+ * barely stabilizable, (A, C) is barely detectable, or the elements of Q and R
+ * span many orders of magnitude.
+ *
  * @tparam States Number of states.
  * @tparam Inputs Number of inputs.
  * @param A The system matrix.
@@ -149,7 +238,9 @@ Eigen::Matrix<double, States, States> DARE(
  * @param Q The state cost matrix.
  * @param R The input cost matrix.
  * @param checkPreconditions Whether to check preconditions (30% less time if
- *   user is sure precondtions are already met).
+ *   user is sure preconditions are already met). If false and the solver
+ *   doesn't converge, this returns the approximate finite-horizon cost-to-go
+ *   instead of an error if it's finite.
  * @return Solution to the DARE on success, or DAREError on failure.
  */
 template <int States, int Inputs>
@@ -212,7 +303,12 @@ std::expected<Eigen::Matrix<double, States, States>, DAREError> DARE(
     }
   }
 
-  return detail::DARE<States, Inputs>(A, B, Q, R_llt);
+  auto X = detail::DARE<States, Inputs>(A, B, Q, R_llt, checkPreconditions);
+  if (checkPreconditions && X &&
+      !detail::IsStabilizing<States, Inputs>(A, B, R, X.value())) {
+    return std::unexpected{DAREError::DidNotConverge};
+  }
+  return X;
 }
 
 /**
@@ -256,6 +352,10 @@ J = Σ [uₖ] [0 R][uₖ] ΔT
    k=0
 @endverbatim
 
+The solver may fail to converge even though a solution exists if (A₂, B) is
+barely stabilizable, (A₂, C) is barely detectable, or the elements of Q₂ and R
+span many orders of magnitude.
+
 @tparam States Number of states.
 @tparam Inputs Number of inputs.
 @param A The system matrix.
@@ -264,7 +364,9 @@ J = Σ [uₖ] [0 R][uₖ] ΔT
 @param R The input cost matrix.
 @param N The state-input cross cost matrix.
 @param checkPreconditions Whether to check preconditions (30% less time if user
-  is sure precondtions are already met).
+  is sure preconditions are already met). If false and the solver doesn't
+  converge, this returns the approximate finite-horizon cost-to-go instead of an
+  error if it's finite.
 @return Solution to the DARE on success, or DAREError on failure.
 */
 template <int States, int Inputs>
@@ -343,7 +445,12 @@ std::expected<Eigen::Matrix<double, States, States>, DAREError> DARE(
     }
   }
 
-  return detail::DARE<States, Inputs>(A_2, B, Q_2, R_llt);
+  auto X = detail::DARE<States, Inputs>(A_2, B, Q_2, R_llt, checkPreconditions);
+  if (checkPreconditions && X &&
+      !detail::IsStabilizing<States, Inputs>(A_2, B, R, X.value())) {
+    return std::unexpected{DAREError::DidNotConverge};
+  }
+  return X;
 }
 
 }  // namespace wpi::math

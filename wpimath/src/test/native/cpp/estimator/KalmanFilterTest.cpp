@@ -4,6 +4,9 @@
 
 #include "wpi/math/estimator/KalmanFilter.hpp"
 
+#include <stdexcept>
+#include <string>
+
 #include <Eigen/Core>
 #include <catch2/catch_test_macros.hpp>
 
@@ -161,4 +164,21 @@ TEST_CASE("KalmanFilterTest StiffElevator", "[wpimath]") {
        wpi::units::meters_per_second_t{40_in / 1_s}.value()},
       {0.001},
       20_ms});
+}
+
+TEST_CASE("KalmanFilterTest UndetectableError", "[wpimath]") {
+  // Unmeasured integrator
+  wpi::math::LinearSystem<1, 1, 1> plant{
+      Eigen::Matrix<double, 1, 1>{{0.0}}, Eigen::Matrix<double, 1, 1>{{1.0}},
+      Eigen::Matrix<double, 1, 1>{{0.0}}, Eigen::Matrix<double, 1, 1>{{0.0}}};
+
+  std::string msg;
+  try {
+    wpi::math::KalmanFilter<1, 1, 1> filter{plant, {1.0}, {1.0}, 20_ms};
+  } catch (const std::invalid_argument& e) {
+    msg = e.what();
+  }
+  CHECK(msg ==
+        "(A, C) pair where C is the output matrix was not detectable.\n\n"
+        "A =\n  1\nC =\n  0\n");
 }
