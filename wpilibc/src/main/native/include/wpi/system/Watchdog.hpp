@@ -101,7 +101,7 @@ class Watchdog {
   void AddEpoch(std::string_view epochName);
 
   /**
-   * Prints list of epochs added so far and their times.
+   * Queues the current epochs for background reporting to the Driver Station.
    */
   void PrintEpochs();
 

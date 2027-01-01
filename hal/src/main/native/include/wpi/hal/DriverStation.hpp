@@ -9,15 +9,21 @@
 #include "wpi/util/string.hpp"
 
 namespace wpi::hal {
-inline int32_t SendError(bool isError, int32_t errorCode,
-                         std::string_view details, std::string_view location,
-                         std::string_view callStack, bool printMsg) {
-  WPI_String detailsWpiStr = wpi::util::make_string(details);
-  WPI_String locationWpiStr = wpi::util::make_string(location);
-  WPI_String callStackWpiStr = wpi::util::make_string(callStack);
-  return HAL_SendError(isError, errorCode, &detailsWpiStr, &locationWpiStr,
-                       &callStackWpiStr, printMsg);
-}
+/**
+ * Sends an error or warning to the Driver Station. Exceptions from
+ * user-provided reporting handlers propagate to the caller.
+ *
+ * @param isError true for an error, false for a warning
+ * @param errorCode error or warning code
+ * @param details message details
+ * @param location source location
+ * @param callStack stack trace
+ * @param printMsg whether to print the message to the console
+ * @return status from the reporting backend
+ */
+int32_t SendError(bool isError, int32_t errorCode, std::string_view details,
+                  std::string_view location, std::string_view callStack,
+                  bool printMsg);
 
 inline int32_t SendConsoleLine(std::string_view line) {
   WPI_String lineWpiStr = wpi::util::make_string(line);

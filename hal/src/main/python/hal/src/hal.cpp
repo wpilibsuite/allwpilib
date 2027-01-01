@@ -2,6 +2,8 @@
 
 #include "wpi/hal/HAL.h"
 
+#include <string_view>
+
 #include "semiwrap_init.hal._wpi_hal.hpp"
 #include "wpi/hal/DriverStation.hpp"
 #include "wpi/hal/Value.h"
@@ -70,9 +72,12 @@ SEMIWRAP_PYBIND11_MODULE(m) {
   m.attr("__hal_simulation__") = true;
 
   // clang-format off
-  m.def("__test_senderr", []() {
-    wpi::hal::SendError(1, 2, "\xfa" "badmessage", "location", "callstack", 1);
-  }, release_gil());
+  m.def("__test_senderr", [](std::string_view details) {
+    if (details.empty()) {
+      details = "\xfa" "badmessage";
+    }
+    wpi::hal::SendError(1, 2, details, "location", "callstack", 1);
+  }, py::arg("details") = "", release_gil());
   // clang-format on
 
 #endif

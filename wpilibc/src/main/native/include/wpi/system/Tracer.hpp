@@ -15,6 +15,7 @@ class raw_ostream;
 }  // namespace wpi::util
 
 namespace wpi {
+
 /**
  * A class for keeping track of how much time it takes for different parts of
  * code to execute. This is done with epochs, that are added to calls to
@@ -27,6 +28,11 @@ class Tracer {
  public:
   /**
    * Constructs a Tracer instance.
+   *
+   * HAL must be initialized before construction.
+   *
+   * Do not construct tracers from std::atexit handlers or during static
+   * destruction.
    */
   Tracer();
 
@@ -51,18 +57,22 @@ class Tracer {
   void AddEpoch(std::string_view epochName);
 
   /**
-   * Prints list of epochs added so far and their times to the DriverStation.
+   * Queues a snapshot of the current epochs for background formatting and
+   * reporting to the Driver Station. If the shared queue is full, the new
+   * report is dropped.
    */
   void PrintEpochs();
 
   /**
-   * Prints list of epochs added so far and their times to a stream.
+   * Formats and writes the current epochs to a stream on the calling thread.
    *
    * @param os output stream
    */
   void PrintEpochs(wpi::util::raw_ostream& os);
 
  private:
+  bool ShouldPrint();
+
   static constexpr std::chrono::milliseconds MIN_PRINT_PERIOD{1000};
 
   wpi::hal::monotonic_clock::time_point m_startTime;

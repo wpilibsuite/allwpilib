@@ -1,3 +1,8 @@
+import io
+import sys
+
+import pytest
+
 import hal
 
 
@@ -45,3 +50,21 @@ def test_hal_send_error(capsys):
     hal._wpi_hal.__test_senderr()
     cap = capsys.readouterr()
     assert cap.err == "Error at location: �badmessage\ncallstack\n\n"
+
+
+def test_hal_send_error_handler_exception(monkeypatch):
+    # Use a distinct message so HAL's rate limit cannot suppress the output hook.
+    message = "test_hal_send_error_handler_exception"
+
+    class FailingOutput:
+        def write(self, message):
+            raise ValueError("test reporting failure")
+
+    monkeypatch.setattr(sys, "stderr", FailingOutput())
+    with pytest.raises(ValueError, match="^test reporting failure$"):
+        hal._wpi_hal.__test_senderr(message)
+
+    output = io.StringIO()
+    monkeypatch.setattr(sys, "stderr", output)
+    hal._wpi_hal.__test_senderr(message)
+    assert output.getvalue() == f"Error at location: {message}\ncallstack\n\n"
