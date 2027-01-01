@@ -138,7 +138,7 @@ extern "C" {
  * Initializes a PH.
  *
  * @param[in] busId              the bus id
- * @param[in] module             the CAN ID to initialize
+ * @param[in] module             the CAN ID to initialize (0 .. 62)
  * @param[in] allocationLocation the location where the allocation is occurring
  *                               (can be null)
  * @param[out] status            Error status variable. 0 on success.
@@ -166,7 +166,7 @@ HAL_Bool HAL_CheckREVPHSolenoidChannel(int32_t channel);
 /**
  * Checks if a PH module (CAN ID) is valid.
  *
- * @param[in] module the module to check
+ * @param[in] module the module to check (0 .. 62)
  * @return true if the module is valid, otherwise false
  */
 HAL_Bool HAL_CheckREVPHModuleNumber(int32_t module);
