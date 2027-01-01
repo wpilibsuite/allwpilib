@@ -58,27 +58,39 @@ std::shared_ptr<SystemcoreResolverClient> SystemcoreResolverClient::Create(
   return client;
 }
 
+std::shared_ptr<SystemcoreResolverClient>
+SystemcoreResolverClient::CreateForDiscovery(wpi::net::uv::Loop& loop,
+                                             wpi::util::Logger& logger) {
+  auto client = std::make_shared<SystemcoreResolverClient>(
+      loop, logger, std::nullopt, std::nullopt, private_init{});
+  if (!client->Init()) {
+    return nullptr;
+  }
+  return client;
+}
+
 SystemcoreResolverClient::SystemcoreResolverClient(
     wpi::net::uv::Loop& loop, wpi::util::Logger& logger,
-    std::optional<std::string> team, unsigned int port, const private_init&)
+    std::optional<std::string> team, std::optional<unsigned int> port,
+    const private_init&)
     : m_loop{loop}, m_logger{logger}, m_team{std::move(team)}, m_port{port} {}
 
 SystemcoreResolverClient::~SystemcoreResolverClient() = default;
 
 bool SystemcoreResolverClient::Init() {
-  m_resolver = MulticastResolverClient::Create(m_loop, m_logger,
-                                               SYSTEMCORE_SERVICE_TYPE);
+  m_resolver =
+      MulticastResolverClient::Create(m_loop, m_logger, SYSTEMCORE_SERVICE_TYPE,
+                                      /*autoRestart=*/m_port.has_value());
   if (!m_resolver) {
     return false;
   }
 
   auto selfWeak = weak_from_this();
-  m_resolver->serviceResolved.connect(
-      [selfWeak](MulticastResolverClient::ServiceData data) {
-        if (auto self = selfWeak.lock()) {
-          self->HandleResolved(std::move(data));
-        }
-      });
+  m_resolver->serviceResolved.connect([selfWeak](ServiceData data) {
+    if (auto self = selfWeak.lock()) {
+      self->HandleResolved(std::move(data));
+    }
+  });
   return true;
 }
 
@@ -89,16 +101,17 @@ void SystemcoreResolverClient::Close() {
   }
 }
 
-void SystemcoreResolverClient::HandleResolved(
-    MulticastResolverClient::ServiceData data) {
+void SystemcoreResolverClient::HandleResolved(ServiceData data) {
   if (!detail::IsSystemcoreServiceName(data.serviceName)) {
     return;
   }
 
-  if (m_team && !HasMatchingTeam(data, *m_team)) {
+  serviceResolved(data);
+  // A serviceResolved callback can close the client.
+  if (!m_resolver || !m_port || (m_team && !HasMatchingTeam(data, *m_team))) {
     return;
   }
 
   serverResolved(ServerData{std::move(data.serviceName),
-                            Ipv4AddressToString(data.ipv4Address), m_port});
+                            Ipv4AddressToString(data.ipv4Address), *m_port});
 }
