@@ -65,6 +65,8 @@ public class LTVUnicycleController {
    * @param relems The maximum desired control effort for each input (linear velocity, angular
    *     velocity).
    * @param dt Discretization timestep in seconds.
+   * @throws IllegalArgumentException if a tolerance is zero, or a control effort tolerance is
+   *     infinite.
    */
   public LTVUnicycleController(Vector<N3> qelems, Vector<N2> relems, double dt) {
     requireNonNullParam(qelems, "qelems", "LTVUnicycleController");
@@ -72,6 +74,13 @@ public class LTVUnicycleController {
     m_Q = StateSpaceUtil.costMatrix(qelems);
     m_R = StateSpaceUtil.costMatrix(relems);
     m_dt = dt;
+
+    if (m_Q.getStorage().hasUncountable()) {
+      throw new IllegalArgumentException("Q must be finite.\n\nQ =\n" + m_Q);
+    }
+    if (m_R.getStorage().hasUncountable() || m_R.get(0, 0) == 0.0 || m_R.get(1, 1) == 0.0) {
+      throw new IllegalArgumentException("R must be finite and positive definite.\n\nR =\n" + m_R);
+    }
 
     instances++;
     UsageReporting.reportUsage("LTVUnicycleController", String.valueOf(instances));

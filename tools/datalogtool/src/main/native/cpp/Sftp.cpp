@@ -11,10 +11,11 @@
 #include <string>
 #include <vector>
 
+#include "SftpConnection.hpp"
+#include "wpi/net/MulticastResolverClient.hpp"
+#include "wpi/net/SystemcoreResolverClient.hpp"
 #include "wpi/net/uv/GetAddrInfo.hpp"
-#include "wpi/net/uv/Loop.hpp"
-#include "wpi/net/uv/Tcp.hpp"
-#include "wpi/net/uv/Timer.hpp"
+#include "wpi/util/Logger.hpp"
 
 using namespace sftp;
 namespace uv = wpi::net::uv;
@@ -76,77 +77,72 @@ std::string GetError(uint64_t status) {
 // Run a private loop only for connection setup and teardown. libssh2 owns
 // all I/O on the connected socket until the SSH session has been freed.
 struct Session::Connection {
-  uv::Error error{UV_ETIMEDOUT};
-  std::shared_ptr<uv::Loop> loop = uv::Loop::Create();
-  std::shared_ptr<uv::Tcp> stream;
-
-  ~Connection() {
-    if (stream) {
-      stream->Close();
-      loop->Run();
-    }
-  }
+  detail::ConnectionAttempts attempts;
 
   /**
-   * Connects to the first reachable IPv4 or IPv6 address.
+   * Connects to the first reachable direct or discovered address.
    *
-   * @param host Server hostname or address.
+   * @param host Team number, server hostname, or address.
    * @param port SSH server port.
-   * @param timeout Time limit for the TCP connection attempts.
+   * @param timeout Time limit for discovery and TCP connection attempts.
    * @return Connected socket, owned by this connection.
    */
   libssh2_socket_t Connect(const std::string& host, int port,
                            std::chrono::milliseconds timeout) {
-    if (!loop || host.empty()) {
+    detail::ServerTarget target{host};
+    if (target.host.empty() && target.team.empty()) {
       throw Exception{"Cannot initialize the SSH connection"};
     }
-    auto timer = uv::Timer::Create(loop);
-    if (!timer) {
-      throw Exception{"Cannot initialize the connection timer"};
-    }
-    loop->error.connect([this](uv::Error err) { error = err; });
-    timer->timeout.connect([this] {
-      error = uv::Error{UV_ETIMEDOUT};
-      loop->Stop();
-    });
-    // Don't wait out the timeout if all addresses fail immediately.
-    timer->Unreference();
-    addrinfo hints{};
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = SOCK_STREAM;
-    uv::GetAddrInfo(
-        loop,
-        [&](const addrinfo& addresses) {
-          timer->Start(timeout);
-          for (auto addr = &addresses; addr; addr = addr->ai_next) {
-            if (auto tcp = uv::Tcp::Create(loop)) {
-              tcp->error.connect([this](uv::Error err) {
-                if (err.code() != UV_ECANCELED) {
-                  error = err;
-                }
-              });
-              tcp->Connect(*addr->ai_addr, [this, tcp] {
-                if (!stream && !tcp->IsClosing()) {
-                  stream = tcp;
-                  loop->Stop();
-                }
-              });
-            }
-          }
-        },
-        host, std::to_string(port), hints);
-    loop->Run();
 
-    // Cancel the other attempts and drain their callbacks before returning.
-    loop->Walk([&](uv::Handle& handle) {
-      if (&handle != stream.get()) {
-        handle.Close();
+    auto& loop = attempts.loop;
+    wpi::util::Logger logger;
+    std::shared_ptr<wpi::net::SystemcoreResolverClient> systemcore;
+    std::shared_ptr<wpi::net::MulticastResolverClient> ssh;
+    auto onService = [this, &target, port](const auto& data) {
+      if (auto addr = detail::GetServiceAddress(target, data, port)) {
+        attempts.StartAttempt(reinterpret_cast<const sockaddr&>(*addr));
       }
-    });
-    loop->Run();
+    };
+    // Keep each browse running until the connection or discovery deadline.
+    if (!target.team.empty() || target.IsLocal()) {
+      systemcore =
+          wpi::net::SystemcoreResolverClient::CreateForDiscovery(*loop, logger);
+      if (systemcore) {
+        systemcore->serviceResolved.connect(onService);
+      }
+    }
+    if (target.IsLocal()) {
+      ssh = wpi::net::MulticastResolverClient::Create(
+          *loop, logger, "_ssh._tcp", /*autoRestart=*/false);
+      if (ssh) {
+        ssh->serviceResolved.connect(onService);
+      }
+    }
+
+    if (!target.host.empty()) {
+      addrinfo hints{};
+      hints.ai_family = AF_UNSPEC;
+      hints.ai_socktype = SOCK_STREAM;
+      uv::GetAddrInfo(
+          loop,
+          [this, timeout](const addrinfo& addresses) {
+            attempts.Resolved(addresses, timeout);
+          },
+          target.host, std::to_string(port), hints);
+    }
+    auto stopDiscovery = [&] {
+      if (systemcore) {
+        systemcore->Close();
+      }
+      if (ssh) {
+        ssh->Close();
+      }
+    };
+    auto stream = systemcore || ssh ? attempts.Run(timeout, stopDiscovery)
+                                    : attempts.Run(timeout, nullptr);
     if (!stream) {
       throw Exception{std::format("Could not connect to {} port {}: {}", host,
-                                  port, error.str())};
+                                  port, attempts.GetError().str())};
     }
     uv_os_fd_t fd;
     if (int rc = uv_fileno(stream->GetRawHandle(), &fd); rc < 0) {

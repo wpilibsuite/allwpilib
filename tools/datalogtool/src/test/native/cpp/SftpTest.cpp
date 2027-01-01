@@ -24,8 +24,169 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "DownloadFile.hpp"
+#include "SftpConnection.hpp"
+#include "wpi/net/MulticastResolverClient.hpp"
+#include "wpi/net/uv/Handle.hpp"
+#include "wpi/net/uv/Loop.hpp"
+#include "wpi/net/uv/Tcp.hpp"
+#include "wpi/net/uv/Timer.hpp"
+#include "wpi/net/uv/util.hpp"
 #include "wpi/util/fs.hpp"
 #include "wpi/util/scope"
+
+namespace uv = wpi::net::uv;
+
+TEST_CASE("SFTP uses team-filtered discovery alongside the fixed team address",
+          "[datalogtool]") {
+  sftp::detail::ServerTarget target{" 0294 "};
+  CHECK(target.team == "294");
+  CHECK(target.host == "10.2.94.2");
+  CHECK_FALSE(target.IsLocal());
+  CHECK_FALSE(target.MatchesHost("robot.local."));
+
+  CHECK(sftp::detail::ServerTarget{"25599"}.host == "10.255.99.2");
+  sftp::detail::ServerTarget large{"25600"};
+  CHECK(large.host.empty());
+  CHECK(large.team == "25600");
+}
+
+TEST_CASE("SFTP mDNS matches only the requested local hostname",
+          "[datalogtool]") {
+  sftp::detail::ServerTarget target{" robot.local "};
+  CHECK(target.team.empty());
+  CHECK(target.host == "robot.local");
+  CHECK(target.IsLocal());
+  CHECK(target.MatchesHost("RoBoT.Local."));
+  CHECK(sftp::detail::ServerTarget{"ROBOT.LOCAL."}.MatchesHost("robot.local"));
+  CHECK_FALSE(target.MatchesHost("other-robot.local."));
+  CHECK_FALSE(target.MatchesHost("robot.local.example."));
+  CHECK_FALSE(target.MatchesHost("robot"));
+}
+
+TEST_CASE("SFTP selects the requested robot and SSH port from discovery",
+          "[datalogtool]") {
+  using sftp::detail::GetServiceAddress;
+  sftp::detail::ServerTarget team{"0294"};
+  sftp::detail::ServerTarget host{"robot.local"};
+  wpi::net::MulticastResolverClient::ServiceData service{
+      0xc0a80102, 1740, "Systemcore-FIRST", "Robot.Local.", {{"team", "1234"}}};
+
+  CHECK_FALSE(GetServiceAddress(team, service, 22));
+  CHECK(GetServiceAddress(host, service, 22));
+  service.txt.clear();
+  CHECK_FALSE(GetServiceAddress(team, service, 22));
+  CHECK(GetServiceAddress(host, service, 22));
+
+  service.hostName = "other.local.";
+  service.txt = {{"other", "value"}, {"team", " 294 "}};
+  CHECK_FALSE(GetServiceAddress(host, service, 22));
+  auto addr = GetServiceAddress(team, service, 2222);
+  REQUIRE(addr);
+  REQUIRE(addr->sin_family == AF_INET);
+  std::string ip;
+  unsigned int port = 0;
+  REQUIRE(uv::AddrToName(*addr, &ip, &port) == 0);
+  CHECK(ip == "192.168.1.2");
+  CHECK(port == 2222);
+
+  service.ipv4Address = 0;
+  CHECK_FALSE(GetServiceAddress(team, service, 22));
+}
+
+TEST_CASE("SFTP keeps direct addresses and other hostnames out of discovery",
+          "[datalogtool]") {
+  for (auto host : {"10.2.94.2", "::1", "fe80::1%3", "localhost",
+                    "robot.local.example", "notlocal"}) {
+    sftp::detail::ServerTarget target{host};
+    CHECK(target.host == host);
+    CHECK(target.team.empty());
+    CHECK_FALSE(target.IsLocal());
+    CHECK_FALSE(target.MatchesHost(host));
+  }
+}
+
+TEST_CASE("SFTP discovery and direct connections have independent timeouts",
+          "[datalogtool]") {
+  using namespace std::chrono_literals;
+  auto loop = uv::Loop::Create();
+  REQUIRE(loop);
+  auto server = uv::Tcp::Create(loop);
+  REQUIRE(server);
+  auto cleanup = wpi::util::scope_exit{[&] {
+    server->Close();
+    loop->Run();
+  }};
+  server->Bind("127.0.0.1", 0);
+  auto address = server->GetSock();
+  REQUIRE(address.ss_family == AF_INET);
+  addrinfo result{};
+  result.ai_addr = reinterpret_cast<sockaddr*>(&address);
+
+  sftp::detail::ConnectionAttempts attempts;
+  int stops = 0;
+  auto stopDiscovery = [&] { ++stops; };
+  SECTION("a system lookup finishing after discovery can still connect") {
+    server->Listen();
+    SECTION("no matching announcements") {}
+    SECTION("the same address was pending when discovery expired") {
+      attempts.StartAttempt(*result.ai_addr);
+    }
+    bool resolvedAfterDiscovery = false;
+    uv::Timer::SingleShot(attempts.loop, 1ms, [&] {
+      resolvedAfterDiscovery = stops == 1;
+      attempts.Resolved(result, 3s);
+    });
+    auto stream = attempts.Run(0ms, stopDiscovery);
+    CHECK(resolvedAfterDiscovery);
+    REQUIRE(stream);
+    CHECK_FALSE(stream->IsClosing());
+  }
+  SECTION("discovery expiring leaves a pending direct connection open") {
+    server->Listen();
+    attempts.Resolved(result, 3s);
+    auto stream = attempts.Run(0ms, stopDiscovery);
+    REQUIRE(stream);
+    CHECK_FALSE(stream->IsClosing());
+  }
+  SECTION("discovery expiring after a refused connection preserves the error") {
+    server->Listen();
+    attempts.Resolved(result, 3s);
+    // macOS can time out on a bound, non-listening port. Inject the refusal
+    // before the loop can dispatch the connection callback.
+    attempts.loop->Walk([](uv::Handle& handle) {
+      if (handle.GetType() == UV_TCP) {
+        handle.ReportError(UV_ECONNREFUSED);
+      }
+    });
+    REQUIRE(attempts.GetError().code() == UV_ECONNREFUSED);
+    CHECK_FALSE(attempts.Run(0ms, stopDiscovery));
+    CHECK(attempts.GetError().code() == UV_ECONNREFUSED);
+  }
+  SECTION("a discovered connection timeout takes precedence over a DNS error") {
+    server->Listen();
+    attempts.StartAttempt(*result.ai_addr);
+    SECTION("DNS fails before the discovery deadline") {
+      attempts.loop->ReportError(UV_EAI_NONAME);
+    }
+    SECTION("DNS fails after the discovery deadline") {
+      uv::Timer::SingleShot(attempts.loop, 1ms,
+                            [&] { attempts.loop->ReportError(UV_EAI_NONAME); });
+    }
+    // Expire discovery before the pending connection callback can run.
+    CHECK_FALSE(attempts.Run(0ms, stopDiscovery));
+    CHECK(attempts.GetError().code() == UV_ETIMEDOUT);
+  }
+  SECTION("a DNS error is preserved when discovery finds no addresses") {
+    attempts.loop->ReportError(UV_EAI_NONAME);
+    CHECK_FALSE(attempts.Run(0ms, stopDiscovery));
+    CHECK(attempts.GetError().code() == UV_EAI_NONAME);
+  }
+  SECTION("discovery without any addresses times out") {
+    CHECK_FALSE(attempts.Run(0ms, stopDiscovery));
+    CHECK(attempts.GetError().code() == UV_ETIMEDOUT);
+  }
+  CHECK(stops == 1);
+}
 
 TEST_CASE("SFTP identifies directories by their permission bits",
           "[datalogtool]") {

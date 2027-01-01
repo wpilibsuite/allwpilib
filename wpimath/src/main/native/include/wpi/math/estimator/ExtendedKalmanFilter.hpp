@@ -109,24 +109,15 @@ class ExtendedKalmanFilter {
       if (auto P = DARE<States, Outputs>(discA.transpose(), C.transpose(),
                                          discQ, discR)) {
         m_initP = P.value();
-      } else if (P.error() == DAREError::QNotSymmetric ||
-                 P.error() == DAREError::QNotPositiveSemidefinite) {
+      } else if (P.error() == DAREError::QNotPositiveSemidefinite) {
         std::string msg =
             std::format("{}\n\nQ =\n{}\n", to_string(P.error()), discQ);
 
         wpi::math::MathSharedStore::ReportError(msg);
         throw std::invalid_argument(msg);
-      } else if (P.error() == DAREError::RNotSymmetric ||
-                 P.error() == DAREError::RNotPositiveDefinite) {
+      } else if (P.error() == DAREError::RNotPositiveDefinite) {
         std::string msg =
             std::format("{}\n\nR =\n{}\n", to_string(P.error()), discR);
-
-        wpi::math::MathSharedStore::ReportError(msg);
-        throw std::invalid_argument(msg);
-      } else if (P.error() == DAREError::ABNotStabilizable) {
-        std::string msg = std::format(
-            "The (A, C) pair is not detectable.\n\nA =\n{}\nC =\n{}\n",
-            to_string(P.error()), discA, C);
 
         wpi::math::MathSharedStore::ReportError(msg);
         throw std::invalid_argument(msg);
@@ -136,6 +127,21 @@ class ExtendedKalmanFilter {
 
         wpi::math::MathSharedStore::ReportError(msg);
         throw std::invalid_argument(msg);
+      } else if (P.error() == DAREError::DidNotConverge) {
+        // (A, C) is too close to undetectable for the solver to converge, so
+        // treat it as undetectable
+        m_initP = StateMatrix::Zero();
+      } else {
+        // Q and R are symmetric by construction and (A, C) was already checked
+        // for detectability, so DARE() can't return the remaining errors
+        std::string msg = std::format(
+            "ExtendedKalmanFilter: Impossible DARE error (this is a WPILib "
+            "bug): {}\n\n"
+            "A =\n{}\nC =\n{}\nQ =\n{}\nR =\n{}\n",
+            to_string(P.error()), discA, C, discQ, discR);
+
+        wpi::math::MathSharedStore::ReportError(msg);
+        throw std::logic_error(msg);
       }
     } else {
       m_initP = StateMatrix::Zero();
@@ -194,24 +200,15 @@ class ExtendedKalmanFilter {
       if (auto P = DARE<States, Outputs>(discA.transpose(), C.transpose(),
                                          discQ, discR)) {
         m_initP = P.value();
-      } else if (P.error() == DAREError::QNotSymmetric ||
-                 P.error() == DAREError::QNotPositiveSemidefinite) {
+      } else if (P.error() == DAREError::QNotPositiveSemidefinite) {
         std::string msg =
             std::format("{}\n\nQ =\n{}\n", to_string(P.error()), discQ);
 
         wpi::math::MathSharedStore::ReportError(msg);
         throw std::invalid_argument(msg);
-      } else if (P.error() == DAREError::RNotSymmetric ||
-                 P.error() == DAREError::RNotPositiveDefinite) {
+      } else if (P.error() == DAREError::RNotPositiveDefinite) {
         std::string msg =
             std::format("{}\n\nR =\n{}\n", to_string(P.error()), discR);
-
-        wpi::math::MathSharedStore::ReportError(msg);
-        throw std::invalid_argument(msg);
-      } else if (P.error() == DAREError::ABNotStabilizable) {
-        std::string msg = std::format(
-            "The (A, C) pair is not detectable.\n\nA =\n{}\nC =\n{}\n",
-            to_string(P.error()), discA, C);
 
         wpi::math::MathSharedStore::ReportError(msg);
         throw std::invalid_argument(msg);
@@ -221,6 +218,21 @@ class ExtendedKalmanFilter {
 
         wpi::math::MathSharedStore::ReportError(msg);
         throw std::invalid_argument(msg);
+      } else if (P.error() == DAREError::DidNotConverge) {
+        // (A, C) is too close to undetectable for the solver to converge, so
+        // treat it as undetectable
+        m_initP = StateMatrix::Zero();
+      } else {
+        // Q and R are symmetric by construction and (A, C) was already checked
+        // for detectability, so DARE() can't return the remaining errors
+        std::string msg = std::format(
+            "ExtendedKalmanFilter: Impossible DARE error (this is a WPILib "
+            "bug): {}\n\n"
+            "A =\n{}\nC =\n{}\nQ =\n{}\nR =\n{}\n",
+            to_string(P.error()), discA, C, discQ, discR);
+
+        wpi::math::MathSharedStore::ReportError(msg);
+        throw std::logic_error(msg);
       }
     } else {
       m_initP = StateMatrix::Zero();

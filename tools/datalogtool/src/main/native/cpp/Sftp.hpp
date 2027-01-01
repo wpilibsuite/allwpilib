@@ -6,18 +6,65 @@
 
 #include <stdint.h>
 
+#include <format>
 #include <memory>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <libssh2.h>
 #include <libssh2_sftp.h>
 
+#include "wpi/util/StringExtras.hpp"
 #include "wpi/util/function_ref.hpp"
 
 namespace sftp {
+
+namespace detail {
+
+/** The direct address and discovery filter for one connection attempt. */
+struct ServerTarget {
+  /**
+   * Preserves the team number for Systemcore discovery alongside its fixed IP.
+   *
+   * @param input Team number, hostname, or IP address from the downloader.
+   */
+  explicit ServerTarget(std::string_view input) {
+    input = wpi::util::trim(input);
+    if (auto number = wpi::util::parse_integer<unsigned int>(input, 10)) {
+      team = std::to_string(*number);
+      // Only teams whose high octet fits in an IPv4 address have a fixed IP.
+      if (*number <= 25599) {
+        host = std::format("10.{}.{}.2", *number / 100, *number % 100);
+      }
+    } else {
+      host = input;
+    }
+  }
+
+  /** Returns whether to look for services on a specific mDNS hostname. */
+  bool IsLocal() const {
+    return wpi::util::ends_with_lower(wpi::util::rtrim(host, '.'), ".local");
+  }
+
+  /**
+   * Matches only the requested host, ignoring DNS case and the root dot.
+   *
+   * @param name Hostname from the service announcement.
+   * @return True if the announcement is for the requested local host.
+   */
+  bool MatchesHost(std::string_view name) const {
+    return IsLocal() && wpi::util::equals_lower(wpi::util::rtrim(host, '.'),
+                                                wpi::util::rtrim(name, '.'));
+  }
+
+  std::string host;
+  std::string team;
+};
+
+}  // namespace detail
 
 /** A directory entry returned by the SFTP server. */
 struct DirectoryEntry {
@@ -74,7 +121,7 @@ class Session {
   /**
    * Connects to the server, authenticates, and starts SFTP.
    *
-   * @param host Server hostname or address.
+   * @param host Team number, server hostname, or address.
    * @param port SSH server port.
    * @param user Username.
    * @param pass Password.

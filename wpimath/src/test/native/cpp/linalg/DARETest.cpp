@@ -4,7 +4,9 @@
 
 #include "wpi/math/linalg/DARE.hpp"
 
+#include <cmath>
 #include <expected>
+#include <limits>
 
 #include <Eigen/Cholesky>
 #include <Eigen/Core>
@@ -311,6 +313,34 @@ TEST_CASE("DARETest MoreInputsThanStates ABQRN", "[wpimath]") {
   ExpectDARESolution(A, B, Q, R, N, X);
 }
 
+TEST_CASE("DARETest IdenticalInputsShareEffort", "[wpimath]") {
+  const Eigen::Matrix<double, 1, 1> A{1.0};
+  const Eigen::Matrix<double, 1, 2> B{1.0, 1.0};
+  const Eigen::Matrix<double, 1, 1> Q{1.0};
+
+  // The inputs have the same effect and cost, so the optimal K uses them
+  // equally
+  for (double r : {1.0, 1e-6}) {
+    CAPTURE(r);
+    const Eigen::Matrix2d R = r * Eigen::Matrix2d::Identity();
+
+    auto ret = wpi::math::DARE<1, 2>(A, B, Q, R);
+    REQUIRE(ret);
+
+    const auto& X = ret.value();
+    const Eigen::Vector2d K =
+        (B.transpose() * X * B + R).llt().solve(B.transpose() * X * A);
+    CHECK_NEAR(K[0], K[1], 1e-6);
+  }
+
+  // BᵀXB is singular because the inputs are identical. This R is so small that
+  // BᵀXB + R rounds to BᵀXB, so K can't be computed.
+  const Eigen::Matrix2d R = 1e-16 * Eigen::Matrix2d::Identity();
+  auto ret = wpi::math::DARE<1, 2>(A, B, Q, R);
+  REQUIRE_FALSE(ret);
+  CHECK(ret.error() == wpi::math::DAREError::DidNotConverge);
+}
+
 TEST_CASE("DARETest QNotSymmetric ABQR", "[wpimath]") {
   const Eigen::Matrix2d A{Eigen::Matrix2d::Identity()};
   const Eigen::Matrix2d B{Eigen::Matrix2d::Identity()};
@@ -477,4 +507,99 @@ TEST_CASE("DARETest QDecomposition", "[wpimath]") {
   const Eigen::Matrix2d Q_2 = C_2.transpose() * C_2;
   auto ret2 = wpi::math::DARE<2, 2>(A, B, Q_2, R);
   CHECK_FALSE(ret2);
+}
+
+TEST_CASE("DARETest DidNotConverge", "[wpimath]") {
+  const Eigen::Matrix2d A{{1.0, 1.0}, {0.0, 1.0}};
+  const Eigen::Matrix<double, 2, 1> B{0.0, 1.0};
+  const Eigen::Matrix<double, 1, 1> R{1.0};
+
+  // The solution overflows, but Q doesn't
+  const Eigen::Matrix2d Q1 = 1e308 * Eigen::Matrix2d::Identity();
+
+  auto ret1 = wpi::math::DARE<2, 1>(A, B, Q1, R);
+  REQUIRE_FALSE(ret1);
+  CHECK(ret1.error() == wpi::math::DAREError::DidNotConverge);
+
+  // Skipping preconditions returns the approximate finite-horizon cost-to-go
+  // instead
+  auto ret2 = wpi::math::DARE<2, 1>(A, B, Q1, R, false);
+  REQUIRE(ret2);
+  CHECK(ret2.value().allFinite());
+
+  // The approximate finite-horizon cost-to-go isn't finite
+  const Eigen::Matrix2d Q2 =
+      std::numeric_limits<double>::infinity() * Eigen::Matrix2d::Ones();
+
+  auto ret3 = wpi::math::DARE<2, 1>(A, B, Q2, R, false);
+  REQUIRE_FALSE(ret3);
+  CHECK(ret3.error() == wpi::math::DAREError::DidNotConverge);
+}
+
+TEST_CASE("DARETest SolutionIsStabilizing", "[wpimath]") {
+  // Rotating the states makes roundoff error comparable to a weak coupling
+  const Eigen::Matrix2d T{{0.6, -0.8}, {0.8, 0.6}};
+  const Eigen::Matrix<double, 2, 1> B = T * Eigen::Vector2d{0.0, 1.0};
+  const Eigen::Matrix2d Q{Eigen::Matrix2d::Identity()};
+  const Eigen::Matrix<double, 1, 1> R{1.0};
+
+  // The unstable state is only controllable through the coupling. If it's too
+  // weak for the solver, there should be an error instead of a bad solution.
+  for (int exponent = 0; exponent <= 16; ++exponent) {
+    const double coupling = std::pow(10.0, -exponent);
+    CAPTURE(coupling);
+    const Eigen::Matrix2d A =
+        T * Eigen::Matrix2d{{1.2, coupling}, {0.0, 0.5}} * T.transpose();
+
+    auto ret = wpi::math::DARE<2, 1>(A, B, Q, R);
+    if (exponent <= 6) {
+      REQUIRE(ret);
+    }
+    if (ret) {
+      const auto& X = ret.value();
+      const Eigen::Matrix<double, 1, 2> K =
+          (B.transpose() * X * B + R).llt().solve(B.transpose() * X * A);
+      const Eigen::Matrix2d A_cl = A - B * K;
+      CHECK(A_cl.eigenvalues().cwiseAbs().maxCoeff() < 1.0);
+    }
+  }
+}
+
+TEST_CASE("DARETest UncontrollableSum", "[wpimath]") {
+  // The states exchange material and the input only moves it between two of
+  // them, so the marginally stable sum of the states is uncontrollable. No
+  // stabilizing solution exists, even if roundoff error hides that from the
+  // stabilizability check.
+  const Eigen::MatrixXd Q = Eigen::MatrixXd::Identity(3, 3);
+  const Eigen::MatrixXd R = Eigen::MatrixXd::Identity(1, 1);
+
+  for (double input : {0.0, 1.0}) {
+    const Eigen::MatrixXd B = Eigen::Vector3d{input, -input, 0.0};
+
+    for (int i = 0; i < 64; ++i) {
+      // Multiples of 1/16 make the columns of A sum to exactly one
+      const double a = (1 + i % 4) / 16.0;
+      const double b = (1 + i / 4 % 4) / 16.0;
+      const double c = (1 + i / 16) / 16.0;
+      const Eigen::MatrixXd A = Eigen::Matrix3d{
+          {1.0 - a - b, a, b}, {a, 1.0 - a - c, c}, {b, c, 1.0 - b - c}};
+      CAPTURE(input, a, b, c);
+
+      CHECK_FALSE(
+          (wpi::math::DARE<Eigen::Dynamic, Eigen::Dynamic>(A, B, Q, R)));
+    }
+  }
+}
+
+TEST_CASE("DARETest IterationLimit", "[wpimath]") {
+  // Cost grows without bound since the states are uncontrollable, but is still
+  // finite when the iteration limit is reached
+  const Eigen::Matrix2d A{Eigen::Matrix2d::Identity()};
+  const Eigen::Matrix2d B{Eigen::Matrix2d::Zero()};
+  const Eigen::Matrix2d Q{Eigen::Matrix2d::Identity()};
+  const Eigen::Matrix2d R{Eigen::Matrix2d::Identity()};
+
+  auto ret = wpi::math::DARE<2, 2>(A, B, Q, R, false);
+  REQUIRE(ret);
+  CHECK(ret.value().allFinite());
 }
