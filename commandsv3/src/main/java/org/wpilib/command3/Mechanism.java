@@ -113,15 +113,13 @@ public interface Mechanism {
     reportUsage(MECHANISM_RUN_REPEATEDLY);
 
     // Bypasses `Command.requiring` so we don't incidentally report usage by an internal function
-    return new StagedCommandBuilder()
-        .requiring(this)
-        .executing(
-            coroutine -> {
-              while (true) {
-                loopBody.run();
-                coroutine.yield();
-              }
-            });
+    return run(
+        coroutine -> {
+          while (true) {
+            loopBody.run();
+            coroutine.yield();
+          }
+        });
   }
 
   /**
