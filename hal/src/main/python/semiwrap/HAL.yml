@@ -26,6 +26,8 @@ functions:
   HAL_GetSystemTimeValid:
   HAL_Initialize:
   HAL_Shutdown:
+  HAL_OnShutdown:
+    ignore: true
   HAL_SimPeriodicBefore:
   HAL_SimPeriodicAfter:
   HAL_GetLastError:
