@@ -55,13 +55,14 @@ public abstract class PWMMotorController extends MotorSafety
   @Override
   public void close() {
     unfollow();
-    setThrottle(0);
+    if (m_pwm != null) {
+      setThrottle(0);
+      m_pwm.close();
+    }
     for (var follower : m_followers) {
       follower.m_leader = null;
     }
     m_followers.clear();
-
-    m_pwm.close();
 
     if (m_simDevice != null) {
       m_simDevice.close();
@@ -285,11 +286,15 @@ public abstract class PWMMotorController extends MotorSafety
    * @param leader The motor controller to follow.
    * @throws NullPointerException if leader is null.
    */
+  @SuppressWarnings("PMD.CompareObjectsWithEquals")
   public void follow(PWMMotorController leader) {
     requireNonNullParam(leader, "leader", "follow");
 
     if (getChannel() == leader.getChannel()) {
       throw new IllegalArgumentException("Cannot follow self!");
+    }
+    if (m_leader == leader) {
+      return;
     }
     var channels = new ArrayList<Integer>();
     channels.add(getChannel());

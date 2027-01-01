@@ -101,6 +101,9 @@ void PWMMotorController::Follow(PWMMotorController& leader) & {
   if (GetChannel() == leader.GetChannel()) {
     throw WPILIB_MakeError(err::InvalidParameter, "Cannot follow self");
   }
+  if (m_leader == &leader) {
+    return;
+  }
   std::vector<int> channels{GetChannel(), leader.GetChannel()};
   leader.ValidateFollowerConfiguration(channels);
   Unfollow();
@@ -119,9 +122,9 @@ void PWMMotorController::Unfollow() {
 PWMMotorController::~PWMMotorController() {
   UnregisterMotorSafety();
   Unfollow();
-  SetThrottle(0);
   for (auto follower : m_followers) {
     follower->m_leader = nullptr;
+    follower->SetThrottle(0);
   }
 }
 
@@ -169,16 +172,15 @@ PWMMotorController& PWMMotorController::operator=(PWMMotorController&& rhs) {
   Unfollow();
   for (auto follower : m_followers) {
     follower->m_leader = nullptr;
+    follower->SetThrottle(0);
   }
   m_followers.clear();
 
   MotorSafety::operator=(std::move(rhs));
-  // Disable and release old PWM
-  m_pwm.SetDisabled();
-  m_pwm = std::move(rhs.m_pwm);
+  std::exchange(m_pwm, std::move(rhs.m_pwm));
   m_isInverted = rhs.m_isInverted;
-  std::swap(m_simDevice, rhs.m_simDevice);
-  std::swap(m_simThrottle, rhs.m_simThrottle);
+  std::exchange(m_simDevice, std::move(rhs.m_simDevice));
+  std::exchange(m_simThrottle, std::move(rhs.m_simThrottle));
 
   m_eliminateDeadband = rhs.m_eliminateDeadband;
   m_minPwm = rhs.m_minPwm;

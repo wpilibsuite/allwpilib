@@ -121,4 +121,17 @@ class PWMMotorControllerTest {
       assertEquals(motor1.getThrottle(), motor2.getThrottle());
     }
   }
+
+  @Test
+  void testLeaderCloseZeroesFollower() {
+    HAL.initialize();
+    FakeMotor motor0 = new FakeMotor(0);
+    try (FakeMotor motor1 = new FakeMotor(1)) {
+      motor1.follow(motor0);
+      motor0.setThrottle(0.5);
+      assertEquals(motor0.getThrottle(), motor1.getThrottle());
+      motor0.close();
+      assertEquals(motor1.getThrottle(), 0);
+    }
+  }
 }

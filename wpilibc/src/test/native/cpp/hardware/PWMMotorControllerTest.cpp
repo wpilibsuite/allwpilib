@@ -142,7 +142,10 @@ TEST_CASE("PWMMotorControllerTest LeaderDestroyedBeforeFollower",
   {
     TestPWMMotorController motor0{0};
     motor1.Follow(motor0);
+    motor0.SetThrottle(1);
+    CHECK(motor0.GetThrottle() == motor1.GetThrottle());
   }
+  CHECK(motor1.GetThrottle() == 0);
   motor1.Unfollow();
 }
 
@@ -198,8 +201,10 @@ TEST_CASE("PWMMotorControllerTest MoveAssign", "[wpilibc][hardware]") {
   newFollower.Follow(*y);
 
   x = std::move(*y);
-  y.reset();
-  CHECK_NOTHROW(TestPWMMotorController{4});
+  std::optional<TestPWMMotorController> z{std::in_place, 4};
+  // Ensure the moved-from controller is still valid
+  *y = std::move(*z);
+  z.reset();
 
   // x took over y's links
   newLeader.SetThrottle(0.5);
@@ -214,5 +219,30 @@ TEST_CASE("PWMMotorControllerTest MoveAssign", "[wpilibc][hardware]") {
 
   // Old follower can still unfollow safely
   oldFollower.Unfollow();
+}
+
+TEST_CASE("PWMMotorControllerTest MoveAssignFreesChannel",
+          "[wpilibc][hardware]") {
+  HAL_Initialize();
+
+  TestPWMMotorController x{4};
+  TestPWMMotorController y{5};
+
+  x = std::move(y);
+  CHECK_NOTHROW(TestPWMMotorController{4});
+}
+
+TEST_CASE("PWMMotorControllerTest MoveConstructAndAssign",
+          "[wpilibc][hardware]") {
+  HAL_Initialize();
+
+  TestPWMMotorController follower{1};
+  std::optional<TestPWMMotorController> leader{std::in_place, 0};
+  follower.Follow(*leader);
+
+  TestPWMMotorController movedLeader{std::move(*leader)};
+  TestPWMMotorController z{4};
+  *leader = std::move(z);
+  leader.reset();
 }
 }  // namespace wpi
