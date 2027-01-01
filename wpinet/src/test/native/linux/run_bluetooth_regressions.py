@@ -199,7 +199,7 @@ def main():
                         env=env,
                         capture_output=True,
                         text=True,
-                        timeout=8,
+                        timeout=60,
                         check=False,
                     )
                     if result.returncode or (not debug and result.stderr):

@@ -2,9 +2,12 @@ defaults:
   default_args_as_kw_only: true
 
 extra_includes:
+- mutex
 - optional
+- semaphore
 - utility
 - rpy/TunableRegistryFunctions.h
+- wpi/util/detail/WaitSignal.hpp
 
 functions:
   SetTunableRegistryPreUpdateCallback:
@@ -96,6 +99,23 @@ classes:
                   py::arg("path"))
       .def_static("normalize_name", &wpi::tunables::python::NormalizeName,
                   py::arg("path"));
+      m.def("_try_update_mutex", [] {
+        std::unique_lock lock{wpi::tunables::TunableRegistry::GetUpdateMutex(),
+                              std::try_to_lock};
+        return lock.owns_lock();
+      }, "Test whether this thread can acquire the update mutex without blocking.");
+      struct UpdateMutexWait {
+        std::binary_semaphore signal{0};
+      };
+      py::class_<UpdateMutexWait>(m, "_UpdateMutexWait")
+          .def(py::init<>())
+          .def("observe", [](UpdateMutexWait& wait, py::function call) {
+            return wpi::util::detail::ObserveWait(wait.signal, [&] { call(); });
+          })
+          .def("wait", [](UpdateMutexWait& wait) {
+            py::gil_scoped_release release;
+            wait.signal.acquire();
+          });
       py::class_<wpi::tunables::python::UpdateMutexContext>(
           m, "_UpdateMutexContext")
           .def("__enter__",

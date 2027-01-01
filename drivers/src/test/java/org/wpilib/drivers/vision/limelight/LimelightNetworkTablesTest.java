@@ -21,6 +21,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.wpilib.backend.NetworkTablesTelemetryBackend;
+import org.wpilib.hardware.hal.HAL;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.networktables.NetworkTable;
@@ -28,21 +29,33 @@ import org.wpilib.networktables.NetworkTableInstance;
 import org.wpilib.networktables.NetworkTablesJNI;
 import org.wpilib.networktables.RawPublisher;
 import org.wpilib.networktables.StructArraySubscriber;
+import org.wpilib.simulation.SimHooks;
 import org.wpilib.telemetry.Telemetry;
 import org.wpilib.telemetry.TelemetryRegistry;
 
 class LimelightNetworkTablesTest {
   private static final AtomicInteger CAMERA_NUMBER = new AtomicInteger();
 
+  private final boolean m_wasPaused;
+
+  LimelightNetworkTablesTest() {
+    HAL.initialize();
+    m_wasPaused = SimHooks.isTimingPaused();
+  }
+
   @BeforeEach
-  void registerTelemetryBackend() {
+  void setUp() {
+    SimHooks.pauseTiming();
     TelemetryRegistry.reset();
     TelemetryRegistry.registerBackend(
         "", new NetworkTablesTelemetryBackend(NetworkTableInstance.getDefault(), "/Telemetry"));
   }
 
   @AfterEach
-  void resetTelemetryBackend() {
+  void tearDown() {
+    if (!m_wasPaused) {
+      SimHooks.resumeTiming();
+    }
     TelemetryRegistry.reset();
   }
 
@@ -66,6 +79,7 @@ class LimelightNetworkTablesTest {
           () -> assertTrue(limelight.isConnected()),
           () -> assertEquals(1, fresh.frameIndex));
 
+      SimHooks.stepTiming(0.001);
       publisher.set(new byte[] {(byte) 0x81}, NetworkTablesJNI.now());
       nt.flushLocal();
       LimelightResults bad = limelight.getLatestResults();
@@ -110,17 +124,17 @@ class LimelightNetworkTablesTest {
   }
 
   @Test
-  void staleFrameMarksTheCameraUnhealthy() throws InterruptedException {
+  void staleFrameMarksTheCameraUnhealthy() {
     String name = cameraName();
     NetworkTableInstance nt = NetworkTableInstance.getDefault();
     try (Limelight limelight = new Limelight(name).withStaleFrameThreshold(0.01);
         RawPublisher publisher = publisher(nt, name)) {
-      Thread.sleep(25);
+      SimHooks.stepTiming(0.025);
       long staleTimestamp = NetworkTablesJNI.now();
       byte[] staleFrame = frame(2, true, 0.1);
       publisher.set(staleFrame, staleTimestamp);
       nt.flushLocal();
-      Thread.sleep(25);
+      SimHooks.stepTiming(0.025);
       PoseEstimate staleEstimate = limelight.getPoseEstimate(PoseEstimateType.MT2_WPIBLUE);
       PoseEstimate[] accepted = limelight.readAcceptedPoseEstimates(PoseEstimateType.MT2_WPIBLUE);
       LimelightResults staleResults = limelight.getLatestResults();
@@ -448,7 +462,7 @@ class LimelightNetworkTablesTest {
   }
 
   @Test
-  void logTelemetryRefreshesHealthAndClearsStaleLivePoses() throws InterruptedException {
+  void logTelemetryRefreshesHealthAndClearsStaleLivePoses() {
     String name = cameraName();
     NetworkTableInstance nt = NetworkTableInstance.getDefault();
     NetworkTable telemetryTable = nt.getTable("/Telemetry/limelight/" + name);
@@ -473,7 +487,7 @@ class LimelightNetworkTablesTest {
       assertEquals(1, acceptedSub.get().length);
 
       limelight.withStaleFrameThreshold(0.01);
-      Thread.sleep(25);
+      SimHooks.stepTiming(0.025);
       limelight.logTelemetry();
       nt.flushLocal();
       assertEquals("STALE", telemetryTable.getEntry("status").getString(""));

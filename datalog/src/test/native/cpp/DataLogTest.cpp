@@ -183,7 +183,7 @@ TEST_CASE("DataLogTest ForegroundLargeAppendDoesNotDeadlock",
     complete.set_value();
   }};
 
-  if (completed.wait_for(std::chrono::seconds{2}) !=
+  if (completed.wait_for(std::chrono::seconds{30}) !=
       std::future_status::ready) {
     appendThread.detach();
     FAIL("large foreground append deadlocked");

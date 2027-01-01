@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <exception>
 #include <memory>
 #include <string_view>
@@ -17,7 +18,7 @@
 #include "wpi/hal/Notifier.hpp"
 #include "wpi/system/Errors.hpp"
 #include "wpi/util/Synchronization.h"
-#include "wpi/util/condition_variable.hpp"
+#include "wpi/util/detail/WaitSignal.hpp"
 #include "wpi/util/mutex.hpp"
 #include "wpi/util/priority_queue.hpp"
 
@@ -70,7 +71,7 @@ class Watchdog::Impl {
   // reused or moved while a callback is running. A weak reference also covers
   // capture destruction without keeping the captures alive.
   std::weak_ptr<std::function<void()>> m_runningCallback;
-  wpi::util::condition_variable m_callbackDone;
+  std::condition_variable_any m_callbackDone;
 
   void Shutdown();
 
@@ -86,6 +87,18 @@ class Watchdog::Impl {
     const auto& callback = watchdog.m_callback;
     return callback && !m_runningCallback.owner_before(callback) &&
            !callback.owner_before(m_runningCallback);
+  }
+
+  void WaitForCallback(std::unique_lock<wpi::util::mutex>& lock,
+                       const Watchdog& watchdog,
+                       const Watchdog* other = nullptr) {
+    if (!RunningOnCallbackThread()) {
+      wpi::util::detail::WaitSignalLock waitLock{lock};
+      m_callbackDone.wait(waitLock, [&] {
+        return !IsCallbackRunning(watchdog) &&
+               (!other || !IsCallbackRunning(*other));
+      });
+    }
   }
 
  private:
@@ -218,11 +231,7 @@ Watchdog::Watchdog(wpi::units::second_t timeout, std::function<void()> callback)
 Watchdog::~Watchdog() {
   try {
     std::unique_lock lock(m_impl->m_mutex);
-    // Wait for the callback to finish, unless called from within a callback
-    if (!m_impl->RunningOnCallbackThread()) {
-      m_impl->m_callbackDone.wait(
-          lock, [&] { return !m_impl->IsCallbackRunning(*this); });
-    }
+    m_impl->WaitForCallback(lock, *this);
     if (m_impl->m_watchdogs.remove(this)) {
       m_impl->UpdateAlarm();
     }
@@ -242,13 +251,7 @@ Watchdog& Watchdog::operator=(Watchdog&& rhs) {
   // Release the old callback after unlocking so captures can reenter Watchdog.
   decltype(m_callback) oldCallback;
   std::unique_lock lock(m_impl->m_mutex);
-  // Wait for both callbacks to finish, unless called from within a callback.
-  if (!m_impl->RunningOnCallbackThread()) {
-    m_impl->m_callbackDone.wait(lock, [&] {
-      return !m_impl->IsCallbackRunning(*this) &&
-             !m_impl->IsCallbackRunning(rhs);
-    });
-  }
+  m_impl->WaitForCallback(lock, *this, &rhs);
   if (m_impl->m_watchdogs.remove(this)) {
     m_impl->UpdateAlarm();
   }

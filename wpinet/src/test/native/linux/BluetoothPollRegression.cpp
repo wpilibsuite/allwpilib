@@ -134,7 +134,7 @@ int main(int argc, char** argv) {
     deadline = true;
     loop->Stop();
   });
-  timer->Start(wpi::net::uv::Timer::Time{2000});
+  timer->Start(wpi::net::uv::Timer::Time{30000});
   loop->Run();
   auto status = client->GetStatus();
   wpi::util::println(

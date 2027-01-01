@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "wpi/net/WebSocket.hpp"
 #include "wpi/net/uv/AsyncFunction.hpp"
@@ -32,7 +33,8 @@ class WebServerClientTest {
   void AttemptConnect();
 
   void SendMessage(const wpi::util::json& msg);
-  const wpi::util::json& GetLastMessage();
+  /** Takes all messages received so far on the event loop. */
+  std::vector<wpi::util::json> TakeMessages();
   bool IsConnectedWS() { return m_ws_connected; }
 
  private:
@@ -44,7 +46,7 @@ class WebServerClientTest {
   int m_connect_attempts = 0;
   wpi::net::uv::Loop& m_loop;
   std::shared_ptr<wpi::net::uv::Tcp> m_tcp_client;
-  wpi::util::json m_json;
+  std::vector<wpi::util::json> m_messages;
 
   bool m_ws_connected = false;
   std::shared_ptr<wpi::net::WebSocket> m_websocket;

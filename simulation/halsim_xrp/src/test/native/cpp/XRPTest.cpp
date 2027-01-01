@@ -93,6 +93,11 @@ struct HALSimXRPTest {
     client.ArmCommandTimeout();
     return future;
   }
+
+  static void ExpireCommandDeadline(HALSimXRP& client) {
+    client.m_pendingCommandDeadline =
+        (std::chrono::steady_clock::time_point::min)();
+  }
 };
 
 }  // namespace wpilibxrp
@@ -1050,7 +1055,7 @@ TEST_CASE_METHOD(
     auto deadline = std::chrono::steady_clock::now() + 20ms;
     result = HALSimXRPTest::AwaitIdentify(*client, deadline);
   });
-  REQUIRE(result.wait_for(2s) == std::future_status::ready);
+  REQUIRE(result.wait_for(30s) == std::future_status::ready);
   CHECK_FALSE(result.get());
 }
 
@@ -1065,16 +1070,24 @@ TEST_CASE_METHOD(HALSimulationTest,
   }
   wpi::net::EventLoopRunner runner;
   std::future<bool> result;
+  bool pending = false;
+  bool completed = false;
   runner.ExecSync([&](auto& loop) {
     auto client = std::make_shared<HALSimXRP>(loop);
-    auto deadline = std::chrono::steady_clock::now() + (late ? 20ms : 2s);
-    result = HALSimXRPTest::AwaitIdentify(*client, deadline);
+    result = HALSimXRPTest::AwaitIdentify(
+        *client, std::chrono::steady_clock::now() + 1h);
+    // Expire the deadline after arming so only the packet parser can reject
+    // the late ACK before the loop gets a chance to run the timer.
     if (late) {
-      std::this_thread::sleep_until(deadline);
+      HALSimXRPTest::ExpireCommandDeadline(*client);
     }
+    pending = result.wait_for(0s) == std::future_status::timeout;
     client->ParsePacket(MakeStatus(1, STATUS_COMMAND_ACK,
                                    {0, 7, 0x40, 0, COMMAND_ACK_SUCCESS}));
+    completed = result.wait_for(0s) == std::future_status::ready;
   });
+  REQUIRE(pending);
+  REQUIRE(completed);
   CHECK(result.get() == !late);
 }
 

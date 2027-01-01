@@ -492,26 +492,32 @@ class TimedRobotTest {
             final T selected = getHandler.get();
             // Attempt replacement after reading the handler and before clearing it.
             replacementThread.start();
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            long start = System.nanoTime();
             while (replacementThread.isAlive()
-                && replacementThread.getState() != Thread.State.BLOCKED
-                && System.nanoTime() < deadline) {
+                && replacementThread.getState() != Thread.State.BLOCKED) {
+              assertTrue(
+                  System.nanoTime() - start < TimeUnit.SECONDS.toNanos(30),
+                  "Replacement thread did not reach the registry");
               Thread.onSpinWait();
             }
-            assertTrue(
-                !replacementThread.isAlive()
-                    || replacementThread.getState() == Thread.State.BLOCKED,
-                "Replacement thread did not reach the registry");
+            assertEquals(
+                Thread.State.BLOCKED,
+                replacementThread.getState(),
+                "Replacement must contend for the registry monitor");
+            assertTrue(Thread.holdsLock(registry), "Selection must hold the registry monitor");
             return selected;
           },
-          setHandler,
+          handler -> {
+            assertTrue(Thread.holdsLock(registry), "Removal must hold the registry monitor");
+            setHandler.accept(handler);
+          },
           original);
 
-      replacementThread.join(5000);
+      replacementThread.join(30000);
       assertFalse(replacementThread.isAlive());
       assertSame(replacement, getHandler.get());
     } finally {
-      replacementThread.join(5000);
+      replacementThread.join(30000);
       setHandler.accept(null);
     }
   }

@@ -10,9 +10,12 @@
 #include <chrono>
 #include <future>
 #include <memory>
+#include <semaphore>
 #include <thread>
+#include <type_traits>
 #include <utility>
 
+#include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
@@ -91,7 +94,7 @@ TEST_CASE("UvAsyncFunctionTest QueueDuringCallback", "[uv][async-function]") {
   async->wakeup = [&](wpi::util::promise<int> out, int value) {
     if (value == 1) {
       started.set_value();
-      queuedDuringCallback = queuedFuture.wait_for(std::chrono::seconds{2}) ==
+      queuedDuringCallback = queuedFuture.wait_for(std::chrono::seconds{30}) ==
                              std::future_status::ready;
     }
     if (closeDuringCallback || value == 2) {
@@ -314,74 +317,81 @@ TEST_CASE("UvAsyncFunctionTest VoidCall", "[uv][async-function]") {
   }
 }
 
+static void CheckQueuedTimeout(Loop& loop, const auto& pending) {
+  // The call cannot complete until we run the loop. Keep the loop available
+  // to unblock the worker even if wait_for() ignores its timeout.
+  auto waiter = std::async(std::launch::async, [&] {
+    return pending.wait_for(std::chrono::milliseconds{10});
+  });
+  auto status = waiter.wait_for(std::chrono::seconds{30});
+  loop.Run();
+  bool ready = waiter.get();
+  CHECK(status == std::future_status::ready);
+  CHECK_FALSE(ready);
+  REQUIRE(pending.is_ready());
+}
+
 TEST_CASE("UvAsyncFunctionTest WaitFor", "[uv][async-function]") {
-  int prepare_cb_called = 0;
-  std::atomic_bool call_check{false};
-
-  std::thread theThread;
-
   auto loop = Loop::Create();
   auto async = AsyncFunction<int()>::Create(loop);
-  auto prepare = Prepare::Create(loop);
-
-  prepare->prepare.connect([&] {
-    if (prepare_cb_called++) {
-      return;
-    }
-    theThread = std::thread([&] {
-      call_check = !async->Call().wait_for(std::chrono::milliseconds(10));
-    });
-  });
-  prepare->Start();
-
   async->wakeup = [&](wpi::util::promise<int> out) {
     async->Close();
-    prepare->Close();
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
     out.set_value(1);
   };
 
-  loop->Run();
-
-  if (theThread.joinable()) {
-    theThread.join();
-  }
-  REQUIRE(call_check);
+  auto pending = async->Call();
+  CheckQueuedTimeout(*loop, pending);
+  CHECK(pending.get() == 1);
 }
 
 TEST_CASE("UvAsyncFunctionTest VoidWaitFor", "[uv][async-function]") {
-  int prepare_cb_called = 0;
-  std::atomic_bool call_check{false};
-
-  std::thread theThread;
-
   auto loop = Loop::Create();
   auto async = AsyncFunction<void()>::Create(loop);
-  auto prepare = Prepare::Create(loop);
-
-  prepare->prepare.connect([&] {
-    if (prepare_cb_called++) {
-      return;
-    }
-    theThread = std::thread([&] {
-      call_check = !async->Call().wait_for(std::chrono::milliseconds(10));
-    });
-  });
-  prepare->Start();
-
   async->wakeup = [&](wpi::util::promise<void> out) {
     async->Close();
-    prepare->Close();
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
     out.set_value();
   };
 
-  loop->Run();
+  auto pending = async->Call();
+  CheckQueuedTimeout(*loop, pending);
+}
 
-  if (theThread.joinable()) {
-    theThread.join();
+TEMPLATE_TEST_CASE("UvAsyncFunctionTest WaitForDuringCallback",
+                   "[uv][async-function]", int, void) {
+  auto loop = Loop::Create();
+  auto async = AsyncFunction<TestType()>::Create(loop);
+  auto prepare = Prepare::Create(loop);
+  std::binary_semaphore running{0}, entered{0}, finish{0};
+  bool released = false;
+  prepare->prepare.connect([&] {
+    prepare->Close();
+    running.release();
+  });
+  prepare->Start();
+  async->wakeup = [&](wpi::util::promise<TestType> out) {
+    async->Close();
+    entered.release();
+    released = finish.try_acquire_for(std::chrono::seconds{30});
+    if constexpr (std::is_void_v<TestType>) {
+      out.set_value();
+    } else {
+      out.set_value(1);
+    }
+  };
+
+  std::thread runner{[&] { loop->Run(); }};
+  running.acquire();
+  bool ready;
+  {
+    auto pending = async->Call();
+    entered.acquire();
+    // Time out and discard the future while its callback is still running.
+    ready = pending.wait_for(std::chrono::milliseconds{10});
   }
-  REQUIRE(call_check);
+  finish.release();
+  runner.join();
+  CHECK_FALSE(ready);
+  CHECK(released);
 }
 
 }  // namespace wpi::net::uv

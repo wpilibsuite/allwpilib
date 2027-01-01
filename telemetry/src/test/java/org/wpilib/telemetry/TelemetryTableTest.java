@@ -20,12 +20,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.wpilib.telemetry.util.PathUtil;
 import org.wpilib.util.protobuf.Protobuf;
 import org.wpilib.util.protobuf.ProtobufSerializable;
@@ -1002,6 +1002,7 @@ class TelemetryTableTest {
   }
 
   @Test
+  @Timeout(60)
   void testTypedLoggableSetsTypeBeforeLoggingFields() throws InterruptedException {
     TelemetryTable table = TelemetryRegistry.getTable("/");
     CountDownLatch enteredLogTo = new CountDownLatch(1);
@@ -1018,14 +1019,14 @@ class TelemetryTableTest {
     loggingThread.start();
 
     try {
-      assertTrue(enteredLogTo.await(5, TimeUnit.SECONDS));
+      enteredLogTo.await();
 
       TelemetryTable child = table.getTable("blocked");
       assertEquals("BlockingTypedLoggable", child.getType());
       assertFalse(child.setType("OtherType"));
     } finally {
       releaseLogTo.countDown();
-      loggingThread.join(5000);
+      loggingThread.join();
     }
 
     assertFalse(loggingThread.isAlive());
@@ -1593,6 +1594,7 @@ class TelemetryTableTest {
   }
 
   @Test
+  @Timeout(60)
   void testDiscardParentDescendantCacheRetriesAcrossBackendRegistrationRace()
       throws InterruptedException {
     TelemetryRegistry.reset();
@@ -1613,12 +1615,12 @@ class TelemetryTableTest {
     loggingThread.start();
 
     try {
-      assertTrue(enteredIsDiscard.await(5, TimeUnit.SECONDS));
+      enteredIsDiscard.await();
 
       TelemetryRegistry.registerBackend("/robot/speed", speedMock);
     } finally {
       releaseIsDiscard.countDown();
-      loggingThread.join(5000);
+      loggingThread.join();
     }
 
     assertFalse(loggingThread.isAlive());
@@ -1627,6 +1629,7 @@ class TelemetryTableTest {
   }
 
   @Test
+  @Timeout(60)
   void testEntryCacheRetriesAcrossBackendRegistrationRace() throws InterruptedException {
     TelemetryRegistry.reset();
     CountDownLatch enteredGetEntry = new CountDownLatch(1);
@@ -1647,12 +1650,12 @@ class TelemetryTableTest {
     loggingThread.start();
 
     try {
-      assertTrue(enteredGetEntry.await(5, TimeUnit.SECONDS));
+      enteredGetEntry.await();
 
       TelemetryRegistry.registerBackend("/drive", driveMock);
     } finally {
       releaseGetEntry.countDown();
-      loggingThread.join(5000);
+      loggingThread.join();
     }
 
     assertFalse(loggingThread.isAlive());
@@ -1702,6 +1705,7 @@ class TelemetryTableTest {
   }
 
   @Test
+  @Timeout(60)
   void testKeepDuplicatesAppliesMetadataAfterBackendResetDuringEntryLookup()
       throws InterruptedException {
     TelemetryTable table = Telemetry.getTable("rerouted");
@@ -1722,13 +1726,13 @@ class TelemetryTableTest {
     metadataThread.start();
 
     try {
-      assertTrue(enteredIsDiscard.await(5, TimeUnit.SECONDS));
+      enteredIsDiscard.await();
 
       TelemetryRegistry.registerBackend("/rerouted/dups", replacement);
       table.log("dups", 1.0);
     } finally {
       releaseIsDiscard.countDown();
-      metadataThread.join(5000);
+      metadataThread.join();
     }
 
     assertFalse(metadataThread.isAlive());
@@ -1740,6 +1744,7 @@ class TelemetryTableTest {
   }
 
   @Test
+  @Timeout(60)
   void testSetPropertyAppliesMetadataAfterBackendResetDuringEntryLookup()
       throws InterruptedException {
     TelemetryTable table = Telemetry.getTable("rerouted");
@@ -1760,13 +1765,13 @@ class TelemetryTableTest {
     metadataThread.start();
 
     try {
-      assertTrue(enteredIsDiscard.await(5, TimeUnit.SECONDS));
+      enteredIsDiscard.await();
 
       TelemetryRegistry.registerBackend("/rerouted/prop", replacement);
       table.log("prop", 1.0);
     } finally {
       releaseIsDiscard.countDown();
-      metadataThread.join(5000);
+      metadataThread.join();
     }
 
     assertFalse(metadataThread.isAlive());

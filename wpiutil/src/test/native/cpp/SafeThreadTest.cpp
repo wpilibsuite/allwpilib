@@ -4,21 +4,21 @@
 
 #include "wpi/util/SafeThread.hpp"
 
-#include <chrono>
-#include <future>
+#include <atomic>
 #include <memory>
 #include <semaphore>
 #include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 
-using namespace std::chrono_literals;
+#include "wpi/util/detail/WaitSignal.hpp"
 
 namespace {
 
 struct ExitState {
   std::binary_semaphore exiting{0};
   std::binary_semaphore finish{0};
+  std::atomic<bool> finished{false};
 };
 
 class ExitingThread : public wpi::util::SafeThread {
@@ -33,6 +33,7 @@ class ExitingThread : public wpi::util::SafeThread {
       ~OnExit() {
         state->exiting.release();
         state->finish.acquire();
+        state->finished = true;
       }
     };
     // Thread-local destruction runs after the SafeThread object is destroyed.
@@ -47,21 +48,26 @@ class ExitingThread : public wpi::util::SafeThread {
 
 TEST_CASE("SafeThreadTest JoinAfterThreadObjectDestruction", "[wpiutil]") {
   auto state = std::make_shared<ExitState>();
-  auto owner = std::make_unique<wpi::util::SafeThreadOwner<ExitingThread>>();
-  owner->Start(state);
-  state->exiting.acquire();
-  CHECK_FALSE(*owner);
+  auto checkJoin = [&](auto join) {
+    auto owner = std::make_unique<wpi::util::SafeThreadOwner<ExitingThread>>();
+    owner->Start(state);
+    state->exiting.acquire();
+    bool expired = !*owner;
+    // Release the blocked TLS destructor at join entry. On Windows it holds
+    // the loader lock, so we cannot start a helper thread at this point.
+    bool joining =
+        wpi::util::detail::ObserveWait(state->finish, [&] { join(owner); });
+    // The actual join must synchronize with the end of TLS destruction.
+    bool finished = state->finished;
+    CHECK(expired);
+    CHECK(joining);
+    CHECK(finished);
+  };
 
-  std::future<void> joined;
   SECTION("Explicit join") {
-    joined = std::async(std::launch::async, [&] { owner->Join(); });
+    checkJoin([](auto& owner) { owner->Join(); });
   }
   SECTION("Owner destruction") {
-    joined = std::async(std::launch::async, [&] { owner.reset(); });
+    checkJoin([](auto& owner) { owner.reset(); });
   }
-
-  // Joining must wait for thread-local destruction, even with an expired owner.
-  CHECK(joined.wait_for(100ms) == std::future_status::timeout);
-  state->finish.release();
-  joined.get();
 }

@@ -179,13 +179,13 @@ def test_selectable_control_callbacks(nt: NetworkTableInstance):
 
     t = nt.get_table("/Tunables/Autonomous Mode")
     t.put_string("default", "option1")
-    nt.wait_for_listener_queue(1.0)
+    assert nt.wait_for_listener_queue(30.0)
 
     assert selected == ["option1"]
 
     t.put_string_array("options", ("option1", "option2"))
     t.put_string("selected/value", "option2")
-    nt.wait_for_listener_queue(1.0)
+    assert nt.wait_for_listener_queue(30.0)
 
     assert choices == [["option1", "option2"]]
     assert selected == ["option1", "option2"]
@@ -194,7 +194,7 @@ def test_selectable_control_callbacks(nt: NetworkTableInstance):
     c.close()
 
     t.put_string("selected/value", "option1")
-    nt.wait_for_listener_queue(1.0)
+    assert nt.wait_for_listener_queue(30.0)
 
     assert selected == ["option1", "option2"]
 
@@ -212,11 +212,11 @@ def test_selectable_control_default_callback_treats_empty_selection_as_unset(
 
     t = nt.get_table("/Tunables/Autonomous Mode")
     t.put_string("selected/value", "")
-    nt.wait_for_listener_queue(1.0)
+    assert nt.wait_for_listener_queue(30.0)
     selected.clear()
 
     t.put_string("default", "option1")
-    nt.wait_for_listener_queue(1.0)
+    assert nt.wait_for_listener_queue(30.0)
 
     assert selected == ["option1"]
 
@@ -237,7 +237,7 @@ def test_selectable_control_callbacks_deduplicate_initial_empty_selection(
         inst=nt,
     )
 
-    nt.wait_for_listener_queue(1.0)
+    assert nt.wait_for_listener_queue(30.0)
 
     assert selected == ["option1"]
 
@@ -257,13 +257,13 @@ def test_selectable_control_callbacks_deduplicate_tune_and_echo(
     )
 
     t.put_string("default", "option1")
-    nt.wait_for_listener_queue(1.0)
+    assert nt.wait_for_listener_queue(30.0)
     selected.clear()
 
     c.set_selected("option2")
-    nt.wait_for_listener_queue(1.0)
+    assert nt.wait_for_listener_queue(30.0)
     t.put_string("selected/value", "option2")
-    nt.wait_for_listener_queue(1.0)
+    assert nt.wait_for_listener_queue(30.0)
 
     assert selected == ["option2"]
 

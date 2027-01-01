@@ -534,23 +534,42 @@ class WatchdogTest {
   @Test
   @ResourceLock("timing")
   void closeWaitsForRunningCallbackTest() throws InterruptedException {
-    final CountDownLatch started = new CountDownLatch(1);
-    final AtomicBoolean finished = new AtomicBoolean();
-
-    try (Watchdog watchdog =
+    var started = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    var finished = new AtomicBoolean();
+    Watchdog watchdog =
         new Watchdog(
             0.4,
             () -> {
               started.countDown();
-              Timer.delay(0.1);
-              finished.set(true);
-            })) {
-      watchdog.enable();
-      SimHooks.stepTimingAsync(0.4);
-      assertTrue(started.await(5, TimeUnit.SECONDS), "Watchdog didn't trigger");
+              try {
+                release.await();
+                finished.set(true);
+              } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+              }
+            });
+    Thread closer = new Thread(watchdog::close);
+    try (watchdog) {
+      try {
+        watchdog.enable();
+        SimHooks.stepTimingAsync(0.4);
+        assertTrue(started.await(30, TimeUnit.SECONDS), "Watchdog didn't trigger");
+        closer.start();
+        // close() must contend for the monitor held by the running callback.
+        long start = System.nanoTime();
+        while (closer.isAlive() && closer.getState() != Thread.State.BLOCKED) {
+          assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(30));
+          Thread.sleep(1);
+        }
+        assertEquals(Thread.State.BLOCKED, closer.getState());
+      } finally {
+        release.countDown();
+        closer.join(30000);
+      }
     }
-
-    assertTrue(finished.get(), "close() returned while the callback was running");
+    assertFalse(closer.isAlive());
+    assertTrue(finished.get());
   }
 
   @Test

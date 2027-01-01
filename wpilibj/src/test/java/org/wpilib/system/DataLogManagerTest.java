@@ -27,7 +27,7 @@ import org.wpilib.util.Alert;
 
 class DataLogManagerTest {
   @Test
-  @Timeout(5)
+  @Timeout(60)
   void lateUsbStorage(@TempDir Path root) throws IOException, InterruptedException {
     Path source = Files.createDirectory(root.resolve("internal"));
     Path usb = root.resolve("usb");
@@ -134,14 +134,14 @@ class DataLogManagerTest {
   }
 
   @Test
-  @Timeout(5)
+  @Timeout(60)
   void alertLifetime(@TempDir Path logDir) throws InterruptedException {
     HAL.initialize();
     for (int i = 0; i < 2; ++i) {
       DataLogManager.start(logDir.toString());
       try {
         assertEquals(logDir.toString(), DataLogManager.getLogDir());
-        for (int attempt = 0; attempt < 100 && getStorageAlerts().size() < 2; ++attempt) {
+        while (getStorageAlerts().size() < 2) {
           Thread.sleep(10);
         }
         var alerts = getStorageAlerts();

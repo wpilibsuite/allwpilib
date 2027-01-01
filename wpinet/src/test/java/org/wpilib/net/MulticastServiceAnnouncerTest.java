@@ -8,11 +8,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.UnknownHostException;
-import java.util.ArrayList;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
+import org.wpilib.util.WPIUtilJNI;
 
 class MulticastServiceAnnouncerTest {
   @Test
@@ -38,24 +37,9 @@ class MulticastServiceAnnouncerTest {
       assertTrue(resolver.tryStart());
       assertTrue(resolver.tryStart(), "Starting an active resolver should succeed");
 
-      List<ServiceData> allData = new ArrayList<>();
-
-      for (int i = 0; i < 10; i++) {
-        ServiceData[] data = resolver.getData();
-        if (data == null) {
-          continue;
-        }
-
-        allData.addAll(List.of(data));
-
-        if (!allData.isEmpty()) {
-          break;
-        }
-
-        Thread.sleep(1000);
-      }
-
-      assertFalse(allData.isEmpty(), "Expected at least one service entry, but got none");
+      // This smoke test accepts any response for the service type.
+      assertFalse(WPIUtilJNI.waitForObjectTimeout(resolver.getEventHandle(), 30.0));
+      assertTrue(resolver.getData().length > 0, "Expected at least one service entry");
 
       resolver.stop();
       announcer.stop();

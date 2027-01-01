@@ -16,7 +16,6 @@
 #include <semaphore>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -28,6 +27,7 @@
 #include "wpi/simulation/SimHooks.hpp"
 #include "wpi/system/Errors.hpp"
 #include "wpi/util/StackTrace.hpp"
+#include "wpi/util/detail/WaitSignal.hpp"
 #include "wpi/util/string.hpp"
 
 using namespace wpi;
@@ -420,36 +420,39 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest ReportingFailure", "[wpilibc]") {
 TEST_CASE_METHOD(WatchdogTest, "WatchdogTest WaitsForRunningCallback",
                  "[wpilibc]") {
   std::latch started{1};
+  std::binary_semaphore finish{0};
   std::atomic<bool> finished = false;
 
   auto watchdog = std::make_unique<Watchdog>(0.2_s, [&] {
     started.count_down();
-    // Give the main thread time to incorrectly return early
-    std::this_thread::sleep_for(std::chrono::milliseconds{100});
+    finish.acquire();
     finished = true;
   });
   Watchdog other{0.2_s, [] {}};
 
-  // Start the callback, but don't wait for it to finish like StepTiming() would
-  watchdog->Enable();
-  wpi::sim::StepTimingAsync(0.2_s);
-  started.wait();
+  auto run = [&](auto operation) {
+    // Only start a blocking callback when a section will release it.
+    watchdog->Enable();
+    wpi::sim::StepTimingAsync(0.2_s);
+    started.wait();
 
-  // Each of these must block until the callback finishes
+    // Release the callback only when the operation sees it running.
+    bool waited = wpi::util::detail::ObserveWait(finish, operation);
+    bool finishedOnReturn = finished;
+    // Drain the warning and notifier acknowledgment before the next section.
+    sim::StepTiming(0_s);
+    CHECK(waited);
+    CHECK(finishedOnReturn);
+  };
   SECTION("Destroy") {
-    watchdog.reset();
+    run([&] { watchdog.reset(); });
   }
   SECTION("Move from") {
-    other = std::move(*watchdog);
+    run([&] { other = std::move(*watchdog); });
   }
   SECTION("Move to") {
-    *watchdog = std::move(other);
+    run([&] { *watchdog = std::move(other); });
   }
-
-  CHECK(finished);
-  // The callback has finished. Wait for its warning and notifier acknowledgment
-  // before the next section calls StepTimingAsync().
-  sim::StepTiming(0_s);
 }
 
 TEST_CASE_METHOD(WatchdogTest, "WatchdogTest WaitsAfterMoveInCallback",
@@ -596,14 +599,14 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest MoveAssign", "[wpilibc]") {
 TEST_CASE_METHOD(WatchdogTest, "WatchdogTest MoveAssignEnabledByCallback",
                  "[wpilibc]") {
   std::latch started{1};
+  std::binary_semaphore finish{0};
   uint32_t watchdogCounter = 0;
 
   Watchdog watchdog1(0.2_s, [] {});
   Watchdog watchdog2(0.2_s, [&] {
     if (++watchdogCounter == 1) {
       started.count_down();
-      // Give the main thread time to start the move
-      std::this_thread::sleep_for(std::chrono::milliseconds{100});
+      finish.acquire();
       watchdog1.Enable();
       watchdog2.Enable();
     }
@@ -612,8 +615,9 @@ TEST_CASE_METHOD(WatchdogTest, "WatchdogTest MoveAssignEnabledByCallback",
   watchdog2.Enable();
   wpi::sim::StepTimingAsync(0.2_s);
   started.wait();
-  // Try to move while the callback is running.
-  watchdog1 = std::move(watchdog2);
+  bool waited = wpi::util::detail::ObserveWait(
+      finish, [&] { watchdog1 = std::move(watchdog2); });
+  CHECK(waited);
 
   // The moved watchdog must only be queued once
   wpi::sim::StepTiming(1_s);

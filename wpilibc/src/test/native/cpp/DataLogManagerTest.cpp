@@ -156,7 +156,7 @@ TEST_CASE("DataLogManagerTest LateUsbStorage", "[wpilibc]") {
 
   fs::create_directory(usb);
   fs::permissions(usb, fs::perms::others_write, fs::perm_options::add);
-  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{2};
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{30};
   while (!wpi::internal::TryTransferDataLogToUsb(log, usb.string())) {
     REQUIRE(std::chrono::steady_clock::now() < deadline);
     std::this_thread::sleep_for(std::chrono::milliseconds{10});

@@ -23,6 +23,7 @@
 #include "wpi/hal/handles/HandlesInternal.hpp"
 #include "wpi/util/DenseMap.hpp"
 #include "wpi/util/SmallVector.hpp"
+#include "wpi/util/detail/WaitSignal.hpp"
 #include "wpi/util/mutex.hpp"
 #include "wpi/util/scope"
 #include "wpi/util/timestamp.hpp"
@@ -185,7 +186,8 @@ struct BusSends {
       can.cleanupPending = true;
       return false;
     }
-    changed.wait(lock, [&] { return !can.activeSends; });
+    wpi::util::detail::WaitSignalLock waitLock{lock};
+    changed.wait(waitLock, [&] { return !can.activeSends; });
     return true;
   }
 
@@ -278,7 +280,8 @@ struct SendOperation {
         *status = HAL_INCOMPATIBLE_STATE;
         return false;
       }
-      bus.changed.wait(lock);
+      wpi::util::detail::WaitSignalLock waitLock{lock};
+      bus.changed.wait(waitLock);
     }
 
     auto& target = bus.frames[request.id];
@@ -489,7 +492,8 @@ void ReadPacket(HAL_CANHandle handle, int32_t apiId,
       *status = HAL_INCOMPATIBLE_STATE;
       return;
     }
-    can->receiveChanged.wait(lock);
+    wpi::util::detail::WaitSignalLock waitLock{lock};
+    can->receiveChanged.wait(waitLock);
   }
   auto sequence = ++can->sequence;
   *status = 0;

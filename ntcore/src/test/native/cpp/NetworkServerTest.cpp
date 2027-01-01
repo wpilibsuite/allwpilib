@@ -58,9 +58,9 @@ class NetworkServerPersistentTest {
 
   // Wait for the server to finish initializing.  Returns true if a topic with
   // the given name was seen before the timeout expired.
-  bool WaitForTopic(
-      wpi::nt::NetworkTableInstance& inst, std::string_view name,
-      std::chrono::milliseconds timeout = std::chrono::milliseconds{3000}) {
+  bool WaitForTopic(wpi::nt::NetworkTableInstance& inst, std::string_view name,
+                    std::chrono::milliseconds timeout = std::chrono::seconds{
+                        30}) {
     auto deadline = std::chrono::steady_clock::now() + timeout;
     while (std::chrono::steady_clock::now() < deadline) {
       auto infos = inst.GetTopicInfo(name);
@@ -191,8 +191,13 @@ TEST_CASE_METHOD(NetworkServerPersistentTest,
                     .listenAddress = "127.0.0.1",
                     .port = NO_FILE_PORT});
 
-  // Give the server time to initialize.
-  std::this_thread::sleep_for(std::chrono::milliseconds{500});
+  // Absence is meaningful only after the server has finished loading.
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{30};
+  while (inst.GetNetworkMode() & NT_NET_MODE_STARTING) {
+    REQUIRE(std::chrono::steady_clock::now() < deadline);
+    std::this_thread::sleep_for(std::chrono::milliseconds{10});
+  }
+  REQUIRE((inst.GetNetworkMode() & NT_NET_MODE_SERVER) != 0);
 
   // No persistent topics should exist.
   auto infos = inst.GetTopicInfo("/test/persistent_value");
