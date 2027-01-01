@@ -12,9 +12,9 @@ using namespace wpi::net;
 
 TEST_CASE("DNS records match across differences in ASCII case",
           "[multicast][service-discovery]") {
-  CHECK(detail::DnsNamesEqual(L"_SystemCore._tcp.local",
+  CHECK(detail::DnsNamesEqual(L"_systemcore._tcp.local",
                               L"_Systemcore._tcp.local"));
-  CHECK(detail::DnsNamesEqual(L"SystemCore-FIRST._systemcore._tcp.local",
+  CHECK(detail::DnsNamesEqual(L"systemcore-FIRST._systemcore._tcp.local",
                               L"Systemcore-FIRST._Systemcore._TCP.LOCAL"));
   CHECK(detail::DnsNamesEqual(L"Robot.local", L"ROBOT.LOCAL"));
   CHECK_FALSE(detail::DnsNamesEqual(L"Robot.local", L"Robot2.local"));
@@ -26,8 +26,8 @@ TEST_CASE("Service instance keeps its spelling and loses only the type suffix",
           "[multicast][service-discovery]") {
   constexpr std::wstring_view type = L"_Systemcore._tcp.local";
   CHECK(detail::GetServiceInstanceName(
-            L"SystemCore-FIRST (2)._SystemCore._TCP.local", type) ==
-        L"SystemCore-FIRST (2)");
+            L"Systemcore-FIRST (2)._systemcore._TCP.local", type) ==
+        L"Systemcore-FIRST (2)");
   constexpr std::wstring_view embedded = L"Name._Systemcore._tcp.local.more";
   CHECK(detail::GetServiceInstanceName(embedded, type) == embedded);
   CHECK(detail::GetServiceInstanceName(L"Name", type) == L"Name");
@@ -35,7 +35,7 @@ TEST_CASE("Service instance keeps its spelling and loses only the type suffix",
 
 TEST_CASE("Systemcore discovery requires the prefix regardless of case",
           "[multicast][service-discovery]") {
-  CHECK(detail::IsSystemcoreServiceName("SystemCore-FIRST"));
+  CHECK(detail::IsSystemcoreServiceName("systemcore-FIRST"));
   CHECK(detail::IsSystemcoreServiceName("Systemcore-FIRST"));
   CHECK(detail::IsSystemcoreServiceName("SYSTEMCORE-first (2)"));
   CHECK_FALSE(detail::IsSystemcoreServiceName("Systemcore-OTHER"));

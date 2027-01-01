@@ -138,8 +138,8 @@ class RobotTestingPlugin(OpModeTestingPlugin):
         # Reset the HAL data
         hal.simulation.reset_all_sim_data()
 
-        # Don't call HAL shutdown! This is only used to cleanup HAL extensions,
-        # and functions will only be called the first time (unless re-registered)
+        # Don't call HAL shutdown! It runs and consumes the registered HAL shutdown
+        # callbacks, so they would need to be re-registered for subsequent tests.
         # hal.shutdown()
 
     @pytest.fixture(scope="function")

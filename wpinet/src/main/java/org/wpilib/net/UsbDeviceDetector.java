@@ -10,7 +10,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import org.wpilib.util.cleanup.WPICleaner;
 
-/** Detects devices associated with one of the four physical SystemCore USB ports. */
+/** Detects devices associated with one of the four physical Systemcore USB ports. */
 public class UsbDeviceDetector implements AutoCloseable {
   private final int m_handle;
   private final Cleanable m_cleanable;

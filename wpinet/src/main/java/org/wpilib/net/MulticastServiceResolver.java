@@ -32,9 +32,14 @@ public class MulticastServiceResolver implements AutoCloseable {
     m_cleanable.clean();
   }
 
-  /** Starts multicast service resolver. */
-  public void start() {
-    WPINetJNI.startMulticastServiceResolver(m_handle);
+  /**
+   * Starts the multicast service resolver and reports immediate failures.
+   *
+   * @return True if the request was accepted or the resolver was already started. The service may
+   *     still be connecting asynchronously.
+   */
+  public boolean tryStart() {
+    return WPINetJNI.tryStartMulticastServiceResolver(m_handle);
   }
 
   /** Stops multicast service resolver. */

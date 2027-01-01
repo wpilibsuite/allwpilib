@@ -404,7 +404,7 @@ public abstract class IterativeRobotBase extends RobotBase {
     m_loopOverrunAlert.set(m_watchdog.isExpired());
   }
 
-  /** Prints list of epochs added so far and their times. */
+  /** Queues the current epochs for background reporting to the Driver Station. */
   public void printWatchdogEpochs() {
     m_watchdog.printEpochs();
   }

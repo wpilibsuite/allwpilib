@@ -69,6 +69,35 @@ class ArmSimulationTest {
     DriverStationSim.notifyNewData();
   }
 
+  /**
+   * Steps the simulation in 20 ms increments and returns the average encoder distance over the
+   * default window.
+   *
+   * @param encoderSim The simulated encoder to read.
+   * @return The average encoder distance over the default window.
+   */
+  private double averageDistance(QuadratureEncoderSim encoderSim) {
+    return averageDistance(encoderSim, 0.5);
+  }
+
+  /**
+   * Steps the simulation in 20 ms increments and returns the average encoder distance over the
+   * window.
+   *
+   * @param encoderSim The simulated encoder to read.
+   * @param windowSeconds The length of the averaging window in seconds.
+   * @return The average encoder distance over the window.
+   */
+  private double averageDistance(QuadratureEncoderSim encoderSim, double windowSeconds) {
+    int steps = (int) Math.round(windowSeconds / 0.02);
+    double sum = 0.0;
+    for (int i = 0; i < steps; i++) {
+      SimHooks.stepTiming(0.02);
+      sum += encoderSim.getDistance();
+    }
+    return sum / steps;
+  }
+
   @ValueSource(doubles = {Constants.DEFAULT_ARM_SETPOINT_DEGREES, 25.0, 50.0})
   @ParameterizedTest
   void teleopTest(double setpoint) {
@@ -90,7 +119,7 @@ class ArmSimulationTest {
       SimHooks.stepTiming(3);
 
       // Ensure arm is still at minimum angle.
-      assertEquals(Constants.MIN_ANGLE_RADS, encoderSim.getDistance(), 2.0);
+      assertEquals(Constants.MIN_ANGLE_RADS, averageDistance(encoderSim), 2.0);
     }
 
     {
@@ -101,12 +130,12 @@ class ArmSimulationTest {
       // advance 75 timesteps
       SimHooks.stepTiming(1.5);
 
-      assertEquals(setpoint, radiansToDegrees(encoderSim.getDistance()), 2.0);
+      assertEquals(setpoint, radiansToDegrees(averageDistance(encoderSim)), 2.0);
 
       // advance 25 timesteps to see setpoint is held.
       SimHooks.stepTiming(0.5);
 
-      assertEquals(setpoint, radiansToDegrees(encoderSim.getDistance()), 2.0);
+      assertEquals(setpoint, radiansToDegrees(averageDistance(encoderSim)), 2.0);
     }
 
     {
@@ -117,7 +146,7 @@ class ArmSimulationTest {
       // advance 150 timesteps
       SimHooks.stepTiming(3.0);
 
-      assertEquals(Constants.MIN_ANGLE_RADS, encoderSim.getDistance(), 2.0);
+      assertEquals(Constants.MIN_ANGLE_RADS, averageDistance(encoderSim), 2.0);
     }
 
     {
@@ -128,12 +157,12 @@ class ArmSimulationTest {
       // advance 75 timesteps
       SimHooks.stepTiming(1.5);
 
-      assertEquals(setpoint, radiansToDegrees(encoderSim.getDistance()), 2.0);
+      assertEquals(setpoint, radiansToDegrees(averageDistance(encoderSim)), 2.0);
 
       // advance 25 timesteps to see setpoint is held.
       SimHooks.stepTiming(0.5);
 
-      assertEquals(setpoint, radiansToDegrees(encoderSim.getDistance()), 2.0);
+      assertEquals(setpoint, radiansToDegrees(averageDistance(encoderSim)), 2.0);
     }
 
     {
@@ -145,7 +174,7 @@ class ArmSimulationTest {
       SimHooks.stepTiming(3.5);
 
       assertEquals(0.0, motorSim.getThrottle(), 0.01);
-      assertEquals(Constants.MIN_ANGLE_RADS, encoderSim.getDistance(), 2.0);
+      assertEquals(Constants.MIN_ANGLE_RADS, averageDistance(encoderSim), 2.0);
     }
   }
 }

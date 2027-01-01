@@ -18,7 +18,14 @@ WPI_MulticastServiceResolverHandle WPI_CreateMulticastServiceResolver(
 void WPI_FreeMulticastServiceResolver(
     WPI_MulticastServiceResolverHandle handle);
 
-void WPI_StartMulticastServiceResolver(
+/**
+ * Starts the multicast service resolver.
+ *
+ * @param handle Multicast service resolver handle.
+ * @return Nonzero if startup was accepted or the resolver was already started,
+ *         zero on immediate failure.
+ */
+int32_t WPI_TryStartMulticastServiceResolver(
     WPI_MulticastServiceResolverHandle handle);
 
 void WPI_StopMulticastServiceResolver(

@@ -7,7 +7,9 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <exception>
 #include <memory>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -29,6 +31,22 @@ static std::chrono::nanoseconds GetMonotonicTime() {
 static std::chrono::nanoseconds ToNanoseconds(wpi::units::second_t time) {
   return std::chrono::round<std::chrono::nanoseconds>(
       std::chrono::duration<double>{time.value()});
+}
+
+static void ReportCallbackFailure(const std::exception_ptr& failure) {
+  try {
+    std::rethrow_exception(failure);
+  } catch (const RuntimeError& e) {
+    // Use the error code and stack trace captured at the throw site.
+    e.Report();
+  } catch (const std::exception& e) {
+    WPILIB_ReportError(
+        err::Error, "Unhandled exception in Watchdog callback: {}", e.what());
+  } catch (...) {
+    WPILIB_ReportError(
+        err::Error,
+        "Unhandled exception in Watchdog callback: unknown exception");
+  }
 }
 
 class Watchdog::Impl {
@@ -150,35 +168,56 @@ void Watchdog::Impl::Main() {
       continue;
     }
 
-    // If the condition variable timed out, that means a Watchdog timeout
-    // has occurred, so call its timeout function.
     auto watchdog = m_watchdogs.pop();
-
-    if (curTime - watchdog->m_lastTimeoutPrintTime > MIN_PRINT_PERIOD) {
-      watchdog->m_lastTimeoutPrintTime = curTime;
-      if (!watchdog->m_suppressTimeoutMessage) {
-        WPILIB_ReportWarning("Watchdog not fed within {:.6f}s",
-                             watchdog->m_timeout.value());
-      }
-    }
-
-    // Set expiration flag before calling the callback so any manipulation
-    // of the flag in the callback (e.g., calling Disable()) isn't
-    // clobbered.
     watchdog->m_isExpired = true;
 
-    // A callback can destroy or move its own watchdog.
+    // The callback can rearm, move, or destroy the watchdog.
+    auto timeout = watchdog->m_timeout;
+    bool reportTimeout = false;
+    if (curTime - watchdog->m_lastTimeoutPrintTime > MIN_PRINT_PERIOD) {
+      watchdog->m_lastTimeoutPrintTime = curTime;
+      reportTimeout = !watchdog->m_suppressTimeoutMessage;
+    }
+
     auto callback = watchdog->m_callback;
     m_runningCallback = callback;
     lock.unlock();
+    std::exception_ptr failure;
     if (callback) {
-      (*callback)();
+      try {
+        (*callback)();
+      } catch (...) {
+        failure = std::current_exception();
+      }
       // Capture destructors can also access watchdogs.
       callback.reset();
     }
     lock.lock();
     m_runningCallback.reset();
     m_callbackDone.notify_all();
+
+    // Release callback waiters before reporting either diagnostic.
+    if (failure || reportTimeout) {
+      lock.unlock();
+      if (failure) {
+        try {
+          ReportCallbackFailure(failure);
+        } catch (...) {
+          // Still attempt to report the timeout.
+        }
+        // Exception destructors can also access watchdogs.
+        failure = nullptr;
+      }
+      if (reportTimeout) {
+        try {
+          WPILIB_ReportWarning("Watchdog not fed within {:.6f}s",
+                               timeout.value());
+        } catch (...) {
+          // A reporting failure must not stop the shared scheduler.
+        }
+      }
+      lock.lock();
+    }
 
     UpdateAlarm(true);
   }
@@ -292,6 +331,7 @@ void Watchdog::Disable() {
 }
 
 void Watchdog::SuppressTimeoutMessage(bool suppress) {
+  std::scoped_lock lock(m_impl->m_mutex);
   m_suppressTimeoutMessage = suppress;
 }
 

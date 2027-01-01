@@ -17,7 +17,10 @@ public class ParsedDeclaration {
   /** Enum values. */
   public Map<String, Long> enumValues;
 
-  /** Array size. */
+  /** Whether the field was declared as an array, including arrays of length one. */
+  public boolean isArray;
+
+  /** Number of elements, or 1 for a scalar. */
   public int arraySize = 1;
 
   /** Bit width. */

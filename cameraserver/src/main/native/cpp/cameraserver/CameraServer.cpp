@@ -176,7 +176,7 @@ std::vector<std::string> Instance::GetSourceStreamValues(CS_Source source) {
 
 #ifdef __FIRST_SYSTEMCORE__
   // Look to see if we have a passthrough server for this source
-  // Only do this on the systemcore
+  // Only do this on the Systemcore
   for (const auto& i : m_sinks) {
     CS_Sink sink = i.second.GetHandle();
     CS_Source sinkSource = cs::GetSinkSource(sink, &status);

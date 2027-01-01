@@ -9,9 +9,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.UnknownHostException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.wpilib.util.WPIUtilJNI;
 
 class MulticastServiceAnnouncerTest {
+  @Test
+  @EnabledOnOs({OS.LINUX, OS.MAC})
+  void resolverReportsImmediateStartupFailure() {
+    try (MulticastServiceResolver resolver = new MulticastServiceResolver("")) {
+      assertFalse(resolver.tryStart());
+    }
+  }
+
   @Test
   void emptyText() throws InterruptedException, UnknownHostException {
     final String serviceName = "Foaksdfjasklfj";
@@ -24,7 +34,8 @@ class MulticastServiceAnnouncerTest {
       assertTrue(announcer.hasImplementation() && resolver.hasImplementation());
 
       announcer.start();
-      resolver.start();
+      assertTrue(resolver.tryStart());
+      assertTrue(resolver.tryStart(), "Starting an active resolver should succeed");
 
       // This smoke test accepts any response for the service type.
       assertFalse(WPIUtilJNI.waitForObjectTimeout(resolver.getEventHandle(), 30.0));

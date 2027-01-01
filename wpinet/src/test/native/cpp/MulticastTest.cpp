@@ -13,9 +13,19 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "wpi/net/MulticastResolverClient.hpp"
 #include "wpi/net/MulticastServiceAnnouncer.hpp"
 #include "wpi/net/MulticastServiceResolver.hpp"
+#include "wpi/net/uv/Loop.hpp"
+#include "wpi/net/uv/Timer.hpp"
+#include "wpi/util/Logger.hpp"
 #include "wpi/util/Synchronization.hpp"
+
+static std::string UniqueServiceName(std::string_view prefix) {
+  // Concurrent or cached announcements can otherwise claim the same name.
+  std::random_device random;
+  return std::format("{}-{:08x}{:08x}", prefix, random(), random());
+}
 
 static auto WaitForService(wpi::net::MulticastServiceResolver& resolver,
                            std::string_view name) {
@@ -34,22 +44,49 @@ static auto WaitForService(wpi::net::MulticastServiceResolver& resolver,
   }
 }
 
+#ifndef _WIN32
+TEST_CASE("Multicast browse startup failure preserves automatic retries",
+          "[multicast][service-discovery]") {
+  using namespace wpi::net;
+
+  // An empty service type must fail even when the Avahi daemon is offline.
+  MulticastServiceResolver resolver{""};
+  CHECK_FALSE(resolver.TryStart());
+  CHECK(resolver.SetMoveCallback({}));
+
+  auto loop = uv::Loop::Create();
+  wpi::util::Logger logger;
+  CHECK_FALSE(MulticastResolverClient::Create(*loop, logger, "", false));
+  CHECK(loop->Run(uv::Loop::Mode::NO_WAIT));
+
+  auto client = MulticastResolverClient::Create(*loop, logger, "");
+  REQUIRE(client);
+  uv::Timer::Time retryInterval{0};
+  loop->Walk([&](uv::Handle& handle) {
+    if (handle.GetType() == UV_TIMER && handle.IsActive()) {
+      retryInterval = static_cast<uv::Timer&>(handle).GetRepeat();
+    }
+  });
+  CHECK(retryInterval == uv::Timer::Time{1000});
+  client->Close();
+  CHECK(loop->Run(uv::Loop::Mode::NO_WAIT));
+}
+#endif
+
 TEST_CASE("MulticastServiceAnnouncerTest EmptyText",
           "[multicast][service-discovery]") {
-  const std::string_view serviceName = "TestServiceNoText";
+  const auto serviceName = UniqueServiceName("TestServiceNoText");
   const std::string_view serviceType = "_wpinotxt._tcp";
-  const int port = 12345;
+  const int port = 1740;
   wpi::net::MulticastServiceAnnouncer announcer(serviceName, serviceType, port);
   wpi::net::MulticastServiceResolver resolver(serviceType);
 
   if (announcer.HasImplementation() && resolver.HasImplementation()) {
     announcer.Start();
-    resolver.Start();
+    REQUIRE(resolver.TryStart());
 
-    // This smoke test accepts any response for the service type.
-    REQUIRE(wpi::util::WaitForObject(resolver.GetEventHandle(), 30, nullptr));
-    CHECK_FALSE(resolver.GetData().empty());
-
+    auto service = WaitForService(resolver, serviceName);
+    CHECK(service.port == port);
     resolver.Stop();
     announcer.Stop();
   }
@@ -67,16 +104,13 @@ TEST_CASE("MulticastServiceAnnouncerTest SingleText",
   wpi::net::MulticastServiceResolver resolver(serviceType);
   if (announcer.HasImplementation() && resolver.HasImplementation()) {
     announcer.Start();
-    resolver.Start();
+    resolver.TryStart();
   }
 }
 
 TEST_CASE("MulticastServiceAnnouncerTest SingleTextRoundTrip",
           "[multicast][service-discovery]") {
-  // Concurrent or cached announcements can otherwise claim the same name.
-  std::random_device random;
-  const auto serviceName =
-      std::format("TestServiceSingle-{:08x}{:08x}", random(), random());
+  const auto serviceName = UniqueServiceName("TestServiceSingle");
   const std::string_view serviceType = "_wpitxt._tcp";
   const int port = 12345;
   std::array<std::pair<std::string, std::string>, 1> txt = {
@@ -87,7 +121,7 @@ TEST_CASE("MulticastServiceAnnouncerTest SingleTextRoundTrip",
 
   if (announcer.HasImplementation() && resolver.HasImplementation()) {
     announcer.Start();
-    resolver.Start();
+    REQUIRE(resolver.TryStart());
 
     auto service = WaitForService(resolver, serviceName);
     CHECK(std::find(service.txt.begin(), service.txt.end(), txt[0]) !=

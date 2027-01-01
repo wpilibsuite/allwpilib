@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "wpi/hal/Types.h"
+#include "wpi/hal/HAL.h"
 
 /**
  * @defgroup hal_extensions Simulator Extensions
@@ -81,15 +81,6 @@ void HAL_RegisterExtensionListener(void* param,
  * @param showMessage true to show message, false to not.
  */
 void HAL_SetShowExtensionsNotFoundMessages(HAL_Bool showMessage);
-
-/**
- * Registers a function to be called from HAL_Shutdown(). This is intended
- * for use only by simulation extensions.
- *
- * @param param parameter data to pass to callback function
- * @param func callback function
- */
-void HAL_OnShutdown(void* param, void (*func)(void*));
 
 #ifdef __cplusplus
 }  // extern "C"
