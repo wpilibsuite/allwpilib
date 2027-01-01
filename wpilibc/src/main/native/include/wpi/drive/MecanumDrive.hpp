@@ -73,12 +73,12 @@ class MecanumDrive : public RobotDriveBase,
    * If a motor needs to be inverted, do so before passing it in.
    *
    * @param frontLeftMotor Front-left motor.
-   * @param rearLeftMotor Rear-left motor.
    * @param frontRightMotor Front-right motor.
+   * @param rearLeftMotor Rear-left motor.
    * @param rearRightMotor Rear-right motor.
    */
-  MecanumDrive(MotorController& frontLeftMotor, MotorController& rearLeftMotor,
-               MotorController& frontRightMotor,
+  MecanumDrive(MotorController& frontLeftMotor,
+               MotorController& frontRightMotor, MotorController& rearLeftMotor,
                MotorController& rearRightMotor);
 
   /**
@@ -87,13 +87,13 @@ class MecanumDrive : public RobotDriveBase,
    * If a motor needs to be inverted, do so before passing it in.
    *
    * @param frontLeftMotor Front-left motor setter.
-   * @param rearLeftMotor Rear-left motor setter.
    * @param frontRightMotor Front-right motor setter.
+   * @param rearLeftMotor Rear-left motor setter.
    * @param rearRightMotor Rear-right motor setter.
    */
   MecanumDrive(std::function<void(double)> frontLeftMotor,
-               std::function<void(double)> rearLeftMotor,
                std::function<void(double)> frontRightMotor,
+               std::function<void(double)> rearLeftMotor,
                std::function<void(double)> rearRightMotor);
 
   ~MecanumDrive() override;
@@ -166,14 +166,14 @@ class MecanumDrive : public RobotDriveBase,
 
  private:
   std::function<void(double)> m_frontLeftMotor;
-  std::function<void(double)> m_rearLeftMotor;
   std::function<void(double)> m_frontRightMotor;
+  std::function<void(double)> m_rearLeftMotor;
   std::function<void(double)> m_rearRightMotor;
 
   // Used for telemetry property getters
   double m_frontLeftOutput = 0.0;
-  double m_rearLeftOutput = 0.0;
   double m_frontRightOutput = 0.0;
+  double m_rearLeftOutput = 0.0;
   double m_rearRightOutput = 0.0;
 
   bool reported = false;

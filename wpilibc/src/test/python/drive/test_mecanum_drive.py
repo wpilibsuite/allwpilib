@@ -98,8 +98,8 @@ def test_cartesian(wpilib_state):
     rr = MockMotorController()
     drive = MecanumDrive(
         fl.set_throttle,
-        rl.set_throttle,
         fr.set_throttle,
+        rl.set_throttle,
         rr.set_throttle,
     )
     drive.set_deadband(0.0)
@@ -147,8 +147,8 @@ def test_cartesian_gyro_90_ccw(wpilib_state):
     rr = MockMotorController()
     drive = MecanumDrive(
         fl.set_throttle,
-        rl.set_throttle,
         fr.set_throttle,
+        rl.set_throttle,
         rr.set_throttle,
     )
     drive.set_deadband(0.0)
@@ -198,8 +198,8 @@ def test_polar(wpilib_state):
     rr = MockMotorController()
     drive = MecanumDrive(
         fl.set_throttle,
-        rl.set_throttle,
         fr.set_throttle,
+        rl.set_throttle,
         rr.set_throttle,
     )
     drive.set_deadband(0.0)

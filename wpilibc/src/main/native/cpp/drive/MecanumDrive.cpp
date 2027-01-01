@@ -17,23 +17,23 @@
 using namespace wpi;
 
 MecanumDrive::MecanumDrive(MotorController& frontLeftMotor,
-                           MotorController& rearLeftMotor,
                            MotorController& frontRightMotor,
+                           MotorController& rearLeftMotor,
                            MotorController& rearRightMotor)
     : MecanumDrive{[&](double output) { frontLeftMotor.SetThrottle(output); },
-                   [&](double output) { rearLeftMotor.SetThrottle(output); },
                    [&](double output) { frontRightMotor.SetThrottle(output); },
+                   [&](double output) { rearLeftMotor.SetThrottle(output); },
                    [&](double output) { rearRightMotor.SetThrottle(output); }} {
 }
 
 MecanumDrive::MecanumDrive(std::function<void(double)> frontLeftMotor,
-                           std::function<void(double)> rearLeftMotor,
                            std::function<void(double)> frontRightMotor,
+                           std::function<void(double)> rearLeftMotor,
                            std::function<void(double)> rearRightMotor)
     : RobotDriveBase{false},
       m_frontLeftMotor{std::move(frontLeftMotor)},
-      m_rearLeftMotor{std::move(rearLeftMotor)},
       m_frontRightMotor{std::move(frontRightMotor)},
+      m_rearLeftMotor{std::move(rearLeftMotor)},
       m_rearRightMotor{std::move(rearRightMotor)} {
   SetSafetyEnabled(true);
 }
@@ -57,8 +57,8 @@ void MecanumDrive::DriveCartesian(double xVelocity, double yVelocity,
       DriveCartesianIK(xVelocity, yVelocity, zRotation, gyroAngle);
 
   m_frontLeftOutput = frontLeft * m_maxOutput;
-  m_rearLeftOutput = rearLeft * m_maxOutput;
   m_frontRightOutput = frontRight * m_maxOutput;
+  m_rearLeftOutput = rearLeft * m_maxOutput;
   m_rearRightOutput = rearRight * m_maxOutput;
 
   m_frontLeftMotor(m_frontLeftOutput);
