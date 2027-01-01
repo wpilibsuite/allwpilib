@@ -32,6 +32,7 @@ import org.wpilib.command3.proto.SchedulerProto;
 import org.wpilib.command3.sysid.SysIdRoutine;
 import org.wpilib.command3.sysid.SysIdRoutine.SysIdMechanism;
 import org.wpilib.driverstation.DriverStation;
+import org.wpilib.driverstation.Gamepad;
 import org.wpilib.driverstation.POVDirection;
 import org.wpilib.event.EventLoop;
 import org.wpilib.hardware.hal.RobotMode;
@@ -379,6 +380,7 @@ class Commandsv3UsageReportingTest extends CommandTestBase {
     @Test
     void buttonConstructorsReportCounts() {
       assertCountableUsage("CommandGamepad", () -> new CommandGamepad(m_scheduler, 0));
+      assertCountableUsage("CommandGamepad", () -> new CommandGamepad(m_scheduler, new Gamepad(0)));
       assertCountableUsage("CommandJoystick", () -> new CommandJoystick(m_scheduler, 1));
       assertCountableUsage("InternalButton", InternalButton::new);
       assertCountableUsage(

@@ -66,6 +66,8 @@ public class CommandGamepad {
   public CommandGamepad(Scheduler scheduler, Gamepad gamepad) {
     m_gamepad = Objects.requireNonNull(gamepad, "Provided gamepad cannot be null");
     m_hid = new CommandGenericHID(scheduler, m_gamepad.getHID());
+
+    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_GAMEPAD);
   }
 
   /**
