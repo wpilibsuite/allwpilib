@@ -82,12 +82,6 @@ EpochReporterOwner& GetReporter() {
 std::once_flag startReporter;
 }  // namespace
 
-void wpi::impl::ShutdownEpochReporter() {
-  // Don't start a worker during shutdown, even if no tracer was created.
-  std::call_once(startReporter, [] {});
-  GetReporter().Join();
-}
-
 Tracer::Tracer() {
   // Avoid starting a thread in a loop that has already overrun.
   std::call_once(startReporter, [] { GetReporter().Start(); });

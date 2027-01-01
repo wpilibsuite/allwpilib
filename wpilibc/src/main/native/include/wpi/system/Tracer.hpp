@@ -16,11 +16,6 @@ class raw_ostream;
 
 namespace wpi {
 
-namespace impl {
-/** Stops background epoch reporting and waits for any active report. */
-void ShutdownEpochReporter();
-}  // namespace impl
-
 /**
  * A class for keeping track of how much time it takes for different parts of
  * code to execute. This is done with epochs, that are added to calls to

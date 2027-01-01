@@ -1,6 +1,6 @@
 
 #include "semiwrap_init.wpilib._wpilib.hpp"
-#include "wpi/system/Tracer.hpp"
+#include "wpi/hal/HAL.h"
 #include "wpi/system/Watchdog.hpp"
 
 SEMIWRAP_PYBIND11_MODULE(m) {
@@ -11,7 +11,7 @@ SEMIWRAP_PYBIND11_MODULE(m) {
   py::module_::import("atexit").attr("register")(py::cpp_function(
       [] {
         wpi::impl::ShutdownWatchdogs();
-        wpi::impl::ShutdownEpochReporter();
+        HAL_Shutdown();
       },
       release_gil()));
 }
