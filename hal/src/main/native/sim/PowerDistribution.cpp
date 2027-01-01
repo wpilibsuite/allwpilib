@@ -4,6 +4,7 @@
 
 #include "wpi/hal/PowerDistribution.h"
 
+#include <algorithm>
 #include <mutex>
 
 #include "HALInitializer.hpp"
@@ -64,15 +65,34 @@ struct PowerDistributionHandles final : HandleBase {
   // Protected by the corresponding initialized value's lock.
   wpi::util::SmallVector<HAL_CANHandle, 1> owners[NUM_PD_SIM_MODULES];
 
+  can::CANDeviceInfo GetDevice(HAL_PowerDistributionHandle handle,
+                               int32_t* status) const {
+    auto device = can::GetCANDeviceInfo(handle, status);
+    if (*status != 0) {
+      return {};
+    }
+    // Generic CAN handles can have ID 63 or share an ID with an open board.
+    int32_t module = device.deviceId;
+    if (module < 0 || module >= NUM_PD_SIM_MODULES) {
+      *status = HAL_HANDLE_ERROR;
+      return {};
+    }
+    std::scoped_lock lock{
+        SimPowerDistributionData[module].initialized.GetMutex()};
+    const auto& handles = owners[module];
+    if (std::ranges::find(handles, handle) == handles.end()) {
+      *status = HAL_HANDLE_ERROR;
+      return {};
+    }
+    return device;
+  }
+
   void RemoveClosed(int32_t module) {
     auto& initialized = SimPowerDistributionData[module].initialized;
     std::unique_lock lock{initialized.GetMutex()};
     auto& handles = owners[module];
-    auto removed = wpi::util::erase_if(handles, [](HAL_CANHandle handle) {
-      int32_t status = 0;
-      can::GetCANDeviceInfo(handle, &status);
-      return status != 0;
-    });
+    auto removed = wpi::util::erase_if(
+        handles, [](HAL_CANHandle handle) { return !can::IsOpen(handle); });
     if (removed && handles.empty()) {
       auto notify = initialized.SetDeferred(false);
       lock.unlock();
@@ -142,7 +162,7 @@ HAL_PowerDistributionHandle HAL_InitializePowerDistribution(
 
 int32_t HAL_GetPowerDistributionModuleNumber(HAL_PowerDistributionHandle handle,
                                              int32_t* status) {
-  return can::GetCANDeviceInfo(handle, status).deviceId;
+  return pdHandles->GetDevice(handle, status).deviceId;
 }
 
 HAL_Bool HAL_CheckPowerDistributionModule(int32_t module,
@@ -159,21 +179,21 @@ HAL_Bool HAL_CheckPowerDistributionChannel(HAL_PowerDistributionHandle handle,
 
 HAL_PowerDistributionType HAL_GetPowerDistributionType(
     HAL_PowerDistributionHandle handle, int32_t* status) {
-  auto device = can::GetCANDeviceInfo(handle, status);
+  auto device = pdHandles->GetDevice(handle, status);
   return GetModuleInfo(device.manufacturer).type;
 }
 
 int32_t HAL_GetPowerDistributionNumChannels(HAL_PowerDistributionHandle handle,
                                             int32_t* status) {
-  auto device = can::GetCANDeviceInfo(handle, status);
+  auto device = pdHandles->GetDevice(handle, status);
   return GetModuleInfo(device.manufacturer).channels;
 }
 
 void HAL_CleanPowerDistribution(HAL_PowerDistributionHandle handle) {
   int32_t status = 0;
   auto module = HAL_GetPowerDistributionModuleNumber(handle, &status);
-  HAL_CleanCAN(handle);
   if (status == 0) {
+    HAL_CleanCAN(handle);
     pdHandles->RemoveClosed(module);
   }
 }
@@ -196,7 +216,7 @@ double HAL_GetPowerDistributionVoltage(HAL_PowerDistributionHandle handle,
 }
 double HAL_GetPowerDistributionChannelCurrent(
     HAL_PowerDistributionHandle handle, int32_t channel, int32_t* status) {
-  auto [module, manufacturer] = can::GetCANDeviceInfo(handle, status);
+  auto [module, manufacturer] = pdHandles->GetDevice(handle, status);
   if (*status != 0) {
     return 0.0;
   }
@@ -211,7 +231,7 @@ double HAL_GetPowerDistributionChannelCurrent(
 void HAL_GetPowerDistributionAllChannelCurrents(
     HAL_PowerDistributionHandle handle, double* currents,
     int32_t currentsLength, int32_t* status) {
-  auto [module, manufacturer] = can::GetCANDeviceInfo(handle, status);
+  auto [module, manufacturer] = pdHandles->GetDevice(handle, status);
   if (*status != 0) {
     return;
   }
@@ -224,7 +244,7 @@ void HAL_GetPowerDistributionAllChannelCurrents(
 }
 double HAL_GetPowerDistributionTotalCurrent(HAL_PowerDistributionHandle handle,
                                             int32_t* status) {
-  auto [module, manufacturer] = can::GetCANDeviceInfo(handle, status);
+  auto [module, manufacturer] = pdHandles->GetDevice(handle, status);
   if (*status != 0) {
     return 0.0;
   }

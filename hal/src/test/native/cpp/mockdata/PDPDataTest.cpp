@@ -5,7 +5,10 @@
 #include <string>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
+#include "CANAPIInternal.hpp"
+#include "wpi/hal/CANAPI.h"
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/HAL.h"
 #include "wpi/hal/PowerDistribution.h"
@@ -142,6 +145,35 @@ TEST_CASE("Power distribution simulation honors the module type",
     HAL_GetLastError(&status);
     CHECK(status == HAL_RESOURCE_OUT_OF_RANGE);
   }
+}
+
+TEST_CASE("Power distribution rejects unrelated CAN handles",
+          "[hal][mockdata]") {
+  int module = GENERATE(62, 63);
+  CAPTURE(module);
+  int32_t status = 0;
+  auto pdh = HAL_InitializePowerDistribution(0, 62, HAL_POWER_DISTRIBUTION_REV,
+                                             nullptr, &status);
+  REQUIRE(status == 0);
+  auto other = HAL_InitializeCAN(0, HAL_CAN_MAN_REV, module,
+                                 HAL_CAN_DEV_POWER_DISTRIBUTION, &status);
+  wpi::util::scope_exit cleanup{[&] {
+    HAL_CleanCAN(other);
+    HAL_CleanPowerDistribution(pdh);
+    HALSIM_ResetPowerDistributionData(62);
+  }};
+  REQUIRE(status == 0);
+
+  CHECK_FALSE(HAL_CheckPowerDistributionChannel(other, 0));
+  CHECK(HAL_GetPowerDistributionVoltage(other, &status) == 0.0);
+  CHECK(status == HAL_HANDLE_ERROR);
+  status = 0;
+  CHECK(HAL_GetPowerDistributionChannelCurrent(other, 0, &status) == 0.0);
+  CHECK(status == HAL_HANDLE_ERROR);
+
+  HAL_CleanPowerDistribution(other);
+  CHECK(can::IsOpen(other));
+  CHECK(HAL_CheckPowerDistributionChannel(pdh, 23));
 }
 
 TEST_CASE("Power distribution type belongs to the CAN handle",
