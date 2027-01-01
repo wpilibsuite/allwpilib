@@ -123,6 +123,8 @@ class ConnectionListenerTest {
     assertEquals(handle, disconnected.listener);
     assertNotNull(disconnected.connInfo);
     assertTrue(disconnected.is(NetworkTableEvent.Kind.DISCONNECTED));
+    // Finish the batch containing the disconnect before checking for duplicates.
+    assertTrue(m_serverInst.waitForListenerQueue(30.0));
     assertTrue(events.isEmpty());
   }
 }

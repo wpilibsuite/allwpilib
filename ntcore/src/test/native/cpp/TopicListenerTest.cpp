@@ -2,9 +2,10 @@
 // Open Source Software; you can modify and/or share it under the terms of
 // the WPILib BSD license file in the root directory of this project.
 
-#include <chrono>
+#include <array>
 #include <cstdio>
-#include <thread>
+#include <set>
+#include <string_view>
 #include <vector>
 
 #include "TestPrinters.hpp"
@@ -43,11 +44,14 @@ class TopicListenerTest {
 
   void Connect(unsigned int port);
   static void PublishTopics(NT_Inst inst);
+  void PublishRemoteTopics();
   void CheckEvents(const std::vector<wpi::nt::Event>& events,
                    NT_Listener handle, unsigned int flags,
                    std::string_view topicName = "/foo/bar");
 
  protected:
+  static constexpr std::array<std::string_view, 3> TOPICS{"/foo/bar", "/foo",
+                                                          "/baz"};
   NT_Inst m_serverInst;
   NT_Inst m_clientInst;
 };
@@ -72,9 +76,30 @@ void TopicListenerTest::Connect(unsigned int port) {
 }
 
 void TopicListenerTest::PublishTopics(NT_Inst inst) {
-  wpi::nt::Publish(wpi::nt::GetTopic(inst, "/foo/bar"), NT_DOUBLE, "double");
-  wpi::nt::Publish(wpi::nt::GetTopic(inst, "/foo"), NT_DOUBLE, "double");
-  wpi::nt::Publish(wpi::nt::GetTopic(inst, "/baz"), NT_DOUBLE, "double");
+  for (auto topic : TOPICS) {
+    wpi::nt::Publish(wpi::nt::GetTopic(inst, topic), NT_DOUBLE, "double");
+  }
+}
+
+void TopicListenerTest::PublishRemoteTopics() {
+  // Observe all publications separately, including those the tested listener
+  // must exclude. Prefix notifications follow exact-topic notifications.
+  auto publications = wpi::nt::CreateListenerPoller(m_serverInst);
+  wpi::nt::AddPolledListener(publications, {{"/"}},
+                             wpi::nt::EventFlags::PUBLISH);
+  PublishTopics(m_clientInst);
+  wpi::nt::Flush(m_clientInst);
+
+  std::set<std::string_view> pending{TOPICS.begin(), TOPICS.end()};
+  while (!pending.empty()) {
+    CAPTURE(pending);
+    REQUIRE(wpi::util::WaitForObject(publications, 30.0, nullptr));
+    for (const auto& event : wpi::nt::ReadListenerQueue(publications)) {
+      auto info = event.GetTopicInfo();
+      REQUIRE(info);
+      pending.erase(info->name);
+    }
+  }
 }
 
 void TopicListenerTest::CheckEvents(const std::vector<wpi::nt::Event>& events,
@@ -112,9 +137,7 @@ TEST_CASE_METHOD(TopicListenerTest, "TopicListenerTest TopicNewRemote",
       poller, wpi::nt::GetTopic(m_serverInst, "/foo"),
       wpi::nt::EventFlags::PUBLISH);
 
-  PublishTopics(m_clientInst);
-
-  wpi::nt::Flush(m_clientInst);
+  PublishRemoteTopics();
 
   bool timedOut = false;
   REQUIRE(wpi::util::WaitForObject(poller, 30.0, &timedOut));
@@ -262,9 +285,7 @@ TEST_CASE_METHOD(TopicListenerTest, "TopicListenerTest PrefixPublishRemote",
   auto handle = wpi::nt::AddPolledListener(poller, {{"/foo/"}},
                                            wpi::nt::EventFlags::PUBLISH);
 
-  PublishTopics(m_clientInst);
-
-  wpi::nt::Flush(m_clientInst);
+  PublishRemoteTopics();
 
   bool timedOut = false;
   REQUIRE(wpi::util::WaitForObject(poller, 30.0, &timedOut));
