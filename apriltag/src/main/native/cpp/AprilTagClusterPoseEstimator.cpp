@@ -9,7 +9,9 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <numbers>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include <Eigen/Core>
@@ -19,9 +21,19 @@
 #include "wpi/math/geometry/Rotation3d.hpp"
 #include "wpi/math/geometry/Transform3d.hpp"
 #include "wpi/math/geometry/Translation3d.hpp"
+#include "wpi/units/angle.hpp"
 #include "wpi/units/length.hpp"
 
 using namespace wpi::apriltag;
+
+// How far tag corners can be from a common plane, in meters, and still be
+// solved as coplanar. At typical ranges, an offset this small moves the corners
+// in the image by less than the detection noise, so it can't be relied on to
+// tell a planar target's two possible poses apart.
+static constexpr double kCoplanarTolerance = 1e-3;
+
+// Refined poses whose rotations differ by less than this are the same solution.
+static constexpr wpi::units::radian_t kSamePoseTolerance = 1_deg;
 
 static AprilTagPoseEstimate FailedEstimate() {
   return {wpi::math::Transform3d{}, wpi::math::Transform3d{},
@@ -50,6 +62,35 @@ static wpi::math::Transform3d TransformFromPnP(const cv::Mat& rvec,
                                wpi::units::meter_t{t[1]},
                                wpi::units::meter_t{t[2]}},
       wpi::math::Rotation3d{rotation}};
+}
+
+// Refines a solved pose to minimize its reprojection error, updating rvec, tvec
+// and error. Leaves them alone if that doesn't improve the pose.
+static void RefinePose(const std::vector<cv::Point3d>& objectPoints,
+                       const std::vector<cv::Point2d>& imagePoints,
+                       const cv::Matx33d& cameraMatrix, cv::Mat& rvec,
+                       cv::Mat& tvec, double& error) {
+  cv::Mat refinedRvec = rvec.clone();
+  cv::Mat refinedTvec = tvec.clone();
+  double refinedError;
+  try {
+    cv::solvePnPRefineLM(objectPoints, imagePoints, cameraMatrix, cv::noArray(),
+                         refinedRvec, refinedTvec);
+    std::vector<cv::Point2d> projected;
+    cv::projectPoints(objectPoints, refinedRvec, refinedTvec, cameraMatrix,
+                      cv::noArray(), projected);
+    // Same definition of reprojection error as solvePnPGeneric
+    refinedError = cv::norm(projected, imagePoints, cv::NORM_L2) /
+                   std::sqrt(2.0 * projected.size());
+  } catch (const cv::Exception&) {
+    return;
+  }
+  // False if refinedError is NaN
+  if (refinedError < error) {
+    rvec = refinedRvec;
+    tvec = refinedTvec;
+    error = refinedError;
+  }
 }
 
 AprilTagPoseEstimate AprilTagClusterPoseEstimator::Estimate(
@@ -88,14 +129,16 @@ AprilTagPoseEstimate AprilTagClusterPoseEstimator::Estimate(
 
   std::vector<cv::Point3d> objectPoints;
   std::vector<cv::Point2d> imagePoints;
-  const wpi::math::Pose3d* singleTagPose = nullptr;
+  const wpi::math::Pose3d* firstTagPose = nullptr;
   for (size_t k = 0; k < ids.size(); ++k) {
     auto it = tagPoses.find(ids[k]);
     if (it == tagPoses.end()) {
       continue;
     }
     const wpi::math::Pose3d& tagPose = it->second;
-    singleTagPose = &tagPose;
+    if (!firstTagPose) {
+      firstTagPose = &tagPose;
+    }
     const auto& c = corners[k];
     for (int i = 0; i < 4; ++i) {
       wpi::math::Translation3d p =
@@ -107,17 +150,70 @@ AprilTagPoseEstimate AprilTagClusterPoseEstimator::Estimate(
   if (objectPoints.empty()) {
     return FailedEstimate();
   }
-  if (objectPoints.size() != 4) {
-    singleTagPose = nullptr;
-  }
 
-  // With one tag, solve for the tag's own square frame and map the result
-  // into the tag poses' frame afterwards. IPPE_SQUARE needs the corners in
-  // that canonical layout, and unlike SQPnP it returns both poses a single
-  // planar square can be seen from, which the ambiguity depends on.
-  if (singleTagPose) {
+  // A planar target can be seen from two poses that fit its corners about
+  // equally well. SQPnP only returns one of them, which may be the wrong one,
+  // so planar targets are solved with IPPE, which returns both and lets the
+  // ambiguity reflect them.
+  //
+  // IPPE needs the corners in a frame where the target's plane is Z = 0, so
+  // solve in the first tag's square frame (recentered if there are several
+  // tags) and map the result into the tag poses' frame afterwards. The square
+  // frame's X, Y and Z axes are the tag frame's Y, -Z and -X: see cornerOffsets
+  // above.
+  Eigen::Matrix3d tagFromSquare;
+  tagFromSquare << 0, 0, -1,  //
+      1, 0, 0,                //
+      0, -1, 0;
+  const wpi::math::Transform3d tagToSquare{
+      wpi::math::Translation3d{}, wpi::math::Rotation3d{tagFromSquare}};
+  const wpi::math::Transform3d originToTag{firstTagPose->Translation(),
+                                           firstTagPose->Rotation()};
+  const wpi::math::Transform3d squareToOrigin =
+      tagToSquare.Inverse() + originToTag.Inverse();
+  wpi::math::Transform3d solveFrameToOrigin;
+  cv::SolvePnPMethod method = cv::SOLVEPNP_SQPNP;
+  if (objectPoints.size() == 4) {
+    // IPPE_SQUARE needs the corners in exactly this layout
     double hm = h.value();
     objectPoints = {{-hm, hm, 0}, {hm, hm, 0}, {hm, -hm, 0}, {-hm, -hm, 0}};
+    solveFrameToOrigin = squareToOrigin;
+    method = cv::SOLVEPNP_IPPE_SQUARE;
+  } else {
+    std::vector<cv::Point3d> planePoints;
+    planePoints.reserve(objectPoints.size());
+    for (const cv::Point3d& point : objectPoints) {
+      wpi::math::Translation3d p =
+          wpi::math::Translation3d{wpi::units::meter_t{point.x},
+                                   wpi::units::meter_t{point.y},
+                                   wpi::units::meter_t{point.z}}
+              .RotateBy(squareToOrigin.Rotation()) +
+          squareToOrigin.Translation();
+      // Written so that a NaN coordinate counts as out of plane
+      if (!(std::abs(p.Z().value()) <= kCoplanarTolerance)) {
+        break;
+      }
+      planePoints.emplace_back(p.X().value(), p.Y().value(), 0);
+    }
+    if (planePoints.size() == objectPoints.size()) {
+      // Center the frame on the tags: refining converges poorly when the frame
+      // it rotates about is off to one side
+      cv::Point3d center;
+      for (const cv::Point3d& point : planePoints) {
+        center += point;
+      }
+      center /= static_cast<double>(planePoints.size());
+      for (cv::Point3d& point : planePoints) {
+        point -= center;
+      }
+      objectPoints = std::move(planePoints);
+      solveFrameToOrigin = wpi::math::Transform3d{
+          squareToOrigin.Translation() -
+              wpi::math::Translation3d{wpi::units::meter_t{center.x},
+                                       wpi::units::meter_t{center.y}, 0_m},
+          squareToOrigin.Rotation()};
+      method = cv::SOLVEPNP_IPPE;
+    }
   }
 
   cv::Matx33d cameraMatrix{config.fx, 0,         config.cx,  //
@@ -131,8 +227,7 @@ AprilTagPoseEstimate AprilTagClusterPoseEstimator::Estimate(
   try {
     solutions = cv::solvePnPGeneric(
         objectPoints, imagePoints, cameraMatrix, cv::noArray(), rvecs, tvecs,
-        false, singleTagPose ? cv::SOLVEPNP_IPPE_SQUARE : cv::SOLVEPNP_SQPNP,
-        cv::noArray(), cv::noArray(), reprojectionError);
+        false, method, cv::noArray(), cv::noArray(), reprojectionError);
   } catch (const cv::Exception&) {
     // OpenCV rejects degenerate inputs (e.g., coincident image points) by
     // throwing; report those like any other failed solve.
@@ -155,23 +250,6 @@ AprilTagPoseEstimate AprilTagClusterPoseEstimator::Estimate(
     wpi::math::Transform3d pose;
     double error;
   };
-  // For a single tag, the solve gives the camera-to-square transform. Compose
-  // it with square-to-tag and tag-to-origin to get camera-to-origin.
-  wpi::math::Transform3d squareToOrigin;
-  if (singleTagPose) {
-    // The square frame's X, Y and Z axes are the tag frame's Y, -Z and -X:
-    // see cornerOffsets above and the square corners passed to the solve.
-    Eigen::Matrix3d tagFromSquare;
-    tagFromSquare << 0, 0, -1,  //
-        1, 0, 0,                //
-        0, -1, 0;
-    const wpi::math::Transform3d tagToSquare{
-        wpi::math::Translation3d{}, wpi::math::Rotation3d{tagFromSquare}};
-    const wpi::math::Transform3d originToTag{singleTagPose->Translation(),
-                                             singleTagPose->Rotation()};
-    squareToOrigin = tagToSquare.Inverse() + originToTag.Inverse();
-  }
-
   std::vector<Candidate> candidates;
   for (int i = 0; i < solutions; ++i) {
     double error = static_cast<size_t>(i) < errors.size() ? errors[i] : 0;
@@ -179,8 +257,14 @@ AprilTagPoseEstimate AprilTagClusterPoseEstimator::Estimate(
         !cv::checkRange(tvecs[i])) {
       continue;
     }
+    // IPPE doesn't minimize reprojection error, which makes it much less
+    // accurate than SQPnP when looking nearly straight at several tags
+    if (method == cv::SOLVEPNP_IPPE) {
+      RefinePose(objectPoints, imagePoints, cameraMatrix, rvecs[i], tvecs[i],
+                 error);
+    }
     candidates.push_back(
-        {TransformFromPnP(rvecs[i], tvecs[i]) + squareToOrigin, error});
+        {TransformFromPnP(rvecs[i], tvecs[i]) + solveFrameToOrigin, error});
   }
   std::stable_sort(
       candidates.begin(), candidates.end(),
@@ -188,6 +272,20 @@ AprilTagPoseEstimate AprilTagClusterPoseEstimator::Estimate(
 
   if (candidates.empty()) {
     return FailedEstimate();
+  }
+  // Refining can bring both IPPE poses to the same solution, in which case the
+  // pose isn't ambiguous
+  if (method == cv::SOLVEPNP_IPPE && candidates.size() == 2) {
+    double angle = std::abs(candidates[0]
+                                .pose.Rotation()
+                                .RelativeTo(candidates[1].pose.Rotation())
+                                .Angle()
+                                .value());
+    // The angle can come out near 2π instead of 0
+    if (std::min(angle, 2 * std::numbers::pi - angle) <
+        kSamePoseTolerance.value()) {
+      candidates.pop_back();
+    }
   }
   if (candidates.size() < 2) {
     return {candidates[0].pose, wpi::math::Transform3d{}, candidates[0].error,

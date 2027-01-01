@@ -127,6 +127,30 @@ class AprilTagClusterPoseEstimatorTest {
   }
 
   @Test
+  void coplanarTagsNoisyCornersAmbiguous() {
+    // Two coplanar tags 20 cm apart, seen from 5 m away at 20° off their normal with less than 0.3
+    // pixels of corner noise. SQPnP alone returns only the reflected pose here, over 3 m from the
+    // true one.
+    var tagPoses =
+        Map.of(
+            1, new Pose3d(0, -0.1, 0, Rotation3d.ZERO),
+            2, new Pose3d(0, 0.1, 0, Rotation3d.ZERO));
+    double[][] corners = {
+      {299.578, 249.591, 318.126, 249.701, 318.094, 230.196, 299.447, 230.148},
+      {322.224, 250.213, 340.628, 249.780, 340.660, 229.781, 322.193, 230.373}
+    };
+
+    var estimator = new AprilTagClusterPoseEstimator(kConfig);
+    var estimate = estimator.estimate(new int[] {1, 2}, corners, tagPoses);
+
+    assertTrue(Double.isFinite(estimate.error2));
+    assertTrue(estimate.getAmbiguity() > 0.2);
+    var expected =
+        new Translation3d(5 * Math.cos(Math.toRadians(20)), 5 * Math.sin(Math.toRadians(20)), 0);
+    assertEquals(0, expected.getDistance(estimate.pose1.inverse().getTranslation()), 1.0);
+  }
+
+  @Test
   void nonFiniteSolveReturnsFailedEstimate() {
     // NaN image corners can't be solved, which must be reported as a failed estimate.
     var tagPoses = Map.of(1, new Pose3d(0, 0, 0, new Rotation3d(0, Math.PI / 2, 0)));

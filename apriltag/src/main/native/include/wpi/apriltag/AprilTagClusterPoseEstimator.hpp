@@ -45,11 +45,11 @@ class WPILIB_DLLEXPORT AprilTagClusterPoseEstimator
    * camera. This returns one or two possible poses, along with the
    * reprojection error of each.
    *
-   * Detections whose IDs are not in tagPoses are ignored. When only one tag
-   * has a known pose, it is solved with IPPE, which returns both poses a
-   * single tag can appear in, so the estimate's ambiguity is meaningful. When
-   * several do, they are solved together with SQPnP, which returns a single
-   * pose.
+   * Detections whose IDs are not in tagPoses are ignored. When the remaining
+   * tags all lie in one plane (including when there is only one), they are
+   * solved with IPPE, which returns both poses a planar target can appear in,
+   * so the estimate's ambiguity is meaningful. Otherwise, they are solved with
+   * SQPnP, which returns a single pose.
    *
    * @param detections Tag detections
    * @param tagPoses Map of tag IDs to tag poses
@@ -66,10 +66,11 @@ class WPILIB_DLLEXPORT AprilTagClusterPoseEstimator
    * camera. This returns one or two possible poses, along with the
    * reprojection error of each.
    *
-   * Tags whose IDs are not in tagPoses are ignored. When only one tag has a
-   * known pose, it is solved with IPPE, which returns both poses a single tag
-   * can appear in, so the estimate's ambiguity is meaningful. When several
-   * do, they are solved together with SQPnP, which returns a single pose.
+   * Tags whose IDs are not in tagPoses are ignored. When the remaining tags
+   * all lie in one plane (including when there is only one), they are solved
+   * with IPPE, which returns both poses a planar target can appear in, so the
+   * estimate's ambiguity is meaningful. Otherwise, they are solved with SQPnP,
+   * which returns a single pose.
    *
    * @param ids Tag IDs
    * @param corners Corner point arrays for each tag (X and Y for each corner in
