@@ -6,8 +6,6 @@
 
 #include <cstdio>
 #include <cstring>
-#include <utility>
-#include <vector>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -30,7 +28,6 @@ NtQueryTimerResolution(PULONG MinimumResolution, PULONG MaximumResolution,
 #include "wpi/hal/simulation/MockHooks.h"
 #include "wpi/hal/simulation/SimCallbackRegistry.hpp"
 #include "wpi/util/mutex.hpp"
-#include "wpi/util/spinlock.hpp"
 
 using namespace wpi::hal;
 
@@ -54,8 +51,6 @@ class SimPeriodicCallbackRegistry : public impl::SimCallbackRegistryBase {
 }  // namespace
 
 static HAL_RuntimeType runtimeType{HAL_RUNTIME_SIMULATION};
-static wpi::util::spinlock gOnShutdownMutex;
-static std::vector<std::pair<void*, void (*)(void*)>> gOnShutdown;
 static SimPeriodicCallbackRegistry gSimPeriodicBefore;
 static SimPeriodicCallbackRegistry gSimPeriodicAfter;
 
@@ -309,22 +304,6 @@ HAL_Bool HAL_Initialize(void) {
   }
 
   return true;  // Add initialization if we need to at a later point
-}
-
-void HAL_Shutdown(void) {
-  std::vector<std::pair<void*, void (*)(void*)>> funcs;
-  {
-    std::scoped_lock lock(gOnShutdownMutex);
-    funcs.swap(gOnShutdown);
-  }
-  for (auto&& func : funcs) {
-    func.second(func.first);
-  }
-}
-
-void HAL_OnShutdown(void* param, void (*func)(void*)) {
-  std::scoped_lock lock(gOnShutdownMutex);
-  gOnShutdown.emplace_back(param, func);
 }
 
 void HAL_SimPeriodicBefore(void) {
