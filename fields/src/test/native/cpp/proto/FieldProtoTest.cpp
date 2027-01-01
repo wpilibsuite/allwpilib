@@ -2,6 +2,8 @@
 // Open Source Software; you can modify and/or share it under the terms of
 // the WPILib BSD license file in the root directory of this project.
 
+#include <optional>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -27,6 +29,53 @@ const Field EXPECTED_DATA{
                                                   0_deg, 0_deg, 0_deg}}}},
 };
 }  // namespace
+
+static std::optional<Field> Roundtrip(const Field& field) {
+  wpi::util::ProtobufMessage<Field> message;
+  wpi::util::SmallVector<uint8_t, 256> buf;
+  REQUIRE(message.Pack(buf, field));
+  return message.Unpack(buf);
+}
+
+static Field MakeField(std::vector<FieldTag> tags,
+                       std::vector<FieldCluster> clusters) {
+  return Field{"Test Field", "2026", "Game",          std::nullopt,       54_ft,
+               27_ft,        "Test", std::move(tags), std::move(clusters)};
+}
+
+static const FieldCluster CLUSTER{
+    wpi::math::Pose3d{1_m, 2_m, 3_m, wpi::math::Rotation3d{}},
+    {FieldTag{5, wpi::math::Pose3d{1_m, 2.1_m, 3_m, wpi::math::Rotation3d{}}},
+     FieldTag{6, wpi::math::Pose3d{1_m, 1.9_m, 3_m, wpi::math::Rotation3d{}}}}};
+
+TEST_CASE("FieldProtoTest RoundtripClusterOnly", "[fields]") {
+  const Field field = MakeField({}, {CLUSTER});
+  auto unpacked = Roundtrip(field);
+  REQUIRE(unpacked.has_value());
+
+  CHECK(*unpacked == field);
+  CHECK(unpacked->HasTags());
+  auto poses = unpacked->GetTargetTagPoses(5);
+  REQUIRE(poses.has_value());
+  CHECK(poses->size() == 2);
+}
+
+TEST_CASE("FieldProtoTest RoundtripTagsAndClusters", "[fields]") {
+  const FieldCluster other{
+      wpi::math::Pose3d{-1_m, 0_m, 1_m, wpi::math::Rotation3d{}},
+      {FieldTag{8,
+                wpi::math::Pose3d{-1_m, 0_m, 1_m, wpi::math::Rotation3d{}}}}};
+  const Field field = MakeField(
+      {FieldTag{1, wpi::math::Pose3d{}},
+       FieldTag{3, wpi::math::Pose3d{0_m, 1_m, 0_m, wpi::math::Rotation3d{}}}},
+      {CLUSTER, other});
+  auto unpacked = Roundtrip(field);
+  REQUIRE(unpacked.has_value());
+
+  CHECK(*unpacked == field);
+  CHECK(unpacked->GetIndividualTags().size() == 2);
+  CHECK(unpacked->GetTagClusters().size() == 2);
+}
 
 TEST_CASE("FieldProtoTest Roundtrip", "[fields]") {
   wpi::util::ProtobufMessage<decltype(EXPECTED_DATA)> message;

@@ -54,8 +54,8 @@ public class AprilTagClusterPoseEstimator extends AprilTagPoseEstimator {
    * Estimates the pose of the tag poses' coordinate frame relative to the camera. This returns one
    * or two possible poses, along with the reprojection error of each.
    *
-   * <p>Tags whose IDs are not in tagPoses are ignored. When the remaining tags all lie in one
-   * plane (including when there is only one), they are solved with IPPE, which returns both poses a
+   * <p>Tags whose IDs are not in tagPoses are ignored. When the remaining tags all lie in one plane
+   * (including when there is only one), they are solved with IPPE, which returns both poses a
    * planar target can appear in, so the estimate's ambiguity is meaningful. Otherwise, they are
    * solved with SQPnP, which returns a single pose.
    *

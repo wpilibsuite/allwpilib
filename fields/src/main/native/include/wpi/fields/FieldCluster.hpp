@@ -11,6 +11,7 @@
 #include "wpi/math/geometry/Pose3d.hpp"
 #include "wpi/math/geometry/Transform3d.hpp"
 #include "wpi/util/SymbolExports.hpp"
+#include "wpi/util/protobuf/Protobuf.hpp"
 
 namespace wpi::util {
 class json;
@@ -60,3 +61,5 @@ WPILIB_DLLEXPORT
 void from_json(const wpi::util::json& json, FieldCluster& cluster);
 
 }  // namespace wpi::fields
+
+#include "wpi/fields/proto/FieldClusterProto.hpp"

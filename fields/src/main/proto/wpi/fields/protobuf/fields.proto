@@ -19,6 +19,11 @@ message ProtobufFieldTag {
   ProtobufPose3d pose = 2;
 }
 
+message ProtobufFieldCluster {
+  ProtobufPose3d pose = 1;
+  repeated ProtobufFieldTag tags = 2;
+}
+
 message ProtobufFieldImage {
   string path = 1;
   uint32 top = 2;
@@ -39,5 +44,7 @@ message ProtobufField {
   ProtobufFieldDimensions field_dimensions = 4;
   string program = 5;
   optional ProtobufFieldImage image = 6;
+  // Standalone tags only; tags in clusters are in the clusters field.
   repeated ProtobufFieldTag tags = 7;
+  repeated ProtobufFieldCluster clusters = 8;
 }

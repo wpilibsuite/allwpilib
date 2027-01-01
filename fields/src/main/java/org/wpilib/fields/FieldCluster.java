@@ -8,8 +8,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.wpilib.fields.proto.FieldClusterProto;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Transform3d;
+import org.wpilib.util.protobuf.ProtobufSerializable;
 
 /**
  * A rigid group of tags that share a cluster pose.
@@ -17,7 +19,7 @@ import org.wpilib.math.geometry.Transform3d;
  * <p>Tag poses are in field coordinates, like standalone {@link FieldTag FieldTags}. Each tag's
  * offset from the cluster is derived from the cluster pose; see {@link #getTagOffsets()}.
  */
-public final class FieldCluster implements FieldTarget {
+public final class FieldCluster implements FieldTarget, ProtobufSerializable {
   // Not @Json: FieldClusterJsonAdapter reads and writes this class so it can validate members.
   private final Pose3d m_pose;
   private final List<FieldTag> m_tags;
@@ -95,4 +97,7 @@ public final class FieldCluster implements FieldTarget {
   public String toString() {
     return "FieldCluster(pose: " + m_pose + ", tags: " + m_tags + ")";
   }
+
+  /** FieldCluster protobuf for serialization. */
+  public static final FieldClusterProto proto = new FieldClusterProto();
 }

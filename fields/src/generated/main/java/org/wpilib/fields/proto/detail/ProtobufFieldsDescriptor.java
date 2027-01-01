@@ -10,41 +10,49 @@ import us.hebi.quickbuf.ProtoUtil;
 import us.hebi.quickbuf.RepeatedByte;
 
 public final class ProtobufFieldsDescriptor {
-  private static final RepeatedByte descriptorData = ProtoUtil.decodeBase64(1994,
+  private static final RepeatedByte descriptorData = ProtoUtil.decodeBase64(2461,
     "CiB3cGkvZmllbGRzL3Byb3RvYnVmL2ZpZWxkcy5wcm90bxIJd3BpLnByb3RvGiJ3cGkvbWF0aC9wcm90" + 
     "b2J1Zi9nZW9tZXRyeTNkLnByb3RvIiEKD1Byb3RvYnVmRmllbGRJZBIOCgJpZBgBIAEoDVICaWQiUQoQ" + 
     "UHJvdG9idWZGaWVsZFRhZxIOCgJpZBgBIAEoDVICaWQSLQoEcG9zZRgCIAEoCzIZLndwaS5wcm90by5Q" + 
-    "cm90b2J1ZlBvc2UzZFIEcG9zZSJ8ChJQcm90b2J1ZkZpZWxkSW1hZ2USEgoEcGF0aBgBIAEoCVIEcGF0" + 
+    "cm90b2J1ZlBvc2UzZFIEcG9zZSJ2ChRQcm90b2J1ZkZpZWxkQ2x1c3RlchItCgRwb3NlGAEgASgLMhku" + 
+    "d3BpLnByb3RvLlByb3RvYnVmUG9zZTNkUgRwb3NlEi8KBHRhZ3MYAiADKAsyGy53cGkucHJvdG8uUHJv" + 
+    "dG9idWZGaWVsZFRhZ1IEdGFncyJ8ChJQcm90b2J1ZkZpZWxkSW1hZ2USEgoEcGF0aBgBIAEoCVIEcGF0" + 
     "aBIQCgN0b3AYAiABKA1SA3RvcBISCgRsZWZ0GAMgASgNUgRsZWZ0EhYKBmJvdHRvbRgEIAEoDVIGYm90" + 
-    "dG9tEhQKBXJpZ2h0GAUgASgNUgVyaWdodCKEAwoNUHJvdG9idWZGaWVsZBISCgRuYW1lGAEgASgJUgRu" + 
+    "dG9tEhQKBXJpZ2h0GAUgASgNUgVyaWdodCLBAwoNUHJvdG9idWZGaWVsZBISCgRuYW1lGAEgASgJUgRu" + 
     "YW1lEhYKBnNlYXNvbhgCIAEoCVIGc2Vhc29uEhIKBGdhbWUYAyABKAlSBGdhbWUSWwoQZmllbGRfZGlt" + 
     "ZW5zaW9ucxgEIAEoCzIwLndwaS5wcm90by5Qcm90b2J1ZkZpZWxkLlByb3RvYnVmRmllbGREaW1lbnNp" + 
     "b25zUg9maWVsZERpbWVuc2lvbnMSGAoHcHJvZ3JhbRgFIAEoCVIHcHJvZ3JhbRI4CgVpbWFnZRgGIAEo" + 
     "CzIdLndwaS5wcm90by5Qcm90b2J1ZkZpZWxkSW1hZ2VIAFIFaW1hZ2WIAQESLwoEdGFncxgHIAMoCzIb" + 
-    "LndwaS5wcm90by5Qcm90b2J1ZkZpZWxkVGFnUgR0YWdzGkcKF1Byb3RvYnVmRmllbGREaW1lbnNpb25z" + 
-    "EhYKBmxlbmd0aBgBIAEoAVIGbGVuZ3RoEhQKBXdpZHRoGAIgASgBUgV3aWR0aEIICgZfaW1hZ2VCPAoe" + 
-    "b3JnLndwaWxpYi5maWVsZHMucHJvdG8uZGV0YWlsQhhQcm90b2J1ZkZpZWxkc0Rlc2NyaXB0b3JQAUq1" + 
-    "CQoGEgQAACoBCggKAQwSAwAAEgoICgECEgMCABIKCQoCAwASAwQALAoICgEIEgMGADcKCQoCCAESAwYA" + 
-    "NwoICgEIEgMIADkKCQoCCAgSAwgAOQoICgEIEgMKACIKCQoCCAoSAwoAIgoKCgIEABIEDAAOAQoKCgME" + 
-    "AAESAwwIFwoLCgQEAAIAEgMNAhAKDAoFBAACAAUSAw0CCAoMCgUEAAIAARIDDQkLCgwKBQQAAgADEgMN" + 
-    "Dg8KCgoCBAESBBAAEwEKCgoDBAEBEgMQCBgKCwoEBAECABIDEQIQCgwKBQQBAgAFEgMRAggKDAoFBAEC" + 
-    "AAESAxEJCwoMCgUEAQIAAxIDEQ4PCgsKBAQBAgESAxICGgoMCgUEAQIBBhIDEgIQCgwKBQQBAgEBEgMS" + 
-    "ERUKDAoFBAECAQMSAxIYGQoKCgIEAhIEFQAbAQoKCgMEAgESAxUIGgoLCgQEAgIAEgMWAhIKDAoFBAIC" + 
-    "AAUSAxYCCAoMCgUEAgIAARIDFgkNCgwKBQQCAgADEgMWEBEKCwoEBAICARIDFwIRCgwKBQQCAgEFEgMX",
-    "AggKDAoFBAICAQESAxcJDAoMCgUEAgIBAxIDFw8QCgsKBAQCAgISAxgCEgoMCgUEAgICBRIDGAIICgwK" + 
-    "BQQCAgIBEgMYCQ0KDAoFBAICAgMSAxgQEQoLCgQEAgIDEgMZAhQKDAoFBAICAwUSAxkCCAoMCgUEAgID" + 
-    "ARIDGQkPCgwKBQQCAgMDEgMZEhMKCwoEBAICBBIDGgITCgwKBQQCAgQFEgMaAggKDAoFBAICBAESAxoJ" + 
-    "DgoMCgUEAgIEAxIDGhESCgoKAgQDEgQdACoBCgoKAwQDARIDHQgVCgwKBAQDAwASBB4CIQMKDAoFBAMD" + 
-    "AAESAx4KIQoNCgYEAwMAAgASAx8EFgoOCgcEAwMAAgAFEgMfBAoKDgoHBAMDAAIAARIDHwsRCg4KBwQD" + 
-    "AwACAAMSAx8UFQoNCgYEAwMAAgESAyAEFQoOCgcEAwMAAgEFEgMgBAoKDgoHBAMDAAIBARIDIAsQCg4K" + 
-    "BwQDAwACAQMSAyATFAoLCgQEAwIAEgMjAhIKDAoFBAMCAAUSAyMCCAoMCgUEAwIAARIDIwkNCgwKBQQD" + 
-    "AgADEgMjEBEKCwoEBAMCARIDJAIUCgwKBQQDAgEFEgMkAggKDAoFBAMCAQESAyQJDwoMCgUEAwIBAxID" + 
-    "JBITCgsKBAQDAgISAyUCEgoMCgUEAwICBRIDJQIICgwKBQQDAgIBEgMlCQ0KDAoFBAMCAgMSAyUQEQoL" + 
-    "CgQEAwIDEgMmAi8KDAoFBAMCAwYSAyYCGQoMCgUEAwIDARIDJhoqCgwKBQQDAgMDEgMmLS4KCwoEBAMC" + 
-    "BBIDJwIVCgwKBQQDAgQFEgMnAggKDAoFBAMCBAESAycJEAoMCgUEAwIEAxIDJxMUCgsKBAQDAgUSAygC" + 
-    "KAoMCgUEAwIFBBIDKAIKCgwKBQQDAgUGEgMoCx0KDAoFBAMCBQESAygeIwoMCgUEAwIFAxIDKCYnCgsK" + 
-    "BAQDAgYSAykCJQoMCgUEAwIGBBIDKQIKCgwKBQQDAgYGEgMpCxsKDAoFBAMCBgESAykcIAoMCgUEAwIG" + 
-    "AxIDKSMkYgZwcm90bzM=");
+    "LndwaS5wcm90by5Qcm90b2J1ZkZpZWxkVGFnUgR0YWdzEjsKCGNsdXN0ZXJzGAggAygLMh8ud3BpLnBy" + 
+    "b3RvLlByb3RvYnVmRmllbGRDbHVzdGVyUghjbHVzdGVycxpHChdQcm90b2J1ZkZpZWxkRGltZW5zaW9u" + 
+    "cxIWCgZsZW5ndGgYASABKAFSBmxlbmd0aBIUCgV3aWR0aBgCIAEoAVIFd2lkdGhCCAoGX2ltYWdlQjwK" + 
+    "Hm9yZy53cGlsaWIuZmllbGRzLnByb3RvLmRldGFpbEIYUHJvdG9idWZGaWVsZHNEZXNjcmlwdG9yUAFK" + 
+    "0wsKBhIEAAAxAQoICgEMEgMAABIKCAoBAhIDAgASCgkKAgMAEgMEACwKCAoBCBIDBgA3CgkKAggBEgMG" + 
+    "ADcKCAoBCBIDCAA5CgkKAggIEgMIADkKCAoBCBIDCgAiCgkKAggKEgMKACIKCgoCBAASBAwADgEKCgoD" + 
+    "BAABEgMMCBcKCwoEBAACABIDDQIQCgwKBQQAAgAFEgMNAggKDAoFBAACAAESAw0JCwoMCgUEAAIAAxID" + 
+    "DQ4PCgoKAgQBEgQQABMBCgoKAwQBARIDEAgYCgsKBAQBAgASAxECEAoMCgUEAQIABRIDEQIICgwKBQQB",
+    "AgABEgMRCQsKDAoFBAECAAMSAxEODwoLCgQEAQIBEgMSAhoKDAoFBAECAQYSAxICEAoMCgUEAQIBARID" + 
+    "EhEVCgwKBQQBAgEDEgMSGBkKCgoCBAISBBUAGAEKCgoDBAIBEgMVCBwKCwoEBAICABIDFgIaCgwKBQQC" + 
+    "AgAGEgMWAhAKDAoFBAICAAESAxYRFQoMCgUEAgIAAxIDFhgZCgsKBAQCAgESAxcCJQoMCgUEAgIBBBID" + 
+    "FwIKCgwKBQQCAgEGEgMXCxsKDAoFBAICAQESAxccIAoMCgUEAgIBAxIDFyMkCgoKAgQDEgQaACABCgoK" + 
+    "AwQDARIDGggaCgsKBAQDAgASAxsCEgoMCgUEAwIABRIDGwIICgwKBQQDAgABEgMbCQ0KDAoFBAMCAAMS" + 
+    "AxsQEQoLCgQEAwIBEgMcAhEKDAoFBAMCAQUSAxwCCAoMCgUEAwIBARIDHAkMCgwKBQQDAgEDEgMcDxAK" + 
+    "CwoEBAMCAhIDHQISCgwKBQQDAgIFEgMdAggKDAoFBAMCAgESAx0JDQoMCgUEAwICAxIDHRARCgsKBAQD" + 
+    "AgMSAx4CFAoMCgUEAwIDBRIDHgIICgwKBQQDAgMBEgMeCQ8KDAoFBAMCAwMSAx4SEwoLCgQEAwIEEgMf" + 
+    "AhMKDAoFBAMCBAUSAx8CCAoMCgUEAwIEARIDHwkOCgwKBQQDAgQDEgMfERIKCgoCBAQSBCIAMQEKCgoD" + 
+    "BAQBEgMiCBUKDAoEBAQDABIEIwImAwoMCgUEBAMAARIDIwohCg0KBgQEAwACABIDJAQWCg4KBwQEAwAC" + 
+    "AAUSAyQECgoOCgcEBAMAAgABEgMkCxEKDgoHBAQDAAIAAxIDJBQVCg0KBgQEAwACARIDJQQVCg4KBwQE" + 
+    "AwACAQUSAyUECgoOCgcEBAMAAgEBEgMlCxAKDgoHBAQDAAIBAxIDJRMUCgsKBAQEAgASAygCEgoMCgUE" + 
+    "BAIABRIDKAIICgwKBQQEAgABEgMoCQ0KDAoFBAQCAAMSAygQEQoLCgQEBAIBEgMpAhQKDAoFBAQCAQUS" + 
+    "AykCCAoMCgUEBAIBARIDKQkPCgwKBQQEAgEDEgMpEhMKCwoEBAQCAhIDKgISCgwKBQQEAgIFEgMqAggK" + 
+    "DAoFBAQCAgESAyoJDQoMCgUEBAICAxIDKhARCgsKBAQEAgMSAysCLwoMCgUEBAIDBhIDKwIZCgwKBQQE" + 
+    "AgMBEgMrGioKDAoFBAQCAwMSAystLgoLCgQEBAIEEgMsAhUKDAoFBAQCBAUSAywCCAoMCgUEBAIEARID" + 
+    "LAkQCgwKBQQEAgQDEgMsExQKCwoEBAQCBRIDLQIoCgwKBQQEAgUEEgMtAgoKDAoFBAQCBQYSAy0LHQoM" + 
+    "CgUEBAIFARIDLR4jCgwKBQQEAgUDEgMtJicKUAoEBAQCBhIDLwIlGkMgU3RhbmRhbG9uZSB0YWdzIG9u" + 
+    "bHk7IHRhZ3MgaW4gY2x1c3RlcnMgYXJlIGluIHRoZSBjbHVzdGVycyBmaWVsZC4KCgwKBQQEAgYEEgMv" + 
+    "AgoKDAoFBAQCBgYSAy8LGwoMCgUEBAIGARIDLxwgCgwKBQQEAgYDEgMvIyQKCwoEBAQCBxIDMAItCgwK",
+    "BQQEAgcEEgMwAgoKDAoFBAQCBwYSAzALHwoMCgUEBAIHARIDMCAoCgwKBQQEAgcDEgMwKyxiBnByb3Rv" + 
+    "Mw==");
 
   static final Descriptors.FileDescriptor descriptor = Descriptors.FileDescriptor.internalBuildGeneratedFileFrom("wpi/fields/protobuf/fields.proto", "wpi.proto", descriptorData, ProtobufGeometry3dDescriptor.getDescriptor());
 
@@ -52,11 +60,13 @@ public final class ProtobufFieldsDescriptor {
 
   static final Descriptors.Descriptor wpi_proto_ProtobufFieldTag_descriptor = descriptor.internalContainedType(118, 81, "ProtobufFieldTag", "wpi.proto.ProtobufFieldTag");
 
-  static final Descriptors.Descriptor wpi_proto_ProtobufFieldImage_descriptor = descriptor.internalContainedType(201, 124, "ProtobufFieldImage", "wpi.proto.ProtobufFieldImage");
+  static final Descriptors.Descriptor wpi_proto_ProtobufFieldCluster_descriptor = descriptor.internalContainedType(201, 118, "ProtobufFieldCluster", "wpi.proto.ProtobufFieldCluster");
 
-  static final Descriptors.Descriptor wpi_proto_ProtobufField_descriptor = descriptor.internalContainedType(328, 388, "ProtobufField", "wpi.proto.ProtobufField");
+  static final Descriptors.Descriptor wpi_proto_ProtobufFieldImage_descriptor = descriptor.internalContainedType(321, 124, "ProtobufFieldImage", "wpi.proto.ProtobufFieldImage");
 
-  static final Descriptors.Descriptor wpi_proto_ProtobufField_ProtobufFieldDimensions_descriptor = descriptor.internalContainedType(635, 71, "ProtobufFieldDimensions", "wpi.proto.ProtobufField.ProtobufFieldDimensions");
+  static final Descriptors.Descriptor wpi_proto_ProtobufField_descriptor = descriptor.internalContainedType(448, 449, "ProtobufField", "wpi.proto.ProtobufField");
+
+  static final Descriptors.Descriptor wpi_proto_ProtobufField_ProtobufFieldDimensions_descriptor = descriptor.internalContainedType(816, 71, "ProtobufFieldDimensions", "wpi.proto.ProtobufField.ProtobufFieldDimensions");
 
   /**
    * @return this proto file's descriptor.

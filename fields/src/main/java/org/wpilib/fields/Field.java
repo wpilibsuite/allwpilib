@@ -37,6 +37,9 @@ import org.wpilib.util.protobuf.ProtobufSerializable;
  * the layout: an entry with a "tags" key is a {@link FieldCluster}, and any other entry is a single
  * {@link FieldTag}.
  *
+ * <p>In protobuf, standalone tags and clusters are stored separately, so a layout that interleaves
+ * them is reordered on a round trip: standalone tags come first, then clusters.
+ *
  * <p>Pose3ds in the JSON use the field coordinate system: the origin is at field center on the
  * floor, +X points toward the blue alliance wall, +Y points left when facing +X, and +Z points up.
  * {@link #setOrigin(Pose3d)} changes the reference frame of poses returned by {@link
