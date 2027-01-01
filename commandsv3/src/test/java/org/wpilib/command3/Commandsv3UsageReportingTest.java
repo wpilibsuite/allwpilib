@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.wpilib.command3.button.CommandGamepad;
 import org.wpilib.command3.button.CommandJoystick;
@@ -58,305 +59,369 @@ class Commandsv3UsageReportingTest extends CommandTestBase {
     Commandsv3UsageReporting.clear();
   }
 
-  @Test
-  void reportsSlashDelimitedFeatureOnce() {
-    Commandsv3UsageReporting.reportUsage(Commandsv3UsageReporting.COMMAND_WITH_TIMEOUT);
-    Commandsv3UsageReporting.reportUsage(Commandsv3UsageReporting.COMMAND_WITH_TIMEOUT);
+  @Nested
+  class ReportingInternals {
+    @Test
+    void reportsSlashDelimitedFeatureOnce() {
+      Commandsv3UsageReporting.reportUsage(Commandsv3UsageReporting.COMMAND_WITH_TIMEOUT);
+      Commandsv3UsageReporting.reportUsage(Commandsv3UsageReporting.COMMAND_WITH_TIMEOUT);
 
-    assertEquals(
-        List.of(
-            Commandsv3UsageReporting.PREFIX
-                + "/"
-                + Commandsv3UsageReporting.COMMAND_WITH_TIMEOUT
-                + "="),
-        m_usageReports);
+      assertEquals(
+          List.of(
+              Commandsv3UsageReporting.PREFIX
+                  + "/"
+                  + Commandsv3UsageReporting.COMMAND_WITH_TIMEOUT
+                  + "="),
+          m_usageReports);
+    }
+
+    @Test
+    void reportsCountableUsageWithIncreasingCounts() {
+      Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_WITH_TIMEOUT);
+      Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_WITH_TIMEOUT);
+
+      assertEquals(
+          List.of(
+              Commandsv3UsageReporting.PREFIX
+                  + "/"
+                  + Commandsv3UsageReporting.COMMAND_WITH_TIMEOUT
+                  + "=1",
+              Commandsv3UsageReporting.PREFIX
+                  + "/"
+                  + Commandsv3UsageReporting.COMMAND_WITH_TIMEOUT
+                  + "=2"),
+          m_usageReports);
+    }
   }
 
-  @Test
-  void reportsCountableUsageWithIncreasingCounts() {
-    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_WITH_TIMEOUT);
-    Commandsv3UsageReporting.reportCountable(Commandsv3UsageReporting.COMMAND_WITH_TIMEOUT);
+  @Nested
+  class Commands {
+    @Test
+    void commandFactoriesAndWrappersReportUsage() {
+      Command command = command();
 
-    assertEquals(
-        List.of(
-            Commandsv3UsageReporting.PREFIX
-                + "/"
-                + Commandsv3UsageReporting.COMMAND_WITH_TIMEOUT
-                + "=1",
-            Commandsv3UsageReporting.PREFIX
-                + "/"
-                + Commandsv3UsageReporting.COMMAND_WITH_TIMEOUT
-                + "=2"),
-        m_usageReports);
+      // command.withTimeout() should call Command.waitFor and cause it to appear in usage reporting
+      assertUsage("Command/WithTimeout", () -> command.withTimeout(Seconds.of(1)));
+      assertTrue(m_usageReports.contains(Commandsv3UsageReporting.PREFIX + "/Command/WaitFor="));
+
+      assertUsage("Command/Tunable", () -> command.tunableUsing(m_scheduler));
+      assertNoUsage(() -> Command.noRequirements(_ -> {}));
+      DummyMechanism mechanism = new DummyMechanism("UsageTest", m_scheduler);
+      assertUsage("Command/Requiring (vararg)", () -> Command.requiring(mechanism));
+      assertUsage("Command/Requiring (Collection)", () -> Command.requiring(List.of(mechanism)));
+      assertUsage("Command/Parallel", () -> Command.parallel(command));
+      assertUsage("Command/Race", () -> Command.race(command));
+      assertUsage("Command/Sequence", () -> Command.sequence(command));
+      assertUsage("Command/WaitUntil", () -> Command.waitUntil(() -> true));
+      assertUsage("Command/WaitFor", () -> Command.waitFor(Seconds.of(1)));
+
+      // command.until() should call Command.waitUntil and cause it to appear in usage reporting
+      assertUsage("Command/Until", () -> command.until(() -> true));
+      assertTrue(m_usageReports.contains(Commandsv3UsageReporting.PREFIX + "/Command/WaitUntil="));
+
+      assertUsage("Command/AndThen", () -> command.andThen(command));
+      assertUsage("Command/AlongWith", () -> command.alongWith(command));
+      assertUsage("Command/RaceWith", () -> command.raceWith(command));
+    }
+
+    @Test
+    void commandBuilderOptionsReportUsage() {
+      assertUsage("Command/OnCancel", () -> Command.noRequirements(_ -> {}).whenCanceled(() -> {}));
+      assertUsage("Command/OnExit", () -> Command.noRequirements(_ -> {}).whenExited(() -> {}));
+      assertUsage("Command/Priority", () -> Command.noRequirements(_ -> {}).withPriority(1));
+      assertUsage("Command/EndCondition", () -> Command.noRequirements(_ -> {}).until(() -> true));
+    }
   }
 
-  @Test
-  void commandFactoriesAndWrappersReportUsage() {
-    Command command = command();
+  @Nested
+  class Mechanisms {
+    @Test
+    void mechanismFactoriesReportUsageWithoutNestedFactoryReports() {
+      DummyMechanism mechanism = new DummyMechanism("UsageTest", m_scheduler);
 
-    // command.withTimeout() should call Command.waitFor and cause it to appear in usage reporting
-    assertUsage("Command/WithTimeout", () -> command.withTimeout(Seconds.of(1)));
-    assertTrue(m_usageReports.contains(Commandsv3UsageReporting.PREFIX + "/Command/WaitFor="));
-
-    assertUsage("Command/Tunable", () -> command.tunableUsing(m_scheduler));
-    assertNoUsage(() -> Command.noRequirements(_ -> {}));
-    DummyMechanism mechanism = new DummyMechanism("UsageTest", m_scheduler);
-    assertUsage("Command/Requiring (vararg)", () -> Command.requiring(mechanism));
-    assertUsage("Command/Requiring (Collection)", () -> Command.requiring(List.of(mechanism)));
-    assertUsage("Command/Parallel", () -> Command.parallel(command));
-    assertUsage("Command/Race", () -> Command.race(command));
-    assertUsage("Command/Sequence", () -> Command.sequence(command));
-    assertUsage("Command/WaitUntil", () -> Command.waitUntil(() -> true));
-    assertUsage("Command/WaitFor", () -> Command.waitFor(Seconds.of(1)));
-
-    // command.until() should call Command.waitUntil and cause it to appear in usage reporting
-    assertUsage("Command/Until", () -> command.until(() -> true));
-    assertTrue(m_usageReports.contains(Commandsv3UsageReporting.PREFIX + "/Command/WaitUntil="));
-
-    assertUsage("Command/AndThen", () -> command.andThen(command));
-    assertUsage("Command/AlongWith", () -> command.alongWith(command));
-    assertUsage("Command/RaceWith", () -> command.raceWith(command));
+      assertUsage("Mechanism/Run", () -> mechanism.run(_ -> {}));
+      assertUsage("Mechanism/RunRepeatedly", () -> mechanism.runRepeatedly(() -> {}));
+      assertUsage("Mechanism/IdleForDuration", () -> mechanism.idleFor(Seconds.of(1)));
+      assertFalse(m_usageReports.contains(Commandsv3UsageReporting.PREFIX + "/Mechanism/Idle="));
+      assertUsage("Mechanism/IdleUntil", () -> mechanism.idleUntil(() -> true));
+      assertFalse(m_usageReports.contains(Commandsv3UsageReporting.PREFIX + "/Mechanism/Idle="));
+    }
   }
 
-  @Test
-  void mechanismFactoriesReportUsageWithoutNestedFactoryReports() {
-    DummyMechanism mechanism = new DummyMechanism("UsageTest", m_scheduler);
-
-    assertUsage("Mechanism/Run", () -> mechanism.run(_ -> {}));
-    assertUsage("Mechanism/RunRepeatedly", () -> mechanism.runRepeatedly(() -> {}));
-    assertUsage("Mechanism/IdleForDuration", () -> mechanism.idleFor(Seconds.of(1)));
-    assertFalse(m_usageReports.contains(Commandsv3UsageReporting.PREFIX + "/Mechanism/Idle="));
-    assertUsage("Mechanism/IdleUntil", () -> mechanism.idleUntil(() -> true));
-    assertFalse(m_usageReports.contains(Commandsv3UsageReporting.PREFIX + "/Mechanism/Idle="));
+  @Nested
+  class GroupsAndStateMachines {
+    @Test
+    void groupAndStateMachineConstructorsReportUsage() {
+      assertUsage(
+          "ParallelGroup/Traditional",
+          () -> new ParallelGroupBuilder().requiring(command()).named("Parallel"));
+      assertUsage(
+          "ParallelGroup/Race", () -> new ParallelGroupBuilder().optional(command()).named("Race"));
+      assertUsage(
+          "ParallelGroup/Deadline",
+          () ->
+              new ParallelGroupBuilder()
+                  .requiring(command())
+                  .optional(command())
+                  .named("Deadline"));
+      assertUsage(
+          "SequentialGroup",
+          () -> new SequentialGroupBuilder().andThen(command()).named("Sequence"));
+      assertUsage("StateMachine", () -> new StateMachine("UsageTest"));
+    }
   }
 
-  @Test
-  void commandBuilderOptionsReportUsage() {
-    assertUsage("Command/OnCancel", () -> Command.noRequirements(_ -> {}).whenCanceled(() -> {}));
-    assertUsage("Command/OnExit", () -> Command.noRequirements(_ -> {}).whenExited(() -> {}));
-    assertUsage("Command/Priority", () -> Command.noRequirements(_ -> {}).withPriority(1));
-    assertUsage("Command/EndCondition", () -> Command.noRequirements(_ -> {}).until(() -> true));
+  @Nested
+  class Triggers {
+    @Test
+    void triggerBindingsAndCombinatorsReportUsage() {
+      Command command = command();
+
+      assertUsage("Trigger/OnTrue", () -> assertNotNull(trigger().onTrue(command)));
+      assertUsage("Trigger/IfTrue", () -> assertNotNull(trigger().ifTrue(command)));
+      assertUsage("Trigger/OnFalse", () -> assertNotNull(trigger().onFalse(command)));
+      assertUsage("Trigger/WhileTrue", () -> assertNotNull(trigger().whileTrue(command)));
+      assertUsage("Trigger/WhileFalse", () -> assertNotNull(trigger().whileFalse(command)));
+      assertUsage("Trigger/RetryWhileTrue", () -> assertNotNull(trigger().retryWhileTrue(command)));
+      assertUsage(
+          "Trigger/RetryWhileFalse", () -> assertNotNull(trigger().retryWhileFalse(command)));
+      assertUsage("Trigger/ToggleOnTrue", () -> assertNotNull(trigger().toggleOnTrue(command)));
+      assertUsage("Trigger/ToggleOnFalse", () -> assertNotNull(trigger().toggleOnFalse(command)));
+      assertUsage("Trigger/And", () -> assertNotNull(trigger().and(() -> true)));
+      assertUsage("Trigger/Or", () -> assertNotNull(trigger().or(() -> true)));
+      assertUsage("Trigger/Negate", () -> assertNotNull(trigger().negate()));
+      assertUsage(
+          "Trigger/Debounce",
+          () -> assertNotNull(trigger().debounce(Seconds.of(0.1), Debouncer.DebounceType.RISING)));
+      assertUsage("Trigger/RisingEdge", () -> assertNotNull(trigger().risingEdge()));
+      assertUsage("Trigger/FallingEdge", () -> assertNotNull(trigger().fallingEdge()));
+      assertUsage(
+          "Trigger/MultiPress", () -> assertNotNull(trigger().multiPress(2, Seconds.of(1))));
+    }
+
+    @Test
+    void triggerCreationReportsGlobalScope() {
+      m_opModeId = 0;
+      m_robotMode = RobotMode.UNKNOWN;
+      assertTriggerScope(
+          Commandsv3UsageReporting.TRIGGER_SCOPE_GLOBAL,
+          Commandsv3UsageReportingTest.this::trigger);
+    }
+
+    @Test
+    void triggerCreationReportsOpmodeScope() {
+      m_opModeId = 1;
+      m_robotMode = RobotMode.AUTONOMOUS;
+      assertTriggerScope(
+          Commandsv3UsageReporting.TRIGGER_SCOPE_OPMODE,
+          Commandsv3UsageReportingTest.this::trigger);
+    }
+
+    @Test
+    void triggerCreationReportsCommandScope() {
+      m_opModeId = 0;
+      m_robotMode = RobotMode.AUTONOMOUS;
+      Trigger[] trigger = new Trigger[1];
+      assertTriggerScope(
+          Commandsv3UsageReporting.TRIGGER_SCOPE_COMMAND,
+          () -> {
+            runInCommand(() -> trigger[0] = Commandsv3UsageReportingTest.this.trigger());
+            return trigger[0];
+          });
+    }
+
+    @Test
+    void triggerCreationReportsAutonomousModeScopeAndSurvivesModeExit() {
+      m_opModeId = 0;
+      m_robotMode = RobotMode.AUTONOMOUS;
+      assertTriggerRemainsActiveAfterModeExit(
+          assertTriggerScope(
+              Commandsv3UsageReporting.TRIGGER_SCOPE_AUTONOMOUS,
+              Commandsv3UsageReportingTest.this::trigger));
+    }
+
+    @Test
+    void triggerCreationReportsTeleopModeScopeAndSurvivesModeExit() {
+      m_opModeId = 0;
+      m_robotMode = RobotMode.TELEOPERATED;
+      assertTriggerRemainsActiveAfterModeExit(
+          assertTriggerScope(
+              Commandsv3UsageReporting.TRIGGER_SCOPE_TELEOP,
+              Commandsv3UsageReportingTest.this::trigger));
+    }
+
+    @Test
+    void triggerCreationReportsUtilityModeScopeAndSurvivesModeExit() {
+      m_opModeId = 0;
+      m_robotMode = RobotMode.UTILITY;
+      assertTriggerRemainsActiveAfterModeExit(
+          assertTriggerScope(
+              Commandsv3UsageReporting.TRIGGER_SCOPE_UTILITY,
+              Commandsv3UsageReportingTest.this::trigger));
+    }
   }
 
-  @Test
-  void groupAndStateMachineConstructorsReportUsage() {
-    assertUsage(
-        "ParallelGroup/Traditional",
-        () -> new ParallelGroupBuilder().requiring(command()).named("Parallel"));
-    assertUsage(
-        "ParallelGroup/Race", () -> new ParallelGroupBuilder().optional(command()).named("Race"));
-    assertUsage(
-        "ParallelGroup/Deadline",
-        () ->
-            new ParallelGroupBuilder().requiring(command()).optional(command()).named("Deadline"));
-    assertUsage(
-        "SequentialGroup", () -> new SequentialGroupBuilder().andThen(command()).named("Sequence"));
-    assertUsage("StateMachine", () -> new StateMachine("UsageTest"));
+  @Nested
+  class DefaultCommands {
+    @Test
+    void defaultCommandReportsGlobalScope() {
+      m_opModeId = 0;
+      m_robotMode = RobotMode.UNKNOWN;
+      assertCountableUsage(
+          Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_GLOBAL,
+          Commandsv3UsageReportingTest.this::setDefaultCommand);
+    }
+
+    @Test
+    void defaultCommandReportsOpmodeScope() {
+      m_opModeId = 1;
+      assertCountableUsage(
+          Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_FOR_OPMODE,
+          Commandsv3UsageReportingTest.this::setDefaultCommand);
+    }
+
+    @Test
+    void defaultCommandReportsCommandScope() {
+      m_opModeId = 0;
+      assertCountableUsage(
+          Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_FOR_COMMAND,
+          () -> runInCommand(Commandsv3UsageReportingTest.this::setDefaultCommand));
+    }
+
+    @Test
+    void defaultCommandReportsAutonomousModeScope() {
+      m_opModeId = 0;
+      m_robotMode = RobotMode.AUTONOMOUS;
+      assertCountableUsage(
+          Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_AUTONOMOUS_MODE,
+          Commandsv3UsageReportingTest.this::setDefaultCommand);
+    }
+
+    @Test
+    void defaultCommandReportsTeleopModeScope() {
+      m_opModeId = 0;
+      m_robotMode = RobotMode.TELEOPERATED;
+      assertCountableUsage(
+          Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_TELEOP_MODE,
+          Commandsv3UsageReportingTest.this::setDefaultCommand);
+    }
+
+    @Test
+    void defaultCommandReportsUtilityModeScope() {
+      m_opModeId = 0;
+      m_robotMode = RobotMode.UTILITY;
+      assertCountableUsage(
+          Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_UTILITY_MODE,
+          Commandsv3UsageReportingTest.this::setDefaultCommand);
+    }
   }
 
-  @Test
-  void triggerBindingsAndCombinatorsReportUsage() {
-    Command command = command();
+  @Nested
+  class SchedulerTests {
+    @Test
+    void schedulingReportsGlobalScope() {
+      m_opModeId = 0;
+      m_robotMode = RobotMode.UNKNOWN;
+      assertUsage("Schedule Scope/Global", () -> m_scheduler.schedule(command()));
+    }
 
-    assertUsage("Trigger/OnTrue", () -> assertNotNull(trigger().onTrue(command)));
-    assertUsage("Trigger/IfTrue", () -> assertNotNull(trigger().ifTrue(command)));
-    assertUsage("Trigger/OnFalse", () -> assertNotNull(trigger().onFalse(command)));
-    assertUsage("Trigger/WhileTrue", () -> assertNotNull(trigger().whileTrue(command)));
-    assertUsage("Trigger/WhileFalse", () -> assertNotNull(trigger().whileFalse(command)));
-    assertUsage("Trigger/RetryWhileTrue", () -> assertNotNull(trigger().retryWhileTrue(command)));
-    assertUsage("Trigger/RetryWhileFalse", () -> assertNotNull(trigger().retryWhileFalse(command)));
-    assertUsage("Trigger/ToggleOnTrue", () -> assertNotNull(trigger().toggleOnTrue(command)));
-    assertUsage("Trigger/ToggleOnFalse", () -> assertNotNull(trigger().toggleOnFalse(command)));
-    assertUsage("Trigger/And", () -> assertNotNull(trigger().and(() -> true)));
-    assertUsage("Trigger/Or", () -> assertNotNull(trigger().or(() -> true)));
-    assertUsage("Trigger/Negate", () -> assertNotNull(trigger().negate()));
-    assertUsage(
-        "Trigger/Debounce",
-        () -> assertNotNull(trigger().debounce(Seconds.of(0.1), Debouncer.DebounceType.RISING)));
-    assertUsage("Trigger/RisingEdge", () -> assertNotNull(trigger().risingEdge()));
-    assertUsage("Trigger/FallingEdge", () -> assertNotNull(trigger().fallingEdge()));
-    assertUsage("Trigger/MultiPress", () -> assertNotNull(trigger().multiPress(2, Seconds.of(1))));
+    @Test
+    void schedulingReportsOpmodeScope() {
+      m_opModeId = 1;
+      assertUsage("Schedule Scope/Opmode", () -> m_scheduler.schedule(command()));
+    }
+
+    @Test
+    void schedulingReportsCommandScope() {
+      m_opModeId = 0;
+      assertUsage(
+          "Schedule Scope/Command", () -> runInCommand(() -> m_scheduler.schedule(command())));
+    }
+
+    @Test
+    void schedulerCallbacksAndListenersReportUsage() {
+      assertUsage("Scheduler/Sideload", () -> m_scheduler.sideload(_ -> {}));
+      assertUsage("Scheduler/AddPeriodic", () -> m_scheduler.addPeriodic(() -> {}));
+      assertTrue(
+          m_usageReports.contains(
+              Commandsv3UsageReporting.PREFIX
+                  + "/"
+                  + Commandsv3UsageReporting.SCHEDULER_SIDELOAD
+                  + "="));
+      assertUsage("Scheduler/EventListener", () -> m_scheduler.addEventListener(_ -> {}));
+    }
+
+    @Test
+    void schedulerRunReportsFrameworkUsage() {
+      resetCapturedUsage();
+      m_scheduler.run();
+      assertEquals(List.of(Commandsv3UsageReporting.PREFIX + "="), m_usageReports);
+    }
+
+    @Test
+    void schedulerFactoriesReportCounts() {
+      assertCountableUsage("createIndependentScheduler", Scheduler::createIndependentScheduler);
+    }
+
+    @Test
+    void schedulerProtoReportsUsage() {
+      assertUsage(
+          "Scheduler/Protobuf",
+          () -> {
+            SchedulerProto proto = new SchedulerProto();
+            proto.pack(proto.createMessage(), m_scheduler);
+          });
+    }
   }
 
-  @Test
-  void triggerCreationReportsGlobalScope() {
-    m_opModeId = 0;
-    m_robotMode = RobotMode.UNKNOWN;
-    assertTriggerScope(Commandsv3UsageReporting.TRIGGER_SCOPE_GLOBAL, this::trigger);
+  @Nested
+  class ButtonConstructors {
+    @Test
+    void buttonConstructorsReportCounts() {
+      assertCountableUsage("CommandGamepad", () -> new CommandGamepad(m_scheduler, 0));
+      assertCountableUsage("CommandJoystick", () -> new CommandJoystick(m_scheduler, 1));
+      assertCountableUsage("InternalButton", InternalButton::new);
+      assertCountableUsage(
+          "JoystickButton", () -> new JoystickButton(DriverStation.getGenericHID(0), 1));
+      assertCountableUsage("NetworkButton", () -> new NetworkButton(mock(BooleanSubscriber.class)));
+      assertCountableUsage(
+          "POVButton", () -> new POVButton(DriverStation.getGenericHID(0), POVDirection.UP));
+    }
   }
 
-  @Test
-  void triggerCreationReportsOpmodeScope() {
-    m_opModeId = 1;
-    m_robotMode = RobotMode.AUTONOMOUS;
-    assertTriggerScope(Commandsv3UsageReporting.TRIGGER_SCOPE_OPMODE, this::trigger);
+  @Nested
+  class TriggerFactories {
+    @Test
+    void robotModeTriggerFactoriesReportUsage() {
+      assertUsage("RobotModeTriggers/Autonomous", RobotModeTriggers::autonomous);
+      assertUsage("RobotModeTriggers/Teleop", RobotModeTriggers::teleop);
+      assertUsage("RobotModeTriggers/Disabled", RobotModeTriggers::disabled);
+      assertUsage("RobotModeTriggers/Utility", RobotModeTriggers::utility);
+    }
+
+    @Test
+    void tunableTriggerFactoriesReportUsage() {
+      TunableRegistry.registerBackend("/Commandsv3UsageReportingTest", new MockTunableBackend());
+
+      EventLoop loop = new EventLoop();
+      var tunable = Tunables.addDouble("Commandsv3UsageReportingTest", 0.0);
+      assertUsage("TunableTriggers/Tuned", () -> TunableTriggers.tuned(m_scheduler, loop, tunable));
+      assertUsage(
+          "TunableTriggers/Tuned", () -> TunableTriggers.tuned(m_scheduler, loop, command()));
+    }
   }
 
-  @Test
-  void triggerCreationReportsCommandScope() {
-    m_opModeId = 0;
-    m_robotMode = RobotMode.AUTONOMOUS;
-    Trigger[] trigger = new Trigger[1];
-    assertTriggerScope(
-        Commandsv3UsageReporting.TRIGGER_SCOPE_COMMAND,
-        () -> {
-          runInCommand(() -> trigger[0] = this.trigger());
-          return trigger[0];
-        });
-  }
-
-  @Test
-  void triggerCreationReportsAutonomousModeScopeAndSurvivesModeExit() {
-    m_opModeId = 0;
-    m_robotMode = RobotMode.AUTONOMOUS;
-    assertTriggerRemainsActiveAfterModeExit(
-        assertTriggerScope(Commandsv3UsageReporting.TRIGGER_SCOPE_AUTONOMOUS, this::trigger));
-  }
-
-  @Test
-  void triggerCreationReportsTeleopModeScopeAndSurvivesModeExit() {
-    m_opModeId = 0;
-    m_robotMode = RobotMode.TELEOPERATED;
-    assertTriggerRemainsActiveAfterModeExit(
-        assertTriggerScope(Commandsv3UsageReporting.TRIGGER_SCOPE_TELEOP, this::trigger));
-  }
-
-  @Test
-  void triggerCreationReportsUtilityModeScopeAndSurvivesModeExit() {
-    m_opModeId = 0;
-    m_robotMode = RobotMode.UTILITY;
-    assertTriggerRemainsActiveAfterModeExit(
-        assertTriggerScope(Commandsv3UsageReporting.TRIGGER_SCOPE_UTILITY, this::trigger));
-  }
-
-  @Test
-  void defaultCommandReportsGlobalScope() {
-    m_opModeId = 0;
-    m_robotMode = RobotMode.UNKNOWN;
-    assertCountableUsage(
-        Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_GLOBAL, this::setDefaultCommand);
-  }
-
-  @Test
-  void defaultCommandReportsOpmodeScope() {
-    m_opModeId = 1;
-    assertCountableUsage(
-        Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_FOR_OPMODE, this::setDefaultCommand);
-  }
-
-  @Test
-  void defaultCommandReportsCommandScope() {
-    m_opModeId = 0;
-    assertCountableUsage(
-        Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_FOR_COMMAND,
-        () -> runInCommand(this::setDefaultCommand));
-  }
-
-  @Test
-  void defaultCommandReportsAutonomousModeScope() {
-    m_opModeId = 0;
-    m_robotMode = RobotMode.AUTONOMOUS;
-    assertCountableUsage(
-        Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_AUTONOMOUS_MODE, this::setDefaultCommand);
-  }
-
-  @Test
-  void defaultCommandReportsTeleopModeScope() {
-    m_opModeId = 0;
-    m_robotMode = RobotMode.TELEOPERATED;
-    assertCountableUsage(
-        Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_TELEOP_MODE, this::setDefaultCommand);
-  }
-
-  @Test
-  void defaultCommandReportsUtilityModeScope() {
-    m_opModeId = 0;
-    m_robotMode = RobotMode.UTILITY;
-    assertCountableUsage(
-        Commandsv3UsageReporting.DEFAULT_COMMAND_SCOPE_UTILITY_MODE, this::setDefaultCommand);
-  }
-
-  @Test
-  void schedulingReportsGlobalScope() {
-    m_opModeId = 0;
-    m_robotMode = RobotMode.UNKNOWN;
-    assertUsage("Schedule Scope/Global", () -> m_scheduler.schedule(command()));
-  }
-
-  @Test
-  void schedulingReportsOpmodeScope() {
-    m_opModeId = 1;
-    assertUsage("Schedule Scope/Opmode", () -> m_scheduler.schedule(command()));
-  }
-
-  @Test
-  void schedulingReportsCommandScope() {
-    m_opModeId = 0;
-    assertUsage(
-        "Schedule Scope/Command", () -> runInCommand(() -> m_scheduler.schedule(command())));
-  }
-
-  @Test
-  void schedulerCallbacksAndListenersReportUsage() {
-    assertUsage("Scheduler/Sideload", () -> m_scheduler.sideload(_ -> {}));
-    assertUsage("Scheduler/AddPeriodic", () -> m_scheduler.addPeriodic(() -> {}));
-    assertTrue(
-        m_usageReports.contains(
-            Commandsv3UsageReporting.PREFIX
-                + "/"
-                + Commandsv3UsageReporting.SCHEDULER_SIDELOAD
-                + "="));
-    assertUsage("Scheduler/EventListener", () -> m_scheduler.addEventListener(_ -> {}));
-  }
-
-  @Test
-  void schedulerRunReportsFrameworkUsage() {
-    resetCapturedUsage();
-    m_scheduler.run();
-    assertEquals(List.of(Commandsv3UsageReporting.PREFIX + "="), m_usageReports);
-  }
-
-  @Test
-  void countableFactoriesAndButtonConstructorsReportCounts() {
-    assertCountableUsage("createIndependentScheduler", Scheduler::createIndependentScheduler);
-    assertCountableUsage("CommandGamepad", () -> new CommandGamepad(m_scheduler, 0));
-    assertCountableUsage("CommandJoystick", () -> new CommandJoystick(m_scheduler, 1));
-    assertCountableUsage("InternalButton", InternalButton::new);
-    assertCountableUsage(
-        "JoystickButton", () -> new JoystickButton(DriverStation.getGenericHID(0), 1));
-    assertCountableUsage("NetworkButton", () -> new NetworkButton(mock(BooleanSubscriber.class)));
-    assertCountableUsage(
-        "POVButton", () -> new POVButton(DriverStation.getGenericHID(0), POVDirection.UP));
-  }
-
-  @Test
-  void robotModeAndTunableTriggerFactoriesReportUsage() {
-    TunableRegistry.registerBackend("/Commandsv3UsageReportingTest", new MockTunableBackend());
-
-    assertUsage("RobotModeTriggers/Autonomous", RobotModeTriggers::autonomous);
-    assertUsage("RobotModeTriggers/Teleop", RobotModeTriggers::teleop);
-    assertUsage("RobotModeTriggers/Disabled", RobotModeTriggers::disabled);
-    assertUsage("RobotModeTriggers/Utility", RobotModeTriggers::utility);
-
-    EventLoop loop = new EventLoop();
-    var tunable = Tunables.addDouble("Commandsv3UsageReportingTest", 0.0);
-    assertUsage("TunableTriggers/Tuned", () -> TunableTriggers.tuned(m_scheduler, loop, tunable));
-    assertUsage("TunableTriggers/Tuned", () -> TunableTriggers.tuned(m_scheduler, loop, command()));
-  }
-
-  @Test
-  void schedulerProtoAndSysIdReportUsage() {
-    assertUsage(
-        "Scheduler/Protobuf",
-        () -> {
-          SchedulerProto proto = new SchedulerProto();
-          proto.pack(proto.createMessage(), m_scheduler);
-        });
-    assertUsage(
-        "SysId",
-        () ->
-            new SysIdRoutine(
-                SysIdRoutine.Config.defaults(), new SysIdMechanism(_ -> {}, _ -> {}, mechanism())));
+  @Nested
+  class SysId {
+    @Test
+    void sysIdReportsUsage() {
+      assertUsage(
+          "SysId",
+          () ->
+              new SysIdRoutine(
+                  SysIdRoutine.Config.defaults(),
+                  new SysIdMechanism(_ -> {}, _ -> {}, mechanism())));
+    }
   }
 
   private void assertUsage(String key, Runnable callsite) {
