@@ -170,16 +170,9 @@ public class Trigger implements BooleanSupplier {
     // `teleopStart()` due to start functions running _before_ `robotPeriodic()`.
     // This does open the possibility for these triggers to never be cleaned up, but robot mode
     // changes are so infrequent that it's not a big deal.
-    m_lifetimeScope =
-        switch (BindingScope.createNarrowestScope(m_scheduler)) {
-          case BindingScope.RobotModeScope _ -> BindingScope.Global.INSTANCE;
-          case BindingScope useMe -> useMe;
-        };
+    var narrowestScope = BindingScope.createNarrowestScope(m_scheduler);
 
-    m_scheduler.addBoundTrigger(this);
-    m_loop.bindWeak(m_eventLoopCallback);
-
-    switch (m_lifetimeScope) {
+    switch (narrowestScope) {
       case BindingScope.ForCommand _ -> reportUsage(TRIGGER_SCOPE_COMMAND);
       case BindingScope.ForOpmode _ -> reportUsage(TRIGGER_SCOPE_OPMODE);
       case BindingScope.AutonomousMode _ -> reportUsage(TRIGGER_SCOPE_AUTONOMOUS);
@@ -187,6 +180,15 @@ public class Trigger implements BooleanSupplier {
       case BindingScope.UtilityMode _ -> reportUsage(TRIGGER_SCOPE_UTILITY);
       case BindingScope.Global _ -> reportUsage(TRIGGER_SCOPE_GLOBAL);
     }
+
+    m_lifetimeScope =
+        switch (narrowestScope) {
+          case BindingScope.RobotModeScope _ -> BindingScope.Global.INSTANCE;
+          case BindingScope useMe -> useMe;
+        };
+
+    m_scheduler.addBoundTrigger(this);
+    m_loop.bindWeak(m_eventLoopCallback);
   }
 
   /**
