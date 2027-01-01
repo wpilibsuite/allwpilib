@@ -93,8 +93,10 @@ class Commandsv3UsageReportingTest extends CommandTestBase {
   void commandFactoriesAndWrappersReportUsage() {
     Command command = command();
 
+    // command.withTimeout() should call Command.waitFor and cause it to appear in usage reporting
     assertUsage("Command/WithTimeout", () -> command.withTimeout(Seconds.of(1)));
-    assertFalse(m_usageReports.contains(Commandsv3UsageReporting.PREFIX + "/Command/WaitFor="));
+    assertTrue(m_usageReports.contains(Commandsv3UsageReporting.PREFIX + "/Command/WaitFor="));
+
     assertUsage("Command/Tunable", () -> command.tunableUsing(m_scheduler));
     assertNoUsage(() -> Command.noRequirements(_ -> {}));
     DummyMechanism mechanism = new DummyMechanism("UsageTest", m_scheduler);
@@ -103,10 +105,13 @@ class Commandsv3UsageReportingTest extends CommandTestBase {
     assertUsage("Command/Parallel", () -> Command.parallel(command));
     assertUsage("Command/Race", () -> Command.race(command));
     assertUsage("Command/Sequence", () -> Command.sequence(command));
-    assertNoUsage(() -> Command.waitUntil(() -> true));
-    assertNoUsage(() -> Command.waitFor(Seconds.of(1)));
+    assertUsage("Command/WaitUntil", () -> Command.waitUntil(() -> true));
+    assertUsage("Command/WaitFor", () -> Command.waitFor(Seconds.of(1)));
+
+    // command.until() should call Command.waitUntil and cause it to appear in usage reporting
     assertUsage("Command/Until", () -> command.until(() -> true));
-    assertFalse(m_usageReports.contains(Commandsv3UsageReporting.PREFIX + "/Command/WaitUntil="));
+    assertTrue(m_usageReports.contains(Commandsv3UsageReporting.PREFIX + "/Command/WaitUntil="));
+
     assertUsage("Command/AndThen", () -> command.andThen(command));
     assertUsage("Command/AlongWith", () -> command.alongWith(command));
     assertUsage("Command/RaceWith", () -> command.raceWith(command));

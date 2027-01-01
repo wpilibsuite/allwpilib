@@ -14,6 +14,8 @@ import static org.wpilib.command3.internal.Commandsv3UsageReporting.COMMAND_REQU
 import static org.wpilib.command3.internal.Commandsv3UsageReporting.COMMAND_SEQUENCE;
 import static org.wpilib.command3.internal.Commandsv3UsageReporting.COMMAND_TUNABLE;
 import static org.wpilib.command3.internal.Commandsv3UsageReporting.COMMAND_UNTIL;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.COMMAND_WAIT_FOR;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.COMMAND_WAIT_UNTIL;
 import static org.wpilib.command3.internal.Commandsv3UsageReporting.COMMAND_WITH_TIMEOUT;
 import static org.wpilib.command3.internal.Commandsv3UsageReporting.reportUsage;
 import static org.wpilib.util.ErrorMessages.requireNonNullParam;
@@ -419,6 +421,7 @@ public interface Command extends ComplexTunable {
   static NeedsNameBuilderStage waitUntil(BooleanSupplier condition) {
     requireNonNullParam(condition, "condition", "Command.waitUntil");
 
+    reportUsage(COMMAND_WAIT_UNTIL);
     return noRequirements(coroutine -> coroutine.waitUntil(condition));
   }
 
@@ -432,6 +435,7 @@ public interface Command extends ComplexTunable {
   static NeedsNameBuilderStage waitFor(Time duration) {
     requireNonNullParam(duration, "duration", "Command.waitFor");
 
+    reportUsage(COMMAND_WAIT_FOR);
     return noRequirements(coroutine -> coroutine.wait(duration));
   }
 

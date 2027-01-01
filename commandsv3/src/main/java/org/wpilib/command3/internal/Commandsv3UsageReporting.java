@@ -32,6 +32,8 @@ public final class Commandsv3UsageReporting {
   public static final String COMMAND_RACE = "Command/Race";
   public static final String COMMAND_SEQUENCE = "Command/Sequence";
   public static final String COMMAND_UNTIL = "Command/Until";
+  public static final String COMMAND_WAIT_UNTIL = "Command/WaitUntil";
+  public static final String COMMAND_WAIT_FOR = "Command/WaitFor";
   public static final String COMMAND_AND_THEN = "Command/AndThen";
   public static final String COMMAND_ALONG_WITH = "Command/AlongWith";
   public static final String COMMAND_RACE_WITH = "Command/RaceWith";
