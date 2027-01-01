@@ -129,8 +129,10 @@ public final class NetworkTableListenerPoller implements AutoCloseable {
    *
    * @param listener Listener handle
    */
-  public void removeListener(int listener) {
-    NetworkTablesJNI.removeListener(listener);
+  public synchronized void removeListener(int listener) {
+    if (m_handle != 0) {
+      m_inst.removeListener(listener);
+    }
   }
 
   /**
@@ -144,10 +146,13 @@ public final class NetworkTableListenerPoller implements AutoCloseable {
 
   @Override
   public synchronized void close() {
-    if (m_handle != 0) {
-      NetworkTablesJNI.destroyListenerPoller(m_handle);
+    // The poller handle can also be reused after the owning instance closes.
+    synchronized (m_inst) {
+      if (m_handle != 0 && m_inst.isValid()) {
+        NetworkTablesJNI.destroyListenerPoller(m_handle);
+      }
+      m_handle = 0;
     }
-    m_handle = 0;
   }
 
   /**
