@@ -5,7 +5,9 @@
 package org.wpilib.math.controller;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.ArrayList;
 import org.junit.jupiter.api.Test;
@@ -67,6 +69,43 @@ class LTVDifferentialDriveControllerTest {
     xdot.assignBlock(
         3, 0, plant.getA().times(x.block(Nat.N2(), Nat.N1(), 3, 0)).plus(plant.getB().times(u)));
     return xdot;
+  }
+
+  @Test
+  void testCostMatrixPreconditions() {
+    // An infinite state tolerance gives a zero cost, which is allowed
+    assertDoesNotThrow(
+        () ->
+            new LTVDifferentialDriveController(
+                plant,
+                TRACKWIDTH,
+                VecBuilder.fill(Double.POSITIVE_INFINITY, 0.125, 2.5, 0.95, 0.95),
+                VecBuilder.fill(12.0, 12.0),
+                0.02));
+
+    // 1e-200 is small enough to overflow the cost matrix
+    for (double tolerance : new double[] {0.0, Double.NaN, 1e-200}) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              new LTVDifferentialDriveController(
+                  plant,
+                  TRACKWIDTH,
+                  VecBuilder.fill(tolerance, 0.125, 2.5, 0.95, 0.95),
+                  VecBuilder.fill(12.0, 12.0),
+                  0.02));
+    }
+    for (double tolerance : new double[] {0.0, Double.NaN, 1e-200, Double.POSITIVE_INFINITY}) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              new LTVDifferentialDriveController(
+                  plant,
+                  TRACKWIDTH,
+                  VecBuilder.fill(0.0625, 0.125, 2.5, 0.95, 0.95),
+                  VecBuilder.fill(12.0, tolerance),
+                  0.02));
+    }
   }
 
   @Test

@@ -18,7 +18,7 @@ namespace sim {
 class ADXL345Sim {
  public:
   /**
-   * Constructs from a ADXL345_I2C object.
+   * Constructs from an ADXL345_I2C object.
    *
    * @param accel ADXL345 accel to simulate
    */

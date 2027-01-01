@@ -4,136 +4,177 @@
 
 #pragma once
 
+#include <stdint.h>
+
+#include <format>
+#include <memory>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include <libssh/libssh.h>
-#include <libssh/sftp.h>
+#include <libssh2.h>
+#include <libssh2_sftp.h>
+
+#include "wpi/util/StringExtras.hpp"
+#include "wpi/util/function_ref.hpp"
 
 namespace sftp {
 
-struct Attributes {
-  Attributes() = default;
-  explicit Attributes(sftp_attributes&& attr);
+namespace detail {
 
-  std::string name;
-  uint32_t flags = 0;
-  uint8_t type = 0;
-  uint64_t size = 0;
+/** The direct address and discovery filter for one connection attempt. */
+struct ServerTarget {
+  /**
+   * Preserves the team number for Systemcore discovery alongside its fixed IP.
+   *
+   * @param input Team number, hostname, or IP address from the downloader.
+   */
+  explicit ServerTarget(std::string_view input) {
+    input = wpi::util::trim(input);
+    if (auto number = wpi::util::parse_integer<unsigned int>(input, 10)) {
+      team = std::to_string(*number);
+      // Only teams whose high octet fits in an IPv4 address have a fixed IP.
+      if (*number <= 25599) {
+        host = std::format("10.{}.{}.2", *number / 100, *number % 100);
+      }
+    } else {
+      host = input;
+    }
+  }
+
+  /** Returns whether to look for services on a specific mDNS hostname. */
+  bool IsLocal() const {
+    return wpi::util::ends_with_lower(wpi::util::rtrim(host, '.'), ".local");
+  }
+
+  /**
+   * Matches only the requested host, ignoring DNS case and the root dot.
+   *
+   * @param name Hostname from the service announcement.
+   * @return True if the announcement is for the requested local host.
+   */
+  bool MatchesHost(std::string_view name) const {
+    return IsLocal() && wpi::util::equals_lower(wpi::util::rtrim(host, '.'),
+                                                wpi::util::rtrim(name, '.'));
+  }
+
+  std::string host;
+  std::string team;
 };
 
-/**
- * This is the exception that will be thrown if something goes wrong.
- */
+}  // namespace detail
+
+/** A directory entry returned by the SFTP server. */
+struct DirectoryEntry {
+  std::string name;
+  LIBSSH2_SFTP_ATTRIBUTES attrs{};
+
+  /** Returns whether the server identified this entry as a directory. */
+  bool IsDirectory() const {
+    return (attrs.flags & LIBSSH2_SFTP_ATTR_PERMISSIONS) &&
+           LIBSSH2_SFTP_S_ISDIR(attrs.permissions);
+  }
+
+  /** Returns whether this entry is a regular file with a known size. */
+  bool IsRegularFileWithSize() const {
+    return (attrs.flags & LIBSSH2_SFTP_ATTR_PERMISSIONS) &&
+           LIBSSH2_SFTP_S_ISREG(attrs.permissions) &&
+           (attrs.flags & LIBSSH2_SFTP_ATTR_SIZE);
+  }
+
+  /**
+   * Checks the remote path again before deleting a downloaded log.
+   *
+   * @param current Entry returned by lstat after the download.
+   * @return True if the file is still regular and its size and any previously
+   *     reported modification time match the listing.
+   */
+  bool MatchesDownload(const DirectoryEntry& current) const {
+    return current.IsRegularFileWithSize() &&
+           current.attrs.filesize == attrs.filesize &&
+           (!(attrs.flags & LIBSSH2_SFTP_ATTR_ACMODTIME) ||
+            ((current.attrs.flags & LIBSSH2_SFTP_ATTR_ACMODTIME) &&
+             current.attrs.mtime == attrs.mtime));
+  }
+};
+
+/** An SSH connection or file transfer error. */
 class Exception : public std::runtime_error {
  public:
-  explicit Exception(const std::string& msg) : std::runtime_error{msg} {}
-  explicit Exception(sftp_session sftp);
+  /**
+   * Constructs an error.
+   *
+   * @param msg Error message.
+   * @param fatal Whether the session must be discarded.
+   */
+  explicit Exception(const std::string& msg, bool fatal = true)
+      : std::runtime_error{msg}, fatal{fatal} {}
 
-  int err = 0;
+  bool fatal;
 };
 
-class File {
- public:
-  File() = default;
-  explicit File(sftp_file&& handle) : m_handle{handle} {}
-  ~File();
-
-  Attributes Stat() const;
-
-  void SetNonblocking() { sftp_file_set_nonblocking(m_handle); }
-  void SetBlocking() { sftp_file_set_blocking(m_handle); }
-
-  size_t Read(void* buf, uint32_t count);
-  size_t Write(std::span<const uint8_t> data);
-
-  void Seek(uint64_t offset);
-  uint64_t Tell() const;
-  void Rewind();
-
-  void Sync();
-
-  std::string_view GetName() const { return m_handle->name; }
-  uint64_t GetOffset() const { return m_handle->offset; }
-  bool IsEof() const { return m_handle->eof; }
-  bool IsNonblocking() const { return m_handle->nonblocking; }
-
- private:
-  sftp_file m_handle{nullptr};
-};
-
-/**
- * This class is a C++ implementation of the SshSessionController in
- * wpilibsuite/deploy-utils. It handles connecting to an SSH server, running
- * commands, and transferring files.
- */
+/** A blocking SFTP connection for downloading logs. */
 class Session {
  public:
   /**
-   * Constructs a new session controller.
+   * Connects to the server, authenticates, and starts SFTP.
    *
-   * @param host The hostname of the server to connect to.
-   * @param port The port that the sshd server is operating on.
-   * @param user The username to login as.
-   * @param pass The password for the given username.
+   * @param host Team number, server hostname, or address.
+   * @param port SSH server port.
+   * @param user Username.
+   * @param pass Password.
    */
-  Session(std::string_view host, int port, std::string_view user,
-          std::string_view pass);
+  Session(const std::string& host, int port, const std::string& user,
+          const std::string& pass);
 
-  /**
-   * Destroys the controller object. This also disconnects the session from the
-   * server.
-   */
+  /** Closes the SFTP session and disconnects from the server. */
   ~Session();
 
   /**
-   * Opens the SSH connection to the given host.
-   */
-  void Connect();
-
-  /**
-   * Disconnects the SSH connection.
-   */
-  void Disconnect();
-
-  /**
-   * Reads directory entries
+   * Reads a remote directory.
    *
-   * @param path remote path
-   * @return vector of file attributes
+   * @param path Remote path.
+   * @return Directory entries.
    */
-  std::vector<Attributes> ReadDir(const std::string& path);
+  std::vector<DirectoryEntry> ReadDir(const std::string& path);
 
   /**
-   * Unlinks (deletes) a file.
+   * Reads a log up to a byte limit or EOF and checks for a successful close.
    *
-   * @param filename filename
+   * @param filename Remote filename.
+   * @param onData Called with each chunk before the buffer is reused.
+   * @param maxBytes Maximum bytes to read. Defaults to reading through EOF.
+   */
+  void ReadFile(const std::string& filename,
+                wpi::util::function_ref<void(std::span<const char>)> onData,
+                uint64_t maxBytes = UINT64_MAX);
+
+  /**
+   * Gets the current attributes of a remote path without following symlinks.
+   *
+   * @param filename Remote filename.
+   * @return The path and its attributes.
+   */
+  DirectoryEntry Lstat(const std::string& filename);
+
+  /**
+   * Deletes a remote file.
+   *
+   * @param filename Remote filename.
    */
   void Unlink(const std::string& filename);
 
-  /**
-   * Opens a file.
-   *
-   * @param filename filename
-   * @param accesstype O_RDONLY, O_WRONLY, or O_RDWR, combined with O_CREAT,
-   *                   O_EXCL, or O_TRUNC
-   * @param mode permissions to use if a new file is created
-   * @return File
-   */
-  File Open(const std::string& filename, int accesstype, mode_t mode);
-
  private:
-  ssh_session m_session{nullptr};
-  sftp_session m_sftp{nullptr};
-  std::string m_host;
+  [[noreturn]]
+  void ThrowError() const;
 
-  int m_port;
-
-  std::string m_username;
-  std::string m_password;
+  struct Connection;
+  std::unique_ptr<Connection> m_connection;
+  std::unique_ptr<LIBSSH2_SESSION, decltype(&libssh2_session_free)> m_session{
+      nullptr, libssh2_session_free};
+  LIBSSH2_SFTP* m_sftp = nullptr;
 };
 
 }  // namespace sftp

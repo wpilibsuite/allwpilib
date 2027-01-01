@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "wpi/hal/Types.h"
+#include "wpi/hal/HAL.h"
 
 /**
  * @defgroup hal_extensions Simulator Extensions
@@ -16,7 +16,7 @@
  * invoked after the library is loaded.
  *
  * The entry point is expected to return < 0 for errors that should stop
- * the HAL completely, 0 for success, and > 0 for a non fatal error.
+ * the HAL completely, 0 for success, and > 0 for a non-fatal error.
  * @{
  */
 #ifdef __cplusplus
@@ -71,7 +71,7 @@ void HAL_RegisterExtensionListener(void* param,
 /**
  * Enables or disables the message saying no HAL extensions were found.
  *
- * Some apps don't care, and the message create clutter. For general team code,
+ * Some apps don't care, and the message creates clutter. For general team code,
  * we want it.
  *
  * This must be called before HAL_Initialize is called.
@@ -81,15 +81,6 @@ void HAL_RegisterExtensionListener(void* param,
  * @param showMessage true to show message, false to not.
  */
 void HAL_SetShowExtensionsNotFoundMessages(HAL_Bool showMessage);
-
-/**
- * Registers a function to be called from HAL_Shutdown(). This is intended
- * for use only by simulation extensions.
- *
- * @param param parameter data to pass to callback function
- * @param func callback function
- */
-void HAL_OnShutdown(void* param, void (*func)(void*));
 
 #ifdef __cplusplus
 }  // extern "C"

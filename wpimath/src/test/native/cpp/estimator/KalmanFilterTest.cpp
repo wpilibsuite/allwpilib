@@ -4,15 +4,23 @@
 
 #include "wpi/math/estimator/KalmanFilter.hpp"
 
+#include <stdexcept>
+#include <string>
+
 #include <Eigen/Core>
 #include <catch2/catch_test_macros.hpp>
 
 #include "wpi/math/TestAssertions.hpp"
 #include "wpi/math/random/Normal.hpp"
+#include "wpi/math/system/DCMotor.hpp"
 #include "wpi/math/system/LinearSystem.hpp"
+#include "wpi/math/system/Models.hpp"
 #include "wpi/math/trajectory/DrivetrainSplineTrajectoryGenerator.hpp"
 #include "wpi/math/trajectory/TrajectoryConfig.hpp"
+#include "wpi/units/length.hpp"
+#include "wpi/units/mass.hpp"
 #include "wpi/units/time.hpp"
+#include "wpi/units/velocity.hpp"
 
 TEST_CASE("KalmanFilterTest SwerveStationary", "[wpimath]") {
   constexpr wpi::units::second_t dt = 20_ms;
@@ -140,4 +148,37 @@ TEST_CASE("KalmanFilterTest SwerveMovingOverTrajectory", "[wpimath]") {
   CHECK_NEAR(
       trajectory.SampleAt(trajectory.Duration()).pose.Translation().Y().value(),
       filter.Xhat(1), 0.2);
+}
+
+// Regression test for https://github.com/wpilibsuite/allwpilib/issues/9898
+TEST_CASE("KalmanFilterTest StiffElevator", "[wpimath]") {
+  // The velocity pole of this lightweight elevator is much faster than dt
+  wpi::math::LinearSystem<2, 1, 1> plant =
+      wpi::math::Models::LinearPositionFromPhysicalConstants(
+          wpi::math::DCMotor::KrakenX60(1), 5_lb, 0.5_in, 10.0)
+          .Slice(0);
+
+  CHECK_NOTHROW(wpi::math::KalmanFilter<2, 1, 1>{
+      plant,
+      {wpi::units::meter_t{2_in}.value(),
+       wpi::units::meters_per_second_t{40_in / 1_s}.value()},
+      {0.001},
+      20_ms});
+}
+
+TEST_CASE("KalmanFilterTest UndetectableError", "[wpimath]") {
+  // Unmeasured integrator
+  wpi::math::LinearSystem<1, 1, 1> plant{
+      Eigen::Matrix<double, 1, 1>{{0.0}}, Eigen::Matrix<double, 1, 1>{{1.0}},
+      Eigen::Matrix<double, 1, 1>{{0.0}}, Eigen::Matrix<double, 1, 1>{{0.0}}};
+
+  std::string msg;
+  try {
+    wpi::math::KalmanFilter<1, 1, 1> filter{plant, {1.0}, {1.0}, 20_ms};
+  } catch (const std::invalid_argument& e) {
+    msg = e.what();
+  }
+  CHECK(msg ==
+        "(A, C) pair where C is the output matrix was not detectable.\n\n"
+        "A =\n  1\nC =\n  0\n");
 }

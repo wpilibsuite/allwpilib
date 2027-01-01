@@ -202,25 +202,28 @@ bool MulticastServiceResolver::SetMoveCallback(
   return true;
 }
 
-void MulticastServiceResolver::Start() {
+bool MulticastServiceResolver::TryStart() {
   if (pImpl->serviceRef) {
-    return;
+    return true;
+  }
+
+  if (DNSServiceBrowse(&pImpl->serviceRef, 0, 0, pImpl->serviceType.c_str(),
+                       "local", DnsCompletion,
+                       pImpl.get()) != kDNSServiceErr_NoError) {
+    pImpl->serviceRef = nullptr;
+    return false;
   }
 
   pImpl->queue = dispatch_queue_create(nullptr, DISPATCH_QUEUE_SERIAL);
-
-  DNSServiceErrorType status =
-      DNSServiceBrowse(&pImpl->serviceRef, 0, 0, pImpl->serviceType.c_str(),
-                       "local", DnsCompletion, pImpl.get());
-  if (status == kDNSServiceErr_NoError) {
-    status = DNSServiceSetDispatchQueue(pImpl->serviceRef, pImpl->queue);
-    if (status != kDNSServiceErr_NoError) {
-      DNSServiceRefDeallocate(pImpl->serviceRef);
-      pImpl->serviceRef = nullptr;
-      dispatch_release(pImpl->queue);
-      pImpl->queue = nullptr;
-    }
+  if (DNSServiceSetDispatchQueue(pImpl->serviceRef, pImpl->queue) !=
+      kDNSServiceErr_NoError) {
+    DNSServiceRefDeallocate(pImpl->serviceRef);
+    pImpl->serviceRef = nullptr;
+    dispatch_release(pImpl->queue);
+    pImpl->queue = nullptr;
+    return false;
   }
+  return true;
 }
 
 void MulticastServiceResolver::Stop() {

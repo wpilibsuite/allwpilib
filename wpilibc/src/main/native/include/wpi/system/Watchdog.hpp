@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <string_view>
 #include <utility>
 
@@ -14,11 +15,18 @@
 
 namespace wpi {
 
+namespace impl {
+// Permanently stops all watchdogs, first waiting for any running callback to
+// finish. Used by RobotPy when the program is exiting.
+void ShutdownWatchdogs();
+}  // namespace impl
+
 /**
  * A class that's a wrapper around a watchdog timer.
  *
- * When the timer expires, a message is printed to the console and an optional
- * user-provided callback is invoked.
+ * When the timer expires, the user-provided callback runs before the timeout
+ * warning is reported to the Driver Station. Callback exceptions are reported
+ * separately and do not prevent other watchdogs from running.
  *
  * The watchdog is initialized disabled, so the user needs to call Enable()
  * before use.
@@ -41,9 +49,22 @@ class Watchdog {
                  std::bind(std::forward<Callable>(f), std::forward<Arg>(arg),
                            std::forward<Args>(args)...)) {}
 
+  /**
+   * Disables the watchdog. If the callback is running on another thread, this
+   * waits for it to finish, so resources the callback uses can be safely
+   * destroyed afterward.
+   */
   ~Watchdog();
 
+  /**
+   * If the callback for the rhs is running on another thread, this blocks until
+   * it finishes to prevent use-after-free.
+   */
   Watchdog(Watchdog&& rhs);
+  /**
+   * If the callback for either the lhs or rhs is running on another thread,
+   * this blocks until it finishes to prevent use-after-free.
+   */
   Watchdog& operator=(Watchdog&& rhs);
 
   /**
@@ -80,7 +101,7 @@ class Watchdog {
   void AddEpoch(std::string_view epochName);
 
   /**
-   * Prints list of epochs added so far and their times.
+   * Queues the current epochs for background reporting to the Driver Station.
    */
   void PrintEpochs();
 
@@ -112,6 +133,8 @@ class Watchdog {
   void SuppressTimeoutMessage(bool suppress);
 
  private:
+  friend void impl::ShutdownWatchdogs();
+
   // Used for timeout print rate-limiting
   static constexpr std::chrono::nanoseconds MIN_PRINT_PERIOD =
       std::chrono::seconds{1};
@@ -121,7 +144,7 @@ class Watchdog {
   std::chrono::nanoseconds m_startTime{0};
   wpi::units::second_t m_timeout;
   std::chrono::nanoseconds m_expirationTime{0};
-  std::function<void()> m_callback;
+  std::shared_ptr<std::function<void()>> m_callback;
   std::chrono::nanoseconds m_lastTimeoutPrintTime{0};
 
   Tracer m_tracer;
@@ -130,7 +153,7 @@ class Watchdog {
   bool m_suppressTimeoutMessage = false;
 
   class Impl;
-  Impl* m_impl;
+  Impl* const m_impl = GetImpl();
 
   bool operator>(const Watchdog& rhs) const;
 

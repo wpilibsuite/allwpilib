@@ -262,7 +262,7 @@ public final class Scheduler implements ProtobufSerializable {
       // Immediately reprocess the default commands for this mechanism to ensure it's in sync with
       // the rest of the commands in the scheduler. This is required because we normally schedule
       // the default commands at the start of the scheduler `run()` method, so the new default
-      // command wouldn't be handled until the next run (ie, the previous default command would
+      // command wouldn't be handled until the next run (i.e., the previous default command would
       // still be active for the current iteration)
       //
       // Note that we cannot do this if the current default command is the caller because commands
@@ -477,7 +477,7 @@ public final class Scheduler implements ProtobufSerializable {
   }
 
   /**
-   * Checks if a command is able to be scheduled. Returns of the following states:
+   * Checks if a command is able to be scheduled. Returns one of the following states:
    *
    * <ul>
    *   <li>{@link AlreadyRunning} if the command is already scheduled or running.

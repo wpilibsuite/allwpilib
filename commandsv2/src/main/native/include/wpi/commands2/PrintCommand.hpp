@@ -18,7 +18,7 @@ namespace wpi::cmd {
 class PrintCommand : public CommandHelper<InstantCommand, PrintCommand> {
  public:
   /**
-   * Creates a new a PrintCommand.
+   * Creates a new PrintCommand.
    *
    * @param message the message to print
    */

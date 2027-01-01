@@ -192,9 +192,9 @@ static _Function_class_(DNS_QUERY_COMPLETION_ROUTINE) VOID WINAPI
   DnsFree(pQueryResults->pQueryRecords, DNS_FREE_TYPE::DnsFreeRecordList);
 }
 
-void MulticastServiceResolver::Start() {
+bool MulticastServiceResolver::TryStart() {
   if (pImpl->serviceCancel.reserved != nullptr) {
-    return;
+    return true;
   }
 
   DNS_SERVICE_BROWSE_REQUEST request = {};
@@ -203,7 +203,12 @@ void MulticastServiceResolver::Start() {
   request.QueryName = pImpl->serviceType.c_str();
   request.Version = 2;
   request.pBrowseCallbackV2 = DnsCompletion;
-  DnsServiceBrowse(&request, &pImpl->serviceCancel);
+  if (DnsServiceBrowse(&request, &pImpl->serviceCancel) !=
+      DNS_REQUEST_PENDING) {
+    pImpl->serviceCancel.reserved = nullptr;
+    return false;
+  }
+  return true;
 }
 
 void MulticastServiceResolver::Stop() {

@@ -528,7 +528,7 @@ class TelemetryTable final {
   void Log(std::string_view name, std::span<const int32_t> value);
 
   /**
-   * Logs a int array.
+   * Logs an int array.
    *
    * @param name the name
    * @param value the value

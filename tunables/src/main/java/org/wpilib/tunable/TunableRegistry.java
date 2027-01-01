@@ -230,7 +230,7 @@ public final class TunableRegistry {
   /**
    * Set function used for reporting warning messages (e.g. type mismatches).
    *
-   * <p>The reporting function must not throw.
+   * <p>The reporting function may be called concurrently and must not throw.
    *
    * @param func reporting function; pass null to use default
    */
@@ -261,9 +261,7 @@ public final class TunableRegistry {
    * @param msg warning message
    */
   public static void reportWarning(String msg) {
-    synchronized (TunableRegistry.class) {
-      s_reportWarning.accept(msg);
-    }
+    getReportWarning().accept(msg);
   }
 
   /**

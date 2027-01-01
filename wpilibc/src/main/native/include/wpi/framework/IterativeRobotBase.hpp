@@ -231,7 +231,7 @@ class IterativeRobotBase : public RobotBase {
   wpi::units::second_t GetPeriod() const;
 
   /**
-   * Prints list of epochs added so far and their times.
+   * Queues the current epochs for background reporting to the Driver Station.
    */
   void PrintWatchdogEpochs();
 

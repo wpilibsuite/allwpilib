@@ -122,6 +122,43 @@ class DiscretizationTest {
             + discQIntegrated);
   }
 
+  // Test that Q_d is accurate when the model's fastest pole is much faster than the timestep.
+  // e^(-Aᵀdt) is so large here that computing Q_d directly from one matrix exponential over dt
+  // loses all precision.
+  @Test
+  void testDiscretizeStiffModelAQ() {
+    final double a = -3000.0;
+    final double q0 = 0.0025;
+    final double q1 = 1.0;
+    final double dt = 0.02;
+
+    final var contA = MatBuilder.fill(Nat.N2(), Nat.N2(), 0, 1, 0, a);
+    final var contQ = MatBuilder.fill(Nat.N2(), Nat.N2(), q0, 0, 0, q1);
+
+    // e^(Aτ) = [1  (e^(aτ) − 1)/a]
+    //          [0      e^(aτ)    ]
+    //
+    // so Q_d = ∫ e^(Aτ) Q e^(Aᵀτ) dτ from 0 to T has a closed-form solution
+    final double I1 = Math.expm1(a * dt) / a;
+    final double I2 = Math.expm1(2.0 * a * dt) / (2.0 * a);
+    final double q01 = q1 * (I2 - I1) / a;
+    final var discATruth = MatBuilder.fill(Nat.N2(), Nat.N2(), 1, I1, 0, Math.exp(a * dt));
+    final var discQTruth =
+        MatBuilder.fill(
+            Nat.N2(), Nat.N2(), q0 * dt + q1 * (I2 - 2.0 * I1 + dt) / (a * a), q01, q01, q1 * I2);
+
+    final var discAQPair = Discretization.discretizeAQ(contA, contQ, dt);
+    final var discA = discAQPair.getFirst();
+    final var discQ = discAQPair.getSecond();
+
+    assertTrue(
+        discATruth.minus(discA).normF() < 1e-12,
+        "Expected these to be nearly equal:\ndiscA:\n" + discA + "\ndiscATruth:\n" + discATruth);
+    assertTrue(
+        discQTruth.minus(discQ).normF() < 1e-12 * discQTruth.normF(),
+        "Expected these to be nearly equal:\ndiscQ:\n" + discQ + "\ndiscQTruth:\n" + discQTruth);
+  }
+
   // Test that DiscretizeR() works
   @Test
   void testDiscretizeR() {

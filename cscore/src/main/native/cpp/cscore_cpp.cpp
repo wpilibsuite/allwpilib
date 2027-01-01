@@ -6,6 +6,7 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Handle.hpp"
@@ -17,6 +18,7 @@
 #include "SourceImpl.hpp"
 #include "Telemetry.hpp"
 #include "wpi/net/hostname.hpp"
+#include "wpi/util/Logger.hpp"
 #include "wpi/util/PixelFormat.hpp"
 #include "wpi/util/json.hpp"
 
@@ -641,11 +643,11 @@ void ReleaseSink(CS_Sink sink, CS_Status* status) {
 //
 
 void SetListenerOnStart(std::function<void()> onStart) {
-  Instance::GetInstance().notifier.SetOnStart(onStart);
+  Instance::GetInstance().notifier.SetOnStart(std::move(onStart));
 }
 
 void SetListenerOnExit(std::function<void()> onExit) {
-  Instance::GetInstance().notifier.SetOnExit(onExit);
+  Instance::GetInstance().notifier.SetOnExit(std::move(onExit));
 }
 
 static void StartBackground(int eventMask, bool immediateNotify) {
@@ -670,7 +672,7 @@ CS_Listener AddListener(std::function<void(const RawEvent& event)> callback,
                         int eventMask, bool immediateNotify,
                         CS_Status* status) {
   auto& inst = Instance::GetInstance();
-  int uid = inst.notifier.Add(callback, eventMask);
+  int uid = inst.notifier.Add(std::move(callback), eventMask);
   StartBackground(eventMask, immediateNotify);
   if (immediateNotify) {
     // TODO
@@ -775,15 +777,12 @@ double GetTelemetryAverageValue(CS_Handle handle, CS_TelemetryKind kind,
 // Logging Functions
 //
 void SetLogger(LogFunc func, unsigned int min_level) {
-  auto& logger = Instance::GetInstance().logger;
-  logger.SetLogger(func);
-  logger.set_min_level(min_level);
+  Instance::GetInstance().logger =
+      wpi::util::Logger{std::move(func), min_level};
 }
 
 void SetDefaultLogger(unsigned int min_level) {
-  auto& inst = Instance::GetInstance();
-  inst.SetDefaultLogger();
-  inst.logger.set_min_level(min_level);
+  Instance::GetInstance().SetDefaultLogger(min_level);
 }
 
 //

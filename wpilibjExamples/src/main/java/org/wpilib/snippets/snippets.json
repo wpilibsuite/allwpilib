@@ -390,5 +390,16 @@
     "foldername": "datalogcustom",
     "gradlebase": "java",
     "robotclass": "Robot"
+  },
+  {
+    "name": "Field2dTrajectory",
+    "description": "Display a trajectory on a Field2d for wpilib-docs.",
+    "tags": [
+      "Telemetry",
+      "Trajectory"
+    ],
+    "foldername": "field2dtrajectory",
+    "gradlebase": "java",
+    "robotclass": "Robot"
   }
 ]

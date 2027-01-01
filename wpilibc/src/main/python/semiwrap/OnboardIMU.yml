@@ -19,3 +19,5 @@ classes:
       GetAccelX:
       GetAccelY:
       GetAccelZ:
+      LogTo:
+      GetTelemetryType:

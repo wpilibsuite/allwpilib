@@ -152,13 +152,14 @@ void OpModeRobotBase::LoopFunc() {
 
   // Set up new opmode
   if (modeId != 0 && !m_currentOpMode && modeChanged) {
+    // Retain the registered factory even if it removes its own mode.
     auto data = m_opModes.lookup(modeId);
-    if (data.factory) {
+    if (data && data->factory) {
       // Instantiate the new opmode
-      m_currentOpModeName = data.name;
+      m_currentOpModeName = data->name;
       wpi::util::print("********** Creating OpMode {} **********\n",
                        m_currentOpModeName);
-      m_currentOpMode = data.factory();
+      m_currentOpMode = data->factory();
       if (m_currentOpMode) {
         // Register the opmode's additional periodic callbacks immediately on
         // creation
@@ -295,7 +296,8 @@ void OpModeRobotBase::AddOpModeFactory(RobotMode mode, std::string_view name,
   int64_t id = RobotState::AddOpMode(mode, name, group, description, textColor,
                                      backgroundColor);
   if (id != 0) {
-    m_opModes[id] = OpModeData{std::string{name}, std::move(factory)};
+    m_opModes[id] =
+        std::make_shared<OpModeData>(std::string{name}, std::move(factory));
   }
 }
 
@@ -305,7 +307,8 @@ void OpModeRobotBase::AddOpModeFactory(RobotMode mode, std::string_view name,
                                        OpModeFactory factory) {
   int64_t id = RobotState::AddOpMode(mode, name, group, description);
   if (id != 0) {
-    m_opModes[id] = OpModeData{std::string{name}, std::move(factory)};
+    m_opModes[id] =
+        std::make_shared<OpModeData>(std::string{name}, std::move(factory));
   }
 }
 

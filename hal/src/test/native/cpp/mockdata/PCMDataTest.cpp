@@ -5,6 +5,7 @@
 #include <string>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "wpi/hal/CTREPCM.h"
 #include "wpi/hal/Errors.h"
@@ -13,6 +14,17 @@
 #include "wpi/hal/simulation/CTREPCMData.h"
 
 namespace wpi::hal {
+
+TEST_CASE("CTRE PCM validates the module before narrowing the handle index",
+          "[hal][mockdata]") {
+  int module = GENERATE(-1, 63, -65536, 65536);
+  CAPTURE(module);
+  int32_t status = 0;
+  CHECK(HAL_InitializeCTREPCM(0, module, nullptr, &status) ==
+        HAL_INVALID_HANDLE);
+  HAL_GetLastError(&status);
+  CHECK(status == HAL_RESOURCE_OUT_OF_RANGE);
+}
 
 std::string gTestSolenoidCallbackName;
 HAL_Value gTestSolenoidCallbackValue;

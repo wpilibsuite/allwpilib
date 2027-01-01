@@ -27,7 +27,7 @@ public class SequentialGroupBuilder {
   private BooleanSupplier m_endCondition;
 
   /**
-   * Creates new SequentialGroupBuilder. The builder will have no commands and have no preapplied
+   * Creates a new SequentialGroupBuilder. The builder will have no commands and have no preapplied
    * configuration options. Use {@link #andThen(Command)} to add commands to the sequence.
    */
   public SequentialGroupBuilder() {}

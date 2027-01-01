@@ -4,14 +4,58 @@
 
 #include "wpi/hal/HAL.h"
 
+#include <stdexcept>
+#include <string>
+#include <vector>
+
 #include <catch2/catch_test_macros.hpp>
 
+#include "wpi/hal/DriverStation.hpp"
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/Power.h"
+#include "wpi/hal/simulation/MockHooks.h"
 
 namespace wpi::hal {
 TEST_CASE("HALTest RuntimeType", "[hal]") {
   CHECK(HAL_RuntimeType::HAL_RUNTIME_SIMULATION == HAL_GetRuntimeType());
+}
+
+TEST_CASE("HALTest CppSendErrorUnwindsHandlerException", "[hal]") {
+  struct ResetHandler {
+    ~ResetHandler() {
+      HALSIM_SetSendError(nullptr);
+      HAL_SetPrintErrorImpl(nullptr);
+    }
+  } resetHandler;
+  HALSIM_SetSendError(nullptr);
+  HAL_SetPrintErrorImpl(nullptr);
+  SECTION("SimulationHandler") {
+    HALSIM_SetSendError([](HAL_Bool, int32_t, const WPI_String*,
+                           const WPI_String*, const WPI_String*,
+                           HAL_Bool) -> int32_t {
+      throw std::runtime_error{"test reporting failure"};
+    });
+  }
+  SECTION("ConsoleHandler") {
+    HAL_SetPrintErrorImpl([](const WPI_String*) {
+      throw std::runtime_error{"test reporting failure"};
+    });
+  }
+  int cleanups = 0;
+  struct Cleanup {
+    int& count;
+    std::string data = std::string(256, 'x');
+    ~Cleanup() { ++count; }
+  };
+  auto report = [&] {
+    Cleanup cleanup{cleanups};
+    SendError(false, 1, "handler exception", "", "", true);
+  };
+  CHECK_THROWS_AS(report(), std::runtime_error);
+  REQUIRE(cleanups == 1);
+  HALSIM_SetSendError(nullptr);
+  HAL_SetPrintErrorImpl(nullptr);
+  CHECK_NOTHROW(SendError(false, 1, "handler recovered", "", "", true));
 }
 
 TEST_CASE("HALTest SystemcoreGettersClearStatus", "[hal]") {
@@ -33,5 +77,35 @@ TEST_CASE("HALTest SystemcoreGettersClearStatus", "[hal]") {
   check(HAL_GetUserActive3V3);
   check(HAL_GetUserCurrentFaults3V3);
   check(HAL_GetCPUTemp);
+}
+
+TEST_CASE("HALTest ShutdownCallbacks", "[hal]") {
+  std::vector<int> calls;
+  HAL_OnShutdown(&calls, [](void* param) {
+    static_cast<std::vector<int>*>(param)->push_back(1);
+  });
+  HAL_OnShutdown(&calls, [](void* param) {
+    static_cast<std::vector<int>*>(param)->push_back(2);
+  });
+
+  HAL_Shutdown();
+  CHECK(calls == (std::vector<int>{2, 1}));
+  HAL_Shutdown();
+  CHECK(calls == (std::vector<int>{2, 1}));
+}
+
+TEST_CASE("HALTest ShutdownCallbackRegistrationDuringShutdown", "[hal]") {
+  int calls = 0;
+  HAL_OnShutdown(&calls, [](void* param) {
+    ++*static_cast<int*>(param);
+    HAL_OnShutdown(param, [](void* param) { ++*static_cast<int*>(param); });
+  });
+
+  HAL_Shutdown();
+  CHECK(calls == 1);
+  HAL_Shutdown();
+  CHECK(calls == 2);
+  HAL_Shutdown();
+  CHECK(calls == 2);
 }
 }  // namespace wpi::hal

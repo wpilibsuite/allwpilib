@@ -4,13 +4,17 @@
 
 #pragma once
 
+#include <format>
+#include <stdexcept>
 #include <string>
 
 #include <Eigen/Core>
 
+#include "wpi/math/fmt/Eigen.hpp"
 #include "wpi/math/geometry/Pose2d.hpp"
 #include "wpi/math/kinematics/ChassisVelocities.hpp"
 #include "wpi/math/trajectory/HolonomicSample.hpp"
+#include "wpi/math/util/MathShared.hpp"
 #include "wpi/math/util/StateSpaceUtil.hpp"
 #include "wpi/units/angle.hpp"
 #include "wpi/units/angular_velocity.hpp"
@@ -54,6 +58,8 @@ class WPILIB_DLLEXPORT LTVUnicycleController {
    * @param Relems The maximum desired control effort for each input (linear
    *               velocity, angular velocity).
    * @param dt     Discretization timestep.
+   * @throws std::invalid_argument If a tolerance is zero, or a control effort
+   *     tolerance is infinite.
    */
   LTVUnicycleController(const wpi::util::array<double, 3>& Qelems,
                         const wpi::util::array<double, 2>& Relems,
@@ -61,6 +67,21 @@ class WPILIB_DLLEXPORT LTVUnicycleController {
       : m_Q{wpi::math::CostMatrix(Qelems)},
         m_R{wpi::math::CostMatrix(Relems)},
         m_dt{dt} {
+    if (!m_Q.allFinite()) {
+      std::string msg = std::format("Q must be finite.\n\nQ =\n{}\n", m_Q);
+
+      wpi::math::MathSharedStore::ReportError(msg);
+      throw std::invalid_argument(msg);
+    }
+
+    if (!m_R.allFinite() || (m_R.diagonal().array() == 0.0).any()) {
+      std::string msg = std::format(
+          "R must be finite and positive definite.\n\nR =\n{}\n", m_R);
+
+      wpi::math::MathSharedStore::ReportError(msg);
+      throw std::invalid_argument(msg);
+    }
+
     ++instances;
     wpi::util::ReportUsage("LTVUnicycleController", std::to_string(instances));
   }

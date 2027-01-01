@@ -19,7 +19,7 @@ namespace wpi::xrp {
 
 /**
  * This class represents the onboard IO of the XRP
- * reference robot. This the USER push button and
+ * reference robot. This includes the USER push button and
  * LED.
  *
  * <p>DIO 0 - USER Button (input only)

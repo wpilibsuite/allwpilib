@@ -6,6 +6,7 @@ package org.wpilib.util.struct.parser;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -55,6 +56,18 @@ class ParserTest {
     Parser p = new Parser("int32 a;");
     ParsedSchema schema = assertDoesNotThrow(p::parse);
     assertEquals(schema.declarations.size(), 1);
+  }
+
+  @Test
+  void testArrayDeclarationIdentity() {
+    Parser p = new Parser("uint8 scalar; uint8 samples[1]; uint8 pair[2]; uint8 bits:1");
+    var fields = assertDoesNotThrow(p::parse).declarations;
+    assertFalse(fields.get(0).isArray);
+    assertTrue(fields.get(1).isArray);
+    assertTrue(fields.get(2).isArray);
+    assertFalse(fields.get(3).isArray);
+    assertEquals(1, fields.get(0).arraySize);
+    assertEquals(1, fields.get(1).arraySize);
   }
 
   @Test

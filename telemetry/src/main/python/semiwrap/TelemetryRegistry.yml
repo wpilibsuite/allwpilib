@@ -3,6 +3,7 @@ extra_includes:
 - optional
 - string
 - utility
+- gilsafe_object.h
 - pybind11/typing.h
 - rpy/PyTelemetryTable.h
 - wpi/telemetry/TelemetryBackend.hpp
@@ -24,6 +25,10 @@ classes:
                  void(std::string_view, std::string_view)>> callback) {
             if (!callback) {
               wpi::telemetry::TelemetryRegistry::SetReportWarning(nullptr);
+              return;
+            }
+            // Prevent __del__ from installing a new handler during module cleanup.
+            if (Py_IsFinalizing()) {
               return;
             }
 

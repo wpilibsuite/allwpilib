@@ -590,7 +590,7 @@ public final class CommandScheduler implements TelemetryLoggable, ComplexTunable
     m_disabled = false;
   }
 
-  /** Prints list of epochs added so far and their times. */
+  /** Queues the current epochs for background reporting to the Driver Station. */
   public void printWatchdogEpochs() {
     m_watchdog.printEpochs();
   }

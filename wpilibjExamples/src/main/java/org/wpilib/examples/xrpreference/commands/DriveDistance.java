@@ -13,8 +13,8 @@ public class DriveDistance extends Command {
   private final double velocity;
 
   /**
-   * Creates a new DriveDistance. This command will drive your your robot for a desired distance at
-   * a desired velocity.
+   * Creates a new DriveDistance. This command will drive your robot for a desired distance at a
+   * desired velocity.
    *
    * @param velocity The velocity at which the robot will drive
    * @param inches The number of inches the robot will drive

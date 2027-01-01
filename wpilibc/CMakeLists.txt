@@ -40,4 +40,14 @@ if(WPILIB_WITH_TESTS)
     target_sources(wpilibc_test PRIVATE ${wpilibc_generated_test_src})
     target_include_directories(wpilibc_test PRIVATE src/test/native/include)
     target_link_libraries(wpilibc_test wpilibc)
+
+    add_executable(
+        wpilibc_shutdown_test
+        src/test/native/shutdown/TracerShutdownTest.cpp
+        src/main/native/cpp/system/Tracer.cpp
+    )
+    wpilib_target_warnings(wpilibc_shutdown_test)
+    target_link_libraries(wpilibc_shutdown_test catch2 wpilibc)
+    add_test(NAME wpilibc_shutdown_test COMMAND wpilibc_shutdown_test)
+    set_tests_properties(wpilibc_shutdown_test PROPERTIES TIMEOUT 15)
 endif()

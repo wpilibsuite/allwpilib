@@ -3,8 +3,13 @@ defaults:
 
 enums:
   State:
-    inline_code: |
-      .def("__str__", &SysIdRoutineLog::StateEnumToString)
+
+# Native enums are Python classes once semiwrap finalizes them.
+inline_code: |
+  auto state = pkg_sysid.attr("State");
+  state.attr("__str__") = py::cpp_function(
+      &wpi::sysid::SysIdRoutineLog::StateEnumToString,
+      py::name("__str__"), py::is_method(state));
 
 classes:
   wpi::sysid::SysIdRoutineLog:
@@ -13,6 +18,7 @@ classes:
       RecordState:
       Motor:
       StateEnumToString:
+        # TODO(davo): ignore this after 2027?
   wpi::sysid::SysIdRoutineLog::MotorLog:
     methods:
       value:
@@ -20,16 +26,19 @@ classes:
       position:
         overloads:
           wpi::units::meter_t:
+            rename: linear_position
           wpi::units::turn_t:
             rename: angular_position
       velocity:
         overloads:
           wpi::units::meters_per_second_t:
+            rename: linear_velocity
           wpi::units::turns_per_second_t:
             rename: angular_velocity
       acceleration:
         overloads:
           wpi::units::meters_per_second_squared_t:
+            rename: linear_acceleration
           wpi::units::turns_per_second_squared_t:
             rename: angular_acceleration
       current:

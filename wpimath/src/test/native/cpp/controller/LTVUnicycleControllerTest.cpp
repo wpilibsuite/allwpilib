@@ -5,7 +5,9 @@
 #include "wpi/math/controller/LTVUnicycleController.hpp"
 
 #include <cstddef>
+#include <limits>
 #include <numbers>
+#include <stdexcept>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -27,6 +29,27 @@
 static constexpr wpi::units::meter_t TOLERANCE{1 / 12.0};
 static constexpr wpi::units::radian_t ANGULAR_TOLERANCE{2.0 * std::numbers::pi /
                                                         180.0};
+
+TEST_CASE("LTVUnicycleControllerTest CostMatrixPreconditions", "[wpimath]") {
+  // An infinite state tolerance gives a zero cost, which is allowed
+  CHECK_NOTHROW((wpi::math::LTVUnicycleController(
+      {std::numeric_limits<double>::infinity(), 0.125, 2.5}, {4.0, 4.0},
+      20_ms)));
+
+  // 1e-200 is small enough to overflow the cost matrix
+  for (double tolerance :
+       {0.0, std::numeric_limits<double>::quiet_NaN(), 1e-200}) {
+    CHECK_THROWS_AS((wpi::math::LTVUnicycleController({tolerance, 0.125, 2.5},
+                                                      {4.0, 4.0}, 20_ms)),
+                    std::invalid_argument);
+  }
+  for (double tolerance : {0.0, std::numeric_limits<double>::quiet_NaN(),
+                           1e-200, std::numeric_limits<double>::infinity()}) {
+    CHECK_THROWS_AS((wpi::math::LTVUnicycleController({0.0625, 0.125, 2.5},
+                                                      {4.0, tolerance}, 20_ms)),
+                    std::invalid_argument);
+  }
+}
 
 TEST_CASE("LTVUnicycleControllerTest ReachesReference", "[wpimath]") {
   constexpr wpi::units::second_t DT = 20_ms;

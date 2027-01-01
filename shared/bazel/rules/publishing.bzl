@@ -17,10 +17,10 @@ def _get_host_os():
 
 HOST_OS = _get_host_os()
 
-# The x86-64 Linux artifacts and the cross-compiled SystemCore ones need a
+# The x86-64 Linux artifacts and the cross-compiled Systemcore ones need a
 # toolchain that runs on x86-64 Linux. On an arm64 Linux host, the x86-64 ones
-# have no compiler at all, and the SystemCore ones would resolve to the host's
-# compiler and sysroot rather than the SystemCore's.
+# have no compiler at all, and the Systemcore ones would resolve to the host's
+# compiler and sysroot rather than the Systemcore's.
 _LINUX_ARM64_HOST = HOST_OS == "linux" and (
     "@platforms//cpu:aarch64" in _host_constraints or
     "@platforms//cpu:arm64" in _host_constraints

@@ -175,6 +175,23 @@ model {
         }
     }
     testSuites {
+        wpilibcShutdownTest(GoogleTestTestSuiteSpec) {
+            testing $.components.wpilibc
+            sources {
+                cpp {
+                    source {
+                        srcDirs 'src/test/native/shutdown'
+                        include '*.cpp'
+                    }
+                }
+                tracerCpp(CppSourceSet) {
+                    source {
+                        srcDirs 'src/main/native/cpp/system'
+                        include 'Tracer.cpp'
+                    }
+                }
+            }
+        }
         "${nativeTestSuiteName}"(GoogleTestTestSuiteSpec) {
             for(NativeComponentSpec c : $.components) {
                 if (c.name == nativeName) {

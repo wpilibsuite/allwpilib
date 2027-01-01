@@ -255,7 +255,7 @@ TEST_CASE("Decodes a complete results envelope") {
   CHECK(results.imu.yawOffset.value() == Catch::Approx(9).margin(kEpsilon));
   CHECK(results.imu.roll.value() == Catch::Approx(1).margin(kEpsilon));
   CHECK(results.imu.gyroZ.value() == Catch::Approx(6).margin(kEpsilon));
-  CHECK(results.imu.accelZ == Catch::Approx(9).margin(kEpsilon));
+  CHECK(results.imu.accelZ.value() == Catch::Approx(9).margin(kEpsilon));
   CHECK(results.hardware.cpuTemp.value() ==
         Catch::Approx(54.5).margin(kEpsilon));
   CHECK(results.hardware.accelPresent);

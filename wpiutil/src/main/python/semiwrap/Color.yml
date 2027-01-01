@@ -169,6 +169,8 @@ classes:
               b:
                 name: blue
           int, int, int:
+            # Match 8-bit channels before the double overload accepts integers.
+            binding_order: -1
       FromString:
       FromHSV:
       HexString:
