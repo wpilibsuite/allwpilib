@@ -33,7 +33,8 @@ struct WPILIB_DLLEXPORT FieldCluster final {
   /// The cluster's pose in field coordinates.
   wpi::math::Pose3d pose;
 
-  /// The cluster's tags, with poses in field coordinates.
+  /// The cluster's tags, with poses in field coordinates. A Field rejects
+  /// clusters with no tags.
   std::vector<FieldTag> tags;
 
   /**

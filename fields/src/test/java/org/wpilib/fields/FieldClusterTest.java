@@ -169,6 +169,11 @@ class FieldClusterTest {
     assertThrows(JsonDataException.class, () -> clusterType.fromJson(clusterWithMembers("")));
   }
 
+  @Test
+  void constructingEmptyClusterIsRejected() {
+    assertThrows(IllegalArgumentException.class, () -> new FieldCluster(CLUSTER_POSE, List.of()));
+  }
+
   private static Field fieldWithTargets(List<FieldTarget> targets) {
     return new Field("Bad", "2027", "Test", null, 16.0, 8.0, "frc", targets);
   }

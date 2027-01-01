@@ -29,10 +29,14 @@ public final class FieldCluster implements FieldTarget, ProtobufSerializable {
    *
    * @param pose The cluster's pose in field coordinates.
    * @param tags The tags in this cluster, with poses in field coordinates.
+   * @throws IllegalArgumentException if tags is empty.
    */
   public FieldCluster(Pose3d pose, List<FieldTag> tags) {
     m_pose = Objects.requireNonNull(pose, "pose");
     m_tags = List.copyOf(Objects.requireNonNull(tags, "tags"));
+    if (m_tags.isEmpty()) {
+      throw new IllegalArgumentException("cluster tags cannot be empty");
+    }
   }
 
   @Override

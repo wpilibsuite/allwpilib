@@ -24,7 +24,7 @@ wpi::util::Protobuf<wpi::fields::FieldCluster>::Unpack(InputStream& stream) {
 
   auto ipose = pose.Items();
 
-  if (ipose.empty()) {
+  if (ipose.empty() || tags.Vec().empty()) {
     return {};
   }
 

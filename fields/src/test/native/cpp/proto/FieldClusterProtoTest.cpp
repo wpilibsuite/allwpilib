@@ -29,3 +29,11 @@ TEST_CASE("FieldClusterProtoTest Roundtrip", "[fields]") {
   REQUIRE(unpacked_data->pose == EXPECTED_DATA.pose);
   REQUIRE(unpacked_data->tags == EXPECTED_DATA.tags);
 }
+
+TEST_CASE("FieldClusterProtoTest RejectsEmptyCluster", "[fields]") {
+  wpi::util::ProtobufMessage<FieldCluster> message;
+  wpi::util::SmallVector<uint8_t, 256> buf;
+
+  REQUIRE(message.Pack(buf, FieldCluster{EXPECTED_DATA.pose, {}}));
+  CHECK_FALSE(message.Unpack(buf).has_value());
+}
