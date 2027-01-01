@@ -58,9 +58,9 @@ WPILib's general design philosophy strays far away from the traditional Object-O
 AI is a powerful tool for programming. Contributions to WPILib assisted by AI are permitted. However, you are the author and are responsible for anything contributed to WPILib. This applies to any AI produced code, tests, documentation, or other contributions. Here are some rules to ensure ownership of the contribution:
 
 - **Do not leave the first review of AI generated changes to the WPILib reviewers**. Review the changes before submitting your PR. Reviewers may ask questions about your code, and if you cannot explain why a change was made, maintainers may close the PR. Describe how the PR was verified. Compiling and passing existing unit tests are typically not sufficient verification. Testing in a WPILib simulation or on a robot is an area where you as a human can add value.
-- **We want to talk to you, not your AI**. When communicating with the community, do not paste the output from AI or allow an AI agent to post for you. This includes, but is not limited to:  Creating commit messages, creating pull requests and responding to feedback, creating or replying to GitHub issues and discussions. AI generated messages tend to be overly verbose and concentrate on unimportant details which is a detriment to WPILib reviewers.
+- **We want to talk to you, not your AI**. When communicating with the community, we prefer human messages. Make it clear when message content is AI generated. This includes, but is not limited to, commit messages, creating pull requests and responding to feedback, creating or replying to GitHub issues and discussions. If you do use AI, guide it such that its contributions are human readable, succinct, and include important details such that human WPILib reviewers can easily understand it.
     - It is acceptable to use AI to translate content you wrote to English, to use it for accessibility reasons (such as speech to text) or to review or polish content you wrote.
-- **AI Disclosure is not required**. Disclosure of the use of AI is not required at this time, as you are the author and are responsible for the contribution, not AI.
+- **AI Code Disclosure is not required**. Disclosure of the use of AI for code generation is not required at this time, as you are the author and are responsible for the contribution, not AI.
 
 This AI policy was inspired by the [FIRST Awards Use of Artificial Intelligence](https://www.firstinspires.org/resources/library/frc/submitted-awards), the [Kubernetes AI guidance](https://www.kubernetes.dev/docs/guide/pull-requests/#ai-guidance) and the [jj AI policy](https://github.com/jj-vcs/jj/blob/8f7518a2e0ddd4e0ec90c77e8925f3951e3b4fcf/AI_POLICY.md)
 
@@ -82,7 +82,7 @@ While the library should be fully formatted according to the styles, additional 
 
 ### Pull Request Format
 
-Changes should be submitted as a Pull Request against the main branch of WPILib. For most changes, commits will be squashed upon merge. For particularly large changes, multiple commits are ok, but assume one commit unless asked otherwise. We may ask you to break a PR into multiple standalone PRs or commits for rebase within one PR to separate unrelated changes. No change will be merged unless it is up to date with the current main branch. We do this to make sure that the git history isn't too cluttered.
+Changes should be submitted as a Pull Request against the main branch of WPILib. For most changes, commits will be squashed upon merge. We use the PR description for the squash (rather than individual commit descriptions), so keep the PR description in sync with the changes and a good overall summary of the PR change content and rationale. For particularly large changes, multiple commits are ok, but assume one commit unless asked otherwise. We may ask you to break a PR into multiple standalone PRs or commits for rebase within one PR to separate unrelated changes. No change will be merged unless it is up to date with the current main branch. We do this to make sure that the git history isn't too cluttered.
 
 ### Merge Process
 
