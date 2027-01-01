@@ -12,5 +12,3 @@ functions:
     ignore: true
   HAL_SetShowExtensionsNotFoundMessages:
     ifndef: __FIRST_SYSTEMCORE__
-  HAL_OnShutdown:
-    ignore: true
