@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include <functional>
+#include <queue>
 #include <span>
 #include <string>
 #include <string_view>
@@ -14,7 +15,6 @@
 
 #include "wpi/datalog/DataLog.hpp"
 #include "wpi/util/condition_variable.hpp"
-#include "wpi/util/mutex.hpp"
 
 namespace wpi::util {
 class Logger;
@@ -24,9 +24,11 @@ namespace wpi::log {
 
 /**
  * A data log background writer that periodically flushes the data log on a
- * background thread.  The data log file is created immediately upon
- * construction with a temporary filename.  The file may be renamed at any time
- * using the SetFilename() function.
+ * background thread. Construction starts the worker, which opens the file
+ * asynchronously. If the file cannot be opened, the worker retries periodically
+ * until Stop() is called. Flush() and Resume() request an immediate retry.
+ * Destruction makes one final attempt if still retrying. The file may be
+ * renamed using SetFilename().
  *
  * The lifetime of this object must be longer than any data log entry objects
  * that refer to it.
@@ -144,54 +146,61 @@ class DataLogBackgroundWriter final : public DataLog {
   void Flush() final;
 
   /**
-   * Pauses appending of data records to the log.  While paused, no data records
-   * are saved (e.g. AppendX is a no-op).  Has no effect on entry starts /
-   * finishes / metadata changes.
-   */
-  void Pause() final;
-
-  /**
-   * Resumes appending of data records to the log.  If called after Stop(),
-   * opens a new file (with random name if SetFilename was not called after
-   * Stop()) and appends Start records and schema data values for all previously
-   * started entries and schemas.
+   * Resumes appending data records. Callback writers continue the same stream.
+   * After Stop(), file writers use the name set since Stop() or a random
+   * name. Each file starts with the open entries and their schemas.
+   * The worker drains and closes the previous file before opening the next
+   * one, so records appended after Resume() may still reach the previous
+   * file. Returns without waiting for I/O.
    */
   void Resume() final;
 
   /**
-   * Stops appending all records to the log, and closes the log file.
+   * Stops accepting data records until Resume() and requests a drain. File
+   * writers close the file. Callback writers keep the stream open and continue
+   * to emit control records. Returns without waiting for I/O. Destruction joins
+   * the worker and waits for pending writes to finish.
    */
   void Stop() final;
 
  private:
-  struct WriterThreadState;
+  struct Request {
+    enum Action { OPEN, RETRY, CLOSE, UPDATE, SHUTDOWN };
+    Action action = UPDATE;
+    // Empty keeps the failed segment on retry or starts a new random file.
+    std::string filename = {};
+    std::string dir = {};
+    uint64_t maxTransferSize = 0;
+    bool flush = false;
+  };
 
+  struct WriterThreadState;
   void BufferHalfFull() final;
   bool BufferFull() final;
 
-  void StartLogFile(WriterThreadState& state);
-  bool TransferLogFile(WriterThreadState& state, std::string_view dir,
+  Request WaitForRequest();
+  void SuspendFileLocked();
+  void StartLogFile(WriterThreadState& state, bool retry,
+                    std::string_view pendingRename = {});
+  void UpdateLogFile(WriterThreadState& state, std::string_view filename);
+  void TransferLogFile(WriterThreadState& state, std::string dir,
                        uint64_t maxSize);
-  void WriterThreadMain(std::string_view dir);
   void WriterThreadMain(
-      std::function<void(std::span<const uint8_t> data)> write);
+      WriterThreadState* file,
+      const std::function<void(std::span<const uint8_t>)>& write);
+  void WriteBuffers(WriterThreadState& file, std::span<const Buffer> buffers);
 
-  mutable wpi::util::mutex m_mutex;
   wpi::util::condition_variable m_cond;
-  bool m_wakeup{false};
-  bool m_doFlush{false};
-  bool m_shutdown{false};
-  enum State {
-    START,
-    ACTIVE,
-    PAUSED,
-    STOPPED,
-  } m_state = ACTIVE;
   double m_period;
+
+  // Guarded by DataLog::m_mutex. Preserve every open and close in order.
+  // Renames, transfers, and flushes coalesce for the last requested file.
+  std::queue<Request> m_requests;
+  Request m_pending;
+  enum class State { RUNNING, STOPPED, RETRYING };
+  State m_state = State::RUNNING;
+  bool m_shutdown = false;
   std::string m_dir;
-  std::string m_newDir;
-  uint64_t m_maxTransferSize = 0;
-  std::string m_newFilename;
   std::thread m_thread;
 };
 

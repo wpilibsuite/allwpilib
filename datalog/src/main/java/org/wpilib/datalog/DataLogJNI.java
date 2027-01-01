@@ -151,16 +151,15 @@ public class DataLogJNI {
   static native void pause(long impl);
 
   /**
-   * Resumes appending of data records to the log. If called after Stop(), opens a new file (with
-   * random name if SetFilename was not called after Stop()) and appends Start records and schema
-   * data values for all previously started entries and schemas.
+   * Resumes appending data records. After a stop, a background writer requests a new file with the
+   * open entries and their schemas.
    *
    * @param impl data log background writer implementation handle
    */
   static native void resume(long impl);
 
   /**
-   * Stops appending all records to the log, and closes the log file.
+   * Stops accepting data records and requests a final flush and close.
    *
    * @param impl data log background writer implementation handle
    */

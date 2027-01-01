@@ -28,8 +28,10 @@ struct WPI_DataLog* WPI_DataLog_CreateWriter(
     const struct WPI_String* extraHeader);
 
 /**
- * Construct a new Data Log background writer.  The log will be initially
- * created with a temporary filename.
+ * Construct a new Data Log background writer. If the file cannot be opened,
+ * the worker retries periodically until WPI_DataLog_Stop() is called.
+ * WPI_DataLog_Flush() and WPI_DataLog_Resume() request an immediate retry.
+ * WPI_DataLog_Release() makes one final attempt if still retrying.
  *
  * @param dir directory to store the log
  * @param filename filename to use; if none provided, a random filename is
@@ -119,17 +121,21 @@ void WPI_DataLog_Flush(struct WPI_DataLog* datalog);
 void WPI_DataLog_Pause(struct WPI_DataLog* datalog);
 
 /**
- * Resumes appending of data records to the log.  If called after Stop(),
- * opens a new file (with random name if SetFilename was not called after
- * Stop()) and appends Start records and schema data values for all previously
- * started entries and schemas.
+ * Resumes appending data records. After a stop, a background writer drains and
+ * closes the previous file before opening the next one. It chooses a random
+ * name unless a filename was set after the stop. Each file starts with the
+ * open entries and their schemas. Records appended after resuming may still
+ * reach the previous file. Callback writers continue the same stream.
  *
  * @param datalog data log
  */
 void WPI_DataLog_Resume(struct WPI_DataLog* datalog);
 
 /**
- * Stops appending all records to the log, and closes the log file.
+ * Stops accepting data records and requests a drain. File writers close the
+ * file. Callback writers keep the stream open and continue to emit control
+ * records. Background writers return without waiting for I/O.
+ * WPI_DataLog_Release() waits for pending writes to finish.
  *
  * @param datalog data log
  */

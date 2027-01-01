@@ -51,9 +51,6 @@ def test_background_overflow_reported_once_until_drain(tmp_path: Path, capfd):
         entry = log.start("raw", "raw", "", 1000)
         for i in range(1, 3):
             log.append_raw(entry, payload, i * 1000)
-            assert (
-                capfd.readouterr().err.count("outgoing buffers exceeded threshold") == 1
-            )
             log.flush()
 
             # Wait for output so the next append starts a new overflow episode.
@@ -61,6 +58,9 @@ def test_background_overflow_reported_once_until_drain(tmp_path: Path, capfd):
             while not path.exists() or path.stat().st_size < i * len(payload):
                 assert monotonic() < deadline, "background writer did not drain"
                 sleep(0.01)
+            assert (
+                capfd.readouterr().err.count("outgoing buffers exceeded threshold") == 1
+            )
     finally:
         del log
 
@@ -72,6 +72,228 @@ def test_background_overflow_reported_once_until_drain(tmp_path: Path, capfd):
         if record.get_entry() == entry
     ]
     assert records == [(1000, payload), (2000, payload)]
+
+
+def test_background_queued_restarts_preserve_records(tmp_path: Path):
+    log = wpilog.DataLogBackgroundWriter(str(tmp_path), "0.wpilog", 30.0)
+    try:
+        finished = log.start("finished", "boolean")
+        log.finish(finished)
+        entry = log.start("value", "int64")
+        for i in range(3):
+            if i:
+                log.set_filename(f"{i}.wpilog")
+                log.resume()
+            log.append_integer(entry, i, 1000)
+            log.stop()
+            log.append_integer(entry, -1, 2000)
+    finally:
+        del log
+
+    values = []
+    for i in range(3):
+        reader = wpilog.DataLogReader(str(tmp_path / f"{i}.wpilog"))
+        assert reader.is_valid()
+        starts = []
+        for record in reader:
+            if record.is_start():
+                starts.append(record.get_start_data().entry)
+            elif record.get_entry() == entry:
+                values.append(record.get_integer())
+        assert starts == ([finished, entry] if i == 0 else [entry])
+    assert values == [0, 1, 2]
+
+
+def test_background_retry_uses_latest_metadata_after_failed_open(tmp_path: Path):
+    directory = tmp_path / "missing"
+    log = wpilog.DataLogBackgroundWriter(str(directory), "first.wpilog", 30.0)
+    try:
+        deadline = monotonic() + 2
+        while log.get_buffer_free_space() != 0:
+            assert monotonic() < deadline, "background open did not fail"
+            sleep(0.01)
+        entry = log.start("value", "int64")
+        for _ in range(512):
+            log.set_metadata(entry, "x" * 4096)
+        log.resume()
+        while log.get_buffer_free_space() != 0:
+            assert monotonic() < deadline, "background retry did not fail"
+            sleep(0.01)
+        log.set_metadata(entry, "latest")
+        log.append_integer(entry, -1, 1000)
+        directory.mkdir()
+        log.set_filename("retry.wpilog")
+        log.resume()
+        log.set_metadata(entry, "live", 1000)
+        log.append_integer(entry, 42, 2000)
+    finally:
+        del log
+
+    reader = wpilog.DataLogReader(str(directory / "retry.wpilog"))
+    assert reader.is_valid()
+    records = iter(reader)
+    assert next(records).get_start_data().metadata == "latest"
+    change = next(records)
+    assert change.get_set_metadata_data().metadata == "live"
+    assert change.get_timestamp() == 1000
+    assert next(records).get_integer() == 42
+    assert next(records, None) is None
+
+
+def test_background_resume_drains_retained_header(tmp_path: Path):
+    directory = tmp_path / "missing"
+    path = directory / "retry.wpilog"
+    # Trigger an automatic flush without filling the entire buffer.
+    header = "h" * (600 * 1024)
+    log = wpilog.DataLogBackgroundWriter(str(directory), "first.wpilog", 30.0, header)
+    try:
+        log.stop()
+        log.resume()
+        deadline = monotonic() + 2
+        while log.get_buffer_free_space() != 0:
+            assert monotonic() < deadline, "background open did not fail"
+            sleep(0.01)
+        directory.mkdir()
+        log.set_filename(path.name)
+        log.resume()
+        while not path.exists() or path.stat().st_size < len(header):
+            assert monotonic() < deadline, "resume did not drain the header"
+            sleep(0.01)
+    finally:
+        del log
+
+    reader = wpilog.DataLogReader(str(path))
+    assert reader.is_valid()
+    assert reader.get_extra_header() == header
+
+
+@pytest.mark.parametrize("flush", [True, False])
+def test_background_flush_or_close_retries_failed_open(tmp_path: Path, flush: bool):
+    directory = tmp_path / "missing"
+    path = directory / "first.wpilog"
+    log = wpilog.DataLogBackgroundWriter(str(directory), path.name, 30.0)
+    try:
+        deadline = monotonic() + 2
+        while log.get_buffer_free_space() != 0:
+            assert monotonic() < deadline, "background open did not fail"
+            sleep(0.01)
+        log.add_schema("struct:Test", "structschema", "int32 x")
+        directory.mkdir()
+        if flush:
+            log.flush()
+            while not path.exists() or path.stat().st_size <= 12:
+                assert monotonic() < deadline, "flush did not retry the open"
+                sleep(0.01)
+    finally:
+        del log
+
+    reader = wpilog.DataLogReader(str(path))
+    assert reader.is_valid()
+    records = iter(reader)
+    assert next(records).get_start_data().name == "/.schema/struct:Test"
+    assert next(records).get_raw() == b"int32 x"
+    assert next(records, None) is None
+
+
+@pytest.mark.parametrize("overlong", [False, True])
+def test_background_retries_automatically_when_directory_appears(
+    tmp_path: Path, overlong: bool
+):
+    directory = tmp_path / "missing"
+    filename = "x" * 300 if overlong else "first.wpilog"
+    log = wpilog.DataLogBackgroundWriter(str(directory), filename, 0.01)
+    try:
+        deadline = monotonic() + 2
+        while log.get_buffer_free_space() != 0:
+            assert monotonic() < deadline, "background open did not fail"
+            sleep(0.01)
+        entry = log.start("value", "int64")
+        directory.mkdir()
+        while log.get_buffer_free_space() == 0:
+            assert monotonic() < deadline, "background open did not recover"
+            sleep(0.01)
+        log.append_integer(entry, 42, 2000)
+    finally:
+        del log
+
+    (path,) = directory.iterdir()
+    if overlong:
+        assert path.name.startswith("wpilog_")
+    else:
+        assert path.name == filename
+    reader = wpilog.DataLogReader(str(path))
+    assert reader.is_valid()
+    records = iter(reader)
+    assert next(records).get_start_data().name == "value"
+    assert next(records).get_integer() == 42
+
+
+def test_background_transfer_after_failed_retry_includes_buffered_header(
+    tmp_path: Path,
+):
+    source = tmp_path / "missing"
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    renamed = source / "renamed.wpilog"
+    log = wpilog.DataLogBackgroundWriter(str(source), "first.wpilog", 30.0, "extra")
+    try:
+        deadline = monotonic() + 2
+        while log.get_buffer_free_space() != 0:
+            assert monotonic() < deadline, "background open did not fail"
+            sleep(0.01)
+        # Let the transfer's retry fail before resuming with a writable directory.
+        log.set_dir(str(dest), 12)
+        sleep(0.1)
+        source.mkdir()
+        log.resume()
+        while not (source / "first.wpilog").exists():
+            assert monotonic() < deadline, "resume did not reopen the file"
+            sleep(0.01)
+        log.set_filename(renamed.name)
+        while not renamed.exists() and not (dest / renamed.name).exists():
+            assert monotonic() < deadline, "rename did not complete"
+            sleep(0.01)
+    finally:
+        del log
+    assert not (dest / renamed.name).exists()
+    reader = wpilog.DataLogReader(str(renamed))
+    assert reader.is_valid()
+    assert reader.get_extra_header() == "extra"
+
+
+def test_background_rotation_number_after_retry(tmp_path: Path):
+    directory = tmp_path / "logs"
+    directory.mkdir()
+    first = directory / "Event_Q123.wpilog"
+    second = directory / "Event_Q123.2.wpilog"
+    third = directory / "Event_Q123.3.wpilog"
+    log = wpilog.DataLogBackgroundWriter(str(directory), first.name, 30.0)
+    try:
+        deadline = monotonic() + 2
+        while not first.exists():
+            assert monotonic() < deadline, "initial open did not complete"
+            sleep(0.01)
+        first.rename(tmp_path / "first.wpilog")
+        directory.rename(tmp_path / "away")
+        # Trigger the periodic deletion check while the directory is unavailable.
+        while log.get_buffer_free_space() != 0:
+            assert monotonic() < deadline, "rotation did not fail"
+            log.flush()
+            sleep(0.01)
+        directory.mkdir()
+        log.resume()
+        while not second.exists():
+            assert monotonic() < deadline, "resume did not open the second segment"
+            sleep(0.01)
+        second.rename(tmp_path / "second.wpilog")
+        while not third.exists():
+            assert monotonic() < deadline, "rotation did not open the third segment"
+            log.flush()
+            sleep(0.01)
+    finally:
+        del log
+    assert not (directory / "Event_Q123.2.2.wpilog").exists()
+    assert wpilog.DataLogReader(str(third)).is_valid()
 
 
 def test_background_transfer_preserves_records(tmp_path: Path):
