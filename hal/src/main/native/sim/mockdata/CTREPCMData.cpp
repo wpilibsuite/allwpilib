@@ -26,17 +26,26 @@ void CTREPCMData::ResetData() {
   compressorCurrent.Reset(0.0);
 }
 
-extern "C" {
-void HALSIM_ResetCTREPCMData(int32_t index) {
-  SimCTREPCMData[index].ResetData();
+static bool IsValidModule(int32_t index) {
+  return index >= 0 && index < NUM_CTREPCM_MODULES;
 }
 
-#define DEFINE_CAPI(TYPE, CAPINAME, LOWERNAME)                  \
-  HAL_SIMDATAVALUE_DEFINE_CAPI(TYPE, HALSIM, CTREPCM##CAPINAME, \
-                               SimCTREPCMData, LOWERNAME)
+extern "C" {
+void HALSIM_ResetCTREPCMData(int32_t index) {
+  if (IsValidModule(index)) {
+    SimCTREPCMData[index].ResetData();
+  }
+}
 
-HAL_SIMDATAVALUE_DEFINE_CAPI_CHANNEL(HAL_Bool, HALSIM, CTREPCMSolenoidOutput,
-                                     SimCTREPCMData, solenoidOutput)
+#define DEFINE_CAPI(TYPE, CAPINAME, LOWERNAME)                          \
+  HAL_SIMDATAVALUE_DEFINE_CAPI_CHECKED(TYPE, HALSIM, CTREPCM##CAPINAME, \
+                                       SimCTREPCMData, LOWERNAME,       \
+                                       IsValidModule(index))
+
+HAL_SIMDATAVALUE_DEFINE_CAPI_CHANNEL_CHECKED(
+    HAL_Bool, HALSIM, CTREPCMSolenoidOutput, SimCTREPCMData, solenoidOutput,
+    IsValidModule(index) && channel >= 0 &&
+        channel < NUM_CTRE_SOLENOID_CHANNELS)
 DEFINE_CAPI(HAL_Bool, Initialized, initialized)
 DEFINE_CAPI(HAL_Bool, CompressorOn, compressorOn)
 DEFINE_CAPI(HAL_Bool, ClosedLoopEnabled, closedLoopEnabled)
@@ -44,6 +53,10 @@ DEFINE_CAPI(HAL_Bool, PressureSwitch, pressureSwitch)
 DEFINE_CAPI(double, CompressorCurrent, compressorCurrent)
 
 void HALSIM_GetCTREPCMAllSolenoids(int32_t index, uint8_t* values) {
+  if (!IsValidModule(index)) {
+    *values = 0;
+    return;
+  }
   auto& data = SimCTREPCMData[index].solenoidOutput;
   uint8_t ret = 0;
   for (int i = 0; i < NUM_CTRE_SOLENOID_CHANNELS; i++) {
@@ -53,6 +66,9 @@ void HALSIM_GetCTREPCMAllSolenoids(int32_t index, uint8_t* values) {
 }
 
 void HALSIM_SetCTREPCMAllSolenoids(int32_t index, uint8_t values) {
+  if (!IsValidModule(index)) {
+    return;
+  }
   auto& data = SimCTREPCMData[index].solenoidOutput;
   for (int i = 0; i < NUM_CTRE_SOLENOID_CHANNELS; i++) {
     data[i] = (values & 0x1) != 0;
@@ -67,6 +83,9 @@ void HALSIM_RegisterCTREPCMAllNonSolenoidCallbacks(int32_t index,
                                                    HAL_NotifyCallback callback,
                                                    void* param,
                                                    HAL_Bool initialNotify) {
+  if (!IsValidModule(index)) {
+    return;
+  }
   REGISTER(initialized);
   REGISTER(compressorOn);
   REGISTER(closedLoopEnabled);
@@ -78,6 +97,7 @@ void HALSIM_RegisterCTREPCMAllSolenoidCallbacks(int32_t index, int32_t channel,
                                                 HAL_NotifyCallback callback,
                                                 void* param,
                                                 HAL_Bool initialNotify) {
-  REGISTER(solenoidOutput[channel]);
+  HALSIM_RegisterCTREPCMSolenoidOutputCallback(index, channel, callback, param,
+                                               initialNotify);
 }
 }  // extern "C"

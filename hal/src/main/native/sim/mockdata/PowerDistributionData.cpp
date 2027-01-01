@@ -2,6 +2,8 @@
 // Open Source Software; you can modify and/or share it under the terms of
 // the WPILib BSD license file in the root directory of this project.
 
+#include <algorithm>
+
 #include "../PortsInternal.hpp"
 #include "PowerDistributionDataInternal.hpp"
 
@@ -24,25 +26,37 @@ void PowerDistributionData::ResetData() {
   }
 }
 
-extern "C" {
-void HALSIM_ResetPowerDistributionData(int32_t index) {
-  SimPowerDistributionData[index].ResetData();
+static bool IsValidModule(int32_t index) {
+  return index >= 0 && index < NUM_PD_SIM_MODULES;
 }
 
-#define DEFINE_CAPI(TYPE, CAPINAME, LOWERNAME)                            \
-  HAL_SIMDATAVALUE_DEFINE_CAPI(TYPE, HALSIM, PowerDistribution##CAPINAME, \
-                               SimPowerDistributionData, LOWERNAME)
+extern "C" {
+void HALSIM_ResetPowerDistributionData(int32_t index) {
+  if (IsValidModule(index)) {
+    SimPowerDistributionData[index].ResetData();
+  }
+}
+
+#define DEFINE_CAPI(TYPE, CAPINAME, LOWERNAME)                             \
+  HAL_SIMDATAVALUE_DEFINE_CAPI_CHECKED(                                    \
+      TYPE, HALSIM, PowerDistribution##CAPINAME, SimPowerDistributionData, \
+      LOWERNAME, IsValidModule(index))
 
 DEFINE_CAPI(HAL_Bool, Initialized, initialized)
 DEFINE_CAPI(double, Temperature, temperature)
 DEFINE_CAPI(double, Voltage, voltage)
-HAL_SIMDATAVALUE_DEFINE_CAPI_CHANNEL(double, HALSIM, PowerDistributionCurrent,
-                                     SimPowerDistributionData, current)
+HAL_SIMDATAVALUE_DEFINE_CAPI_CHANNEL_CHECKED(
+    double, HALSIM, PowerDistributionCurrent, SimPowerDistributionData, current,
+    IsValidModule(index) && channel >= 0 && channel < NUM_PD_SIM_CHANNELS)
 
 void HALSIM_GetPowerDistributionAllCurrents(int32_t index, double* currents,
                                             int length) {
-  auto& data = SimPowerDistributionData[index].current;
   int toCopy = (std::min)(length, NUM_PD_SIM_CHANNELS);
+  if (!IsValidModule(index)) {
+    std::fill_n(currents, toCopy, 0.0);
+    return;
+  }
+  auto& data = SimPowerDistributionData[index].current;
   for (int i = 0; i < toCopy; i++) {
     currents[i] = data[i];
   }
@@ -51,6 +65,9 @@ void HALSIM_GetPowerDistributionAllCurrents(int32_t index, double* currents,
 void HALSIM_SetPowerDistributionAllCurrents(int32_t index,
                                             const double* currents,
                                             int length) {
+  if (!IsValidModule(index)) {
+    return;
+  }
   auto& data = SimPowerDistributionData[index].current;
   int toCopy = (std::min)(length, NUM_PD_SIM_CHANNELS);
   for (int i = 0; i < toCopy; i++) {
@@ -65,6 +82,9 @@ void HALSIM_SetPowerDistributionAllCurrents(int32_t index,
 void HALSIM_RegisterPowerDistributionAllNonCurrentCallbacks(
     int32_t index, int32_t channel, HAL_NotifyCallback callback, void* param,
     HAL_Bool initialNotify) {
+  if (!IsValidModule(index)) {
+    return;
+  }
   REGISTER(initialized);
   REGISTER(temperature);
   REGISTER(voltage);
