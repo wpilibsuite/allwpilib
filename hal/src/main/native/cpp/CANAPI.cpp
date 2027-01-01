@@ -107,7 +107,8 @@ struct SendRequest {
 
   // A raw send has no handle. If accepted, it supersedes the previous owner.
   bool Send(int32_t* status, const std::shared_ptr<CANStorage>& can = {},
-            bool replace = false) const;
+            bool replace = false,
+            wpi::util::function_ref<void()> onScheduled = {}) const;
 
   // Report whether the backend applied the change independently of any
   // transmit error. The caller holds a reservation for this ID.
@@ -330,16 +331,25 @@ struct SendOperation {
 
 class CANHandles final : public HandleBase {
  public:
-  HAL_CANHandle Allocate(int32_t busId, uint32_t baseId) {
+  HAL_CANHandle Allocate(int32_t busId, uint32_t baseId, int32_t* status,
+                         std::function<void()> onClosed) {
     auto can = std::make_shared<CANStorage>();
     can->busId = busId;
     can->baseId = baseId;
     std::scoped_lock lock{m_mutex};
+    // A stop callback must not start a new device during CAN reset.
+    if (onClosed && m_activeResets) {
+      *status = HAL_HANDLE_ERROR;
+      return HAL_INVALID_HANDLE;
+    }
+    can->onClosed = std::move(onClosed);
     // A delayed caller must never resolve to a new allocation. Use the full
     // 24-bit identifier space and don't rewind it on simulation resets.
     if (!isHandleType(m_nextHandle, HAL_HandleEnum::CAN)) {
+      *status = HAL_NO_AVAILABLE_RESOURCES;
       return HAL_INVALID_HANDLE;
     }
+    *status = 0;
     auto handle = m_nextHandle++;
     m_handles.emplace(handle, std::move(can));
     return handle;
@@ -355,7 +365,7 @@ class CANHandles final : public HandleBase {
     return it->second;
   }
 
-  void Free(HAL_CANHandle handle, std::function<void()> onClosed = {}) {
+  void Free(HAL_CANHandle handle) {
     std::shared_ptr<CANStorage> can;
     {
       std::scoped_lock lock{m_mutex};
@@ -364,7 +374,6 @@ class CANHandles final : public HandleBase {
         return;
       }
       can = std::move(it->second);
-      can->onClosed = std::move(onClosed);
       can->MarkClosed();
       m_handles.erase(it);
     }
@@ -372,9 +381,12 @@ class CANHandles final : public HandleBase {
   }
 
   void ResetHandles() override {
+    ++m_activeResets;
+    wpi::util::scope_exit finish{[this] { --m_activeResets; }};
     decltype(m_handles) old;
     {
       std::scoped_lock lock{m_mutex};
+      ++resetCount;
       old.swap(m_handles);
       for (auto& [handle, can] : old) {
         can->MarkClosed();
@@ -394,10 +406,12 @@ class CANHandles final : public HandleBase {
     }
   }
 
+  std::atomic<uint64_t> resetCount{0};
   std::array<BusSends, NUM_CAN_BUSES> sends;
 
  private:
   wpi::util::mutex m_mutex;
+  std::atomic<int> m_activeResets{0};
   HAL_CANHandle m_nextHandle = createHandle(0, HAL_HandleEnum::CAN, 0);
   std::unordered_map<HAL_CANHandle, std::shared_ptr<CANStorage>> m_handles;
 };
@@ -405,7 +419,8 @@ class CANHandles final : public HandleBase {
 CANHandles* canHandles;
 
 bool SendRequest::Send(int32_t* status, const std::shared_ptr<CANStorage>& can,
-                       bool replace) const {
+                       bool replace,
+                       wpi::util::function_ref<void()> onScheduled) const {
   // Reject invalid requests before changing ownership of an existing timer.
   if (busId < 0 || busId >= NUM_CAN_BUSES || !message ||
       message->dataSize > sizeof(message->data) ||
@@ -436,6 +451,9 @@ bool SendRequest::Send(int32_t* status, const std::shared_ptr<CANStorage>& can,
     if ((!op.stop || op.stopped) && (!can || !can->closed)) {
       *status = 0;
       op.accepted = Dispatch(status);
+      if (op.accepted && onScheduled) {
+        onScheduled();
+      }
     }
   }
   if (can && can->closed) {
@@ -532,6 +550,32 @@ void InitializeCANAPI() {
 }
 }  // namespace wpi::hal::init
 
+HAL_CANHandle wpi::hal::can::InitializeCAN(int32_t busId,
+                                           HAL_CANManufacturer manufacturer,
+                                           int32_t deviceId,
+                                           HAL_CANDeviceType deviceType,
+                                           int32_t* status,
+                                           std::function<void()> onClosed) {
+  wpi::hal::init::CheckInit();
+  if (busId < 0 || busId >= NUM_CAN_BUSES) {
+    *status = HAL_PARAMETER_OUT_OF_RANGE;
+    return HAL_INVALID_HANDLE;
+  }
+  uint32_t baseId = ((static_cast<uint32_t>(deviceType) & 0x1f) << 24) |
+                    ((static_cast<uint32_t>(manufacturer) & 0xff) << 16) |
+                    (deviceId & 0x3f);
+  return canHandles->Allocate(busId, baseId, status, std::move(onClosed));
+}
+
+uint64_t wpi::hal::can::GetResetCount() {
+  return canHandles->resetCount.load();
+}
+
+bool wpi::hal::can::IsOpen(HAL_CANHandle handle) {
+  int32_t status = 0;
+  return canHandles->Get(handle, &status) != nullptr;
+}
+
 void wpi::hal::can::ReadCANPacketTimeout(HAL_CANHandle handle, int32_t apiId,
                                          HAL_CANReceiveMessage* message,
                                          int64_t timeoutMs,
@@ -562,20 +606,16 @@ bool wpi::hal::can::WriteCANPacket(HAL_CANHandle handle, int32_t apiId,
                                                                        can);
 }
 
-bool wpi::hal::can::ReplaceRepeatingPacket(HAL_CANHandle handle, int32_t apiId,
-                                           const HAL_CANMessage* message,
-                                           int32_t periodMs, int32_t* status) {
+bool wpi::hal::can::ReplaceRepeatingPacket(
+    HAL_CANHandle handle, int32_t apiId, const HAL_CANMessage* message,
+    int32_t periodMs, int32_t* status,
+    wpi::util::function_ref<void()> onScheduled) {
   auto can = canHandles->Get(handle, status);
   if (!can) {
     return false;
   }
   return SendRequest{can->busId, can->MessageId(apiId), message, periodMs}.Send(
-      status, can, true);
-}
-
-void wpi::hal::can::CleanCAN(HAL_CANHandle handle,
-                             std::function<void()> onClosed) {
-  canHandles->Free(handle, std::move(onClosed));
+      status, can, true, onScheduled);
 }
 
 #ifdef __FIRST_SYSTEMCORE__
@@ -593,10 +633,14 @@ bool wpi::hal::WriteCANPacketRepeatingWithCallback(
       .Send(status, can);
 }
 #else
-int32_t wpi::hal::can::GetCANModuleFromHandle(HAL_CANHandle handle,
-                                              int32_t* status) {
+can::CANDeviceInfo wpi::hal::can::GetCANDeviceInfo(HAL_CANHandle handle,
+                                                   int32_t* status) {
   auto can = canHandles->Get(handle, status);
-  return can ? static_cast<int32_t>(can->baseId & 0x3f) : -1;
+  if (!can) {
+    return {};
+  }
+  return {static_cast<int32_t>(can->baseId & 0x3f),
+          static_cast<HAL_CANManufacturer>((can->baseId >> 16) & 0xff)};
 }
 #endif
 
@@ -614,17 +658,8 @@ void HAL_CAN_SendMessage(int32_t busId, uint32_t messageId,
 HAL_CANHandle HAL_InitializeCAN(int32_t busId, HAL_CANManufacturer manufacturer,
                                 int32_t deviceId, HAL_CANDeviceType deviceType,
                                 int32_t* status) {
-  wpi::hal::init::CheckInit();
-  if (busId < 0 || busId >= NUM_CAN_BUSES) {
-    *status = HAL_PARAMETER_OUT_OF_RANGE;
-    return HAL_INVALID_HANDLE;
-  }
-  uint32_t baseId = ((static_cast<uint32_t>(deviceType) & 0x1f) << 24) |
-                    ((static_cast<uint32_t>(manufacturer) & 0xff) << 16) |
-                    (deviceId & 0x3f);
-  auto handle = canHandles->Allocate(busId, baseId);
-  *status = handle == HAL_INVALID_HANDLE ? HAL_NO_AVAILABLE_RESOURCES : 0;
-  return handle;
+  return can::InitializeCAN(busId, manufacturer, deviceId, deviceType, status,
+                            {});
 }
 
 void HAL_CleanCAN(HAL_CANHandle handle) {

@@ -159,7 +159,15 @@ public class ExtendedKalmanFilter<States extends Num, Inputs extends Num, Output
     final var discR = Discretization.discretizeR(m_contR, dt);
 
     if (LinearSystemUtil.isDetectable(discA, C) && outputs.getNum() <= states.getNum()) {
-      m_initP = DARE.dare(discA.transpose(), C.transpose(), discQ, discR);
+      Matrix<States, States> P;
+      try {
+        P = DARE.dare(discA.transpose(), C.transpose(), discQ, discR);
+      } catch (ArithmeticException e) {
+        // (A, C) is too close to undetectable for the solver to converge, so treat it as
+        // undetectable
+        P = new Matrix<>(states, states);
+      }
+      m_initP = P;
     } else {
       m_initP = new Matrix<>(states, states);
     }

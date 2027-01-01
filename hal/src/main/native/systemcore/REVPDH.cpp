@@ -192,13 +192,12 @@ HAL_REVPDHHandle HAL_InitializeREVPDH(int32_t busId, int32_t module,
   wpi::hal::init::CheckInit();
   if (!HAL_CheckREVPDHModuleNumber(module)) {
     *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE,
-                                       "Invalid Index for REV PDH", 1,
-                                       NUM_REVPDH_MODULES, module);
+                                       "Invalid Index for REV PDH", 0,
+                                       NUM_REVPDH_MODULES - 1, module);
     return HAL_INVALID_HANDLE;
   }
 
-  // Module starts at 1
-  auto resource = REVPDHHandles->Allocate(module - 1, "REV PDH", 1);
+  auto resource = REVPDHHandles->Allocate(module, "REV PDH");
   if (!resource) {
     *status = resource.error();
     return HAL_INVALID_HANDLE;  // failed to allocate. Pass error back.
@@ -237,7 +236,7 @@ int32_t HAL_GetREVPDHModuleNumber(HAL_REVPDHHandle handle, int32_t* status) {
 }
 
 HAL_Bool HAL_CheckREVPDHModuleNumber(int32_t module) {
-  return ((module >= 1) && (module <= NUM_REVPDH_MODULES)) ? 1 : 0;
+  return module >= 0 && module < NUM_REVPDH_MODULES;
 }
 
 HAL_Bool HAL_CheckREVPDHChannelNumber(int32_t channel) {

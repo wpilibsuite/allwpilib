@@ -68,6 +68,7 @@ class KalmanFilter {
    * @param measurementStdDevs Standard deviations of measurements.
    * @param dt                 Nominal discretization timestep.
    * @throws std::invalid_argument If the system is undetectable.
+   * @throws std::runtime_error If the DARE solver does not converge.
    */
   KalmanFilter(LinearSystem<States, Inputs, Outputs>& plant,
                const StateArray& stateStdDevs,
@@ -90,15 +91,13 @@ class KalmanFilter {
     if (auto P = DARE<States, Outputs>(discA.transpose(), C.transpose(), discQ,
                                        discR)) {
       m_initP = P.value();
-    } else if (P.error() == DAREError::QNotSymmetric ||
-               P.error() == DAREError::QNotPositiveSemidefinite) {
+    } else if (P.error() == DAREError::QNotPositiveSemidefinite) {
       std::string msg =
           std::format("{}\n\nQ =\n{}\n", to_string(P.error()), discQ);
 
       wpi::math::MathSharedStore::ReportError(msg);
       throw std::invalid_argument(msg);
-    } else if (P.error() == DAREError::RNotSymmetric ||
-               P.error() == DAREError::RNotPositiveDefinite) {
+    } else if (P.error() == DAREError::RNotPositiveDefinite) {
       std::string msg =
           std::format("{}\n\nR =\n{}\n", to_string(P.error()), discR);
 
@@ -106,8 +105,9 @@ class KalmanFilter {
       throw std::invalid_argument(msg);
     } else if (P.error() == DAREError::ABNotStabilizable) {
       std::string msg = std::format(
-          "The (A, C) pair is not detectable.\n\nA =\n{}\nC =\n{}\n",
-          to_string(P.error()), discA, C);
+          "(A, C) pair where C is the output matrix was not detectable.\n\n"
+          "A =\n{}\nC =\n{}\n",
+          discA, C);
 
       wpi::math::MathSharedStore::ReportError(msg);
       throw std::invalid_argument(msg);
@@ -117,6 +117,23 @@ class KalmanFilter {
 
       wpi::math::MathSharedStore::ReportError(msg);
       throw std::invalid_argument(msg);
+    } else if (P.error() == DAREError::DidNotConverge) {
+      std::string msg =
+          std::format("{}\n\nA =\n{}\nC =\n{}\nQ =\n{}\nR =\n{}\n",
+                      to_string(P.error()), discA, C, discQ, discR);
+
+      wpi::math::MathSharedStore::ReportError(msg);
+      throw std::runtime_error(msg);
+    } else {
+      // Q and R are symmetric by construction, so DARE() can't return the
+      // remaining errors
+      std::string msg = std::format(
+          "KalmanFilter: Impossible DARE error (this is a WPILib bug): {}\n\n"
+          "A =\n{}\nC =\n{}\nQ =\n{}\nR =\n{}\n",
+          to_string(P.error()), discA, C, discQ, discR);
+
+      wpi::math::MathSharedStore::ReportError(msg);
+      throw std::logic_error(msg);
     }
 
     Reset();

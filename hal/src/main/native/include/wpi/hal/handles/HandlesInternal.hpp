@@ -76,6 +76,7 @@ enum class HAL_HandleEnum {
   REV_PH,
   CAN_STREAM,
   ALERT,
+  A301,
 };
 
 /**

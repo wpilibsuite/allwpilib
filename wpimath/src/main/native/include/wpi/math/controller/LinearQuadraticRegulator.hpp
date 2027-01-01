@@ -59,6 +59,7 @@ class LinearQuadraticRegulator {
    * @param Relems The maximum desired control effort for each input.
    * @param dt     Discretization timestep.
    * @throws std::invalid_argument If the system is unstabilizable.
+   * @throws std::runtime_error If the DARE solver does not converge.
    */
   template <int Outputs>
   LinearQuadraticRegulator(const LinearSystem<States, Inputs, Outputs>& plant,
@@ -79,6 +80,7 @@ class LinearQuadraticRegulator {
    * @param Relems The maximum desired control effort for each input.
    * @param dt     Discretization timestep.
    * @throws std::invalid_argument If the system is unstabilizable.
+   * @throws std::runtime_error If the DARE solver does not converge.
    */
   LinearQuadraticRegulator(const Matrixd<States, States>& A,
                            const Matrixd<States, Inputs>& B,
@@ -96,6 +98,7 @@ class LinearQuadraticRegulator {
    * @param R  The input cost matrix.
    * @param dt Discretization timestep.
    * @throws std::invalid_argument If the system is unstabilizable.
+   * @throws std::runtime_error If the DARE solver does not converge.
    */
   LinearQuadraticRegulator(const Matrixd<States, States>& A,
                            const Matrixd<States, Inputs>& B,
@@ -135,6 +138,13 @@ class LinearQuadraticRegulator {
 
       wpi::math::MathSharedStore::ReportError(msg);
       throw std::invalid_argument(msg);
+    } else if (S.error() == DAREError::DidNotConverge) {
+      std::string msg =
+          std::format("{}\n\nA =\n{}\nB =\n{}\nQ =\n{}\nR =\n{}\n",
+                      to_string(S.error()), discA, discB, Q, R);
+
+      wpi::math::MathSharedStore::ReportError(msg);
+      throw std::runtime_error(msg);
     }
 
     Reset();
@@ -151,6 +161,7 @@ class LinearQuadraticRegulator {
    * @param N  The state-input cross-term cost matrix.
    * @param dt Discretization timestep.
    * @throws std::invalid_argument If the system is unstabilizable.
+   * @throws std::runtime_error If the DARE solver does not converge.
    */
   LinearQuadraticRegulator(const Matrixd<States, States>& A,
                            const Matrixd<States, Inputs>& B,
@@ -195,6 +206,13 @@ class LinearQuadraticRegulator {
 
       wpi::math::MathSharedStore::ReportError(msg);
       throw std::invalid_argument(msg);
+    } else if (S.error() == DAREError::DidNotConverge) {
+      std::string msg =
+          std::format("{}\n\nA =\n{}\nB =\n{}\nQ =\n{}\nR =\n{}\nN =\n{}\n",
+                      to_string(S.error()), discA, discB, Q, R, N);
+
+      wpi::math::MathSharedStore::ReportError(msg);
+      throw std::runtime_error(msg);
     }
 
     Reset();

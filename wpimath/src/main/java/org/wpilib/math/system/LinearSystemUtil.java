@@ -22,6 +22,9 @@ public final class LinearSystemUtil {
    * absolute values less than one, where an eigenvalue is uncontrollable if rank([λI - A, B]) &lt;
    * n where n is the number of states.
    *
+   * <p>The result may be wrong for systems on the border of stabilizability due to roundoff error,
+   * particularly if an uncontrollable eigenvalue is repeated.
+   *
    * @param <States> Num representing the size of A.
    * @param <Inputs> Num representing the columns of B.
    * @param A System matrix.
@@ -30,11 +33,24 @@ public final class LinearSystemUtil {
    */
   public static <States extends Num, Inputs extends Num> boolean isStabilizable(
       Matrix<States, States> A, Matrix<States, Inputs> B) {
+    // Normalize B's columns so the rank tolerance doesn't depend on the inputs' units. This doesn't
+    // affect stabilizability.
+    var normalizedB = B.getStorage().copy();
+    for (int col = 0; col < B.getNumCols(); ++col) {
+      var column = normalizedB.getColumn(col);
+      double norm = column.normF();
+      if (norm > 0.0) {
+        normalizedB.setColumn(col, column.divide(norm));
+      }
+    }
+
     var es = A.getStorage().eig();
 
     for (int i = 0; i < A.getNumRows(); ++i) {
       var e = es.getEigenvalue(i);
-      if (e.getMagnitude() < 1.0 - Math.ulp(1.0)) {
+
+      // Roundoff error can move an eigenvalue on the unit circle slightly inside it
+      if (e.getMagnitude() < 1.0 - 1e-9) {
         continue;
       }
 
@@ -55,7 +71,7 @@ public final class LinearSystemUtil {
           SimpleMatrix.identity(A.getNumRows())
               .scaleComplex(e.real, e.imaginary)
               .minus(A.getStorage()));
-      E.insertIntoThis(0, A.getNumCols(), B.getStorage());
+      E.insertIntoThis(0, A.getNumCols(), normalizedB);
       var E_r = E.real();
       var E_i = E.imaginary();
       var E_aug = new SimpleMatrix(2 * E.getNumRows(), 2 * E.getNumCols());
@@ -65,6 +81,11 @@ public final class LinearSystemUtil {
       E_aug.insertIntoThis(E.getNumRows(), E.getNumCols(), E_r);
 
       var qrp = DecompositionFactory_DDRM.qrp(E_aug.getNumRows(), E_aug.getNumCols());
+
+      // The default rank tolerance is small enough that roundoff error in the eigenvalues can make
+      // a rank-deficient matrix look full rank
+      qrp.setSingularThreshold(1e-12);
+
       if (!qrp.decompose(E_aug.getDDRM()) || qrp.getRank() < 2 * A.getNumRows()) {
         return false;
       }
@@ -78,6 +99,9 @@ public final class LinearSystemUtil {
    * <p>(A, C) is detectable if and only if the unobservable eigenvalues of A, if any, have absolute
    * values less than one, where an eigenvalue is unobservable if rank([λI - A; C]) &lt; n where n
    * is the number of states.
+   *
+   * <p>The result may be wrong for systems on the border of detectability due to roundoff error,
+   * particularly if an unobservable eigenvalue is repeated.
    *
    * @param <States> Num representing the size of A.
    * @param <Outputs> Num representing the rows of C.

@@ -24,7 +24,7 @@ public final class DARE {
    * <p>AᵀXA − X − AᵀXB(BᵀXB + R)⁻¹BᵀXA + Q = 0
    *
    * <p>This internal function skips expensive precondition checks for increased performance. The
-   * solver may hang if any of the following occur:
+   * solver may return an incorrect solution or fail to converge if any of the following occur:
    *
    * <ul>
    *   <li>Q isn't symmetric positive semidefinite
@@ -40,16 +40,29 @@ public final class DARE {
    * @param B Input matrix.
    * @param Q State cost matrix.
    * @param R_llt The LLT decomposition of the input cost matrix.
+   * @param requireConvergence Whether to throw if the solver doesn't converge. If false, the
+   *     approximate finite-horizon cost-to-go is returned instead if it's finite.
    * @return Solution of DARE.
+   * @throws ArithmeticException if the solver does not converge to a stabilizing solution.
    */
   private static <States extends Num> Matrix<States, States> dareDetail(
-      SimpleMatrix A, SimpleMatrix B, SimpleMatrix Q, LinearSolverDense<DMatrixRMaj> R_llt) {
+      SimpleMatrix A,
+      SimpleMatrix B,
+      SimpleMatrix Q,
+      LinearSolverDense<DMatrixRMaj> R_llt,
+      boolean requireConvergence) {
     // Implements SDA algorithm on p. 5 of [1] (initial A, G, H are from (4)).
     //
     // [1] E. K.-W. Chu, H.-Y. Fan, W.-W. Lin & C.-S. Wang "Structure-Preserving
     //     Algorithms for Periodic Discrete-Time Algebraic Riccati Equations",
     //     International Journal of Control, 77:8, 767-788, 2004.
     //     DOI: 10.1080/00207170410001714988
+
+    // Hₖ is the optimal cost-to-go matrix over a horizon of 2ᵏ timesteps, so
+    // solutions typically converge in fewer than 40 iterations. If it takes much
+    // longer, roundoff error is preventing convergence or a stabilizing solution
+    // doesn't exist.
+    final int maxIterations = 100;
 
     // A₀ = A
     // G₀ = BR⁻¹Bᵀ
@@ -59,13 +72,13 @@ public final class DARE {
     R_llt.solve(B.transpose().getDDRM(), Rinv_BT.getDDRM());
     var G_k = B.mult(Rinv_BT);
     SimpleMatrix H_k;
-    var H_k1 = Q;
+    var H_k1 = Q.copy();
 
     var W_solver = LinearSolverFactory_DDRM.lu(A.getNumRows());
     var V_1 = new SimpleMatrix(A.getNumRows(), A.getNumCols());
     var V_2 = new SimpleMatrix(A.getNumRows(), A.getNumCols());
 
-    do {
+    for (int i = 0; i < maxIterations; ++i) {
       H_k = H_k1;
 
       // W = I + GₖHₖ
@@ -89,10 +102,76 @@ public final class DARE {
       H_k1 = H_k.plus(V_1.transpose().mult(H_k).mult(A_k));
       A_k = A_k.mult(V_1);
 
-      // while |Hₖ₊₁ − Hₖ| > ε |Hₖ₊₁|
-    } while (H_k1.minus(H_k).normF() > 1e-10 * H_k1.normF());
+      // Stop if the solution diverged, and discard the non-finite iterate
+      if (H_k1.hasUncountable()) {
+        H_k1 = H_k;
+        break;
+      }
 
-    return new Matrix<>(H_k1);
+      // Converged when |Hₖ₊₁ − Hₖ| ≤ ε |Hₖ₊₁|
+      if (H_k1.minus(H_k).normF() <= 1e-10 * H_k1.normF()) {
+        return new Matrix<>(H_k1);
+      }
+    }
+
+    // If the DARE hasn't converged, return the approximate finite-horizon cost-to-go
+    if (!requireConvergence && !H_k1.hasUncountable()) {
+      return new Matrix<>(H_k1);
+    }
+
+    throw new ArithmeticException(
+        "DARE solver did not converge to a stabilizing solution.\n\nA =\n"
+            + A
+            + "\nB =\n"
+            + B
+            + "\nQ =\n"
+            + Q);
+  }
+
+  /**
+   * Throws if the DARE solution X doesn't stabilize the system.
+   *
+   * <p>If the (A, B) pair is close to unstabilizable or the (A, C) pair is close to undetectable,
+   * roundoff error can make the solver converge to a solution that leaves the closed-loop system
+   * unstable.
+   *
+   * @param A System matrix.
+   * @param B Input matrix.
+   * @param R Input cost matrix.
+   * @param X DARE solution.
+   * @throws ArithmeticException if the solution isn't stabilizing.
+   */
+  private static void requireStabilizing(
+      SimpleMatrix A, SimpleMatrix B, SimpleMatrix R, SimpleMatrix X) {
+    // K = (BᵀXB + R)⁻¹BᵀXA
+    var BT_X = B.transpose().mult(X);
+    var K = new SimpleMatrix(B.getNumCols(), A.getNumCols());
+    var solver = new LinearSolverSafe<DMatrixRMaj>(LinearSolverFactory_DDRM.chol(R.getNumRows()));
+    if (solver.setA(BT_X.mult(B).plus(R).getDDRM())) {
+      solver.solve(BT_X.mult(A).getDDRM(), K.getDDRM());
+
+      var A_cl = A.minus(B.mult(K));
+      if (!A_cl.hasUncountable()) {
+        double maxMagnitude = 0.0;
+        for (var e : A_cl.eig().getEigenvalues()) {
+          maxMagnitude = Math.max(maxMagnitude, e.getMagnitude());
+        }
+
+        // Roundoff error can move an eigenvalue on the unit circle slightly inside it. This matches
+        // the tolerance in LinearSystemUtil.isStabilizable().
+        if (maxMagnitude < 1.0 - 1e-9) {
+          return;
+        }
+      }
+    }
+
+    throw new ArithmeticException(
+        "DARE solver did not converge to a stabilizing solution.\n\nA =\n"
+            + A
+            + "\nB =\n"
+            + B
+            + "\nR =\n"
+            + R);
   }
 
   /**
@@ -101,7 +180,7 @@ public final class DARE {
    * <p>AᵀXA − X − AᵀXB(BᵀXB + R)⁻¹BᵀXA + Q = 0
    *
    * <p>This internal function skips expensive precondition checks for increased performance. The
-   * solver may hang if any of the following occur:
+   * solver may return an incorrect solution or fail to converge if any of the following occur:
    *
    * <ul>
    *   <li>Q isn't symmetric positive semidefinite
@@ -112,6 +191,9 @@ public final class DARE {
    *
    * <p>Only use this function if you're sure the preconditions are met.
    *
+   * <p>If the solver doesn't converge, this returns the approximate finite-horizon cost-to-go if
+   * it's finite.
+   *
    * @param <States> Number of states.
    * @param <Inputs> Number of inputs.
    * @param A System matrix.
@@ -119,6 +201,8 @@ public final class DARE {
    * @param Q State cost matrix.
    * @param R Input cost matrix.
    * @return Solution of DARE.
+   * @throws ArithmeticException if the solver doesn't converge and the approximate finite-horizon
+   *     cost-to-go isn't finite (e.g., Q is infinite).
    */
   public static <States extends Num, Inputs extends Num> Matrix<States, States> dareNoPrecond(
       Matrix<States, States> A,
@@ -127,7 +211,7 @@ public final class DARE {
       Matrix<Inputs, Inputs> R) {
     var R_llt = new LinearSolverSafe<DMatrixRMaj>(LinearSolverFactory_DDRM.chol(R.getNumRows()));
     R_llt.setA(R.getStorage().getDDRM());
-    return dareDetail(A.getStorage(), B.getStorage(), Q.getStorage(), R_llt);
+    return dareDetail(A.getStorage(), B.getStorage(), Q.getStorage(), R_llt, false);
   }
 
   /**
@@ -170,7 +254,7 @@ public final class DARE {
    * </pre>
    *
    * <p>This internal function skips expensive precondition checks for increased performance. The
-   * solver may hang if any of the following occur:
+   * solver may return an incorrect solution or fail to converge if any of the following occur:
    *
    * <ul>
    *   <li>Q₂ isn't symmetric positive semidefinite
@@ -181,6 +265,9 @@ public final class DARE {
    *
    * <p>Only use this function if you're sure the preconditions are met.
    *
+   * <p>If the solver doesn't converge, this returns the approximate finite-horizon cost-to-go if
+   * it's finite.
+   *
    * @param <States> Number of states.
    * @param <Inputs> Number of inputs.
    * @param A System matrix.
@@ -189,6 +276,8 @@ public final class DARE {
    * @param R Input cost matrix.
    * @param N State-input cross-term cost matrix.
    * @return Solution of DARE.
+   * @throws ArithmeticException if the solver doesn't converge and the approximate finite-horizon
+   *     cost-to-go isn't finite (e.g., Q is infinite).
    */
   public static <States extends Num, Inputs extends Num> Matrix<States, States> dareNoPrecond(
       Matrix<States, States> A,
@@ -216,13 +305,17 @@ public final class DARE {
     var A_2 = A.getStorage().minus(B.getStorage().mult(Rinv_NT));
     var Q_2 = Q.getStorage().minus(N.getStorage().mult(Rinv_NT));
 
-    return dareDetail(A_2, B.getStorage(), Q_2, R_llt);
+    return dareDetail(A_2, B.getStorage(), Q_2, R_llt, false);
   }
 
   /**
    * Computes the unique stabilizing solution X to the discrete-time algebraic Riccati equation.
    *
    * <p>AᵀXA − X − AᵀXB(BᵀXB + R)⁻¹BᵀXA + Q = 0
+   *
+   * <p>The solver may fail to converge even though a solution exists if (A, B) is barely
+   * stabilizable, (A, C) is barely detectable, or the elements of Q and R span many orders of
+   * magnitude.
    *
    * @param <States> Number of states.
    * @param <Inputs> Number of inputs.
@@ -235,6 +328,7 @@ public final class DARE {
    * @throws IllegalArgumentException if R isn't symmetric positive definite.
    * @throws IllegalArgumentException if the (A, B) pair isn't stabilizable.
    * @throws IllegalArgumentException if the (A, C) pair where Q = CᵀC isn't detectable.
+   * @throws ArithmeticException if the solver does not converge to a stabilizing solution.
    */
   public static <States extends Num, Inputs extends Num> Matrix<States, States> dare(
       Matrix<States, States> A,
@@ -291,7 +385,10 @@ public final class DARE {
           "(A, C) pair where Q = CᵀC was not detectable.\n\n" + A + "\n" + C);
     }
 
-    return dareDetail(A.getStorage(), B.getStorage(), Q.getStorage(), R_llt);
+    Matrix<States, States> X =
+        dareDetail(A.getStorage(), B.getStorage(), Q.getStorage(), R_llt, true);
+    requireStabilizing(A.getStorage(), B.getStorage(), R.getStorage(), X.getStorage());
+    return X;
   }
 
   /**
@@ -333,6 +430,10 @@ public final class DARE {
    *    k=0
    * </pre>
    *
+   * <p>The solver may fail to converge even though a solution exists if (A₂, B) is barely
+   * stabilizable, (A₂, C) is barely detectable, or the elements of Q₂ and R span many orders of
+   * magnitude.
+   *
    * @param <States> Number of states.
    * @param <Inputs> Number of inputs.
    * @param A System matrix.
@@ -345,6 +446,7 @@ public final class DARE {
    * @throws IllegalArgumentException if R isn't symmetric positive definite.
    * @throws IllegalArgumentException if the (A₂, B) pair isn't stabilizable.
    * @throws IllegalArgumentException if the (A₂, C) pair where Q₂ = CᵀC isn't detectable.
+   * @throws ArithmeticException if the solver does not converge to a stabilizing solution.
    */
   public static <States extends Num, Inputs extends Num> Matrix<States, States> dare(
       Matrix<States, States> A,
@@ -418,6 +520,8 @@ public final class DARE {
           "(A, C) pair where Q = CᵀC was not detectable.\n\n" + A_2 + "\n" + C_2);
     }
 
-    return dareDetail(A_2, B.getStorage(), Q_2, R_llt);
+    Matrix<States, States> X = dareDetail(A_2, B.getStorage(), Q_2, R_llt, true);
+    requireStabilizing(A_2, B.getStorage(), R.getStorage(), X.getStorage());
+    return X;
   }
 }
