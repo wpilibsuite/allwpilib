@@ -9,14 +9,12 @@
 #include <format>
 #include <memory>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "SftpConnection.hpp"
 #include "wpi/net/MulticastResolverClient.hpp"
 #include "wpi/net/SystemcoreResolverClient.hpp"
 #include "wpi/net/uv/GetAddrInfo.hpp"
-#include "wpi/net/uv/util.hpp"
 #include "wpi/util/Logger.hpp"
 
 using namespace sftp;
@@ -96,40 +94,28 @@ struct Session::Connection {
       throw Exception{"Cannot initialize the SSH connection"};
     }
 
-    // Systemcore advertises its own service port. Always use the SSH port.
     auto& loop = attempts.loop;
     wpi::util::Logger logger;
     std::shared_ptr<wpi::net::SystemcoreResolverClient> systemcore;
-    std::vector<std::shared_ptr<wpi::net::MulticastResolverClient>> resolvers;
-    if (!target.team.empty()) {
-      systemcore = wpi::net::SystemcoreResolverClient::Create(
-          *loop, logger, target.team, port);
-      if (systemcore) {
-        systemcore->serverResolved.connect([this](const auto& data) {
-          sockaddr_in addr;
-          if (uv::NameToAddr(data.host, data.port, &addr) == 0 &&
-              addr.sin_addr.s_addr != 0) {
-            attempts.StartAttempt(reinterpret_cast<const sockaddr&>(addr));
-          }
-        });
+    std::shared_ptr<wpi::net::MulticastResolverClient> ssh;
+    auto onService = [this, &target, port](const auto& data) {
+      if (auto addr = detail::GetServiceAddress(target, data, port)) {
+        attempts.StartAttempt(reinterpret_cast<const sockaddr&>(*addr));
       }
-    } else if (target.IsLocal()) {
-      for (auto type : {"_Systemcore._tcp", "_ssh._tcp"}) {
-        auto resolver =
-            wpi::net::MulticastResolverClient::Create(*loop, logger, type);
-        if (resolver) {
-          resolver->serviceResolved.connect([this, &target,
-                                             port](const auto& data) {
-            if (data.ipv4Address && target.MatchesHost(data.hostName)) {
-              sockaddr_in addr{};
-              addr.sin_family = AF_INET;
-              addr.sin_port = htons(static_cast<uint16_t>(port));
-              addr.sin_addr.s_addr = htonl(data.ipv4Address);
-              attempts.StartAttempt(reinterpret_cast<const sockaddr&>(addr));
-            }
-          });
-          resolvers.emplace_back(std::move(resolver));
-        }
+    };
+    // Keep each browse running until the connection or discovery deadline.
+    if (!target.team.empty() || target.IsLocal()) {
+      systemcore =
+          wpi::net::SystemcoreResolverClient::CreateForDiscovery(*loop, logger);
+      if (systemcore) {
+        systemcore->serviceResolved.connect(onService);
+      }
+    }
+    if (target.IsLocal()) {
+      ssh = wpi::net::MulticastResolverClient::Create(
+          *loop, logger, "_ssh._tcp", /*autoRestart=*/false);
+      if (ssh) {
+        ssh->serviceResolved.connect(onService);
       }
     }
 
@@ -148,13 +134,12 @@ struct Session::Connection {
       if (systemcore) {
         systemcore->Close();
       }
-      for (auto&& resolver : resolvers) {
-        resolver->Close();
+      if (ssh) {
+        ssh->Close();
       }
     };
-    auto stream = systemcore || !resolvers.empty()
-                      ? attempts.Run(timeout, stopDiscovery)
-                      : attempts.Run(timeout, nullptr);
+    auto stream = systemcore || ssh ? attempts.Run(timeout, stopDiscovery)
+                                    : attempts.Run(timeout, nullptr);
     if (!stream) {
       throw Exception{std::format("Could not connect to {} port {}: {}", host,
                                   port, attempts.GetError().str())};

@@ -25,10 +25,12 @@
 
 #include "DownloadFile.hpp"
 #include "SftpConnection.hpp"
+#include "wpi/net/MulticastResolverClient.hpp"
 #include "wpi/net/uv/Handle.hpp"
 #include "wpi/net/uv/Loop.hpp"
 #include "wpi/net/uv/Tcp.hpp"
 #include "wpi/net/uv/Timer.hpp"
+#include "wpi/net/uv/util.hpp"
 #include "wpi/util/fs.hpp"
 #include "wpi/util/scope"
 
@@ -59,6 +61,36 @@ TEST_CASE("SFTP mDNS matches only the requested local hostname",
   CHECK_FALSE(target.MatchesHost("other-robot.local."));
   CHECK_FALSE(target.MatchesHost("robot.local.example."));
   CHECK_FALSE(target.MatchesHost("robot"));
+}
+
+TEST_CASE("SFTP selects the requested robot and SSH port from discovery",
+          "[datalogtool]") {
+  using sftp::detail::GetServiceAddress;
+  sftp::detail::ServerTarget team{"0294"};
+  sftp::detail::ServerTarget host{"robot.local"};
+  wpi::net::MulticastResolverClient::ServiceData service{
+      0xc0a80102, 1740, "Systemcore-FIRST", "Robot.Local.", {{"team", "1234"}}};
+
+  CHECK_FALSE(GetServiceAddress(team, service, 22));
+  CHECK(GetServiceAddress(host, service, 22));
+  service.txt.clear();
+  CHECK_FALSE(GetServiceAddress(team, service, 22));
+  CHECK(GetServiceAddress(host, service, 22));
+
+  service.hostName = "other.local.";
+  service.txt = {{"other", "value"}, {"team", " 294 "}};
+  CHECK_FALSE(GetServiceAddress(host, service, 22));
+  auto addr = GetServiceAddress(team, service, 2222);
+  REQUIRE(addr);
+  REQUIRE(addr->sin_family == AF_INET);
+  std::string ip;
+  unsigned int port = 0;
+  REQUIRE(uv::AddrToName(*addr, &ip, &port) == 0);
+  CHECK(ip == "192.168.1.2");
+  CHECK(port == 2222);
+
+  service.ipv4Address = 0;
+  CHECK_FALSE(GetServiceAddress(team, service, 22));
 }
 
 TEST_CASE("SFTP keeps direct addresses and other hostnames out of discovery",

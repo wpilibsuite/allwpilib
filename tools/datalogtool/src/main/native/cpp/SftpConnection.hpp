@@ -6,19 +6,55 @@
 
 #include <stdint.h>
 
+#include <algorithm>
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 
 #include "Sftp.hpp"
+#include "wpi/net/MulticastResolverClient.hpp"
 #include "wpi/net/uv/Loop.hpp"
 #include "wpi/net/uv/Tcp.hpp"
 #include "wpi/net/uv/Timer.hpp"
+#include "wpi/util/StringExtras.hpp"
 #include "wpi/util/function_ref.hpp"
 
 namespace sftp::detail {
 
 namespace uv = wpi::net::uv;
+
+/**
+ * Selects the SSH endpoint for a matching service announcement.
+ *
+ * @param target Requested team or local hostname.
+ * @param data Systemcore or SSH service discovered by wpinet.
+ * @param port SSH port to use regardless of the advertised service port.
+ * @return The socket address, or nullopt for an unusable or unrelated record.
+ */
+inline std::optional<sockaddr_in> GetServiceAddress(
+    const ServerTarget& target,
+    const wpi::net::MulticastResolverClient::ServiceData& data, int port) {
+  if (!data.ipv4Address) {
+    return std::nullopt;
+  }
+  if (!target.team.empty()) {
+    // CreateForDiscovery emits all FIRST Systemcores before team filtering.
+    auto team = std::ranges::find_if(
+        data.txt, [](const auto& entry) { return entry.first == "team"; });
+    if (team == data.txt.end() ||
+        wpi::util::trim(team->second) != target.team) {
+      return std::nullopt;
+    }
+  } else if (!target.MatchesHost(data.hostName)) {
+    return std::nullopt;
+  }
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(static_cast<uint16_t>(port));
+  addr.sin_addr.s_addr = htonl(data.ipv4Address);
+  return addr;
+}
 
 /** Races discovered addresses against the system lookup on a private loop. */
 class ConnectionAttempts {
