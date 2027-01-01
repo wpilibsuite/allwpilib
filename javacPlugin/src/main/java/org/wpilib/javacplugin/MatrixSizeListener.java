@@ -6,7 +6,9 @@ package org.wpilib.javacplugin;
 
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LiteralTree;
+import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.NewClassTree;
@@ -54,6 +56,15 @@ public class MatrixSizeListener implements TaskListener {
 
     @Override
     public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
+      var name = switch (node.getMethodSelect()) {
+        case IdentifierTree id -> id.getName();
+        case MemberSelectTree member -> member.getIdentifier();
+        default -> null;
+      };
+      // Skip if the method invocation isn't a fill() call
+      if (name == null || !name.contentEquals("fill")) {
+        return super.visitMethodInvocation(node, unused);
+      }
       TreePath selectPath = m_trees.getPath(m_root, node.getMethodSelect());
       Element element = selectPath != null ? m_trees.getElement(selectPath) : null;
 
@@ -70,6 +81,12 @@ public class MatrixSizeListener implements TaskListener {
 
     @Override
     public Void visitNewClass(NewClassTree node, Void unused) {
+      // If we aren't instantiating a class named Matrix, ignore.
+      // Note that this check alone isn't enough, since the user could be instantiating
+      // another Matrix class from a different package.
+      if (!node.getIdentifier().toString().contains("Matrix")) {
+        return super.visitNewClass(node, unused);
+      }
       TreePath path = m_trees.getPath(m_root, node);
       Element element = path != null ? m_trees.getElement(path) : null;
       if (element instanceof ExecutableElement constructor
