@@ -35,13 +35,10 @@ bool IsOpen(HAL_CANHandle handle);
 // Return whether a timer was installed or updated, independently of transmit
 // status. For one-shot requests, optionally timestamp the actual dispatch
 // after reserving the frame ID and (on Systemcore) the CAN write loop.
-// beforeSend runs synchronously under the ID reservation before dispatch.
-// A nonzero return cancels the send and leaves sendTime untouched.
 bool WriteCANPacket(HAL_CANHandle handle, int32_t apiId,
                     const HAL_CANMessage* message, int32_t periodMs,
                     int32_t* status, bool remote = false,
-                    int64_t* sendTime = nullptr,
-                    wpi::util::function_ref<int32_t()> beforeSend = {});
+                    int64_t* sendTime = nullptr);
 
 // Manage one mutually exclusive repeating packet per handle. Switching IDs
 // stops the previous packet before starting its replacement. Other periodic
@@ -54,10 +51,9 @@ bool ReplaceRepeatingPacket(HAL_CANHandle handle, int32_t apiId,
                             int32_t* status,
                             wpi::util::function_ref<void()> onScheduled = {});
 
-// Validate a protocol's payload before it can replace the last valid sample.
-// The validator runs under the receive lock and must not reenter CAN.
-using PacketValidator = wpi::util::function_ref<bool(const HAL_CANMessage&)>;
+// Fixed-length protocols must reject a malformed frame before it replaces
+// the last valid sample. A negative expectedSize accepts any CAN payload.
 void ReadCANPacketTimeout(HAL_CANHandle handle, int32_t apiId,
                           HAL_CANReceiveMessage* message, int64_t timeoutMs,
-                          PacketValidator valid, int32_t* status);
+                          int32_t expectedSize, int32_t* status);
 }  // namespace wpi::hal::can

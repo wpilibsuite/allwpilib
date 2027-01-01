@@ -94,6 +94,10 @@ Clock::time_point Deadline(int32_t timeoutMs = CONFIGURATION_READ_TIMEOUT_MS) {
   return Clock::now() + std::chrono::milliseconds{timeoutMs};
 }
 
+int32_t ReadAvailable(HAL_CANHandle handle, int32_t apiId,
+                      Clock::time_point deadline,
+                      HAL_CANReceiveMessage* latest = nullptr);
+
 // SET, GET and GET response IDs use the same parameter index and value width.
 enum Parameter : uint32_t {
   IDLE_MODE = 0,
@@ -112,6 +116,7 @@ struct StatusFrame {
   unsigned readDepth = 0;
   int32_t periodMs = -1;  // The initial default is not a re-enable.
   std::optional<int64_t> waitingSince;
+  bool discardQueued = false;
   std::array<uint8_t, 8> data{};
   std::optional<int64_t> timestamp;
   uint64_t revision = 0;
@@ -141,16 +146,16 @@ struct A301Obj {
     std::unique_lock lock{statusMutex};
     auto& frame = frames[index];
     if (frame.periodMs == 0 && periodMs != 0) {
-      // With time paused, the one unread packet can have the same timestamp
-      // as the next delivery. Consume it while the frame is still disabled.
+      // A paused simulator can queue multiple packets with the same timestamp
+      // as the next delivery. Bound the drain in case it replays indefinitely.
       // Never wait for an in-flight receive or hold statusMutex in a callback.
+      frame.discardQueued = false;
       if (frame.readDepth == 0 && HALSIM_IsTimingPaused()) {
         lock.unlock();
-        HAL_CANReceiveMessage ignored{};
-        int32_t status = 0;
-        HAL_ReadCANPacketNew(canHandle, ApiId(STATUS_IDS[index]), &ignored,
-                             &status);
+        int32_t status = ReadAvailable(canHandle, ApiId(STATUS_IDS[index]),
+                                       Deadline(DEFAULT_READ_TIMEOUT_MS));
         lock.lock();
+        frame.discardQueued = status != 0;
       }
       frame.waitingSince = wpi::util::Now();
       ++frame.revision;  // Ignore reads already in flight.
@@ -293,10 +298,10 @@ void SetEncoderPosition(HAL_A301Handle handle, uint32_t id, double position,
 // reply can replace an unread one. If the slot refills during a read, use
 // the latest available sample, even when simulated time is paused and
 // timestamps tie. Leave the supplied sample unchanged if nothing newer
-// is available. Omit it to discard replies under the send reservation.
+// is available. Omit it to discard pending packets.
 int32_t ReadAvailable(HAL_CANHandle handle, int32_t apiId,
                       Clock::time_point deadline,
-                      HAL_CANReceiveMessage* latest = nullptr) {
+                      HAL_CANReceiveMessage* latest) {
   do {
     HAL_CANReceiveMessage message{};
     int32_t status = 0;
@@ -324,20 +329,29 @@ HAL_CANReceiveMessage WriteAndReadPacket(
     Clock::time_point deadline, int32_t maxRetries = MAX_READ_RETRIES) {
   bool rtr = (writeId & HAL_CAN_IS_FRAME_REMOTE) != 0;
   for (int32_t retry = 0; retry <= maxRetries; ++retry) {
+    auto now = Clock::now();
+    if (now >= deadline) {
+      *status = HAL_CAN_TIMEOUT;
+      return {};
+    }
+    // Discard queued replies before each attempt. The send timestamp below
+    // also filters replies that arrive while CAN is waiting to dispatch.
+    auto drainDeadline =
+        now + std::chrono::milliseconds{DEFAULT_READ_TIMEOUT_MS};
+    *status = ReadAvailable(a301.canHandle, ApiId(readId),
+                            std::min(deadline, drainDeadline));
+    if (*status != 0) {
+      return {};
+    }
+    // Even an empty read can finish too late to send the request.
+    if (Clock::now() >= deadline) {
+      *status = HAL_CAN_TIMEOUT;
+      return {};
+    }
+
     int64_t sendTime = -1;
-    can::WriteCANPacket(
-        a301.canHandle, ApiId(writeId), &request, HAL_CAN_SEND_PERIOD_NO_REPEAT,
-        status, rtr, &sendTime, [&] {
-          // The ID reservation and earlier attempts may have used the budget.
-          auto now = Clock::now();
-          if (now >= deadline) {
-            return HAL_CAN_TIMEOUT;
-          }
-          auto drainDeadline =
-              now + std::chrono::milliseconds{DEFAULT_READ_TIMEOUT_MS};
-          return ReadAvailable(a301.canHandle, ApiId(readId),
-                               std::min(deadline, drainDeadline));
-        });
+    can::WriteCANPacket(a301.canHandle, ApiId(writeId), &request,
+                        HAL_CAN_SEND_PERIOD_NO_REPEAT, status, rtr, &sendTime);
     if (sendTime == -1 || *status == HAL_HANDLE_ERROR) {
       return {};
     }
@@ -347,7 +361,7 @@ HAL_CANReceiveMessage WriteAndReadPacket(
 
     // Space retries over the remaining budget. Give an arriving reply the
     // full deadline to drain any newer packets with the same CAN ID.
-    auto now = Clock::now();
+    now = Clock::now();
     auto retryAt = now + (deadline - now) / (maxRetries - retry + 1);
     HAL_CANReceiveMessage message{};
     message.timeStamp = -1;  // A paused clock can start at zero.
@@ -545,10 +559,18 @@ std::array<uint8_t, 8> ReadPeriodicPacket(A301Obj& a301,
     if (*status != 0 && *status != HAL_ERR_CANSessionMux_MessageNotFound) {
       return {};
     }
+    // If the re-enable drain ran out of time, equal timestamps are ambiguous
+    // until we see an empty queue or a newer packet.
+    if (cached.discardQueued && revision == cached.revision &&
+        (*status == HAL_ERR_CANSessionMux_MessageNotFound ||
+         message.timeStamp > *cached.waitingSince)) {
+      cached.discardQueued = false;
+    }
     // A nested read or re-enable supersedes this delivery even when
     // timestamps tie with the simulation clock paused.
     auto oldest = cached.waitingSince ? cached.waitingSince : cached.timestamp;
-    if (*status == 0 && cached.periodMs != 0 && revision == cached.revision &&
+    if (*status == 0 && cached.periodMs != 0 && !cached.discardQueued &&
+        revision == cached.revision &&
         (!oldest || message.timeStamp >= *oldest)) {
       std::memcpy(cached.data.data(), message.message.data, cached.data.size());
       cached.timestamp = message.timeStamp;
