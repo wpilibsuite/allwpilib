@@ -37,12 +37,12 @@ void WPI_FreeMulticastServiceResolver(
   manager.handleIds.erase(handle);
 }
 
-void WPI_StartMulticastServiceResolver(
+int32_t WPI_TryStartMulticastServiceResolver(
     WPI_MulticastServiceResolverHandle handle) {
   auto& manager = wpi::net::GetMulticastManager();
   std::scoped_lock lock{manager.mutex};
   auto& resolver = manager.resolvers[handle];
-  resolver->Start();
+  return resolver->TryStart();
 }
 
 void WPI_StopMulticastServiceResolver(
