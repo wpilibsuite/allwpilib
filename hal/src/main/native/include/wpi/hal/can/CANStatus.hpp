@@ -8,8 +8,7 @@
 
 #include <span>
 
-#include "wpi/hal/CANAPI.h"
-#include "wpi/hal/Errors.h"
+#include "wpi/hal/CANAPITypes.h"
 
 namespace wpi::hal::can {
 
@@ -21,24 +20,7 @@ struct StatusFrame {
 
 // Check the same cached frames used for telemetry without sending a request.
 // Missing, stale or malformed frames are normal when a device is offline.
-inline bool HasFreshStatus(HAL_CANHandle handle,
-                           std::span<const StatusFrame> frames,
-                           int32_t* status) {
-  *status = 0;
-  for (auto frame : frames) {
-    HAL_CANReceiveMessage message{};
-    int32_t readStatus = 0;
-    HAL_ReadCANPacketTimeout(handle, frame.apiId, &message, frame.timeoutMs,
-                             &readStatus);
-    if (readStatus == 0 && message.message.dataSize == frame.size) {
-      return true;
-    }
-    if (readStatus == HAL_HANDLE_ERROR) {
-      *status = readStatus;
-      return false;
-    }
-  }
-  return false;
-}
+bool HasFreshStatus(HAL_CANHandle handle, std::span<const StatusFrame> frames,
+                    int32_t* status);
 
 }  // namespace wpi::hal::can

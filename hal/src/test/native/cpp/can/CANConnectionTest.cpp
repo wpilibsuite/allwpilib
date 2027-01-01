@@ -24,7 +24,23 @@ namespace {
 struct Frame {
   uint32_t id = 0;
   uint8_t size = 8;
+  uint8_t data = 0;
 };
+
+int32_t RegisterReceive(Frame& frame) {
+  return HALSIM_RegisterCanReceiveMessageCallback(
+      [](const char*, void* param, int32_t bus, uint32_t id,
+         HAL_CANReceiveMessage* message, int32_t*) {
+        auto& next = *static_cast<Frame*>(param);
+        if (bus == 1 && id == next.id) {
+          message->timeStamp = wpi::util::Now();
+          message->message.dataSize = next.size;
+          message->message.data[0] = next.data;
+          next.id = 0;
+        }
+      },
+      &frame);
+}
 
 void CheckConnection(HAL_Handle handle,
                      HAL_Bool (*connected)(HAL_Handle, int32_t*),
@@ -39,17 +55,7 @@ void CheckConnection(HAL_Handle handle,
   }};
   int32_t status = 0;
   Frame frame;
-  auto receive = HALSIM_RegisterCanReceiveMessageCallback(
-      [](const char*, void* param, int32_t bus, uint32_t id,
-         HAL_CANReceiveMessage* message, int32_t*) {
-        auto& next = *static_cast<Frame*>(param);
-        if (bus == 1 && id == next.id) {
-          message->timeStamp = wpi::util::Now();
-          message->message.dataSize = next.size;
-          next.id = 0;
-        }
-      },
-      &frame);
+  auto receive = RegisterReceive(frame);
   int sends = 0;
   auto send = HALSIM_RegisterCanSendMessageCallback(
       [](const char*, void* param, int32_t, uint32_t, const HAL_CANMessage*,
@@ -90,6 +96,77 @@ void CheckConnection(HAL_Handle handle,
 }
 
 }  // namespace
+
+TEST_CASE("A short PDH status frame cannot replace cached telemetry",
+          "[hal][can]") {
+  HAL_Initialize();
+  int32_t status = 0;
+  auto handle = HAL_InitializePowerDistribution(
+      1, 1, HAL_POWER_DISTRIBUTION_REV, nullptr, &status);
+  REQUIRE(status == 0);
+  Frame frame{0x08051801, 8, 10};
+  auto receive = RegisterReceive(frame);
+  HALSIM_PauseTiming();
+  wpi::util::scope_exit cleanup{[&] {
+    HALSIM_ResumeTiming();
+    HALSIM_CancelCanReceiveMessageCallback(receive);
+    HAL_CleanPowerDistribution(handle);
+  }};
+
+  REQUIRE(HAL_IsPowerDistributionConnected(handle, &status));
+  // A previous channel error must not hide a fresh cached status frame.
+  HAL_GetPowerDistributionChannelCurrent(handle, 24, &status);
+  REQUIRE(status == HAL_RESOURCE_OUT_OF_RANGE);
+  CHECK(HAL_IsPowerDistributionConnected(handle, &status));
+  CHECK(status == 0);
+
+  HALSIM_StepTiming(1'000'000);
+  frame = {0x08051801, 4, 21};
+  CHECK_FALSE(HAL_IsPowerDistributionConnected(handle, &status));
+  CHECK(status == 0);
+  REQUIRE(frame.id == 0);
+
+  // Simulated PDH handles are CAN handles. Read the same cache as Systemcore.
+  HAL_CANReceiveMessage cached{};
+  HAL_ReadCANPacketTimeout(handle, 0x60, &cached, 40, &status);
+  REQUIRE(status == 0);
+  CHECK(cached.message.dataSize == 8);
+  CHECK(cached.message.data[0] == 10);
+  HALSIM_StepTiming(1'000'000);
+  CHECK(HAL_IsPowerDistributionConnected(handle, &status));
+  HALSIM_StepTiming(38'000'001);
+  CHECK_FALSE(HAL_IsPowerDistributionConnected(handle, &status));
+}
+
+TEST_CASE("Power distribution rejects unrelated CAN handles", "[hal][can]") {
+  HAL_Initialize();
+  int32_t status = 0;
+  auto owner = HAL_InitializePowerDistribution(1, 1, HAL_POWER_DISTRIBUTION_REV,
+                                               nullptr, &status);
+  REQUIRE(status == 0);
+  wpi::util::scope_exit cleanup{[&] { HAL_CleanPowerDistribution(owner); }};
+
+  for (auto type : {HAL_CAN_DEV_PNEUMATICS, HAL_CAN_DEV_POWER_DISTRIBUTION}) {
+    CAPTURE(type);
+    auto raw = HAL_InitializeCAN(1, HAL_CAN_MAN_REV, 1, type, &status);
+    REQUIRE(status == 0);
+    Frame frame{type == HAL_CAN_DEV_PNEUMATICS ? 0x09051801u : 0x08051801u};
+    auto receive = RegisterReceive(frame);
+    wpi::util::scope_exit restore{[&] {
+      HALSIM_CancelCanReceiveMessageCallback(receive);
+      HAL_CleanCAN(raw);
+    }};
+    CHECK_FALSE(HAL_IsPowerDistributionConnected(raw, &status));
+    CHECK(status == HAL_HANDLE_ERROR);
+    HAL_CleanPowerDistribution(raw);
+    // The raw handle and its unread frame must both still be available.
+    status = 0;
+    HAL_CANReceiveMessage message{};
+    HAL_ReadCANPacketNew(raw, 0x60, &message, &status);
+    CHECK(status == 0);
+    CHECK(message.message.dataSize == 8);
+  }
+}
 
 TEST_CASE("CAN devices report fresh periodic status frames", "[hal][can]") {
   HAL_Initialize();

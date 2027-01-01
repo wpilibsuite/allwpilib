@@ -9,6 +9,7 @@
 #include "HALInitializer.hpp"
 #include "PortsInternal.hpp"
 #include "mockdata/CTREPCMDataInternal.hpp"
+#include "wpi/hal/CANAPI.h"
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/can/CANStatus.hpp"
 #include "wpi/hal/can/CTREPCMFrames.hpp"
