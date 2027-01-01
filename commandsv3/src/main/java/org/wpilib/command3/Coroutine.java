@@ -317,7 +317,14 @@ public final class Coroutine {
     var successes = new ArrayList<ScheduleResult.Successful>();
     var fails = new ArrayList<ScheduleResult.Failure>();
     for (var command : commands) {
-      var result = m_scheduler.schedule(command);
+      // Call `schedule(Binding)` instead of `schedule(Command)` to avoid triggering usage reporting
+      Binding binding =
+          new Binding(
+              BindingScope.createNarrowestScope(m_scheduler),
+              BindingType.IMMEDIATE,
+              command,
+              new Throwable());
+      var result = m_scheduler.schedule(binding);
       switch (result) {
         case ScheduleResult.Successful s -> successes.add(s);
         case ScheduleResult.Failure f -> fails.add(f);
@@ -455,7 +462,14 @@ public final class Coroutine {
     requireNonNullParam(command, "command", "Coroutine.await");
 
     // Don't need doFork() because there's no chance of sibling conflicts
-    var scheduleResult = m_scheduler.schedule(command);
+    // Call `schedule(Binding)` instead of `schedule(Command)` to avoid triggering usage reporting
+    Binding binding =
+        new Binding(
+            BindingScope.createNarrowestScope(m_scheduler),
+            BindingType.IMMEDIATE,
+            command,
+            new Throwable());
+    var scheduleResult = m_scheduler.schedule(binding);
     switch (scheduleResult) {
       case ScheduleResult.Successful forked -> {
         int id = forked.runId();

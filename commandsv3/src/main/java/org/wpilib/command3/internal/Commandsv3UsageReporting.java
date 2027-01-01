@@ -62,6 +62,9 @@ public final class Commandsv3UsageReporting {
       "Default Command Scope/UtilityMode";
   public static final String SCHEDULE_SCOPE_COMMAND = "Schedule Scope/Command";
   public static final String SCHEDULE_SCOPE_OPMODE = "Schedule Scope/Opmode";
+  public static final String SCHEDULER_SCOPE_AUTO = "Schedule Scope/AutonomousMode";
+  public static final String SCHEDULER_SCOPE_TELEOP = "Schedule Scope/TeleopMode";
+  public static final String SCHEDULER_SCOPE_UTILITY = "Schedule Scope/UtilityMode";
   public static final String SCHEDULE_SCOPE_GLOBAL = "Schedule Scope/Global";
   public static final String SCHEDULER_SIDELOAD = "Scheduler/Sideload";
   public static final String SCHEDULER_ADD_PERIODIC = "Scheduler/AddPeriodic";

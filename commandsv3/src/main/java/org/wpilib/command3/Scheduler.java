@@ -598,14 +598,21 @@ public final class Scheduler implements ProtobufSerializable {
     // of using triggers to do so).
     BindingScope scope = BindingScope.createNarrowestScope(this);
 
+    // Note: This method is not used by the framework (we use `schedule(Binding)` instead),
+    //       so any calls to it must therefore be from user code and thus of interest for usage
+    //       reporting. The only exception is commands scheduled by their tunable implementation,
+    //       but we expect that to occur only rarely, if at all, in a competition match
     switch (scope) {
       case BindingScope.ForCommand _ ->
           reportUsage(Commandsv3UsageReporting.SCHEDULE_SCOPE_COMMAND);
       case BindingScope.ForOpmode _ -> reportUsage(Commandsv3UsageReporting.SCHEDULE_SCOPE_OPMODE);
+      case BindingScope.AutonomousMode _ ->
+          reportUsage(Commandsv3UsageReporting.SCHEDULER_SCOPE_AUTO);
+      case BindingScope.TeleopMode _ ->
+          reportUsage(Commandsv3UsageReporting.SCHEDULER_SCOPE_TELEOP);
+      case BindingScope.UtilityMode _ ->
+          reportUsage(Commandsv3UsageReporting.SCHEDULER_SCOPE_UTILITY);
       case BindingScope.Global _ -> reportUsage(Commandsv3UsageReporting.SCHEDULE_SCOPE_GLOBAL);
-      default -> {
-        // Ignore
-      }
     }
 
     // Note: we use a throwable here instead of Thread.currentThread().getStackTrace() for easier

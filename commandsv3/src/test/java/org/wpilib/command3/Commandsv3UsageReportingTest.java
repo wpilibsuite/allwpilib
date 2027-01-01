@@ -333,6 +333,24 @@ class Commandsv3UsageReportingTest extends CommandTestBase {
     }
 
     @Test
+    void schedulingReportsAutonomousModeScope() {
+      m_robotMode = RobotMode.AUTONOMOUS;
+      assertUsage("Schedule Scope/AutonomousMode", () -> m_scheduler.schedule(command()));
+    }
+
+    @Test
+    void schedulerReportsTeleopModeScope() {
+      m_robotMode = RobotMode.TELEOPERATED;
+      assertUsage("Schedule Scope/TeleopMode", () -> m_scheduler.schedule(command()));
+    }
+
+    @Test
+    void schedulerReportsUtilityModeScope() {
+      m_robotMode = RobotMode.UTILITY;
+      assertUsage("Schedule Scope/UtilityMode", () -> m_scheduler.schedule(command()));
+    }
+
+    @Test
     void schedulingReportsCommandScope() {
       m_opModeId = 0;
       assertUsage(

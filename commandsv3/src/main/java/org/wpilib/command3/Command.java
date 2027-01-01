@@ -292,6 +292,8 @@ public interface Command extends ComplexTunable {
               boolean isScheduled = scheduler.isScheduledOrRunning(cmd);
               if (value) {
                 if (!isScheduled) {
+                  // Note: This triggers schedule-scope usage reporting, but we don't expect teams
+                  //       to be tuning commands in competition matches
                   scheduler.schedule(cmd);
                 }
               } else {
