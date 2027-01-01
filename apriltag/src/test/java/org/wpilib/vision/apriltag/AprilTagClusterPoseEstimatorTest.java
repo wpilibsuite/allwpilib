@@ -165,6 +165,22 @@ class AprilTagClusterPoseEstimatorTest {
   }
 
   @Test
+  void nonFiniteTagPoseReturnsFailedEstimate() {
+    // The image corners are valid, so only the known tag pose can reveal that the result isn't
+    // usable.
+    var goodPose = new Pose3d(0, 0, 0, new Rotation3d(0, Math.PI / 2, 0));
+    var badPose = new Pose3d(Double.NaN, 0, 0, new Rotation3d(0, Math.PI / 2, 0));
+
+    var estimator = new AprilTagClusterPoseEstimator(kConfig);
+    var estimate =
+        estimator.estimate(
+            new int[] {1}, new double[][] {projectCorners(goodPose)}, Map.of(1, badPose));
+
+    assertTrue(Double.isInfinite(estimate.error1));
+    assertTrue(Double.isInfinite(estimate.error2));
+  }
+
+  @Test
   void noKnownTags() {
     var estimator = new AprilTagClusterPoseEstimator(kConfig);
     var estimate = estimator.estimate(new int[] {1}, new double[][] {new double[8]}, Map.of());

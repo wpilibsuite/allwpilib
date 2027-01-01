@@ -16,6 +16,7 @@
 #include <Eigen/Core>
 #include <catch2/catch_test_macros.hpp>
 
+#include "wpi/math/geometry/Quaternion.hpp"
 #include "wpi/math/geometry/Rotation3d.hpp"
 #include "wpi/math/geometry/Transform3d.hpp"
 #include "wpi/math/geometry/Translation3d.hpp"
@@ -350,6 +351,44 @@ TEST_CASE("AprilTagClusterPoseEstimatorTest NonFiniteSolveReturnsFailed",
 
   CHECK(std::isinf(estimate.error1));
   CHECK(std::isinf(estimate.error2));
+}
+
+TEST_CASE("AprilTagClusterPoseEstimatorTest NonFiniteTagPoseReturnsFailed",
+          "[apriltag][cluster]") {
+  // The image corners are valid, so only the known tag pose can reveal that the
+  // result isn't usable.
+  constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+  constexpr double kInf = std::numeric_limits<double>::infinity();
+  const wpi::math::Pose3d goodPose{0_m, -0.1_m, 0_m, wpi::math::Rotation3d{}};
+  const wpi::math::Pose3d otherPose{0_m, 0.1_m, 0_m, wpi::math::Rotation3d{}};
+  const std::vector<wpi::math::Pose3d> badPoses{
+      {wpi::units::meter_t{kNaN}, 0_m, 0_m, wpi::math::Rotation3d{}},
+      {0_m, 0_m, wpi::units::meter_t{kInf}, wpi::math::Rotation3d{}},
+      {0_m, 0_m, 0_m,
+       wpi::math::Rotation3d{wpi::math::Quaternion{kNaN, 0, 0, 0}}}};
+  const auto goodCorners =
+      ProjectCorners(goodPose, kConfig, kObliqueCameraToField);
+  const auto otherCorners =
+      ProjectCorners(otherPose, kConfig, kObliqueCameraToField);
+
+  AprilTagClusterPoseEstimator estimator{kConfig};
+  for (const auto& badPose : badPoses) {
+    std::vector<int> ids{1};
+    std::vector<std::array<double, 8>> corners{goodCorners};
+    auto single = estimator.Estimate(ids, corners, {{1, badPose}});
+    CHECK(std::isinf(single.error1));
+    CHECK(std::isinf(single.error2));
+
+    // Also with a second, valid tag, whichever of them comes first
+    ids = {1, 2};
+    corners = {goodCorners, otherCorners};
+    auto badFirst =
+        estimator.Estimate(ids, corners, {{1, badPose}, {2, otherPose}});
+    CHECK(std::isinf(badFirst.error1));
+    auto badLast =
+        estimator.Estimate(ids, corners, {{1, goodPose}, {2, badPose}});
+    CHECK(std::isinf(badLast.error1));
+  }
 }
 
 TEST_CASE("AprilTagClusterPoseEstimatorTest NoKnownTags",

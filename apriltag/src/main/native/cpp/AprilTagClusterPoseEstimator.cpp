@@ -18,6 +18,7 @@
 #include <opencv2/calib3d.hpp>
 
 #include "wpi/apriltag/AprilTagDetection.hpp"
+#include "wpi/math/geometry/Quaternion.hpp"
 #include "wpi/math/geometry/Rotation3d.hpp"
 #include "wpi/math/geometry/Transform3d.hpp"
 #include "wpi/math/geometry/Translation3d.hpp"
@@ -62,6 +63,14 @@ static wpi::math::Transform3d TransformFromPnP(const cv::Mat& rvec,
                                wpi::units::meter_t{t[1]},
                                wpi::units::meter_t{t[2]}},
       wpi::math::Rotation3d{rotation}};
+}
+
+static bool IsFinite(const wpi::math::Transform3d& transform) {
+  const wpi::math::Quaternion& q = transform.Rotation().GetQuaternion();
+  return std::isfinite(transform.X().value()) &&
+         std::isfinite(transform.Y().value()) &&
+         std::isfinite(transform.Z().value()) && std::isfinite(q.W()) &&
+         std::isfinite(q.X()) && std::isfinite(q.Y()) && std::isfinite(q.Z());
 }
 
 // Refines a solved pose to minimize its reprojection error, updating rvec, tvec
@@ -263,8 +272,15 @@ AprilTagPoseEstimate AprilTagClusterPoseEstimator::Estimate(
       RefinePose(objectPoints, imagePoints, cameraMatrix, rvecs[i], tvecs[i],
                  error);
     }
-    candidates.push_back(
-        {TransformFromPnP(rvecs[i], tvecs[i]) + solveFrameToOrigin, error});
+    // The solve only sees the tags' local frame, so a tag pose that isn't
+    // finite doesn't show up until the solution is mapped into the tag poses'
+    // frame
+    wpi::math::Transform3d pose =
+        TransformFromPnP(rvecs[i], tvecs[i]) + solveFrameToOrigin;
+    if (!IsFinite(pose)) {
+      continue;
+    }
+    candidates.push_back({pose, error});
   }
   std::stable_sort(
       candidates.begin(), candidates.end(),
