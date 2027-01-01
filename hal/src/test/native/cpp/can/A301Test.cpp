@@ -616,7 +616,7 @@ TEST_CASE("A301 busy status reads allow other frames and period changes",
             auto& c = *static_cast<Controller*>(param);
             message->timeStamp = wpi::util::Now();
             message->message.dataSize = 8;
-            if (id == 0x0203b885) {
+            if (id == 0x0203b885 && !c.resumed) {
               c.reading.release();
               c.resumed = c.resume.try_acquire_for(std::chrono::seconds{2});
             } else if (id == 0x0203b8c5) {
@@ -648,8 +648,18 @@ TEST_CASE("A301 busy status reads allow other frames and period changes",
     HAL_SetA301StatusFramePeriod(motor.handle, HAL_A301_STATUS_2, 20, &status);
     CHECK(status == 0);
   }
-  CHECK(controller.resumed);
+  REQUIRE(controller.resumed);
   CHECK(readStatus == HAL_ERR_CANSessionMux_MessageNotFound);
+
+  // A second queued packet shares the re-enable timestamp. Only a newer
+  // packet can establish freshness without an intervening empty read.
+  HAL_A301PeriodicStatus2 frame{};
+  HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
+  CHECK(status == HAL_ERR_CANSessionMux_MessageNotFound);
+  HALSIM_StepTiming(1);
+  HAL_GetA301PeriodicStatus2(motor.handle, &frame, &status);
+  CHECK(status == 0);
+  CHECK(frame.timestamp == wpi::util::Now());
 }
 
 TEST_CASE("A301 connection follows fresh enabled status frames",

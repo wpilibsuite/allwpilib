@@ -149,8 +149,8 @@ struct A301Obj {
       // A paused simulator can queue multiple packets with the same timestamp
       // as the next delivery. Bound the drain in case it replays indefinitely.
       // Never wait for an in-flight receive or hold statusMutex in a callback.
-      frame.discardQueued = false;
-      if (frame.readDepth == 0 && HALSIM_IsTimingPaused()) {
+      frame.discardQueued = HALSIM_IsTimingPaused();
+      if (frame.readDepth == 0 && frame.discardQueued) {
         lock.unlock();
         int32_t status = ReadAvailable(canHandle, ApiId(STATUS_IDS[index]),
                                        Deadline(DEFAULT_READ_TIMEOUT_MS));
@@ -559,8 +559,8 @@ std::array<uint8_t, 8> ReadPeriodicPacket(A301Obj& a301,
     if (*status != 0 && *status != HAL_ERR_CANSessionMux_MessageNotFound) {
       return {};
     }
-    // If the re-enable drain ran out of time, equal timestamps are ambiguous
-    // until we see an empty queue or a newer packet.
+    // If the re-enable drain was skipped or timed out, equal timestamps are
+    // ambiguous until we see an empty queue or a newer packet.
     if (cached.discardQueued && revision == cached.revision &&
         (*status == HAL_ERR_CANSessionMux_MessageNotFound ||
          message.timeStamp > *cached.waitingSince)) {
