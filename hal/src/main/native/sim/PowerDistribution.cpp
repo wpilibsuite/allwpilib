@@ -202,7 +202,8 @@ double HAL_GetPowerDistributionChannelCurrent(
   }
   auto& data = SimPowerDistributionData[module];
   if (channel < 0 || channel >= GetModuleInfo(manufacturer).channels) {
-    *status = HAL_PARAMETER_OUT_OF_RANGE;
+    *status = manufacturer == HAL_CAN_MAN_REV ? HAL_RESOURCE_OUT_OF_RANGE
+                                              : HAL_PARAMETER_OUT_OF_RANGE;
     return 0.0;
   }
   return data.current[channel];

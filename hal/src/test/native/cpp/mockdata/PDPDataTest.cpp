@@ -91,7 +91,7 @@ TEST_CASE("Power distribution stays initialized until the last handle closes",
 TEST_CASE("Power distribution simulation honors the module type",
           "[hal][mockdata]") {
   auto checkModule = [](HAL_PowerDistributionType type, int module,
-                        int channels) {
+                        int channels, int32_t channelError) {
     int32_t status = 0;
     auto handle =
         HAL_InitializePowerDistribution(0, module, type, nullptr, &status);
@@ -116,18 +116,21 @@ TEST_CASE("Power distribution simulation honors the module type",
     CHECK(HAL_GetPowerDistributionTotalCurrent(handle, &status) ==
           (channels == 24 ? 6.0 : 2.0));
     CHECK(status == 0);
+    HAL_GetPowerDistributionChannelCurrent(handle, -1, &status);
+    CHECK(status == channelError);
+    status = 0;
     HAL_GetPowerDistributionChannelCurrent(handle, channels, &status);
-    CHECK(status == HAL_PARAMETER_OUT_OF_RANGE);
+    CHECK(status == channelError);
   };
 
   SECTION("CTRE PDP") {
-    checkModule(HAL_POWER_DISTRIBUTION_CTRE, 2, 16);
+    checkModule(HAL_POWER_DISTRIBUTION_CTRE, 2, 16, HAL_PARAMETER_OUT_OF_RANGE);
   }
   SECTION("REV PDH at ID 0") {
-    checkModule(HAL_POWER_DISTRIBUTION_REV, 0, 24);
+    checkModule(HAL_POWER_DISTRIBUTION_REV, 0, 24, HAL_RESOURCE_OUT_OF_RANGE);
   }
   SECTION("REV PDH at ID 62") {
-    checkModule(HAL_POWER_DISTRIBUTION_REV, 62, 24);
+    checkModule(HAL_POWER_DISTRIBUTION_REV, 62, 24, HAL_RESOURCE_OUT_OF_RANGE);
   }
   SECTION("ID 63 is outside the REV PDH range") {
     int32_t status = 0;
