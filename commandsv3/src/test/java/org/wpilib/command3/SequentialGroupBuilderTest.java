@@ -5,13 +5,17 @@
 package org.wpilib.command3;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
-class SequentialGroupBuilderTest {
+class SequentialGroupBuilderTest extends CommandTestBase {
   @Test
   void andThenSingle() {
     var c1 = Command.noRequirements(Coroutine::park).named("C1");
@@ -47,6 +51,67 @@ class SequentialGroupBuilderTest {
     assertInstanceOf(SequentialGroup.class, sequence);
     assertEquals(List.of(c1, c2), ((SequentialGroup) sequence).getCommands());
     assertEquals("Seq", sequence.name());
+  }
+
+  @Nested
+  class WhenReusingBuilders {
+    @Test
+    void reusingBuilderDoesNotChangePreviouslyBuiltGroup() {
+      var c1 = Command.noRequirements(Coroutine::park).named("C1");
+      var c2 = Command.noRequirements(Coroutine::park).named("C2");
+
+      var builder = new SequentialGroupBuilder();
+      var first = builder.andThen(c1).withAutomaticName();
+      var second = builder.andThen(c2).withAutomaticName();
+
+      assertInstanceOf(SequentialGroup.class, first);
+      assertInstanceOf(SequentialGroup.class, second);
+      assertEquals(List.of(c1), ((SequentialGroup) first).getCommands());
+      assertEquals(List.of(c1, c2), ((SequentialGroup) second).getCommands());
+      assertEquals("C1", first.name());
+      assertEquals("C1 -> C2", second.name());
+    }
+
+    @Test
+    void reusingBuilderDoesNotChangePreviouslyBuiltEndCondition() {
+      var firstEndCondition = new AtomicBoolean(false);
+      var secondEndCondition = new AtomicBoolean(true);
+      var c1 = Command.noRequirements(Coroutine::park).named("C1");
+      var c2 = Command.noRequirements(Coroutine::park).named("C2");
+
+      var builder = new SequentialGroupBuilder();
+      var first = builder.andThen(c1).until(firstEndCondition::get).named("First");
+      var second = builder.andThen(c2).until(secondEndCondition::get).named("Second");
+
+      assertEquals("First", first.name());
+      assertEquals("Second", second.name());
+
+      m_scheduler.schedule(first);
+      for (int i = 0; i < 3; i++) {
+        m_scheduler.run();
+      }
+      assertTrue(m_scheduler.isRunning(first));
+
+      firstEndCondition.set(true);
+      for (int i = 0; i < 3; i++) {
+        m_scheduler.run();
+      }
+      assertFalse(m_scheduler.isRunning(first));
+
+      firstEndCondition.set(false);
+      secondEndCondition.set(false);
+      m_scheduler.schedule(second);
+      for (int i = 0; i < 3; i++) {
+        m_scheduler.run();
+      }
+      assertTrue(m_scheduler.isRunning(second));
+
+      secondEndCondition.set(true);
+      for (int i = 0; i < 3; i++) {
+        m_scheduler.run();
+      }
+      assertFalse(m_scheduler.isRunning(second));
+    }
   }
 
   @Test

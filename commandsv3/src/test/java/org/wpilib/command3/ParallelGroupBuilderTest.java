@@ -5,13 +5,16 @@
 package org.wpilib.command3;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
-class ParallelGroupBuilderTest {
+class ParallelGroupBuilderTest extends CommandTestBase {
   @Test
   void optionalVarargNullArray() {
     var builder = new ParallelGroupBuilder();
@@ -73,6 +76,69 @@ class ParallelGroupBuilderTest {
     assertEquals(Set.of(reqA, reqB), group.getRequiredCommands());
     assertEquals(Set.of(optX, optY), group.getOptionalCommands());
     assertEquals("[(ReqA & ReqB) * (OptX | OptY)]", group.name());
+  }
+
+  @Nested
+  class WhenReusingBuilders {
+    @Test
+    void reusingBuilderDoesNotChangePreviouslyBuiltGroup() {
+      var requiredA = Command.noRequirements(Coroutine::park).named("RequiredA");
+      var requiredB = Command.noRequirements(Coroutine::park).named("RequiredB");
+      var optionalA = Command.noRequirements(Coroutine::park).named("OptionalA");
+      var optionalB = Command.noRequirements(Coroutine::park).named("OptionalB");
+
+      var builder = new ParallelGroupBuilder();
+      var first = builder.requiring(requiredA).optional(optionalA).withAutomaticName();
+      var second = builder.requiring(requiredB).optional(optionalB).withAutomaticName();
+
+      assertEquals(Set.of(requiredA), first.getRequiredCommands());
+      assertEquals(Set.of(optionalA), first.getOptionalCommands());
+      assertEquals("[(RequiredA) * (OptionalA)]", first.name());
+      assertEquals(Set.of(requiredA, requiredB), second.getRequiredCommands());
+      assertEquals(Set.of(optionalA, optionalB), second.getOptionalCommands());
+      assertEquals("[(RequiredA & RequiredB) * (OptionalA | OptionalB)]", second.name());
+    }
+
+    @Test
+    void reusingBuilderDoesNotChangePreviouslyBuiltEndCondition() {
+      var firstEndCondition = new AtomicBoolean(false);
+      var secondEndCondition = new AtomicBoolean(true);
+      var firstChild = Command.noRequirements(Coroutine::park).named("First Child");
+      var secondChild = Command.noRequirements(Coroutine::park).named("Second Child");
+
+      var builder = new ParallelGroupBuilder();
+      var first = builder.requiring(firstChild).until(firstEndCondition::get).named("First");
+      var second = builder.requiring(secondChild).until(secondEndCondition::get).named("Second");
+
+      assertEquals("First", first.name());
+      assertEquals("Second", second.name());
+
+      m_scheduler.schedule(first);
+      for (int i = 0; i < 3; i++) {
+        m_scheduler.run();
+      }
+      assertTrue(m_scheduler.isRunning(first));
+
+      firstEndCondition.set(true);
+      for (int i = 0; i < 3; i++) {
+        m_scheduler.run();
+      }
+      assertFalse(m_scheduler.isRunning(first));
+
+      firstEndCondition.set(false);
+      secondEndCondition.set(false);
+      m_scheduler.schedule(second);
+      for (int i = 0; i < 3; i++) {
+        m_scheduler.run();
+      }
+      assertTrue(m_scheduler.isRunning(second));
+
+      secondEndCondition.set(true);
+      for (int i = 0; i < 3; i++) {
+        m_scheduler.run();
+      }
+      assertFalse(m_scheduler.isRunning(second));
+    }
   }
 
   @Test
