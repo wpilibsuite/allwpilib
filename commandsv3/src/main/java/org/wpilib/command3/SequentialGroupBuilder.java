@@ -94,9 +94,19 @@ public class SequentialGroupBuilder {
       return seq;
     }
 
+    // Capture the currently configured end condition in case the builder is reused
+    var cond = m_endCondition;
+
+    // We manually build a command instead of using `Command.waitUntil` to avoid
+    // unnecessary usage reporting
     var out =
         new ParallelGroupBuilder()
-            .optional(seq, Command.waitUntil(m_endCondition).named("Until Condition"));
+            .optional(
+                seq,
+                new StagedCommandBuilder()
+                    .noRequirements()
+                    .executing(coroutine -> coroutine.waitUntil(cond))
+                    .named("Until Condition"));
     // We have a custom end condition, so we need to wrap the group in a race
     return useAutomaticName ? out.withAutomaticName() : out.named(name);
   }

@@ -6,6 +6,9 @@
 
 package org.wpilib.command3.button;
 
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.COMMAND_DUALSHOCK4_CONTROLLER;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.reportCountable;
+
 import java.util.Objects;
 import org.wpilib.command3.Scheduler;
 import org.wpilib.command3.Trigger;
@@ -52,6 +55,8 @@ public class CommandDualShock4Controller {
   public CommandDualShock4Controller(Scheduler scheduler, int port) {
     m_hid = CommandGenericHID.getCommandGenericHID(scheduler, port);
     m_controller = new DualShock4Controller(m_hid.getHID());
+
+    reportCountable(COMMAND_DUALSHOCK4_CONTROLLER);
   }
 
   /**
@@ -65,6 +70,8 @@ public class CommandDualShock4Controller {
     m_controller =
         Objects.requireNonNull(controller, "Provided DualShock4Controller cannot be null");
     m_hid = new CommandGenericHID(scheduler, m_controller.getHID());
+
+    reportCountable(COMMAND_DUALSHOCK4_CONTROLLER);
   }
 
   /**

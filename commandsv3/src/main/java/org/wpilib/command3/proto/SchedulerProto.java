@@ -6,6 +6,7 @@ package org.wpilib.command3.proto;
 
 import org.wpilib.command3.Command;
 import org.wpilib.command3.Scheduler;
+import org.wpilib.command3.internal.Commandsv3UsageReporting;
 import org.wpilib.command3.proto.ProtobufCommands.ProtobufScheduler;
 import org.wpilib.util.protobuf.Protobuf;
 import us.hebi.quickbuf.Descriptors;
@@ -41,6 +42,8 @@ public class SchedulerProto implements Protobuf<Scheduler, ProtobufScheduler> {
 
   @Override
   public void pack(ProtobufScheduler msg, Scheduler scheduler) {
+    Commandsv3UsageReporting.reportUsage(Commandsv3UsageReporting.SCHEDULER_PROTOBUF);
+
     msg.clear();
 
     var commandProto = new CommandProto(scheduler);

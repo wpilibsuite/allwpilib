@@ -4,6 +4,36 @@
 
 package org.wpilib.command3;
 
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_AND;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_BINDING_AUTONOMOUS;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_BINDING_COMMAND;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_BINDING_GLOBAL;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_BINDING_OPMODE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_BINDING_TELEOP;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_BINDING_UTILITY;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_DEBOUNCE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_FALLING_EDGE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_IF_TRUE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_MULTI_PRESS;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_NEGATE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_ON_FALSE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_ON_TRUE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_OR;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_RETRY_WHILE_FALSE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_RETRY_WHILE_TRUE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_RISING_EDGE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_SCOPE_AUTONOMOUS;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_SCOPE_COMMAND;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_SCOPE_GLOBAL;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_SCOPE_OPMODE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_SCOPE_TELEOP;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_SCOPE_UTILITY;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_TOGGLE_ON_FALSE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_TOGGLE_ON_TRUE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_WHILE_FALSE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_WHILE_TRUE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.reportCountable;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.reportUsage;
 import static org.wpilib.units.Units.Seconds;
 import static org.wpilib.util.ErrorMessages.requireNonNullParam;
 
@@ -147,8 +177,21 @@ public class Trigger implements BooleanSupplier {
     // `teleopStart()` due to start functions running _before_ `robotPeriodic()`.
     // This does open the possibility for these triggers to never be cleaned up, but robot mode
     // changes are so infrequent that it's not a big deal.
+    var narrowestScope = BindingScope.createNarrowestScope(m_scheduler);
+
+    // Usage reporting. We track both creation scopes (here) and binding scopes (in #addBinding)
+    // to tell us where users are creating triggers and how they're being used.
+    switch (narrowestScope) {
+      case BindingScope.ForCommand _ -> reportUsage(TRIGGER_SCOPE_COMMAND);
+      case BindingScope.ForOpmode _ -> reportUsage(TRIGGER_SCOPE_OPMODE);
+      case BindingScope.AutonomousMode _ -> reportUsage(TRIGGER_SCOPE_AUTONOMOUS);
+      case BindingScope.TeleopMode _ -> reportUsage(TRIGGER_SCOPE_TELEOP);
+      case BindingScope.UtilityMode _ -> reportUsage(TRIGGER_SCOPE_UTILITY);
+      case BindingScope.Global _ -> reportUsage(TRIGGER_SCOPE_GLOBAL);
+    }
+
     m_lifetimeScope =
-        switch (BindingScope.createNarrowestScope(m_scheduler)) {
+        switch (narrowestScope) {
           case BindingScope.RobotModeScope _ -> BindingScope.Global.INSTANCE;
           case BindingScope useMe -> useMe;
         };
@@ -166,6 +209,8 @@ public class Trigger implements BooleanSupplier {
   public Trigger onTrue(Command command) {
     requireNonNullParam(command, "command", "onTrue");
     addBinding(BindingType.SCHEDULE_ON_RISING_EDGE, command);
+
+    reportUsage(TRIGGER_ON_TRUE);
     return this;
   }
 
@@ -182,6 +227,8 @@ public class Trigger implements BooleanSupplier {
   public Trigger ifTrue(Command command) {
     requireNonNullParam(command, "command", "ifTrue");
     addBinding(BindingType.SCHEDULE_WHILE_HIGH, command);
+
+    reportUsage(TRIGGER_IF_TRUE);
     return this;
   }
 
@@ -194,6 +241,8 @@ public class Trigger implements BooleanSupplier {
   public Trigger onFalse(Command command) {
     requireNonNullParam(command, "command", "onFalse");
     addBinding(BindingType.SCHEDULE_ON_FALLING_EDGE, command);
+
+    reportUsage(TRIGGER_ON_FALSE);
     return this;
   }
 
@@ -210,6 +259,8 @@ public class Trigger implements BooleanSupplier {
   public Trigger whileTrue(Command command) {
     requireNonNullParam(command, "command", "whileTrue");
     addBinding(BindingType.RUN_WHILE_HIGH, command);
+
+    reportUsage(TRIGGER_WHILE_TRUE);
     return this;
   }
 
@@ -226,6 +277,8 @@ public class Trigger implements BooleanSupplier {
   public Trigger whileFalse(Command command) {
     requireNonNullParam(command, "command", "whileFalse");
     addBinding(BindingType.RUN_WHILE_LOW, command);
+
+    reportUsage(TRIGGER_WHILE_FALSE);
     return this;
   }
 
@@ -243,6 +296,8 @@ public class Trigger implements BooleanSupplier {
   public Trigger retryWhileTrue(Command command) {
     requireNonNullParam(command, "command", "retryWhileTrue");
     addBinding(BindingType.CONTINUOUSLY_SCHEDULE_WHILE_HIGH, command);
+
+    reportUsage(TRIGGER_RETRY_WHILE_TRUE);
     return this;
   }
 
@@ -260,6 +315,8 @@ public class Trigger implements BooleanSupplier {
   public Trigger retryWhileFalse(Command command) {
     requireNonNullParam(command, "command", "retryWhileFalse");
     addBinding(BindingType.CONTINUOUSLY_SCHEDULE_WHILE_LOW, command);
+
+    reportUsage(TRIGGER_RETRY_WHILE_FALSE);
     return this;
   }
 
@@ -272,6 +329,8 @@ public class Trigger implements BooleanSupplier {
   public Trigger toggleOnTrue(Command command) {
     requireNonNullParam(command, "command", "toggleOnTrue");
     addBinding(BindingType.TOGGLE_ON_RISING_EDGE, command);
+
+    reportUsage(TRIGGER_TOGGLE_ON_TRUE);
     return this;
   }
 
@@ -284,6 +343,8 @@ public class Trigger implements BooleanSupplier {
   public Trigger toggleOnFalse(Command command) {
     requireNonNullParam(command, "command", "toggleOnFalse");
     addBinding(BindingType.TOGGLE_ON_FALLING_EDGE, command);
+
+    reportUsage(TRIGGER_TOGGLE_ON_FALSE);
     return this;
   }
 
@@ -310,6 +371,7 @@ public class Trigger implements BooleanSupplier {
    * @return A trigger which is active when both component triggers are active.
    */
   public Trigger and(BooleanSupplier trigger) {
+    reportUsage(TRIGGER_AND);
     return new Trigger(m_scheduler, m_loop, () -> getAsBoolean() && trigger.getAsBoolean());
   }
 
@@ -320,6 +382,7 @@ public class Trigger implements BooleanSupplier {
    * @return A trigger which is active when either component trigger is active.
    */
   public Trigger or(BooleanSupplier trigger) {
+    reportUsage(TRIGGER_OR);
     return new Trigger(m_scheduler, m_loop, () -> getAsBoolean() || trigger.getAsBoolean());
   }
 
@@ -330,6 +393,7 @@ public class Trigger implements BooleanSupplier {
    * @return the negated trigger
    */
   public Trigger negate() {
+    reportUsage(TRIGGER_NEGATE);
     return new Trigger(m_scheduler, m_loop, () -> !getAsBoolean());
   }
 
@@ -353,6 +417,8 @@ public class Trigger implements BooleanSupplier {
    * @return The debounced trigger.
    */
   public Trigger debounce(Time duration, Debouncer.DebounceType type) {
+    reportUsage(TRIGGER_DEBOUNCE);
+
     var debouncer = new Debouncer(duration.in(Seconds), type);
     return new Trigger(m_scheduler, m_loop, () -> debouncer.calculate(getAsBoolean()));
   }
@@ -368,6 +434,8 @@ public class Trigger implements BooleanSupplier {
    * @return A rising edge trigger.
    */
   public Trigger risingEdge() {
+    reportUsage(TRIGGER_RISING_EDGE);
+
     return new Trigger(
         m_scheduler, m_loop, () -> m_cachedSignal == Signal.HIGH && m_previousSignal == Signal.LOW);
   }
@@ -383,6 +451,8 @@ public class Trigger implements BooleanSupplier {
    * @return A falling edge trigger.
    */
   public Trigger fallingEdge() {
+    reportUsage(TRIGGER_FALLING_EDGE);
+
     return new Trigger(
         m_scheduler, m_loop, () -> m_cachedSignal == Signal.LOW && m_previousSignal == Signal.HIGH);
   }
@@ -399,6 +469,8 @@ public class Trigger implements BooleanSupplier {
    */
   public Trigger multiPress(int pressCount, Time duration) {
     requireNonNullParam(duration, "duration", "multiTap");
+
+    reportUsage(TRIGGER_MULTI_PRESS);
 
     // Short circuits to avoid unnecessary state tracking and object allocations
     if (duration.baseUnitMagnitude() <= 0) {
@@ -578,6 +650,17 @@ public class Trigger implements BooleanSupplier {
 
   // package-private for testing
   void addBinding(BindingScope scope, BindingType bindingType, Command command) {
+    // Report binding scopes along with creation scopes. Creation scopes tell us where triggers are
+    // created in user programs, while binding scopes tell us how they're used
+    switch (scope) {
+      case BindingScope.ForCommand _ -> reportCountable(TRIGGER_BINDING_COMMAND);
+      case BindingScope.ForOpmode _ -> reportCountable(TRIGGER_BINDING_OPMODE);
+      case BindingScope.AutonomousMode _ -> reportCountable(TRIGGER_BINDING_AUTONOMOUS);
+      case BindingScope.TeleopMode _ -> reportCountable(TRIGGER_BINDING_TELEOP);
+      case BindingScope.UtilityMode _ -> reportCountable(TRIGGER_BINDING_UTILITY);
+      case BindingScope.Global _ -> reportCountable(TRIGGER_BINDING_GLOBAL);
+    }
+
     // Note: we use a throwable here instead of Thread.currentThread().getStackTrace() for easier
     //       stack frame filtering and modification.
     m_bindings

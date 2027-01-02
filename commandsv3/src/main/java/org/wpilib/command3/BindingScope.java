@@ -12,8 +12,7 @@ import org.wpilib.hardware.hal.RobotMode;
  *
  * <p>This class is provided by the Commands v3 VendorDep
  */
-@SuppressWarnings("PMD.ImplicitFunctionalInterface")
-interface BindingScope {
+sealed interface BindingScope {
   /**
    * Checks if the scope is active. Bindings for inactive scopes are removed from the scheduler.
    *
@@ -91,7 +90,7 @@ interface BindingScope {
     }
   }
 
-  interface RobotModeScope extends BindingScope {}
+  sealed interface RobotModeScope extends BindingScope {}
 
   /**
    * A binding scoped to the autonomous robot mode, but not any particular opmode. Comes into play

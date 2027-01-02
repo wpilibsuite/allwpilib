@@ -10,6 +10,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import org.wpilib.command3.Scheduler;
 import org.wpilib.command3.Trigger;
+import org.wpilib.command3.internal.Commandsv3UsageReporting;
 import org.wpilib.event.EventLoop;
 import org.wpilib.tunable.ComplexTunable;
 import org.wpilib.tunable.TunableBase;
@@ -101,6 +102,7 @@ public final class TunableTriggers {
    */
   public static Trigger tuned(Scheduler scheduler, EventLoop loop, TunableBase tunable) {
     requireNonNullParam(tunable, "tunable", "tuned");
+    Commandsv3UsageReporting.reportUsage(Commandsv3UsageReporting.TUNABLE_TRIGGERS_TUNED);
     return observe(scheduler, loop, () -> TunableRegistry.getTuneRevision(tunable));
   }
 
@@ -147,6 +149,7 @@ public final class TunableTriggers {
    */
   public static Trigger tuned(Scheduler scheduler, EventLoop loop, ComplexTunable tunable) {
     requireNonNullParam(tunable, "tunable", "tuned");
+    Commandsv3UsageReporting.reportUsage(Commandsv3UsageReporting.TUNABLE_TRIGGERS_TUNED);
     return observe(scheduler, loop, () -> TunableRegistry.getTuneRevision(tunable));
   }
 
