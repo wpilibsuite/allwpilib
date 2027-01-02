@@ -10,6 +10,10 @@ void HALSIM_SetRuntimeType(HAL_RuntimeType type) {}
 
 void HALSIM_WaitForProgramStart(HAL_Bool waitForFirstNotifier) {}
 
+HAL_Bool HALSIM_IsProgramStartReady(HAL_Bool waitForFirstNotifier) {
+  return true;
+}
+
 void HALSIM_SetProgramStarted(HAL_Bool started) {}
 
 HAL_Bool HALSIM_GetProgramStarted(void) {

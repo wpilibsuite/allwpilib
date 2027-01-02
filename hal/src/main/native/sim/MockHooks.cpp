@@ -79,27 +79,26 @@ using namespace wpi::hal;
 extern "C" {
 void HALSIM_WaitForProgramStart(HAL_Bool waitForFirstNotifier) {
   int count = 0;
-  while (!programStarted) {
+  while (!HALSIM_IsProgramStartReady(waitForFirstNotifier)) {
     count++;
     if (count % 10 == 0) {
-      wpi::util::print("Waiting for program start signal: {}\n", count);
+      wpi::util::print(
+          "Waiting for {}: {}\n",
+          programStarted ? "first notifier alarm" : "program start signal",
+          count);
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
+}
 
+HAL_Bool HALSIM_IsProgramStartReady(HAL_Bool waitForFirstNotifier) {
   // Frameworks observe program start before arming their first notifier alarm.
-  // Wait for an alarm armed after that program-start edge so a stale notifier
-  // cannot satisfy this check.
-  while (waitForFirstNotifier &&
-         (GetNotifierAlarmSetCount() == programStartNotifierAlarmCount ||
-          HALSIM_GetNextNotifierTimeout() ==
-              std::numeric_limits<int64_t>::max())) {
-    count++;
-    if (count % 10 == 0) {
-      wpi::util::print("Waiting for first notifier alarm: {}\n", count);
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-  }
+  // An alarm left over from before that signal cannot satisfy the wait.
+  return programStarted &&
+         (!waitForFirstNotifier ||
+          (GetNotifierAlarmSetCount() != programStartNotifierAlarmCount &&
+           HALSIM_GetNextNotifierTimeout() !=
+               std::numeric_limits<int64_t>::max()));
 }
 
 void HALSIM_SetProgramStarted(HAL_Bool started) {

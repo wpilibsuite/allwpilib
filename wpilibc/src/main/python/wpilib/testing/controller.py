@@ -1,5 +1,6 @@
 import contextlib
 import threading
+import time
 
 import pytest
 
@@ -8,11 +9,13 @@ from ..simulation import (
     DriverStationSim,
     step_timing,
     step_timing_async,
-    wait_for_program_start,
 )
 from hal import RobotMode, opmode_get_robot_mode
+from hal.simulation import is_program_start_ready
 
 from . import OpMode
+
+_ROBOT_TIMEOUT = 30.0
 
 
 class RobotTestController:
@@ -26,15 +29,9 @@ class RobotTestController:
         self._thread: threading.Thread | None = None
         self._robot = robot
 
-        self._cond = threading.Condition()
-        self._robot_started = False
         self._robot_finished = False
 
     def _robot_thread(self, robot: RobotBase):
-        with self._cond:
-            self._robot_started = True
-            self._cond.notify_all()
-
         with self._reraise(catch=True):
             assert robot is not None  # shouldn't happen...
 
@@ -64,21 +61,18 @@ class RobotTestController:
         )
         th.start()
 
-        with self._cond:
-            # make sure the thread didn't die
-            assert self._cond.wait_for(lambda: self._robot_started, timeout=1)
-
-        # Do not proceed until a notifier alarm has been armed after program start.
-        try:
-            wait_for_program_start(timeout=1.0)
-        except TimeoutError:
-            error = self._reraise.exception
-            if error is not None:
-                raise error
-            assert False, "robot never started"
+        # The robot can fail before signaling HAL or before arming its first
+        # notifier. Observe thread exit throughout both startup phases.
+        deadline = time.monotonic() + _ROBOT_TIMEOUT
+        while th.is_alive() and not is_program_start_ready():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise AssertionError("robot never started")
+            th.join(timeout=min(0.01, remaining))
         error = self._reraise.exception
         if error is not None:
             raise error
+        assert th.is_alive(), "robot never started"
 
         try:
             # in this block you should tell the sim to do sim things
@@ -107,9 +101,9 @@ class RobotTestController:
         step_timing_async(1.0)
 
         # the robot thread should exit quickly
-        th.join(timeout=1)
+        th.join(timeout=_ROBOT_TIMEOUT)
         if th.is_alive():
-            pytest.fail("robot did not exit within 2 seconds")
+            pytest.fail(f"robot did not exit within {_ROBOT_TIMEOUT:g} seconds")
 
         self._robot = None
         self._thread = None

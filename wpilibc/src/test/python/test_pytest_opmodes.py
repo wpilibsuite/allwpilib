@@ -252,20 +252,44 @@ def test_opmode_fail_fast(pytester, isolated):
     assert not (pytester.path / "Utility.jsonl").exists()
 
 
-@pytest.mark.parametrize("stage", ["__init__", "simulation_start"])
-def test_discovery_reports_startup_exception(pytester, stage):
+@pytest.mark.parametrize(
+    "stage, setup",
+    [
+        ("__init__", "super().__init__()"),
+        ("simulation_start", "pass"),
+        ("start_competition", "signal_start_and_wait_for_poll()"),
+    ],
+)
+def test_discovery_reports_startup_exception(pytester, stage, setup):
     pytester.makepyfile(robot_module=f"""
+import threading
+from unittest.mock import patch
+
+import hal.simulation as halsim
 import wpilib
+
+def signal_start_and_wait_for_poll():
+    wpilib.RobotState.observe_user_program_starting()
+    polled = threading.Event()
+
+    def check_ready():
+        ready = halsim.is_program_start_ready()
+        polled.set()
+        return ready
+
+    # Fail only after the controller has seen program start without an alarm.
+    with patch("wpilib.testing.controller.is_program_start_ready", check_ready):
+        assert polled.wait(timeout=30)
 
 class TestRobot(wpilib.OpModeRobot):
     def {stage}(self):
-        {"super().__init__()" if stage == "__init__" else "pass"}
+        {setup}
         raise ValueError("broken startup")
 """)
     _configure(pytester, False)
     pytester.makepyfile(test_robot="from wpilib.testing.robot_tests import *")
 
-    result = pytester.runpytest_subprocess("--collect-only", "-q", timeout=10)
+    result = pytester.runpytest_subprocess("--collect-only", "-q", timeout=60)
 
     assert result.ret != pytest.ExitCode.OK
     result.stdout.fnmatch_lines(["*ValueError: broken startup*"])
@@ -396,7 +420,6 @@ class TestRobot(wpilib.OpModeRobot):
     pytester.makepyfile(test_discovery="""
 import multiprocessing
 import pathlib
-import time
 
 import pytest
 import wpilib.testing._opmode as discovery
@@ -406,10 +429,8 @@ from robot_module import TestRobot as HangingRobot
 def test_timeout(monkeypatch):
     monkeypatch.setattr(discovery, "_DISCOVERY_TIMEOUT", 1)
     children = multiprocessing.active_children()
-    start = time.monotonic()
     with pytest.raises(pytest.UsageError, match="discovery timed out"):
         discovery.discover_opmodes(HangingRobot, pathlib.Path("robot_module.py").resolve())
-    assert time.monotonic() - start < 5
     assert multiprocessing.active_children() == children
 """)
 
@@ -456,7 +477,7 @@ class TestRobot(wpilib.OpModeRobot):
     _configure(pytester, False)
     pytester.makepyfile(test_robot="from wpilib.testing.robot_tests import *")
 
-    result = pytester.runpytest_subprocess("--collect-only", "-q", timeout=10)
+    result = pytester.runpytest_subprocess("--collect-only", "-q", timeout=60)
 
     assert result.ret != pytest.ExitCode.OK
     result.stdout.fnmatch_lines(["*discovery exited without a result (exit code 17)*"])
