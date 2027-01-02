@@ -57,6 +57,16 @@ class PowerDistribution : public wpi::telemetry::TelemetryLoggable {
   ~PowerDistribution() override = default;
 
   /**
+   * Checks for a recent periodic status frame from this module.
+   * The timeout is 100 ms for a PDP and 40 ms for a PDH.
+   * This sends no CAN requests. In simulation, status frames come from
+   * CAN receive callbacks.
+   *
+   * @return True if a status frame is fresh.
+   */
+  bool IsConnected() const;
+
+  /**
    * Gets the number of channels for this power distribution object.
    *
    * @return Number of output channels (16 for PDP, 24 for PDH).

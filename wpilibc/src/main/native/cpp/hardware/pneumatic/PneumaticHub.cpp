@@ -116,6 +116,13 @@ PneumaticHub::PneumaticHub(CANPort busId, int module) : m_busId{busId} {
 PneumaticHub::PneumaticHub(CANPort busId, HAL_REVPHHandle handle, int module)
     : m_handle{handle}, m_busId{busId}, m_module{module} {}
 
+bool PneumaticHub::IsConnected() const {
+  int32_t status = 0;
+  auto result = HAL_IsREVPHConnected(m_handle, &status);
+  WPILIB_ReportError(status, "Module {}", m_module);
+  return result;
+}
+
 bool PneumaticHub::GetCompressor() const {
   int32_t status = 0;
   auto result = HAL_GetREVPHCompressor(m_handle, &status);

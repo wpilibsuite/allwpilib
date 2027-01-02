@@ -133,6 +133,11 @@ public class PneumaticHub implements PneumaticsBase {
   }
 
   @Override
+  public boolean isConnected() {
+    return REVPHJNI.isConnected(m_handle);
+  }
+
+  @Override
   public boolean getCompressor() {
     return REVPHJNI.getCompressor(m_handle);
   }

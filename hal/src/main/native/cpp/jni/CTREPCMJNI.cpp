@@ -45,6 +45,21 @@ Java_org_wpilib_hardware_hal_CTREPCMJNI_free
 
 /*
  * Class:     org_wpilib_hardware_hal_CTREPCMJNI
+ * Method:    isConnected
+ * Signature: (I)Z
+ */
+JNIEXPORT jboolean JNICALL
+Java_org_wpilib_hardware_hal_CTREPCMJNI_isConnected
+  (JNIEnv* env, jclass, jint handle)
+{
+  int32_t status = 0;
+  auto result = HAL_IsCTREPCMConnected(handle, &status);
+  CheckStatus(env, status, false);
+  return result;
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_CTREPCMJNI
  * Method:    checkSolenoidChannel
  * Signature: (I)Z
  */

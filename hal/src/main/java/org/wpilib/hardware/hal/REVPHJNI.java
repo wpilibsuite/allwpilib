@@ -41,6 +41,15 @@ public class REVPHJNI extends JNIWrapper {
   public static native void free(int handle);
 
   /**
+   * Checks for a recent CAN status frame from the module.
+   *
+   * @param handle the module handle
+   * @return true if any periodic status frame is fresh
+   * @see "HAL_IsREVPHConnected"
+   */
+  public static native boolean isConnected(int handle);
+
+  /**
    * Checks if a solenoid channel number is valid.
    *
    * @param channel the channel to check

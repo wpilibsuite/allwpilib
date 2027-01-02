@@ -106,6 +106,11 @@ public class PneumaticsControlModule implements PneumaticsBase {
   }
 
   @Override
+  public boolean isConnected() {
+    return CTREPCMJNI.isConnected(m_handle);
+  }
+
+  @Override
   public boolean getCompressor() {
     return CTREPCMJNI.getCompressor(m_handle);
   }

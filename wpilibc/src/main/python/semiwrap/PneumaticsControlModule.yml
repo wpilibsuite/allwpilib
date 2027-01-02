@@ -10,6 +10,7 @@ classes:
         overloads:
           CANPort:
           CANPort, int:
+      IsConnected:
       GetCompressor:
       DisableCompressor:
       EnableCompressorDigital:

@@ -39,6 +39,15 @@ HAL_PDPHandle HAL_InitializePDP(int32_t busId, int32_t module,
 void HAL_CleanPDP(HAL_PDPHandle handle);
 
 /**
+ * Checks for a recent CAN status frame from the CTRE PDP.
+ *
+ * @param[in] handle the module handle
+ * @param[out] status Error status variable. 0 for a valid handle.
+ * @return True if any periodic status frame is fresh.
+ */
+HAL_Bool HAL_IsPDPConnected(HAL_PDPHandle handle, int32_t* status);
+
+/**
  * Gets the module number for a pdp.
  */
 int32_t HAL_GetPDPModuleNumber(HAL_PDPHandle handle, int32_t* status);

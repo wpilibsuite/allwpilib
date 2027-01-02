@@ -56,6 +56,21 @@ Java_org_wpilib_hardware_hal_PowerDistributionJNI_free
 
 /*
  * Class:     org_wpilib_hardware_hal_PowerDistributionJNI
+ * Method:    isConnected
+ * Signature: (I)Z
+ */
+JNIEXPORT jboolean JNICALL
+Java_org_wpilib_hardware_hal_PowerDistributionJNI_isConnected
+  (JNIEnv* env, jclass, jint handle)
+{
+  int32_t status = 0;
+  auto result = HAL_IsPowerDistributionConnected(handle, &status);
+  CheckStatus(env, status, false);
+  return result;
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_PowerDistributionJNI
  * Method:    getModuleNumber
  * Signature: (I)I
  */

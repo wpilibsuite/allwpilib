@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <mutex>
+#include <span>
 
 #include "HALInitializer.hpp"
 #include "PortsInternal.hpp"
@@ -13,6 +14,9 @@
 #include "wpi/hal/CANAPI.h"
 #include "wpi/hal/ErrorHandling.hpp"
 #include "wpi/hal/Errors.h"
+#include "wpi/hal/can/CANStatus.hpp"
+#include "wpi/hal/can/CTREPDPFrames.hpp"
+#include "wpi/hal/can/REVPDHFrames.hpp"
 #include "wpi/hal/handles/HandlesInternal.hpp"
 #include "wpi/util/SmallVector.hpp"
 
@@ -32,13 +36,14 @@ struct ModuleInfo {
   int32_t modules;
   int32_t channels;
   const char* name;
+  std::span<const can::StatusFrame> statusFrames;
 };
 
 constexpr ModuleInfo kModules[] = {
     {HAL_POWER_DISTRIBUTION_CTRE, HAL_CAN_MAN_CTRE, 0, NUM_CTREPDP_MODULES,
-     NUM_CTREPDP_CHANNELS, "CTRE PDP"},
+     NUM_CTREPDP_CHANNELS, "CTRE PDP", can::ctrepdp::StatusFrames},
     {HAL_POWER_DISTRIBUTION_REV, HAL_CAN_MAN_REV, 1, NUM_REVPDH_MODULES,
-     NUM_REVPDH_CHANNELS, "REV PDH"},
+     NUM_REVPDH_CHANNELS, "REV PDH", can::revpdh::StatusFrames},
 };
 
 constexpr ModuleInfo GetModuleInfo(HAL_PowerDistributionType type) {
@@ -158,6 +163,17 @@ HAL_PowerDistributionHandle HAL_InitializePowerDistribution(
   lock.unlock();
   notify();
   return handle;
+}
+
+HAL_Bool HAL_IsPowerDistributionConnected(HAL_PowerDistributionHandle handle,
+                                          int32_t* status) {
+  *status = 0;
+  auto device = pdHandles->GetDevice(handle, status);
+  if (*status != 0) {
+    return false;
+  }
+  return can::HasFreshStatus(
+      handle, GetModuleInfo(device.manufacturer).statusFrames, status);
 }
 
 int32_t HAL_GetPowerDistributionModuleNumber(HAL_PowerDistributionHandle handle,

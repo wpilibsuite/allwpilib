@@ -42,6 +42,15 @@ public class PowerDistributionJNI extends JNIWrapper {
   public static native void free(int handle);
 
   /**
+   * Checks for a recent CAN status frame from the module.
+   *
+   * @param handle the module handle
+   * @return true if any periodic status frame is fresh
+   * @see "HAL_IsPowerDistributionConnected"
+   */
+  public static native boolean isConnected(int handle);
+
+  /**
    * Gets the module number for a specific handle.
    *
    * @param handle the module handle

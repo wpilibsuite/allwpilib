@@ -16,15 +16,16 @@ class PowerDistributionTest {
   @Test
   void testGetAllCurrents() {
     HAL.initialize();
-    PowerDistribution pdp = new PowerDistribution(CANPort.CAN_S0, 1, ModuleType.REV);
-    PDPSim sim = new PDPSim(pdp);
+    try (var pdp = new PowerDistribution(CANPort.CAN_S0, 1, ModuleType.REV)) {
+      PDPSim sim = new PDPSim(pdp);
 
-    for (int i = 0; i < pdp.getNumChannels(); i++) {
-      sim.setCurrent(i, 24 - i);
-    }
-    double[] currents = pdp.getAllCurrents();
-    for (int i = 0; i < pdp.getNumChannels(); i++) {
-      assertEquals(24 - i, currents[i]);
+      for (int i = 0; i < pdp.getNumChannels(); i++) {
+        sim.setCurrent(i, 24 - i);
+      }
+      double[] currents = pdp.getAllCurrents();
+      for (int i = 0; i < pdp.getNumChannels(); i++) {
+        assertEquals(24 - i, currents[i]);
+      }
     }
   }
 }
