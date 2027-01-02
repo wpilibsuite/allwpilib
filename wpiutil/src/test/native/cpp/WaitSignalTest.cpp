@@ -19,7 +19,7 @@ TEST_CASE("WaitSignalTest ObservesUnlock", "[wpiutil]") {
   bool ready = false;
   bool signaled = false;
   std::thread peer{[&] {
-    signaled = signal.try_acquire_for(std::chrono::seconds{30});
+    signaled = signal.try_acquire_for(std::chrono::seconds{5});
     {
       std::scoped_lock lock{mutex};
       ready = true;
@@ -60,7 +60,7 @@ TEST_CASE("WaitSignalTest SignalsAndJoins", "[wpiutil]") {
 
     void join() {
       joined = true;
-      signaled = signal.try_acquire_for(std::chrono::seconds{30});
+      signaled = signal.try_acquire_for(std::chrono::seconds{5});
     }
 
     void detach() {}

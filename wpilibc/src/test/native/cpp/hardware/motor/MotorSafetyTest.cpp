@@ -46,7 +46,7 @@ class RecordingDs : public wpi::hal::MrcLibDs {
 
   bool WaitForProvided() {
     std::unique_lock lock{m_mutex};
-    return m_cond.wait_for(lock, std::chrono::seconds{30},
+    return m_cond.wait_for(lock, std::chrono::seconds{5},
                            [this] { return m_provided; });
   }
 
@@ -60,7 +60,7 @@ class RecordingDs : public wpi::hal::MrcLibDs {
 
   bool WaitForRemoved() {
     std::unique_lock lock{m_mutex};
-    return m_cond.wait_for(lock, std::chrono::seconds{30},
+    return m_cond.wait_for(lock, std::chrono::seconds{5},
                            [this] { return m_removed; });
   }
 
@@ -152,7 +152,7 @@ class RecordingDs : public wpi::hal::MrcLibDs {
   }
   void removeNewDataEventHandle(WPI_EventHandle handle) override {
     // Finish cleanup even if the join skips SignalWait().
-    removalTimedOut = !finishRemoval.try_acquire_for(std::chrono::seconds{30});
+    removalTimedOut = !finishRemoval.try_acquire_for(std::chrono::seconds{5});
     m_ds->removeNewDataEventHandle(handle);
     std::scoped_lock lock{m_mutex};
     m_removed = true;
