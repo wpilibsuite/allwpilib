@@ -5,13 +5,13 @@
 package org.wpilib.networktables;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.wpilib.util.WPIUtilJNI;
 
 class LoggerTest {
   private NetworkTableInstance m_clientInst;
@@ -27,28 +27,15 @@ class LoggerTest {
   }
 
   @Test
-  void addMessageTest() {
-    List<NetworkTableEvent> msgs = new ArrayList<>();
-    m_clientInst.addLogger(LogMessage.INFO, 100, msgs::add);
+  void addMessageTest() throws InterruptedException {
+    var logged = new AtomicBoolean();
+    final int handle = m_clientInst.addLogger(LogMessage.INFO, 100, event -> logged.set(true));
 
     m_clientInst.startClient("client");
+    assertTrue(m_clientInst.getNetworkMode().contains(NetworkTableInstance.NetworkMode.CLIENT));
     m_clientInst.setServer("127.0.0.1", 10000);
-
-    // wait for client to report it's started, then wait another 0.1 sec
-    try {
-      int count = 0;
-      while (!m_clientInst.getNetworkMode().contains(NetworkTableInstance.NetworkMode.CLIENT)) {
-        Thread.sleep(100);
-        count++;
-        if (count > 30) {
-          throw new InterruptedException();
-        }
-      }
-      Thread.sleep(100);
-    } catch (InterruptedException ex) {
-      fail("interrupted while waiting for client to start");
-    }
-
-    assertFalse(msgs.isEmpty());
+    assertFalse(WPIUtilJNI.waitForObjectTimeout(handle, 30.0));
+    assertTrue(m_clientInst.waitForListenerQueue(30.0));
+    assertTrue(logged.get(), "No client log message received");
   }
 }
