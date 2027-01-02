@@ -1,8 +1,40 @@
 import weakref
+from threading import Semaphore
 
 import pytest
 
 from ntcore import EventFlags
+
+
+@pytest.mark.parametrize("timeout", [0, 0.01])
+def test_retry_after_drain_timeout(nt, timeout):
+    entry = nt.get_entry("/retry")
+    entered = Semaphore(0)
+    resume = Semaphore(0)
+
+    def callback(event):
+        entered.release()
+        resume.acquire(timeout=5)
+
+    nt.add_listener(entry, EventFlags.VALUE_LOCAL, callback)
+    try:
+        entry.set_double(1)
+        assert entered.acquire(timeout=2)
+        assert not nt.wait_for_listener_queue(timeout)
+
+        # Callback 3 starts after the worker acknowledges the timed-out
+        # request with callback 2.
+        for value in (2, 3):
+            entry.set_double(value)
+            resume.release()
+            assert entered.acquire(timeout=2)
+
+        entry.set_double(4)
+        assert not nt.wait_for_listener_queue(0.01)
+    finally:
+        resume.release(2)
+    assert nt.wait_for_listener_queue(2.0)
+    assert entered.acquire(blocking=False)
 
 
 @pytest.mark.parametrize("remove_self", [False, True])

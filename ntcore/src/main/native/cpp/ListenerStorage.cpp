@@ -23,6 +23,14 @@ void ListenerStorage::Thread::Main() {
     if (signaled.empty() || !m_active) {
       return;
     }
+    // Only requests made before this read can be completed by this batch.
+    bool acknowledgeDrain = false;
+    if (std::find(signaled.begin(), signaled.end(),
+                  m_waitQueueWakeup.GetHandle()) != signaled.end()) {
+      std::scoped_lock lock{m_mutex};
+      acknowledgeDrain = std::exchange(m_drainPending, false);
+    }
+
     // call all the way back out to the C++ API to ensure valid handle
     auto events = wpi::nt::ReadListenerQueue(m_poller);
     for (auto&& event : events) {
@@ -39,9 +47,12 @@ void ListenerStorage::Thread::Main() {
         (*callback)(event);
       }
     }
-    if (std::find(signaled.begin(), signaled.end(),
-                  m_waitQueueWakeup.GetHandle()) != signaled.end()) {
-      m_waitQueueWaiter.Set();
+    if (acknowledgeDrain) {
+      std::scoped_lock lock{m_mutex};
+      // A retry during dispatch needs the next batch to finish.
+      if (!m_drainPending) {
+        m_waitQueueWaiter.Set();
+      }
     }
   }
 }
@@ -348,6 +359,9 @@ bool ListenerStorage::WaitForListenerQueue(double timeout) {
   {
     std::scoped_lock lock{m_mutex};
     if (auto thr = m_thread.GetThread()) {
+      // Discard a late acknowledgment from a previous timed-out wait.
+      thr->m_waitQueueWaiter.Reset();
+      thr->m_drainPending = true;
       h = thr->m_waitQueueWaiter.GetHandle();
       thr->m_waitQueueWakeup.Set();
     } else {
