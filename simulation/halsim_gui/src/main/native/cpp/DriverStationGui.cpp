@@ -1291,8 +1291,11 @@ static void DriverStationExecute() {
 
   double curTime = GetSdlTime();
 
-  // wpigui's SDL_PollEvent loop already updates joysticks and gamepads.
   AddDriverStationGamepadMappings();
+  // wpigui's SDL_PollEvent loop updates joysticks and gamepads by default.
+  if (!SDL_GetHintBoolean(SDL_HINT_AUTO_UPDATE_JOYSTICKS, true)) {
+    SDL_UpdateJoysticks();
+  }
   int joystickCount = 0;
   SDL_JoystickID* joystickIds = SDL_GetJoysticks(&joystickCount);
 
