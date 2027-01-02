@@ -113,9 +113,9 @@ struct Instance {
   wpi::util::mutex buttonEdgeMutex;
   std::array<HAL_JoystickButtons, DriverStationBackend::JOYSTICK_PORTS>
       previousButtonStates;
-  std::array<uint32_t, DriverStationBackend::JOYSTICK_PORTS>
+  std::array<uint64_t, DriverStationBackend::JOYSTICK_PORTS>
       joystickButtonsPressed;
-  std::array<uint32_t, DriverStationBackend::JOYSTICK_PORTS>
+  std::array<uint64_t, DriverStationBackend::JOYSTICK_PORTS>
       joystickButtonsReleased;
 
   // Guards joystick alert handles and active/index state.

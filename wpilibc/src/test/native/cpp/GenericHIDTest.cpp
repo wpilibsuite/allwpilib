@@ -14,6 +14,34 @@
 using namespace wpi;
 using RumbleType = GenericHID::RumbleType;
 static constexpr double EPSILON = 0.0001;
+
+TEST_CASE("GenericHID tracks button edges across all 64 bits", "[wpilibc]") {
+  GenericHID hid = internal::DriverStationBackend::ConstructGenericHID(0);
+  sim::GenericHIDSim sim{hid};
+  sim::DriverStationSim::ResetData();
+  sim.SetButtonsMaximumIndex(64);
+  sim.NotifyNewData();
+
+  // Latch both edges before reading either one.
+  for (bool down : {true, false}) {
+    for (int button = 0; button < 64; ++button) {
+      sim.SetRawButton(button, down);
+    }
+    sim.NotifyNewData();
+  }
+
+  for (int button = 0; button < 64; ++button) {
+    CAPTURE(button);
+    CHECK(hid.GetRawButtonPressed(button));
+    CHECK_FALSE(hid.GetRawButtonPressed(button));
+    CHECK(hid.GetRawButtonReleased(button));
+    CHECK_FALSE(hid.GetRawButtonReleased(button));
+  }
+
+  sim::DriverStationSim::ResetData();
+  sim.NotifyNewData();
+}
+
 TEST_CASE("GenericHIDTest RumbleRange", "[wpilibc]") {
   GenericHID hid = internal::DriverStationBackend::ConstructGenericHID(0);
   sim::GenericHIDSim sim{0};
