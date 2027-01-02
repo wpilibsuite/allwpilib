@@ -1,0 +1,34 @@
+defaults:
+  subpackage: limelight_sim
+
+classes:
+  wpi::limelight::sim::LimelightSim:
+    enums:
+      Origin:
+    methods:
+      LimelightSim:
+        overloads:
+          const Limelight&, const LimelightHardware&:
+          std::string_view, const LimelightHardware&:
+      WithFieldMap:
+      WithCameraPose:
+      WithPipeline:
+      ClearPipeline:
+      WithSeed:
+      WithMaxRange:
+      WithMaxViewAngle:
+      WithPixelNoise:
+      WithCaptureLatency:
+      WithTargetingLatency:
+      WithFrameRate:
+      WithDisconnections:
+      SetConnected:
+      WithOrigin:
+      WithTelemetryPath:
+      LogTelemetry:
+      LogTo:
+      Update:
+        overloads:
+          const wpi::math::Pose2d&:
+          const wpi::math::Pose3d&:
+      GetVisibleTagIds:
