@@ -6,6 +6,8 @@ ext {
 
 apply from: "${rootDir}/shared/javacpp/setupBuild.gradle"
 
+sourceSets.test.java.srcDir "${rootDir}/wpiutil/src/testlib/java"
+
 nativeUtils.exportsConfigs {
     tunables {
     }

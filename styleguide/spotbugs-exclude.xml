@@ -37,7 +37,10 @@
   <Match>
     <!-- We explicitly call System.gc() in tests to test behavior when weak references are garbage collected. -->
     <Bug pattern="DM_GC" />
-    <Class name="~org\.wpilib\..*Test" />
+    <Or>
+      <Class name="~org\.wpilib\..*Test" />
+      <Class name="org.wpilib.util.test.GcAssertions" />
+    </Or>
   </Match>
   <Match>
     <Bug pattern="DMI_HARDCODED_ABSOLUTE_FILENAME" />

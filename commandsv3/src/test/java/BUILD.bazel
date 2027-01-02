@@ -26,6 +26,7 @@ wpilib_java_junit5_test(
         "//wpimath/src/main/java",
         "//wpiunits/src/main/java",
         "//wpiutil/src/main/java",
+        "//wpiutil/src/testlib/java",
         "@maven//:org_mockito_mockito_core",
         "@maven//:us_hebi_quickbuf_quickbuf_runtime",
     ],

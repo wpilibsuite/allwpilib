@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wpilib.units.Units.Seconds;
+import static org.wpilib.util.test.GcAssertions.assertCollected;
+import static org.wpilib.util.test.GcAssertions.assertRetained;
 
 import java.lang.ref.WeakReference;
 import java.util.List;
@@ -791,9 +793,7 @@ class TriggerTest extends CommandTestBase {
 
     var triggerRef = new WeakReference<>(new Trigger(m_scheduler, signal::get).whileTrue(command));
 
-    assertFalse(
-        waitForCollection(triggerRef),
-        "Trigger with active command bindings should be strongly retained");
+    assertRetained(triggerRef);
 
     signal.set(true);
     m_scheduler.run();
@@ -814,9 +814,7 @@ class TriggerTest extends CommandTestBase {
     var triggerRef = new WeakReference<>(new Trigger(m_scheduler, signal::get).onTrue(command));
 
     m_scheduler.run();
-    assertFalse(
-        waitForCollection(triggerRef),
-        "Trigger should not be garbage collected while still in scope");
+    assertRetained(triggerRef);
 
     // Exit the opmode scope
     m_opModeId = 0;
@@ -825,9 +823,7 @@ class TriggerTest extends CommandTestBase {
     signal.set(true);
     m_scheduler.run(); // internally removes a strong reference to the trigger
     assertEquals(List.of(), m_events, "The trigger should not have fired");
-    assertTrue(
-        waitForCollection(triggerRef),
-        "Trigger should be garbage collected after going out of scope");
+    assertCollected(triggerRef);
   }
 
   @Test
@@ -1031,29 +1027,5 @@ class TriggerTest extends CommandTestBase {
       }
       return val;
     };
-  }
-
-  @SuppressWarnings("PMD.DoNotCallGarbageCollectionExplicitly")
-  private static boolean waitForCollection(WeakReference<?> reference) {
-    for (int i = 0; i < 200; i++) {
-      if (reference.get() == null) {
-        return true;
-      }
-
-      System.gc();
-      byte[] pressure = new byte[1024 * 1024];
-      pressure[0] = 1;
-
-      try {
-        Thread.sleep(5);
-      } catch (InterruptedException ex) {
-        Thread.currentThread().interrupt();
-        break;
-      }
-
-      assertEquals(1, pressure[0]);
-    }
-
-    return reference.get() == null;
   }
 }
