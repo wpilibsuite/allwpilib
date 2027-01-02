@@ -7,8 +7,12 @@ package org.wpilib.networktables;
 import java.util.EnumSet;
 
 /**
- * Event listener poller. This queues events matching the specified mask. Code using the listener
- * must periodically call readQueue() to read the events.
+ * Queues events for the listeners registered with this poller. Call {@link #readQueue()} to
+ * retrieve and remove all queued events.
+ *
+ * <p>Only one thread may wait on a poller's {@link #getHandle() handle} at a time. To wait for
+ * events independently, create a separate poller for each thread, register listeners on it, and
+ * pass its handle to {@link org.wpilib.util.WPIUtilJNI#waitForObject(int)}.
  */
 public final class NetworkTableListenerPoller implements AutoCloseable {
   /**

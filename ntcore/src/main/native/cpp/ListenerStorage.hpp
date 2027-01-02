@@ -118,6 +118,7 @@ class ListenerStorage final : public IListenerStorage {
         m_callbacks;
     wpi::util::Event m_waitQueueWakeup;
     wpi::util::Event m_waitQueueWaiter;
+    bool m_drainPending = false;  // Guarded by the thread's m_mutex.
   };
   wpi::util::SafeThreadOwner<Thread> m_thread;
   bool m_resetting{false};

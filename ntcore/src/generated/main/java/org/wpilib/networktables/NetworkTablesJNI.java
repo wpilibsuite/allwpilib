@@ -1287,6 +1287,10 @@ public final class NetworkTablesJNI {
   /**
    * Creates a listener poller.
    *
+   * <p>Each poller has its own event queue. Only one thread may wait on a poller's handle at a
+   * time. For independent waits, create a separate poller for each thread and register listeners
+   * on each poller.
+   *
    * @param inst NT instance handle.
    * @return Listener poller handle.
    */

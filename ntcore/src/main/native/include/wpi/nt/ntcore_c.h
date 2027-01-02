@@ -1024,9 +1024,11 @@ typedef void (*NT_ListenerCallback)(void* data, const struct NT_Event* event);
 /**
  * Creates a listener poller.
  *
- * A poller provides a single queue of poll events.  Events linked to this
- * poller (using NT_AddPolledXListener()) will be stored in the queue and
- * must be collected by calling NT_ReadListenerQueue().
+ * Each poller has its own event queue. Only one thread may wait on a poller's
+ * handle at a time. For independent waits, create a separate poller for each
+ * thread and register listeners on each poller.
+ *
+ * Use NT_ReadListenerQueue() to retrieve and remove all queued events.
  * The returned handle must be destroyed with NT_DestroyListenerPoller().
  *
  * @param inst      instance handle
@@ -1060,12 +1062,15 @@ struct NT_Event* NT_ReadListenerQueue(NT_ListenerPoller poller, size_t* len);
 void NT_RemoveListener(NT_Listener listener);
 
 /**
- * Wait for the listener queue to be empty. This is primarily useful
- * for deterministic testing. This blocks until either the listener
- * queue is empty (e.g. there are no more events that need to be passed along to
- * callbacks or poll queues) or the timeout expires.
+ * Wait for the instance's listener callback queue to drain or the timeout
+ * to expire. This is primarily useful for deterministic testing.
  *
- * @param handle  handle
+ * All callback listeners on the instance share one queue. Only one thread
+ * may wait on that queue at a time, even when using different handles.
+ * To wait for events independently, create a poller for each thread with
+ * NT_CreateListenerPoller() and pass its handle to WPI_WaitForObject().
+ *
+ * @param handle  Handle identifying the instance
  * @param timeout timeout, in seconds. Set to 0 for non-blocking behavior, or a
  *                negative value to block indefinitely
  * @return False if timed out, otherwise true.

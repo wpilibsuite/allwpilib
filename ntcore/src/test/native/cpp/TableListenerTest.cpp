@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <memory>
 #include <semaphore>
 #include <string>
@@ -120,6 +121,62 @@ TEST_CASE_METHOD(TableListenerTest, "TableListenerTest MutableCallbackState",
   REQUIRE(m_inst.WaitForListenerQueue(2.0));
   m_inst.RemoveListener(listener);
   CHECK(*counts == std::vector<int>{1, 2, 3});
+}
+
+TEST_CASE_METHOD(TableListenerTest, "TableListenerTest RetryAfterDrainTimeout",
+                 "[ntcore][table-listener]") {
+  using namespace std::chrono_literals;
+  struct CallbackState {
+    std::binary_semaphore entered{0};
+    std::binary_semaphore resume{0};
+    std::atomic_bool timedOut{false};
+  };
+  auto state = std::make_shared<CallbackState>();
+  auto entry = m_inst.GetEntry("/retry");
+  m_inst.AddListener(entry, NT_EVENT_VALUE_LOCAL, [state](const auto&) {
+    state->entered.release();
+    if (!state->resume.try_acquire_for(5s)) {
+      state->timedOut = true;
+    }
+  });
+  auto advance = [&] {
+    state->resume.release();
+    REQUIRE(state->entered.try_acquire_for(2s));
+  };
+
+  REQUIRE(entry.SetDouble(1));
+  REQUIRE(state->entered.try_acquire_for(2s));
+  CHECK_FALSE(m_inst.WaitForListenerQueue(0));
+
+  // The worker picks up the timed-out request with callback 2.
+  REQUIRE(entry.SetDouble(2));
+  advance();
+  REQUIRE(entry.SetDouble(3));
+
+  SECTION("Retry after the old batch completes") {
+    advance();
+    REQUIRE(entry.SetDouble(4));
+    CHECK_FALSE(m_inst.WaitForListenerQueue(0.01));
+    advance();
+    state->resume.release();
+    CHECK(m_inst.WaitForListenerQueue(2.0));
+  }
+
+  SECTION("Retry while the old batch is still running") {
+    std::binary_semaphore started{0};
+    auto retry = std::async(std::launch::async, [&] {
+      started.release();
+      return m_inst.WaitForListenerQueue(2.0);
+    });
+    REQUIRE(started.try_acquire_for(2s));
+    CHECK(retry.wait_for(10ms) == std::future_status::timeout);
+    advance();
+    // Finishing callback 2 must not release the retry while 3 is blocked.
+    CHECK(retry.wait_for(50ms) == std::future_status::timeout);
+    state->resume.release();
+    CHECK(retry.get());
+  }
+  CHECK_FALSE(state->timedOut);
 }
 
 TEST_CASE_METHOD(TableListenerTest, "TableListenerTest RemoveDuringCallback",
