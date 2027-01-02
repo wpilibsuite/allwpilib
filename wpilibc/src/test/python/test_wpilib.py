@@ -1,4 +1,6 @@
+import gc
 import re
+import weakref
 
 import pytest
 import telemetry
@@ -378,6 +380,52 @@ def test_motorcontrollergroup_logs_with_native_telemetry_table():
         assert backend.get_last_value("/motorGroup/Value") == pytest.approx(readback)
     finally:
         telemetry.TelemetryRegistry.reset()
+
+
+def test_pwmmotorcontroller_swap_roles_after_unfollow():
+    t1 = wpilib.PWMMotorController(11)
+    t2 = wpilib.PWMMotorController(12)
+
+    t2.follow(t1)
+    t2.unfollow()
+    t1.follow(t2)
+
+    t1_ref = weakref.ref(t1)
+    t2_ref = weakref.ref(t2)
+    del t1, t2
+    gc.collect()
+    assert t1_ref() is None
+    assert t2_ref() is None
+
+    # Both channels were freed
+    wpilib.PWMMotorController(11)
+    wpilib.PWMMotorController(12)
+
+
+def test_pwmmotorcontroller_leader_keeps_follower_alive():
+    leader1 = wpilib.PWMMotorController(11)
+    leader2 = wpilib.PWMMotorController(12)
+    follower = wpilib.PWMMotorController(13)
+
+    follower.follow(leader1)
+    follower.follow(leader2)
+
+    follower_ref = weakref.ref(follower)
+    del follower
+
+    # Only the current leader keeps the follower alive
+    del leader1
+    gc.collect()
+    assert follower_ref() is not None
+
+    del leader2
+    gc.collect()
+    assert follower_ref() is None
+
+    # All channels were freed
+    wpilib.PWMMotorController(11)
+    wpilib.PWMMotorController(12)
+    wpilib.PWMMotorController(13)
 
 
 def test_motorcontrollergroup_error():

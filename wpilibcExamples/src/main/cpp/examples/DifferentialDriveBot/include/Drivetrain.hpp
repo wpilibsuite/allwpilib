@@ -14,10 +14,11 @@
 #include "wpi/math/geometry/Pose2d.hpp"
 #include "wpi/math/kinematics/DifferentialDriveKinematics.hpp"
 #include "wpi/math/kinematics/DifferentialDriveOdometry.hpp"
-#include "wpi/units/angle.hpp"
+#include "wpi/math/kinematics/DifferentialDriveWheelVelocities.hpp"
 #include "wpi/units/angular_velocity.hpp"
 #include "wpi/units/length.hpp"
 #include "wpi/units/velocity.hpp"
+#include "wpi/units/voltage.hpp"
 
 /**
  * Represents a differential drive style drivetrain.
@@ -27,8 +28,8 @@ class Drivetrain {
   Drivetrain() {
     imu.ResetYaw();
 
-    leftLeader.AddFollower(leftFollower);
-    rightLeader.AddFollower(rightFollower);
+    leftFollower.Follow(leftLeader);
+    rightFollower.Follow(rightLeader);
 
     // We need to invert one side of the drivetrain so that positive voltages
     // result in both sides moving forward. Depending on how your robot's
