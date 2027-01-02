@@ -5,6 +5,12 @@
 package org.wpilib.command3;
 
 import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_AND;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_BINDING_AUTONOMOUS;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_BINDING_COMMAND;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_BINDING_GLOBAL;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_BINDING_OPMODE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_BINDING_TELEOP;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_BINDING_UTILITY;
 import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_DEBOUNCE;
 import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_FALLING_EDGE;
 import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_IF_TRUE;
@@ -26,6 +32,7 @@ import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_TOGG
 import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_TOGGLE_ON_TRUE;
 import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_WHILE_FALSE;
 import static org.wpilib.command3.internal.Commandsv3UsageReporting.TRIGGER_WHILE_TRUE;
+import static org.wpilib.command3.internal.Commandsv3UsageReporting.reportCountable;
 import static org.wpilib.command3.internal.Commandsv3UsageReporting.reportUsage;
 import static org.wpilib.units.Units.Seconds;
 import static org.wpilib.util.ErrorMessages.requireNonNullParam;
@@ -172,6 +179,8 @@ public class Trigger implements BooleanSupplier {
     // changes are so infrequent that it's not a big deal.
     var narrowestScope = BindingScope.createNarrowestScope(m_scheduler);
 
+    // Usage reporting. We track both creation scopes (here) and binding scopes (in #addBinding)
+    // to tell us where users are creating triggers and how they're being used.
     switch (narrowestScope) {
       case BindingScope.ForCommand _ -> reportUsage(TRIGGER_SCOPE_COMMAND);
       case BindingScope.ForOpmode _ -> reportUsage(TRIGGER_SCOPE_OPMODE);
@@ -641,6 +650,17 @@ public class Trigger implements BooleanSupplier {
 
   // package-private for testing
   void addBinding(BindingScope scope, BindingType bindingType, Command command) {
+    // Report binding scopes along with creation scopes. Creation scopes tell us where triggers are
+    // created in user programs, while binding scopes tell us how they're used
+    switch (scope) {
+      case BindingScope.ForCommand _ -> reportCountable(TRIGGER_BINDING_COMMAND);
+      case BindingScope.ForOpmode _ -> reportCountable(TRIGGER_BINDING_OPMODE);
+      case BindingScope.AutonomousMode _ -> reportCountable(TRIGGER_BINDING_AUTONOMOUS);
+      case BindingScope.TeleopMode _ -> reportCountable(TRIGGER_BINDING_TELEOP);
+      case BindingScope.UtilityMode _ -> reportCountable(TRIGGER_BINDING_UTILITY);
+      case BindingScope.Global _ -> reportCountable(TRIGGER_BINDING_GLOBAL);
+    }
+
     // Note: we use a throwable here instead of Thread.currentThread().getStackTrace() for easier
     //       stack frame filtering and modification.
     m_bindings

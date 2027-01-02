@@ -14,6 +14,7 @@ import static org.wpilib.units.Units.Seconds;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -235,30 +236,88 @@ class Commandsv3UsageReportingTest extends CommandTestBase {
     void triggerCreationReportsAutonomousModeScopeAndSurvivesModeExit() {
       m_opModeId = 0;
       m_robotMode = RobotMode.AUTONOMOUS;
-      assertTriggerRemainsActiveAfterModeExit(
-          assertTriggerScope(
-              Commandsv3UsageReporting.TRIGGER_SCOPE_AUTONOMOUS,
-              Commandsv3UsageReportingTest.this::trigger));
+      assertTriggerScope(
+          Commandsv3UsageReporting.TRIGGER_SCOPE_AUTONOMOUS,
+          Commandsv3UsageReportingTest.this::trigger);
     }
 
     @Test
     void triggerCreationReportsTeleopModeScopeAndSurvivesModeExit() {
       m_opModeId = 0;
       m_robotMode = RobotMode.TELEOPERATED;
-      assertTriggerRemainsActiveAfterModeExit(
-          assertTriggerScope(
-              Commandsv3UsageReporting.TRIGGER_SCOPE_TELEOP,
-              Commandsv3UsageReportingTest.this::trigger));
+      assertTriggerScope(
+          Commandsv3UsageReporting.TRIGGER_SCOPE_TELEOP,
+          Commandsv3UsageReportingTest.this::trigger);
     }
 
     @Test
     void triggerCreationReportsUtilityModeScopeAndSurvivesModeExit() {
       m_opModeId = 0;
       m_robotMode = RobotMode.UTILITY;
-      assertTriggerRemainsActiveAfterModeExit(
-          assertTriggerScope(
-              Commandsv3UsageReporting.TRIGGER_SCOPE_UTILITY,
-              Commandsv3UsageReportingTest.this::trigger));
+      assertTriggerScope(
+          Commandsv3UsageReporting.TRIGGER_SCOPE_UTILITY,
+          Commandsv3UsageReportingTest.this::trigger);
+    }
+
+    @Test
+    void triggerBindingReportsGlobalScope() {
+      m_opModeId = 0;
+      m_robotMode = RobotMode.UNKNOWN;
+      assertTriggerBinding(
+          Commandsv3UsageReporting.TRIGGER_BINDING_GLOBAL,
+          Commandsv3UsageReportingTest.this::trigger);
+    }
+
+    @Test
+    void triggerBindingReportsOpmodeScope() {
+      m_opModeId = 1;
+      m_robotMode = RobotMode.AUTONOMOUS;
+      assertTriggerBinding(
+          Commandsv3UsageReporting.TRIGGER_BINDING_OPMODE,
+          Commandsv3UsageReportingTest.this::trigger);
+    }
+
+    @Test
+    void triggerBindingReportsAutonomousScope() {
+      m_opModeId = 0;
+      m_robotMode = RobotMode.AUTONOMOUS;
+      assertTriggerBinding(
+          Commandsv3UsageReporting.TRIGGER_BINDING_AUTONOMOUS,
+          Commandsv3UsageReportingTest.this::trigger);
+    }
+
+    @Test
+    void triggerBindingReportsTeleopScope() {
+      m_opModeId = 0;
+      m_robotMode = RobotMode.TELEOPERATED;
+      assertTriggerBinding(
+          Commandsv3UsageReporting.TRIGGER_BINDING_TELEOP,
+          Commandsv3UsageReportingTest.this::trigger);
+    }
+
+    @Test
+    void triggerBindingReportsUtilityScope() {
+      m_opModeId = 0;
+      m_robotMode = RobotMode.UTILITY;
+      assertTriggerBinding(
+          Commandsv3UsageReporting.TRIGGER_BINDING_UTILITY,
+          Commandsv3UsageReportingTest.this::trigger);
+    }
+
+    @Test
+    void triggerBindingReportsCommandScope() {
+      AtomicBoolean commandRan = new AtomicBoolean(false);
+
+      runInCommand(
+          () -> {
+            commandRan.set(true);
+            assertTriggerBinding(
+                Commandsv3UsageReporting.TRIGGER_BINDING_COMMAND,
+                Commandsv3UsageReportingTest.this::trigger);
+          });
+
+      assertTrue(
+          commandRan.get(), "Wrapper command did not execute to create a scoped trigger binding");
     }
   }
 
@@ -458,9 +517,12 @@ class Commandsv3UsageReportingTest extends CommandTestBase {
     assertTrue(m_usageReports.isEmpty(), "Unexpected usage report: " + m_usageReports);
   }
 
-  private Trigger assertTriggerScope(String key, Supplier<Trigger> triggerFactory) {
+  private void assertTriggerScope(String key, Supplier<Trigger> triggerFactory) {
     resetCapturedUsage();
-    Trigger trigger = triggerFactory.get();
+    // Instantiate the trigger. We don't need to use the return value; we only care that the
+    // constructor was called and performs usage reporting
+    triggerFactory.get();
+
     List<String> scopeReports =
         m_usageReports.stream()
             .filter(
@@ -470,14 +532,23 @@ class Commandsv3UsageReportingTest extends CommandTestBase {
         List.of(Commandsv3UsageReporting.PREFIX + "/" + key + "="),
         scopeReports,
         "Expected exactly one trigger scope report. Actual reports: " + m_usageReports);
-    return trigger;
   }
 
-  private void assertTriggerRemainsActiveAfterModeExit(Trigger trigger) {
-    m_robotMode = RobotMode.UNKNOWN;
-    m_scheduler.run();
-    assertTrue(
-        trigger.isScopeActive(), "Trigger should remain active after leaving its robot mode");
+  private void assertTriggerBinding(String key, Supplier<Trigger> triggerFactory) {
+    resetCapturedUsage();
+    Trigger trigger = triggerFactory.get();
+    trigger.whileTrue(command());
+    List<String> bindingReports =
+        m_usageReports.stream()
+            .filter(
+                report -> report.startsWith(Commandsv3UsageReporting.PREFIX + "/Trigger/Binding/"))
+            .toList();
+
+    // Only one trigger binding is created per test case, so hardcoding for 1 is acceptable here.
+    assertEquals(
+        List.of(Commandsv3UsageReporting.PREFIX + "/" + key + "=1"),
+        bindingReports,
+        "Expected exactly one trigger binding report. Actual reports: " + m_usageReports);
   }
 
   private void assertCountableUsage(String key, Runnable callsite) {

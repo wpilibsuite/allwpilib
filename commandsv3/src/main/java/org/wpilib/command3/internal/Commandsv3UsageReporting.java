@@ -75,12 +75,21 @@ public final class Commandsv3UsageReporting {
   public static final String STATE_MACHINE = "StateMachine";
   public static final String SYS_ID = "SysId";
 
+  // Trigger creation scopes
   public static final String TRIGGER_SCOPE_COMMAND = "Trigger/Scope/Command";
   public static final String TRIGGER_SCOPE_OPMODE = "Trigger/Scope/Opmode";
   public static final String TRIGGER_SCOPE_AUTONOMOUS = "Trigger/Scope/Autonomous";
   public static final String TRIGGER_SCOPE_TELEOP = "Trigger/Scope/Teleop";
   public static final String TRIGGER_SCOPE_UTILITY = "Trigger/Scope/Utility";
   public static final String TRIGGER_SCOPE_GLOBAL = "Trigger/Scope/Global";
+  // Trigger binding scopes
+  public static final String TRIGGER_BINDING_COMMAND = "Trigger/Binding/Command";
+  public static final String TRIGGER_BINDING_OPMODE = "Trigger/Binding/Opmode";
+  public static final String TRIGGER_BINDING_AUTONOMOUS = "Trigger/Binding/Autonomous";
+  public static final String TRIGGER_BINDING_TELEOP = "Trigger/Binding/Teleop";
+  public static final String TRIGGER_BINDING_UTILITY = "Trigger/Binding/Utility";
+  public static final String TRIGGER_BINDING_GLOBAL = "Trigger/Binding/Global";
+  // Trigger usage
   public static final String TRIGGER_ON_TRUE = "Trigger/OnTrue";
   public static final String TRIGGER_IF_TRUE = "Trigger/IfTrue";
   public static final String TRIGGER_ON_FALSE = "Trigger/OnFalse";
