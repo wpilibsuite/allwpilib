@@ -55,6 +55,7 @@ EXCLUDED_SRC_PARTS = {
     "dev",
     "test-dev",
     "printlog",
+    "python",
     "module-info.java",
     "package-info.java",
 }
