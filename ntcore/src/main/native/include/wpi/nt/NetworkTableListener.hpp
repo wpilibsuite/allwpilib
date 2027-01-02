@@ -202,10 +202,13 @@ class NetworkTableListener final {
   NT_Listener GetHandle() const { return m_handle; }
 
   /**
-   * Wait for the listener queue to be empty. This is primarily useful for
-   * deterministic testing. This blocks until either the listener queue is
-   * empty (e.g. there are no more events that need to be passed along to
-   * callbacks or poll queues) or the timeout expires.
+   * Wait for the instance's listener callback queue to drain or the timeout
+   * to expire. This is primarily useful for deterministic testing.
+   *
+   * All callback listeners on the instance share one queue. Only one thread
+   * may wait on that queue at a time, even when using different listeners.
+   * To wait for events independently, give each thread its own
+   * NetworkTableListenerPoller and wait on its handle.
    *
    * @param timeout timeout, in seconds. Set to 0 for non-blocking behavior, or
    *                a negative value to block indefinitely
@@ -226,9 +229,12 @@ class NetworkTableListener final {
 };
 
 /**
- * Event polled listener. This queues events matching the specified mask. Code
- * using the listener must periodically call ReadQueue() to read the
- * events.
+ * Each poller has its own queue of events from its registered listeners.
+ * Reading the queue removes all queued events.
+ *
+ * Only one thread may wait on a poller's handle at a time. For independent
+ * waits, create a separate poller for each thread and register listeners
+ * on each poller.
  */
 class NetworkTableListenerPoller final {
  public:
