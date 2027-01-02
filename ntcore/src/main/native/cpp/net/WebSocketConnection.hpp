@@ -33,6 +33,7 @@ class WebSocketConnection final
 
   unsigned int GetVersion() const final { return m_version; }
 
+  bool CanSendPing() const final;
   void SendPing(uint64_t time) final;
 
   bool Ready() const final { return !m_ws.IsWriteInProgress(); }
@@ -80,6 +81,8 @@ class WebSocketConnection final
   std::string_view GetDisconnectReason() const { return m_reason; }
 
  private:
+  size_t GetPingSize() const;
+
   enum State { EMPTY, TEXT, BINARY };
 
   int Write(State kind,

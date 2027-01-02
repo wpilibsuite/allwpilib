@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 
+#include <deque>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -46,11 +47,16 @@ class ClientImpl final : private ServerMessageHandler {
 
   void ProcessIncomingText(std::string_view data);
   void ProcessIncomingBinary(uint64_t curTimeMs, std::span<const uint8_t> data);
+  /** Returns whether another block can be read from the local queue. */
+  bool CanReadLocal() const;
+
+  /** Processes one block of local messages in order. */
   void HandleLocal(std::span<ClientMessage> msgs);
 
   void SendOutgoing(uint64_t curTimeMs, bool flush);
 
   void SetLocal(ServerMessageHandler* local) { m_local = local; }
+  /** Marks the end of the messages supplied by StartNetwork(). */
   void SendInitial();
 
  private:
@@ -61,7 +67,9 @@ class ClientImpl final : private ServerMessageHandler {
     uint32_t periodMs;
   };
 
+  void FinishStartup();
   void UpdatePeriodic();
+  void HandleMessage(ClientMessage& elem);
 
   // ServerMessageHandler interface
   int ServerAnnounce(std::string_view name, int id, std::string_view typeStr,
@@ -107,6 +115,12 @@ class ClientImpl final : private ServerMessageHandler {
   uint32_t m_periodMs{MAX_PERIOD_MS};
 
   // outgoing queue
+  enum class Startup { READING, DRAINING, COMPLETE };
+  Startup m_startup = Startup::READING;
+  size_t m_initialBatchLimit;
+  // At most the unread tail of one local input block. Further messages
+  // stay in the local queue until this block has drained.
+  std::deque<ClientMessage> m_pending;
   NetworkOutgoingQueue<ClientMessage> m_outgoing;
 };
 

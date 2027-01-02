@@ -5,6 +5,7 @@
 #include "ServerTopic.hpp"
 
 #include "Log.hpp"
+#include "server/ServerClient.hpp"
 
 using namespace wpi::nt::server;
 
@@ -51,14 +52,28 @@ void ServerTopic::RefreshProperties() {
   }
 
   if (!cached) {
-    lastValue = {};
-    lastValueClient = nullptr;
+    ClearCachedValue();
   }
 
   if (!cached && persistent) {
     WARN("topic {}: disabling cached property disables persistent storage",
          name);
   }
+}
+
+void ServerTopic::ClearCachedValue() {
+  // Once caching is off, send the snapshot as an uncached event before
+  // publishing the property change. Later subscriptions must see no value.
+  if (lastValue) {
+    for (auto&& [client, data] : clients) {
+      if (data.initialPending &&
+          data.sendMode != net::ValueSendMode::DISABLED) {
+        client->SendValue(this, lastValue, data.sendMode);
+      }
+    }
+    lastValue = {};
+  }
+  lastValueClient = nullptr;
 }
 
 bool ServerTopic::SetFlags(unsigned int flags_) {
@@ -85,8 +100,7 @@ bool ServerTopic::SetFlags(unsigned int flags_) {
     updated |= cached;
     cached = false;
     properties["cached"] = false;
-    lastValue = {};
-    lastValueClient = nullptr;
+    ClearCachedValue();
   } else {
     updated |= !cached;
     cached = true;

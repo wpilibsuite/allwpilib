@@ -341,14 +341,13 @@ NetworkClient::~NetworkClient() {
 }
 
 void NetworkClient::HandleLocal() {
-  for (;;) {
+  while (m_clientImpl && m_clientImpl->CanReadLocal()) {
     auto msgs = m_localQueue.ReadQueue(m_localMsgs);
     if (msgs.empty()) {
+      m_clientImpl->SendInitial();
       return;
     }
-    if (m_clientImpl) {
-      m_clientImpl->HandleLocal(msgs);
-    }
+    m_clientImpl->HandleLocal(msgs);
   }
 }
 
@@ -438,7 +437,6 @@ void NetworkClient::WsConnected(wpi::net::WebSocket& ws, uv::Tcp& tcp,
   m_clientImpl->SetLocal(&m_localStorage);
   m_localStorage.StartNetwork(&m_localQueue);
   HandleLocal();
-  m_clientImpl->SendInitial();
   ws.text.connect([this](std::string_view data, bool) {
     if (m_clientImpl) {
       m_clientImpl->ProcessIncomingText(data);

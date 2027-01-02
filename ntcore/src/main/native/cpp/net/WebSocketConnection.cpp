@@ -123,21 +123,35 @@ WebSocketConnection::~WebSocketConnection() {
   }
 }
 
+size_t WebSocketConnection::GetPingSize() const {
+  return ALLOC_SIZE + 1 + m_ws.GetFrameAllocationSize(8);
+}
+
+bool WebSocketConnection::CanSendPing() const {
+  return GetPingSize() <= MAX_OUTGOING_BYTES - GetOutgoingSize();
+}
+
 void WebSocketConnection::SendPing(uint64_t time) {
   WPI_DEBUG4(m_logger, "conn: sending ping {}", time);
+  size_t bytes = GetPingSize();
+  if (!ReserveOutgoing(bytes)) {
+    return;
+  }
   auto buf = AllocBuf();
   buf.len = 8;
   wpi::util::support::endian::write64<std::endian::native>(buf.base, time);
-  m_ws.SendPing({buf}, [selfweak = weak_from_this()](auto bufs, auto err) {
-    if (auto self = selfweak.lock()) {
-      self->m_err = err;
-      self->ReleaseBufs(bufs);
-    } else {
-      for (auto&& buf : bufs) {
-        buf.Deallocate();
-      }
-    }
-  });
+  m_ws.SendPing({buf},
+                [selfweak = weak_from_this(), bytes](auto bufs, auto err) {
+                  if (auto self = selfweak.lock()) {
+                    self->ReleaseOutgoing(bytes);
+                    self->m_err = err;
+                    self->ReleaseBufs(bufs);
+                  } else {
+                    for (auto&& buf : bufs) {
+                      buf.Deallocate();
+                    }
+                  }
+                });
 }
 
 void WebSocketConnection::StartFrame(uint8_t opcode) {
@@ -249,6 +263,9 @@ int WebSocketConnection::Flush() {
 void WebSocketConnection::Send(
     uint8_t opcode,
     wpi::util::function_ref<void(wpi::util::raw_ostream& os)> writer) {
+  if (OutgoingOverflow()) {
+    return;
+  }
   wpi::util::SmallVector<wpi::net::uv::Buffer, 4> bufs;
   wpi::net::raw_uv_ostream os{bufs, [this] { return AllocBuf(); }};
   if (opcode == wpi::net::WebSocket::Frame::TEXT) {
@@ -258,17 +275,27 @@ void WebSocketConnection::Send(
   if (opcode == wpi::net::WebSocket::Frame::TEXT) {
     os << ']';
   }
+  // SendFrames retains our buffers and the serializer's own storage until
+  // completion, even when the socket is busy.
+  size_t bytes =
+      bufs.size() * (ALLOC_SIZE + 1) + m_ws.GetFrameAllocationSize(os.tell());
+  if (!ReserveOutgoing(bytes)) {
+    ReleaseBufs(bufs);
+    return;
+  }
   wpi::net::WebSocket::Frame frame{opcode, os.bufs()};
   WPI_DEBUG4(m_logger, "Send({})", static_cast<uint8_t>(opcode));
-  m_ws.SendFrames({{frame}}, [selfweak = weak_from_this()](auto bufs, auto) {
-    if (auto self = selfweak.lock()) {
-      self->ReleaseBufs(bufs);
-    } else {
-      for (auto&& buf : bufs) {
-        buf.Deallocate();
-      }
-    }
-  });
+  m_ws.SendFrames({{frame}},
+                  [selfweak = weak_from_this(), bytes](auto bufs, auto) {
+                    if (auto self = selfweak.lock()) {
+                      self->ReleaseOutgoing(bytes);
+                      self->ReleaseBufs(bufs);
+                    } else {
+                      for (auto&& buf : bufs) {
+                        buf.Deallocate();
+                      }
+                    }
+                  });
 }
 
 void WebSocketConnection::Disconnect(std::string_view reason) {
@@ -280,6 +307,7 @@ wpi::net::uv::Buffer WebSocketConnection::AllocBuf() {
   if (!m_buf_pool.empty()) {
     auto buf = m_buf_pool.back();
     m_buf_pool.pop_back();
+    buf.len = ALLOC_SIZE + 1;
     return buf;
   }
   return wpi::net::uv::Buffer::Allocate(ALLOC_SIZE + 1);  // leave space for ']'

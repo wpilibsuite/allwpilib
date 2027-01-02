@@ -59,7 +59,14 @@ class ServerClient {
   virtual void SendPropertiesUpdate(ServerTopic* topic,
                                     const wpi::util::json& update,
                                     bool ack) = 0;
-  virtual void SendOutgoing(uint64_t curTimeMs, bool flush) = 0;
+  /**
+   * Sends pending messages to the client.
+   *
+   * @param curTimeMs current time in milliseconds
+   * @param flush send even if a transmission period has not elapsed
+   * @return True if incoming message processing should resume.
+   */
+  virtual bool SendOutgoing(uint64_t curTimeMs, bool flush) = 0;
   virtual void Flush() = 0;
 
   // later processing -- returns true if more to process
