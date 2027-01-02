@@ -10,6 +10,12 @@ set_target_properties(catch2 PROPERTIES DEBUG_POSTFIX "d")
 set_property(TARGET catch2 PROPERTY FOLDER "libraries")
 target_compile_features(catch2 PUBLIC cxx_std_23)
 
+# Windows consumers must import Catch2's static data, including the
+# current context used by inline benchmark code.
+if(BUILD_SHARED_LIBS)
+    target_compile_definitions(catch2 INTERFACE CATCH_CONFIG_SHARED_LIBRARY)
+endif()
+
 target_include_directories(
     catch2
     PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/main/native/include>

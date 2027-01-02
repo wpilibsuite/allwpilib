@@ -8,6 +8,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <functional>
 #include <limits>
@@ -23,11 +24,13 @@
 #include "wpi/hal/Types.h"
 #include "wpi/hal/handles/UnlimitedHandleResource.hpp"
 #include "wpi/hal/simulation/NotifierData.h"
+#include "wpi/hal/simulation/detail/NotifierWait.hpp"
 #include "wpi/util/SafeThread.hpp"
 #include "wpi/util/SmallVector.hpp"
 #include "wpi/util/StringExtras.hpp"
 #include "wpi/util/Synchronization.hpp"
 #include "wpi/util/priority_queue.hpp"
+#include "wpi/util/scope"
 #include "wpi/util/string.hpp"
 
 namespace {
@@ -173,6 +176,17 @@ void wpi::hal::WakeupNotifiers() {
   thr->ProcessAlarms(nullptr);
 }
 
+static thread_local sim::detail::NotifierWaitResult* waitObserver;
+
+sim::detail::NotifierWaitResult wpi::hal::sim::detail::ObserveNotifierWait(
+    wpi::util::function_ref<void()> operation) {
+  NotifierWaitResult result;
+  auto previous = std::exchange(waitObserver, &result);
+  wpi::util::scope_exit restore{[previous] { waitObserver = previous; }};
+  operation();
+  return result;
+}
+
 static void DoWaitNotifiers(
     wpi::util::detail::SafeThreadProxy<NotifierThread>& thr,
     wpi::util::SmallVectorImpl<HAL_NotifierHandle>& signaled) {
@@ -188,7 +202,15 @@ static void DoWaitNotifiers(
     if (signaled.empty()) {
       break;
     }
-    thr->m_cond.wait_for(thr.GetLock(), std::chrono::milliseconds{1});
+    auto interval = std::chrono::milliseconds{1};
+    if (waitObserver && !waitObserver->timedOut) {
+      interval = std::chrono::seconds{30};
+      waitObserver->waited = true;
+    }
+    auto status = thr->m_cond.wait_for(thr.GetLock(), interval);
+    if (waitObserver && status == std::cv_status::timeout) {
+      waitObserver->timedOut = true;
+    }
   }
 }
 
