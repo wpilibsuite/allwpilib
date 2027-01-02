@@ -41,6 +41,10 @@ struct State {
   int signaled{0};
   bool autoReset{false};
   wpi::util::SmallVector<wpi::util::condition_variable*, 2> waiters;
+
+  bool HasWaiter(wpi::util::condition_variable* cv) const {
+    return std::ranges::find(waiters, cv) != waiters.end();
+  }
 };
 
 struct HandleManager {
@@ -267,9 +271,11 @@ std::span<WPI_Handle> wpi::util::WaitForObjects(
   for (;;) {
     for (auto handle : handles) {
       auto it = manager.states.find(handle);
-      if (it == manager.states.end()) {
+      // A handle reused after destruction no longer has our registration.
+      if (it == manager.states.end() ||
+          (addedWaiters && !it->second.HasWaiter(&cv))) {
         if (count < signaled.size()) {
-          // treat a non-existent handle as signaled, but set the error bit
+          // Treat an invalid handle as signaled, but set the error bit.
           signaled[count++] = handle | 0x80000000ul;
         }
       } else {
@@ -300,8 +306,10 @@ std::span<WPI_Handle> wpi::util::WaitForObjects(
     if (!addedWaiters) {
       addedWaiters = true;
       for (auto handle : handles) {
-        auto& state = manager.states[handle];
-        state.waiters.emplace_back(&cv);
+        auto it = manager.states.find(handle);
+        if (it != manager.states.end()) {
+          it->second.waiters.emplace_back(&cv);
+        }
       }
     }
 
@@ -332,10 +340,14 @@ std::span<WPI_Handle> wpi::util::WaitForObjects(
 
   if (addedWaiters) {
     for (auto handle : handles) {
-      auto& state = manager.states[handle];
-      auto it = std::find(state.waiters.begin(), state.waiters.end(), &cv);
-      if (it != state.waiters.end()) {
-        state.waiters.erase(it);
+      auto it = manager.states.find(handle);
+      if (it == manager.states.end()) {
+        continue;
+      }
+      auto& waiters = it->second.waiters;
+      auto waiter = std::ranges::find(waiters, &cv);
+      if (waiter != waiters.end()) {
+        waiters.erase(waiter);
       }
     }
   }
