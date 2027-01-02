@@ -495,7 +495,10 @@ public final class NetworkTableInstance implements AutoCloseable {
    */
 
   static final class ListenerStorage implements AutoCloseable {
-    private final ReentrantLock m_lock = new ReentrantLock();
+    private static final CountDownLatch DRAINED = new CountDownLatch(0);
+
+    // Package-private so tests can reproduce contention during a queue read.
+    final ReentrantLock m_lock = new ReentrantLock();
     private final Object m_pollLock = new Object();
     private final Map<Integer, Consumer<NetworkTableEvent>> m_listeners = new HashMap<>();
     private final NetworkTableInstance m_inst;
@@ -503,7 +506,6 @@ public final class NetworkTableInstance implements AutoCloseable {
     private int m_poller;
     private boolean m_closed;
     private CountDownLatch m_pendingDrain;
-    private CountDownLatch m_activeDrain;
 
     ListenerStorage(NetworkTableInstance inst) {
       m_inst = inst;
@@ -600,29 +602,18 @@ public final class NetworkTableInstance implements AutoCloseable {
       }
     }
 
-    private void finishDrain() {
-      if (m_activeDrain != null) {
-        m_activeDrain.countDown();
-        m_activeDrain = null;
-      }
-    }
-
-    // Called under m_lock on close and on every worker exit, including callback interruption.
+    // Called under m_lock. Only the worker can finish drains, as close() may race a callback.
     private void stopPolling(boolean destroyPoller) {
       if (destroyPoller && m_poller != 0) {
         NetworkTablesJNI.destroyListenerPoller(m_poller);
       }
       m_poller = 0;
       m_listeners.clear();
-      finishDrain();
-      if (m_pendingDrain != null) {
-        m_pendingDrain.countDown();
-        m_pendingDrain = null;
-      }
     }
 
     private void runListener(int[] handles) {
       boolean destroyPoller = true;
+      CountDownLatch activeDrain = null;
       try {
         while (!Thread.interrupted()) {
           synchronized (m_pollLock) {
@@ -639,7 +630,7 @@ public final class NetworkTableInstance implements AutoCloseable {
               return;
             }
             // Only requests made before this read can be completed by this batch.
-            m_activeDrain = m_pendingDrain;
+            activeDrain = m_pendingDrain;
             m_pendingDrain = null;
             events = NetworkTablesJNI.readListenerQueue(m_inst, m_poller);
           } finally {
@@ -649,11 +640,9 @@ public final class NetworkTableInstance implements AutoCloseable {
           for (NetworkTableEvent event : events) {
             dispatch(event);
           }
-          m_lock.lock();
-          try {
-            finishDrain();
-          } finally {
-            m_lock.unlock();
+          if (activeDrain != null) {
+            activeDrain.countDown();
+            activeDrain = null;
           }
         }
       } catch (InterruptedException ex) {
@@ -664,6 +653,13 @@ public final class NetworkTableInstance implements AutoCloseable {
         m_lock.lock();
         try {
           stopPolling(destroyPoller);
+          if (activeDrain != null) {
+            activeDrain.countDown();
+          }
+          if (m_pendingDrain != null) {
+            m_pendingDrain.countDown();
+            m_pendingDrain = null;
+          }
         } finally {
           m_lock.unlock();
         }
@@ -690,11 +686,16 @@ public final class NetworkTableInstance implements AutoCloseable {
       }
     }
 
-    CountDownLatch requestDrain() {
-      m_lock.lock();
+    // Returns null only when the lock acquisition times out.
+    CountDownLatch requestDrain(long timeoutNanos) throws InterruptedException {
+      if (timeoutNanos < 0) {
+        m_lock.lockInterruptibly();
+      } else if (!m_lock.tryLock(timeoutNanos, TimeUnit.NANOSECONDS)) {
+        return null;
+      }
       try {
         if (m_poller == 0) {
-          return null;
+          return DRAINED;
         }
         if (m_pendingDrain == null) {
           m_pendingDrain = new CountDownLatch(1);
@@ -707,16 +708,17 @@ public final class NetworkTableInstance implements AutoCloseable {
     }
 
     boolean waitForQueue(double timeout) {
-      var drain = requestDrain();
-      if (drain == null) {
-        return true;
-      }
       try {
         if (timeout < 0) {
-          drain.await();
+          requestDrain(-1).await();
           return true;
         }
-        return drain.await((long) (timeout * 1e9), TimeUnit.NANOSECONDS);
+        // Lock acquisition and callback completion share the same timeout.
+        long timeoutNanos = (long) (timeout * 1e9);
+        long start = System.nanoTime();
+        var drain = requestDrain(timeoutNanos);
+        return drain != null
+            && drain.await(timeoutNanos - (System.nanoTime() - start), TimeUnit.NANOSECONDS);
       } catch (InterruptedException ex) {
         Thread.currentThread().interrupt();
         return true;
