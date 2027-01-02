@@ -14,6 +14,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
+import org.wpilib.driverstation.DriverStationErrors;
 import org.wpilib.event.EventLoop;
 import org.wpilib.math.filter.Debouncer;
 import org.wpilib.system.Timer;
@@ -403,9 +404,19 @@ public class Trigger implements BooleanSupplier {
     // Short circuits to avoid unnecessary state tracking and object allocations
     if (duration.baseUnitMagnitude() <= 0) {
       // A nonpositive window size can never be met
+      DriverStationErrors.reportWarning(
+          "Trigger.multiPress() was called with a nonpositive duration! "
+              + "This Trigger will never be active, as a nonpositive duration "
+              + "cannot contain any presses.",
+          true);
       return new Trigger(m_scheduler, m_loop, () -> false);
     } else if (pressCount <= 0) {
       // A nonpositive press count is always met
+      DriverStationErrors.reportWarning(
+          "Trigger.multiPress() was called with a nonpositive press count! "
+              + "This Trigger will always be active, as a nonpositive press count "
+              + "is always met.",
+          true);
       return new Trigger(m_scheduler, m_loop, () -> true);
     }
 
