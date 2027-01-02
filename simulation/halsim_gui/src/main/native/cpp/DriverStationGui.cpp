@@ -38,6 +38,7 @@
 #include "wpi/halsim/gui/HALSimGui.hpp"
 #include "wpi/util/SmallVector.hpp"
 #include "wpi/util/StringExtras.hpp"
+#include "wpi/util/scope"
 #include "wpi/util/string.hpp"
 
 using namespace halsimgui;
@@ -574,6 +575,9 @@ void SdlSystemJoystick::Update() {
     }
   }
 
+  // Keep this device's axes, buttons and contacts in the same SDL update.
+  SDL_LockJoysticks();
+  wpi::util::scope_exit unlock{[] { SDL_UnlockJoysticks(); }};
   m_present = SDL_JoystickConnected(m_joystick);
   if (!m_present) {
     Close();
@@ -1795,6 +1799,10 @@ void DSManager::DisplayMenu() {
 }
 
 void DriverStationGui::GlobalInit() {
+  // Poll between GUI frames so the next frame can read fresh input.
+  SDL_SetHint("SDL_JOYSTICK_ASYNC", "1");
+  SDL_SetHint("SDL_JOYSTICK_ASYNC_UPDATE_INTERVAL", "4");
+
   auto& storageRoot = wpi::glass::GetStorageRoot("ds");
   dsManager = std::make_unique<DSManager>(storageRoot);
 
