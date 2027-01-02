@@ -1,3 +1,22 @@
+{% macro cpp_pose(p) %}
+wpi::math::Pose3d{
+    wpi::math::Translation3d{
+        {{ p.translation.x|cpp_meter_t }},
+        {{ p.translation.y|cpp_meter_t }},
+        {{ p.translation.z|cpp_meter_t }},
+    },
+    wpi::math::Rotation3d{wpi::math::Quaternion{
+        {{ p.quaternion.W|number }},
+        {{ p.quaternion.X|number }},
+        {{ p.quaternion.Y|number }},
+        {{ p.quaternion.Z|number }},
+    }},
+}{% endmacro %}
+{% macro cpp_tag(tag) %}
+{
+    {{ tag.id }},
+    {{ cpp_pose(tag)|indent(4) }},
+}{% endmacro %}
 // Copyright (c) FIRST and other WPILib contributors.
 // Open Source Software; you can modify and/or share it under the terms of
 // the WPILib BSD license file in the root directory of this project.
@@ -9,6 +28,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "wpi/fields/FieldCluster.hpp"
 #include "wpi/fields/FieldTag.hpp"
 #include "wpi/math/geometry/Pose3d.hpp"
 #include "wpi/math/geometry/Quaternion.hpp"
@@ -23,6 +43,13 @@ std::string_view {{ func }}();
 {% endfor %}
 
 namespace {
+
+// Constexpr cluster storage. GetField() copies these into Field::m_clusters,
+// so only fields that have clusters allocate.
+struct ClusterData {
+  wpi::math::Pose3d pose;
+  std::span<const FieldTag> tags;
+};
 
 struct FieldData {
   const char* name;
@@ -39,31 +66,38 @@ struct FieldData {
   const char* resourceFile;
   bool hasTags;
   std::span<const FieldTag> tags;
+  std::span<const ClusterData> clusters;
   std::string_view (*getJson)();
 };
 
 {% for field in cpp_tag_entries %}
+{% if field.tags %}
 static constexpr FieldTag FIELD_TAGS_{{ field.enum }}[] = {
 {% for tag in field.tags %}
+    {{ cpp_tag(tag)|indent(4) }},
+{% endfor %}
+};
+
+{% endif %}
+{% for cluster in field.clusters %}
+static constexpr FieldTag FIELD_CLUSTER_TAGS_{{ field.enum }}_{{ loop.index0 }}[] = {
+{% for tag in cluster.tags %}
+    {{ cpp_tag(tag)|indent(4) }},
+{% endfor %}
+};
+
+{% endfor %}
+{% if field.clusters %}
+static constexpr ClusterData FIELD_CLUSTERS_{{ field.enum }}[] = {
+{% for cluster in field.clusters %}
     {
-        {{ tag.id }},
-        wpi::math::Pose3d{
-            wpi::math::Translation3d{
-                {{ tag.translation.x|cpp_meter_t }},
-                {{ tag.translation.y|cpp_meter_t }},
-                {{ tag.translation.z|cpp_meter_t }},
-            },
-            wpi::math::Rotation3d{wpi::math::Quaternion{
-                {{ tag.quaternion.W|number }},
-                {{ tag.quaternion.X|number }},
-                {{ tag.quaternion.Y|number }},
-                {{ tag.quaternion.Z|number }},
-            }},
-        },
+        {{ cpp_pose(cluster.pose)|indent(8) }},
+        std::span{FIELD_CLUSTER_TAGS_{{ field.enum }}_{{ loop.index0 }}},
     },
 {% endfor %}
 };
 
+{% endif %}
 {% endfor %}
 {% for field in entries %}
 static constexpr FieldData FIELD_{{ field.enum }} = {
@@ -78,6 +112,7 @@ static constexpr FieldData FIELD_{{ field.enum }} = {
     {{ field.resource_file|string }},
     {{ field.cpp_has_tags }},
     {{ field.cpp_tags_span }},
+    {{ field.cpp_clusters_span }},
     {{ field.json_func }},
 };
 
@@ -123,6 +158,11 @@ Field GetField(FieldId field) {
   result.m_resourceFile = data.resourceFile;
   result.m_hasTags = data.hasTags;
   result.m_tags = data.tags;
+  result.m_clusters.reserve(data.clusters.size());
+  for (const auto& cluster : data.clusters) {
+    result.m_clusters.push_back(
+        FieldCluster{cluster.pose, {cluster.tags.begin(), cluster.tags.end()}});
+  }
   result.m_getJson = data.getJson;
   return result;
 }

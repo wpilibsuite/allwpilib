@@ -33,6 +33,15 @@ typedef struct _wpi_proto_ProtobufFieldTag {
     pb_callback_t pose;
 } wpi_proto_ProtobufFieldTag;
 
+typedef struct _wpi_proto_ProtobufFieldCluster {
+    static const pb_msgdesc_t* msg_descriptor(void) noexcept;
+    static std::string_view msg_name(void) noexcept;
+    static pb_filedesc_t file_descriptor(void) noexcept;
+
+    pb_callback_t pose;
+    pb_callback_t tags;
+} wpi_proto_ProtobufFieldCluster;
+
 typedef struct _wpi_proto_ProtobufFieldImage {
     static const pb_msgdesc_t* msg_descriptor(void) noexcept;
     static std::string_view msg_name(void) noexcept;
@@ -56,7 +65,9 @@ typedef struct _wpi_proto_ProtobufField {
     pb_callback_t field_dimensions;
     pb_callback_t program;
     pb_callback_t image;
+    /* Standalone tags only; tags in clusters are in the clusters field. */
     pb_callback_t tags;
+    pb_callback_t clusters;
 } wpi_proto_ProtobufField;
 
 typedef struct _wpi_proto_ProtobufField_ProtobufFieldDimensions {
@@ -72,19 +83,23 @@ typedef struct _wpi_proto_ProtobufField_ProtobufFieldDimensions {
 /* Initializer values for message structs */
 #define wpi_proto_ProtobufFieldId_init_default   {0}
 #define wpi_proto_ProtobufFieldTag_init_default  {0, {{NULL}, NULL}}
+#define wpi_proto_ProtobufFieldCluster_init_default {{{NULL}, NULL}, {{NULL}, NULL}}
 #define wpi_proto_ProtobufFieldImage_init_default {{{NULL}, NULL}, 0, 0, 0, 0}
-#define wpi_proto_ProtobufField_init_default     {{{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}}
+#define wpi_proto_ProtobufField_init_default     {{{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}}
 #define wpi_proto_ProtobufField_ProtobufFieldDimensions_init_default {0, 0}
 #define wpi_proto_ProtobufFieldId_init_zero      {0}
 #define wpi_proto_ProtobufFieldTag_init_zero     {0, {{NULL}, NULL}}
+#define wpi_proto_ProtobufFieldCluster_init_zero {{{NULL}, NULL}, {{NULL}, NULL}}
 #define wpi_proto_ProtobufFieldImage_init_zero   {{{NULL}, NULL}, 0, 0, 0, 0}
-#define wpi_proto_ProtobufField_init_zero        {{{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}}
+#define wpi_proto_ProtobufField_init_zero        {{{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}, {{NULL}, NULL}}
 #define wpi_proto_ProtobufField_ProtobufFieldDimensions_init_zero {0, 0}
 
 /* Field tags (for use in manual encoding/decoding) */
 #define wpi_proto_ProtobufFieldId_id_tag         1
 #define wpi_proto_ProtobufFieldTag_id_tag        1
 #define wpi_proto_ProtobufFieldTag_pose_tag      2
+#define wpi_proto_ProtobufFieldCluster_pose_tag  1
+#define wpi_proto_ProtobufFieldCluster_tags_tag  2
 #define wpi_proto_ProtobufFieldImage_path_tag    1
 #define wpi_proto_ProtobufFieldImage_top_tag     2
 #define wpi_proto_ProtobufFieldImage_left_tag    3
@@ -97,6 +112,7 @@ typedef struct _wpi_proto_ProtobufField_ProtobufFieldDimensions {
 #define wpi_proto_ProtobufField_program_tag      5
 #define wpi_proto_ProtobufField_image_tag        6
 #define wpi_proto_ProtobufField_tags_tag         7
+#define wpi_proto_ProtobufField_clusters_tag     8
 #define wpi_proto_ProtobufField_ProtobufFieldDimensions_length_tag 1
 #define wpi_proto_ProtobufField_ProtobufFieldDimensions_width_tag 2
 
@@ -112,6 +128,14 @@ X(a, CALLBACK, OPTIONAL, MESSAGE,  pose,              2)
 #define wpi_proto_ProtobufFieldTag_CALLBACK pb_default_field_callback
 #define wpi_proto_ProtobufFieldTag_DEFAULT NULL
 #define wpi_proto_ProtobufFieldTag_pose_MSGTYPE wpi_proto_ProtobufPose3d
+
+#define wpi_proto_ProtobufFieldCluster_FIELDLIST(X, a) \
+X(a, CALLBACK, OPTIONAL, MESSAGE,  pose,              1) \
+X(a, CALLBACK, REPEATED, MESSAGE,  tags,              2)
+#define wpi_proto_ProtobufFieldCluster_CALLBACK pb_default_field_callback
+#define wpi_proto_ProtobufFieldCluster_DEFAULT NULL
+#define wpi_proto_ProtobufFieldCluster_pose_MSGTYPE wpi_proto_ProtobufPose3d
+#define wpi_proto_ProtobufFieldCluster_tags_MSGTYPE wpi_proto_ProtobufFieldTag
 
 #define wpi_proto_ProtobufFieldImage_FIELDLIST(X, a) \
 X(a, CALLBACK, SINGULAR, STRING,   path,              1) \
@@ -129,12 +153,14 @@ X(a, CALLBACK, SINGULAR, STRING,   game,              3) \
 X(a, CALLBACK, OPTIONAL, MESSAGE,  field_dimensions,   4) \
 X(a, CALLBACK, SINGULAR, STRING,   program,           5) \
 X(a, CALLBACK, OPTIONAL, MESSAGE,  image,             6) \
-X(a, CALLBACK, REPEATED, MESSAGE,  tags,              7)
+X(a, CALLBACK, REPEATED, MESSAGE,  tags,              7) \
+X(a, CALLBACK, REPEATED, MESSAGE,  clusters,          8)
 #define wpi_proto_ProtobufField_CALLBACK pb_default_field_callback
 #define wpi_proto_ProtobufField_DEFAULT NULL
 #define wpi_proto_ProtobufField_field_dimensions_MSGTYPE wpi_proto_ProtobufField_ProtobufFieldDimensions
 #define wpi_proto_ProtobufField_image_MSGTYPE wpi_proto_ProtobufFieldImage
 #define wpi_proto_ProtobufField_tags_MSGTYPE wpi_proto_ProtobufFieldTag
+#define wpi_proto_ProtobufField_clusters_MSGTYPE wpi_proto_ProtobufFieldCluster
 
 #define wpi_proto_ProtobufField_ProtobufFieldDimensions_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, DOUBLE,   length,            1) \
@@ -144,6 +170,7 @@ X(a, STATIC,   SINGULAR, DOUBLE,   width,             2)
 
 /* Maximum encoded size of messages (where known) */
 /* wpi_proto_ProtobufFieldTag_size depends on runtime parameters */
+/* wpi_proto_ProtobufFieldCluster_size depends on runtime parameters */
 /* wpi_proto_ProtobufFieldImage_size depends on runtime parameters */
 /* wpi_proto_ProtobufField_size depends on runtime parameters */
 #define WPI_PROTO_WPI_FIELDS_PROTOBUF_FIELDS_NPB_H_MAX_SIZE wpi_proto_ProtobufField_ProtobufFieldDimensions_size

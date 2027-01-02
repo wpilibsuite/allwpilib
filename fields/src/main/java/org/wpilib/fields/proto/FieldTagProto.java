@@ -28,6 +28,9 @@ public class FieldTagProto implements Protobuf<FieldTag, ProtobufFieldTag> {
 
   @Override
   public FieldTag unpack(ProtobufFieldTag msg) {
+    if (!msg.hasPose()) {
+      throw new IllegalArgumentException("tag is missing its pose");
+    }
     return new FieldTag(msg.getId(), Pose3d.proto.unpack(msg.getPose()));
   }
 

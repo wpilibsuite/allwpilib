@@ -56,9 +56,18 @@ public final class ProtobufField extends ProtoMessage<ProtobufField> implements 
   private final Utf8String program = Utf8String.newEmptyInstance();
 
   /**
+   * <pre>
+   *  Standalone tags only; tags in clusters are in the clusters field.
+   * </pre>
+   *
    * <code>repeated .wpi.proto.ProtobufFieldTag tags = 7;</code>
    */
   private final RepeatedMessage<ProtobufFieldTag> tags = RepeatedMessage.newEmptyInstance(ProtobufFieldTag.getFactory());
+
+  /**
+   * <code>repeated .wpi.proto.ProtobufFieldCluster clusters = 8;</code>
+   */
+  private final RepeatedMessage<ProtobufFieldCluster> clusters = RepeatedMessage.newEmptyInstance(ProtobufFieldCluster.getFactory());
 
   private ProtobufField() {
   }
@@ -445,6 +454,10 @@ public final class ProtobufField extends ProtoMessage<ProtobufField> implements 
   }
 
   /**
+   * <pre>
+   *  Standalone tags only; tags in clusters are in the clusters field.
+   * </pre>
+   *
    * <code>repeated .wpi.proto.ProtobufFieldTag tags = 7;</code>
    * @return whether the tags field is set
    */
@@ -453,6 +466,10 @@ public final class ProtobufField extends ProtoMessage<ProtobufField> implements 
   }
 
   /**
+   * <pre>
+   *  Standalone tags only; tags in clusters are in the clusters field.
+   * </pre>
+   *
    * <code>repeated .wpi.proto.ProtobufFieldTag tags = 7;</code>
    * @return this
    */
@@ -463,6 +480,10 @@ public final class ProtobufField extends ProtoMessage<ProtobufField> implements 
   }
 
   /**
+   * <pre>
+   *  Standalone tags only; tags in clusters are in the clusters field.
+   * </pre>
+   *
    * <code>repeated .wpi.proto.ProtobufFieldTag tags = 7;</code>
    *
    * This method returns the internal storage object without modifying any has state.
@@ -477,6 +498,10 @@ public final class ProtobufField extends ProtoMessage<ProtobufField> implements 
   }
 
   /**
+   * <pre>
+   *  Standalone tags only; tags in clusters are in the clusters field.
+   * </pre>
+   *
    * <code>repeated .wpi.proto.ProtobufFieldTag tags = 7;</code>
    *
    * This method returns the internal storage object and sets the corresponding
@@ -491,6 +516,10 @@ public final class ProtobufField extends ProtoMessage<ProtobufField> implements 
   }
 
   /**
+   * <pre>
+   *  Standalone tags only; tags in clusters are in the clusters field.
+   * </pre>
+   *
    * <code>repeated .wpi.proto.ProtobufFieldTag tags = 7;</code>
    * @param value the tags to add
    * @return this
@@ -502,6 +531,10 @@ public final class ProtobufField extends ProtoMessage<ProtobufField> implements 
   }
 
   /**
+   * <pre>
+   *  Standalone tags only; tags in clusters are in the clusters field.
+   * </pre>
+   *
    * <code>repeated .wpi.proto.ProtobufFieldTag tags = 7;</code>
    * @param values the tags to add
    * @return this
@@ -509,6 +542,74 @@ public final class ProtobufField extends ProtoMessage<ProtobufField> implements 
   public ProtobufField addAllTags(final ProtobufFieldTag... values) {
     bitField0_ |= 0x00000040;
     tags.addAll(values);
+    return this;
+  }
+
+  /**
+   * <code>repeated .wpi.proto.ProtobufFieldCluster clusters = 8;</code>
+   * @return whether the clusters field is set
+   */
+  public boolean hasClusters() {
+    return (bitField0_ & 0x00000080) != 0;
+  }
+
+  /**
+   * <code>repeated .wpi.proto.ProtobufFieldCluster clusters = 8;</code>
+   * @return this
+   */
+  public ProtobufField clearClusters() {
+    bitField0_ &= ~0x00000080;
+    clusters.clear();
+    return this;
+  }
+
+  /**
+   * <code>repeated .wpi.proto.ProtobufFieldCluster clusters = 8;</code>
+   *
+   * This method returns the internal storage object without modifying any has state.
+   * The returned object should not be modified and be treated as read-only.
+   *
+   * Use {@link #getMutableClusters()} if you want to modify it.
+   *
+   * @return internal storage object for reading
+   */
+  public RepeatedMessage<ProtobufFieldCluster> getClusters() {
+    return clusters;
+  }
+
+  /**
+   * <code>repeated .wpi.proto.ProtobufFieldCluster clusters = 8;</code>
+   *
+   * This method returns the internal storage object and sets the corresponding
+   * has state. The returned object will become part of this message and its
+   * contents may be modified as long as the has state is not cleared.
+   *
+   * @return internal storage object for modifications
+   */
+  public RepeatedMessage<ProtobufFieldCluster> getMutableClusters() {
+    bitField0_ |= 0x00000080;
+    return clusters;
+  }
+
+  /**
+   * <code>repeated .wpi.proto.ProtobufFieldCluster clusters = 8;</code>
+   * @param value the clusters to add
+   * @return this
+   */
+  public ProtobufField addClusters(final ProtobufFieldCluster value) {
+    bitField0_ |= 0x00000080;
+    clusters.add(value);
+    return this;
+  }
+
+  /**
+   * <code>repeated .wpi.proto.ProtobufFieldCluster clusters = 8;</code>
+   * @param values the clusters to add
+   * @return this
+   */
+  public ProtobufField addAllClusters(final ProtobufFieldCluster... values) {
+    bitField0_ |= 0x00000080;
+    clusters.addAll(values);
     return this;
   }
 
@@ -524,6 +625,7 @@ public final class ProtobufField extends ProtoMessage<ProtobufField> implements 
       game.copyFrom(other.game);
       program.copyFrom(other.program);
       tags.copyFrom(other.tags);
+      clusters.copyFrom(other.clusters);
     }
     return this;
   }
@@ -555,6 +657,9 @@ public final class ProtobufField extends ProtoMessage<ProtobufField> implements 
     if (other.hasTags()) {
       getMutableTags().addAll(other.tags);
     }
+    if (other.hasClusters()) {
+      getMutableClusters().addAll(other.clusters);
+    }
     return this;
   }
 
@@ -572,6 +677,7 @@ public final class ProtobufField extends ProtoMessage<ProtobufField> implements 
     game.clear();
     program.clear();
     tags.clear();
+    clusters.clear();
     return this;
   }
 
@@ -589,6 +695,7 @@ public final class ProtobufField extends ProtoMessage<ProtobufField> implements 
     game.clear();
     program.clear();
     tags.clearQuick();
+    clusters.clearQuick();
     return this;
   }
 
@@ -608,7 +715,8 @@ public final class ProtobufField extends ProtoMessage<ProtobufField> implements 
       && (!hasSeason() || season.equals(other.season))
       && (!hasGame() || game.equals(other.game))
       && (!hasProgram() || program.equals(other.program))
-      && (!hasTags() || tags.equals(other.tags));
+      && (!hasTags() || tags.equals(other.tags))
+      && (!hasClusters() || clusters.equals(other.clusters));
   }
 
   @Override
@@ -643,6 +751,12 @@ public final class ProtobufField extends ProtoMessage<ProtobufField> implements 
         output.writeMessageNoTag(tags.get(i));
       }
     }
+    if ((bitField0_ & 0x00000080) != 0) {
+      for (int i = 0; i < clusters.length(); i++) {
+        output.writeRawByte((byte) 66);
+        output.writeMessageNoTag(clusters.get(i));
+      }
+    }
   }
 
   @Override
@@ -668,6 +782,9 @@ public final class ProtobufField extends ProtoMessage<ProtobufField> implements 
     }
     if ((bitField0_ & 0x00000040) != 0) {
       size += (1 * tags.length()) + ProtoSink.computeRepeatedMessageSizeNoTag(tags);
+    }
+    if ((bitField0_ & 0x00000080) != 0) {
+      size += (1 * clusters.length()) + ProtoSink.computeRepeatedMessageSizeNoTag(clusters);
     }
     return size;
   }
@@ -737,6 +854,14 @@ public final class ProtobufField extends ProtoMessage<ProtobufField> implements 
           // tags
           tag = input.readRepeatedMessage(tags, tag);
           bitField0_ |= 0x00000040;
+          if (tag != 66) {
+            break;
+          }
+        }
+        case 66: {
+          // clusters
+          tag = input.readRepeatedMessage(clusters, tag);
+          bitField0_ |= 0x00000080;
           if (tag != 0) {
             break;
           }
@@ -778,6 +903,9 @@ public final class ProtobufField extends ProtoMessage<ProtobufField> implements 
     }
     if ((bitField0_ & 0x00000040) != 0) {
       output.writeRepeatedMessage(FieldNames.tags, tags);
+    }
+    if ((bitField0_ & 0x00000080) != 0) {
+      output.writeRepeatedMessage(FieldNames.clusters, clusters);
     }
     output.endObject();
   }
@@ -861,6 +989,17 @@ public final class ProtobufField extends ProtoMessage<ProtobufField> implements 
             if (!input.trySkipNullValue()) {
               input.readRepeatedMessage(tags);
               bitField0_ |= 0x00000040;
+            }
+          } else {
+            input.skipUnknownField();
+          }
+          break;
+        }
+        case 1265053113: {
+          if (input.isAtField(FieldNames.clusters)) {
+            if (!input.trySkipNullValue()) {
+              input.readRepeatedMessage(clusters);
+              bitField0_ |= 0x00000080;
             }
           } else {
             input.skipUnknownField();
@@ -1271,5 +1410,7 @@ public final class ProtobufField extends ProtoMessage<ProtobufField> implements 
     static final FieldName program = FieldName.forField("program");
 
     static final FieldName tags = FieldName.forField("tags");
+
+    static final FieldName clusters = FieldName.forField("clusters");
   }
 }

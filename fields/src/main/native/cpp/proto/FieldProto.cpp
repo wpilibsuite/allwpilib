@@ -4,7 +4,10 @@
 
 #include "wpi/fields/proto/FieldProto.hpp"
 
+#include <span>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "wpi/fields/protobuf/fields.npb.h"
@@ -33,6 +36,8 @@ wpi::util::Protobuf<wpi::fields::Field>::Unpack(InputStream& stream) {
   wpi::util::UnpackCallback<std::string> program;
   wpi::util::UnpackCallback<wpi::fields::FieldImage> image;
   wpi::util::StdVectorUnpackCallback<wpi::fields::FieldTag, SIZE_MAX> tags;
+  wpi::util::StdVectorUnpackCallback<wpi::fields::FieldCluster, SIZE_MAX>
+      clusters;
   wpi_proto_ProtobufField msg{
       .name = name.Callback(),
       .season = season.Callback(),
@@ -41,6 +46,7 @@ wpi::util::Protobuf<wpi::fields::Field>::Unpack(InputStream& stream) {
       .program = program.Callback(),
       .image = image.Callback(),
       .tags = tags.Callback(),
+      .clusters = clusters.Callback(),
   };
   if (!stream.Decode(msg)) {
     return {};
@@ -58,16 +64,23 @@ wpi::util::Protobuf<wpi::fields::Field>::Unpack(InputStream& stream) {
     return {};
   }
 
-  return wpi::fields::Field{
-      iname[0],
-      iseason[0],
-      igame[0],
-      iimage.empty() ? std::nullopt : std::optional{iimage[0]},
-      ifield_dimensions[0].length,
-      ifield_dimensions[0].width,
-      iprogram[0],
-      tags.Vec(),
-  };
+  try {
+    return wpi::fields::Field{
+        iname[0],
+        iseason[0],
+        igame[0],
+        iimage.empty() ? std::nullopt : std::optional{iimage[0]},
+        ifield_dimensions[0].length,
+        ifield_dimensions[0].width,
+        iprogram[0],
+        std::move(tags.Vec()),
+        std::move(clusters.Vec()),
+    };
+  } catch (const std::invalid_argument&) {
+    // The message is well-formed, but its tags aren't valid (e.g., a tag ID
+    // appears more than once)
+    return {};
+  }
 }
 
 bool wpi::util::Protobuf<wpi::fields::Field>::Pack(
@@ -82,6 +95,7 @@ bool wpi::util::Protobuf<wpi::fields::Field>::Pack(
                                     ? std::span{&*value.m_image, 1}
                                     : std::span<wpi::fields::FieldImage>{}};
   wpi::util::PackCallback tags{value.m_tags};
+  wpi::util::PackCallback clusters{std::span{value.m_clusters}};
   wpi_proto_ProtobufField msg{
       .name = name.Callback(),
       .season = season.Callback(),
@@ -90,6 +104,7 @@ bool wpi::util::Protobuf<wpi::fields::Field>::Pack(
       .program = program.Callback(),
       .image = image.Callback(),
       .tags = tags.Callback(),
+      .clusters = clusters.Callback(),
   };
 
   return stream.Encode(msg);

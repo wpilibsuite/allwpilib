@@ -4,9 +4,13 @@
 
 package org.wpilib.fields.proto;
 
+import java.util.ArrayList;
+import java.util.List;
 import org.wpilib.fields.Field;
+import org.wpilib.fields.FieldCluster;
 import org.wpilib.fields.FieldImage;
 import org.wpilib.fields.FieldTag;
+import org.wpilib.fields.FieldTarget;
 import org.wpilib.fields.proto.detail.ProtobufField;
 import org.wpilib.util.protobuf.Protobuf;
 import us.hebi.quickbuf.Descriptors.Descriptor;
@@ -29,6 +33,12 @@ public class FieldProto implements Protobuf<Field, ProtobufField> {
 
   @Override
   public Field unpack(ProtobufField msg) {
+    List<FieldTarget> targets = null;
+    if (msg.hasTags() || msg.hasClusters()) {
+      targets = new ArrayList<>();
+      targets.addAll(Protobuf.unpackList(msg.getTags(), FieldTag.proto));
+      targets.addAll(Protobuf.unpackList(msg.getClusters(), FieldCluster.proto));
+    }
     return new Field(
         msg.getName(),
         msg.getSeason(),
@@ -37,7 +47,7 @@ public class FieldProto implements Protobuf<Field, ProtobufField> {
         msg.getFieldDimensions().getLength(),
         msg.getFieldDimensions().getWidth(),
         msg.getProgram(),
-        msg.hasTags() ? Protobuf.unpackList(msg.getTags(), FieldTag.proto) : null);
+        targets);
   }
 
   @Override
@@ -53,7 +63,8 @@ public class FieldProto implements Protobuf<Field, ProtobufField> {
       FieldImage.proto.pack(msg.getMutableImage(), value.fieldImage);
     }
     if (value.hasTags()) {
-      Protobuf.packList(msg.getMutableTags(), value.getTags(), FieldTag.proto);
+      Protobuf.packList(msg.getMutableTags(), value.getIndividualTags(), FieldTag.proto);
+      Protobuf.packList(msg.getMutableClusters(), value.getTagClusters(), FieldCluster.proto);
     }
   }
 }
