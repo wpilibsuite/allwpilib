@@ -25,23 +25,14 @@ public final class DriverStationBackend {
   /** Number of Joystick ports. */
   public static final int JOYSTICK_PORTS = 6;
 
+  private static final int JOYSTICK_AXES_MASK = (1 << DriverStationJNI.MAX_JOYSTICK_AXES) - 1;
+
   private static final long[] m_metadataCache = new long[7];
   private static final float[] m_touchpadFingersCache = new float[8];
 
   static int availableToCount(long available) {
-    // Top bit has to be set
-    if (available < 0) {
-      return 64;
-    }
-
-    int count = 0;
-
-    // Top bit not set, we will eventually get a 0 bit
-    while ((available & 0x1) != 0) {
-      count++;
-      available >>= 1;
-    }
-    return count;
+    // Preserve gaps so each input stays at its original index in the log.
+    return Long.SIZE - Long.numberOfLeadingZeros(available);
   }
 
   private static final class HALJoystickTouchpadFinger {
@@ -705,8 +696,9 @@ public final class DriverStationBackend {
           m_joystickPOVsCache[stick].m_povs,
           m_touchpadFingersCache,
           m_metadataCache);
-      m_joystickAxesCache[stick].m_available = (int) m_metadataCache[0];
-      m_joystickAxesRawCache[stick].m_available = (int) m_metadataCache[0];
+      int axesAvailable = (int) m_metadataCache[0] & JOYSTICK_AXES_MASK;
+      m_joystickAxesCache[stick].m_available = axesAvailable;
+      m_joystickAxesRawCache[stick].m_available = axesAvailable;
       m_joystickPOVsCache[stick].m_available = (int) m_metadataCache[1];
       m_joystickButtonsCache[stick].m_available = m_metadataCache[2];
       m_joystickButtonsCache[stick].m_buttons = m_metadataCache[3];
