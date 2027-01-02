@@ -28,12 +28,12 @@ import org.wpilib.util.Alert;
 class DriverStationTest {
   @Test
   void joystickMaximumIndicesIncludeGaps() {
-    var hid = DriverStation.getGenericHID(0);
-    DriverStationSim.setJoystickAxesAvailable(0, 0b101);
-    DriverStationSim.setJoystickPOVsAvailable(0, 0b1000);
+    DriverStationSim.setJoystickAxesAvailable(0, 0x5);
+    DriverStationSim.setJoystickPOVsAvailable(0, 0x8);
     DriverStationSim.setJoystickButtonsAvailable(0, 1L | (1L << 60));
     DriverStationSim.notifyNewData();
 
+    var hid = DriverStation.getGenericHID(0);
     assertEquals(3, hid.getAxesMaximumIndex());
     assertEquals(4, hid.getPOVsMaximumIndex());
     assertEquals(61, hid.getButtonsMaximumIndex());

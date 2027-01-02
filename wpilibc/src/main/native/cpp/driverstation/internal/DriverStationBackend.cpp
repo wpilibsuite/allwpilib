@@ -434,7 +434,7 @@ int DriverStationBackend::GetStickAxesAvailable(int stick) {
   HAL_JoystickAxes axes;
   HAL_GetJoystickAxes(stick, &axes);
 
-  return axes.available;
+  return axes.available & JOYSTICK_AXES_MASK;
 }
 
 int DriverStationBackend::GetStickPOVsMaximumIndex(int stick) {

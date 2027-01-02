@@ -10,6 +10,7 @@ import org.wpilib.datalog.FloatArrayLogEntry;
 import org.wpilib.datalog.IntegerArrayLogEntry;
 import org.wpilib.datalog.StringLogEntry;
 import org.wpilib.datalog.StructLogEntry;
+import org.wpilib.driverstation.POVDirection;
 import org.wpilib.driverstation.RobotState;
 import org.wpilib.driverstation.internal.DriverStationBackend.HALJoystickAxes;
 import org.wpilib.driverstation.internal.DriverStationBackend.HALJoystickButtons;
@@ -44,7 +45,7 @@ class DataLogSender {
         long timestamp) {
       HALJoystickButtons buttons = joystickButtons[m_stick];
       if (buttons.m_available != m_prevButtons.m_available
-          || buttons.m_buttons != m_prevButtons.m_buttons) {
+          || (buttons.m_buttons & buttons.m_available) != m_prevButtons.m_buttons) {
         appendButtons(buttons, timestamp);
       }
 
@@ -55,7 +56,7 @@ class DataLogSender {
         needToLog = true;
       } else {
         for (int i = 0; i < m_prevAxes.m_axes.length; i++) {
-          if (axes.m_axes[i] != m_prevAxes.m_axes[i]) {
+          if ((available & (1 << i)) != 0 && axes.m_axes[i] != m_prevAxes.m_axes[i]) {
             needToLog = true;
             break;
           }
@@ -66,13 +67,13 @@ class DataLogSender {
       }
 
       HALJoystickPOVs povs = joystickPOVs[m_stick];
-      available = joystickPOVs[m_stick].m_available;
+      available = povs.m_available;
       needToLog = false;
       if (available != m_prevPOVs.m_available) {
         needToLog = true;
       } else {
         for (int i = 0; i < m_prevPOVs.m_povs.length; i++) {
-          if (povs.m_povs[i] != m_prevPOVs.m_povs[i]) {
+          if ((available & (1 << i)) != 0 && povs.m_povs[i] != m_prevPOVs.m_povs[i]) {
             needToLog = true;
             break;
           }
@@ -88,13 +89,13 @@ class DataLogSender {
       if (m_sizedButtons == null || m_sizedButtons.length != count) {
         m_sizedButtons = new boolean[count];
       }
-      long buttonsValue = buttons.m_buttons;
+      long buttonsValue = buttons.m_buttons & buttons.m_available;
       for (int i = 0; i < count; i++) {
         m_sizedButtons[i] = (buttonsValue & (1L << i)) != 0;
       }
       m_logButtons.append(m_sizedButtons, timestamp);
       m_prevButtons.m_available = buttons.m_available;
-      m_prevButtons.m_buttons = buttons.m_buttons;
+      m_prevButtons.m_buttons = buttonsValue;
     }
 
     void appendAxes(HALJoystickAxes axes, long timestamp) {
@@ -102,7 +103,9 @@ class DataLogSender {
       if (m_sizedAxes == null || m_sizedAxes.length != count) {
         m_sizedAxes = new float[count];
       }
-      System.arraycopy(axes.m_axes, 0, m_sizedAxes, 0, count);
+      for (int i = 0; i < count; i++) {
+        m_sizedAxes[i] = (axes.m_available & (1 << i)) != 0 ? axes.m_axes[i] : 0;
+      }
       m_logAxes.append(m_sizedAxes, timestamp);
       m_prevAxes.m_available = axes.m_available;
       System.arraycopy(axes.m_axes, 0, m_prevAxes.m_axes, 0, count);
@@ -114,7 +117,8 @@ class DataLogSender {
         m_sizedPOVs = new long[count];
       }
       for (int i = 0; i < count; i++) {
-        m_sizedPOVs[i] = povs.m_povs[i];
+        m_sizedPOVs[i] =
+            (povs.m_available & (1 << i)) != 0 ? povs.m_povs[i] : POVDirection.CENTER.value;
       }
       m_logPOVs.append(m_sizedPOVs, timestamp);
       m_prevPOVs.m_available = povs.m_available;
