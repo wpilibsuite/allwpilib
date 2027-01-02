@@ -49,6 +49,29 @@ Data values may be blank if not required or useful. For simple values, a simple 
 
 A common use case for a data value is a count of the number of times a particular resource is used. Note the API does not have provisions for auto-incrementing a usage count; callers must handle this (e.g. through use of a static counter).
 
+[[programming-languages]]
+== Programming Languages
+
+At startup, WPILib sets ``Language`` to ``Java``, ``C++``, or ``Python``.
+Report an additional language from the robot constructor, after WPILib has initialized usage reporting.
+For example, a Kotlin robot using the Java API can report Kotlin in its ``init`` block.
+
+[source,kotlin]
+----
+import org.wpilib.framework.TimedRobot
+import org.wpilib.util.UsageReporting
+
+class Robot : TimedRobot() {
+    init {
+        UsageReporting.reportAdditionalLanguage("Kotlin")
+    }
+}
+----
+
+This sets ``Language/Extra`` to ``Kotlin`` and leaves ``Language`` set to ``Java``.
+Only the last nonempty language name reported is stored in ``Language/Extra``.
+The equivalent functions are ``wpi::util::ReportAdditionalLanguage`` in C++, ``WPI_ReportAdditionalLanguage`` in C, and ``wpiutil.report_additional_language`` in Python.
+
 [[examples]]
 == Examples
 
@@ -57,6 +80,7 @@ A common use case for a data value is a count of the number of times a particula
 |Use Case|Name|Value
 |SwerveDriveKinematics class|``SwerveDriveKinematics``|Empty
 |Java programming language|``Language``|``Java``
+|Kotlin using the Java API|``Language/Extra``|``Kotlin``
 |PID Controller (4th instantiation)|``PIDController``|``4``
 |XBox Controller attached to port 3|``HID[3]``|``XboxController``
 |Digital input on IO 2|``IO[2]``|``DigitalInput``

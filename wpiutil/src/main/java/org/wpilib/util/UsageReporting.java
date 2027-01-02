@@ -37,6 +37,19 @@ public final class UsageReporting {
   }
 
   /**
+   * Reports an additional programming language under {@code Language/Extra}. Call this from the
+   * robot constructor. Repeated calls replace only the additional language, leaving the startup
+   * language unchanged.
+   *
+   * @param language the language name, e.g. {@code "Kotlin"}. Null or empty names are ignored.
+   */
+  public static void reportAdditionalLanguage(String language) {
+    if (language != null && !language.isEmpty()) {
+      reportUsage("Language/Extra", language);
+    }
+  }
+
+  /**
    * Sets the implementation used by {@link #reportUsage(String, String)}.
    *
    * @param func function called by reportUsage(); pass null to restore the default no-op

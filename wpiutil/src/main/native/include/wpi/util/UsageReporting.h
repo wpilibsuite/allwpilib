@@ -40,6 +40,16 @@ void WPI_ReportUsageInstance(const struct WPI_String* resource,
                              const struct WPI_String* data);
 
 /**
+ * Reports an additional programming language under "Language/Extra". Call this
+ * after usage reporting is initialized. Repeated calls replace only the
+ * additional language, leaving the startup language unchanged.
+ *
+ * @param language the language name, for example "Rust". Null or empty names
+ *                 are ignored.
+ */
+void WPI_ReportAdditionalLanguage(const struct WPI_String* language);
+
+/**
  * Sets the implementation used by WPI_ReportUsage().
  *
  * @param func function called by WPI_ReportUsage(); pass NULL to restore the

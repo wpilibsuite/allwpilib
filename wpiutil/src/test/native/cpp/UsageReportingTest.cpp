@@ -66,3 +66,29 @@ TEST_CASE("UsageReportingTest CReportUsageInstanceFormatsResource",
   CHECK("Resource[5]" == resource);
   CHECK("Data" == data);
 }
+
+TEST_CASE("UsageReportingTest ReportAdditionalLanguage", "[wpiutil]") {
+  ResetReportUsageImpl reset;
+  wpi::util::SetReportUsageImpl(MockReportUsage);
+
+  wpi::util::ReportAdditionalLanguage("Rust");
+  CHECK("Language/Extra" == resource);
+  CHECK("Rust" == data);
+
+  WPI_String language = wpi::util::make_string("C#");
+  WPI_ReportAdditionalLanguage(&language);
+  CHECK("Language/Extra" == resource);
+  CHECK("C#" == data);
+}
+
+TEST_CASE("UsageReportingTest IgnoresMissingLanguageNames", "[wpiutil]") {
+  ResetReportUsageImpl reset;
+  wpi::util::SetReportUsageImpl(MockReportUsage);
+
+  wpi::util::ReportUsage("Language", "C++");
+  wpi::util::ReportAdditionalLanguage("");
+  WPI_ReportAdditionalLanguage(nullptr);
+
+  CHECK("Language" == resource);
+  CHECK("C++" == data);
+}

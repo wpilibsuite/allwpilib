@@ -33,3 +33,13 @@ def test_report_usage_instance():
     wpiutil.report_usage("Resource", 3, "Data")
 
     assert reports == [("Resource[3]", "Data")]
+
+
+def test_additional_language_preserves_startup_language():
+    reports = {}
+    wpiutil.set_report_usage_impl(reports.__setitem__)
+
+    wpiutil.report_usage("Language", "Python")
+    wpiutil.report_additional_language("Hy")
+
+    assert reports == {"Language": "Python", "Language/Extra": "Hy"}
