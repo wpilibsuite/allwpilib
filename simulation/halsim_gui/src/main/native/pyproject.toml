@@ -36,7 +36,7 @@ extract_to = "src/native/halsim_gui"
 libs = ["halsim_gui"]
 
 [[tool.hatch.build.hooks.robotpy.download]]
-url = "https://frcmaven.wpi.edu/artifactory/api/download/release/org/wpilib/thirdparty/libsdl-gpu/3.4.12-6/libsdl-gpu-3.4.12-6-${OS}${ARCH}shared.zip"
+url = "https://frcmaven.wpi.edu/artifactory/api/download/release/org/wpilib/thirdparty/libsdl-gpu/3.4.22-1/libsdl-gpu-3.4.22-1-${OS}${ARCH}shared.zip"
 extract_to = "src/native/halsim_gui"
 libdir = "${OS}/${ARCH}/shared"
 libs = ["SDL3"]
