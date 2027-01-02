@@ -6,11 +6,13 @@
 
 #include <stdint.h>
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <functional>
 #include <future>
 #include <memory>
+#include <semaphore>
 #include <string>
 #include <thread>
 #include <utility>
@@ -21,6 +23,7 @@
 #include "wpi/drive/MecanumDrive.hpp"
 #include "wpi/hal/cpp/MrcLibDs.hpp"
 #include "wpi/simulation/DriverStationSim.hpp"
+#include "wpi/util/detail/WaitSignal.hpp"
 #include "wpi/util/mutex.hpp"
 
 namespace wpi::impl {
@@ -36,9 +39,7 @@ class MockMotorSafety : public wpi::MotorSafety {
 };
 
 // Forwards to the default sim driver station, recording when the motor safety
-// thread registers and removes its new data event handle. Removal is delayed
-// so that it can't finish before ResetMotorSafety() returns unless
-// ResetMotorSafety() waits for the thread to exit.
+// thread registers and removes its new data event handle.
 class RecordingDs : public wpi::hal::MrcLibDs {
  public:
   explicit RecordingDs(wpi::hal::MrcLibDs* ds) : m_ds{ds} {}
@@ -48,6 +49,9 @@ class RecordingDs : public wpi::hal::MrcLibDs {
     return m_cond.wait_for(lock, std::chrono::seconds{5},
                            [this] { return m_provided; });
   }
+
+  std::binary_semaphore finishRemoval{0};
+  std::atomic<bool> removalTimedOut{false};
 
   bool IsRemoved() {
     std::scoped_lock lock{m_mutex};
@@ -147,7 +151,8 @@ class RecordingDs : public wpi::hal::MrcLibDs {
     m_cond.notify_all();
   }
   void removeNewDataEventHandle(WPI_EventHandle handle) override {
-    std::this_thread::sleep_for(std::chrono::milliseconds{100});
+    // Finish cleanup even if the join skips SignalWait().
+    removalTimedOut = !finishRemoval.try_acquire_for(std::chrono::seconds{5});
     m_ds->removeNewDataEventHandle(handle);
     std::scoped_lock lock{m_mutex};
     m_removed = true;
@@ -255,18 +260,23 @@ TEST_CASE("MotorSafetyTest ResetJoinsThread", "[wpilibc]") {
   RecordingDs ds{wpi::hal::GetDefaultDriverStationImpl()};
   wpi::hal::ForceDsInstance(&ds);
 
+  bool provided;
   {
     MockMotorSafety motor;
-    REQUIRE(ds.WaitForProvided());
+    provided = ds.WaitForProvided();
   }
 
-  // The thread must have fully exited, including removing its event handle,
-  // by the time ResetMotorSafety() returns
-  wpi::impl::ResetMotorSafety();
-  bool removed = ds.IsRemoved();
-
-  // If the thread wasn't joined, let it finish before ds goes out of scope
-  ds.WaitForRemoved();
+  // Let the worker finish only when reset enters the native join.
+  bool joined = wpi::util::detail::ObserveWait(ds.finishRemoval,
+                                               wpi::impl::ResetMotorSafety);
+  bool removedOnReturn = ds.IsRemoved();
+  // A detached worker must finish using ds before we restore the default.
+  bool removed = ds.WaitForRemoved();
   wpi::hal::ForceDsInstance(wpi::hal::GetDefaultDriverStationImpl());
+
+  CHECK(provided);
+  CHECK(joined);
+  CHECK_FALSE(ds.removalTimedOut.load());
+  CHECK(removedOnReturn);
   CHECK(removed);
 }
