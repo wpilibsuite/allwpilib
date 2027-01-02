@@ -5,6 +5,7 @@
 #include "wpi/fields/proto/FieldProto.hpp"
 
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -63,17 +64,23 @@ wpi::util::Protobuf<wpi::fields::Field>::Unpack(InputStream& stream) {
     return {};
   }
 
-  return wpi::fields::Field{
-      iname[0],
-      iseason[0],
-      igame[0],
-      iimage.empty() ? std::nullopt : std::optional{iimage[0]},
-      ifield_dimensions[0].length,
-      ifield_dimensions[0].width,
-      iprogram[0],
-      std::move(tags.Vec()),
-      std::move(clusters.Vec()),
-  };
+  try {
+    return wpi::fields::Field{
+        iname[0],
+        iseason[0],
+        igame[0],
+        iimage.empty() ? std::nullopt : std::optional{iimage[0]},
+        ifield_dimensions[0].length,
+        ifield_dimensions[0].width,
+        iprogram[0],
+        std::move(tags.Vec()),
+        std::move(clusters.Vec()),
+    };
+  } catch (const std::invalid_argument&) {
+    // The message is well-formed, but its tags aren't valid (e.g., a tag ID
+    // appears more than once)
+    return {};
+  }
 }
 
 bool wpi::util::Protobuf<wpi::fields::Field>::Pack(

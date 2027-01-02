@@ -75,6 +75,7 @@ public interface Protobuf<T, MessageType extends ProtoMessage<?>> {
    *
    * @param msg protobuf message
    * @return New object
+   * @throws IllegalArgumentException if the message's contents aren't valid for the object
    */
   T unpack(MessageType msg);
 
@@ -97,6 +98,7 @@ public interface Protobuf<T, MessageType extends ProtoMessage<?>> {
    *
    * @param out object to update
    * @param msg protobuf message
+   * @throws IllegalArgumentException if the message's contents aren't valid for the object
    * @throws UnsupportedOperationException if the object is immutable
    */
   default void unpackInto(T out, MessageType msg) {

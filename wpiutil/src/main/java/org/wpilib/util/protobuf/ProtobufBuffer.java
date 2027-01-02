@@ -92,7 +92,7 @@ public final class ProtobufBuffer<T, MessageType extends ProtoMessage<?>> {
     m_msg.clearQuick();
     m_source.setInput(buf, start, len);
     m_msg.mergeFrom(m_source);
-    return m_proto.unpack(m_msg);
+    return unpack();
   }
 
   /**
@@ -117,7 +117,7 @@ public final class ProtobufBuffer<T, MessageType extends ProtoMessage<?>> {
     m_msg.clearQuick();
     m_source.setInput(buf);
     m_msg.mergeFrom(m_source);
-    return m_proto.unpack(m_msg);
+    return unpack();
   }
 
   /**
@@ -134,7 +134,7 @@ public final class ProtobufBuffer<T, MessageType extends ProtoMessage<?>> {
     m_msg.clearQuick();
     m_source.setInput(buf, start, len);
     m_msg.mergeFrom(m_source);
-    m_proto.unpackInto(out, m_msg);
+    unpackInto(out);
   }
 
   /**
@@ -161,7 +161,26 @@ public final class ProtobufBuffer<T, MessageType extends ProtoMessage<?>> {
     m_msg.clearQuick();
     m_source.setInput(buf);
     m_msg.mergeFrom(m_source);
-    m_proto.unpackInto(out, m_msg);
+    unpackInto(out);
+  }
+
+  // A message can be well-formed but hold contents the object doesn't allow. Report that the same
+  // way
+  // as a message that can't be parsed, since callers need to handle bad data from elsewhere.
+  private T unpack() throws IOException {
+    try {
+      return m_proto.unpack(m_msg);
+    } catch (IllegalArgumentException e) {
+      throw new IOException("invalid message contents", e);
+    }
+  }
+
+  private void unpackInto(T out) throws IOException {
+    try {
+      m_proto.unpackInto(out, m_msg);
+    } catch (IllegalArgumentException e) {
+      throw new IOException("invalid message contents", e);
+    }
   }
 
   private ByteBuffer m_buf;

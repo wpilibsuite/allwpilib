@@ -5,6 +5,7 @@
 package org.wpilib.fields.proto;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.wpilib.math.util.UnitConversions.feetToMeters;
 
 import java.io.IOException;
@@ -19,6 +20,7 @@ import org.wpilib.fields.FieldTarget;
 import org.wpilib.fields.proto.detail.ProtobufField;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.util.protobuf.ProtobufBuffer;
 
 class FieldProtoTest {
   private static final Field DATA =
@@ -74,6 +76,19 @@ class FieldProtoTest {
   void testRoundtripNoTags() throws IOException {
     Field field = makeField(null);
     assertEquals(field, roundtripBytes(field));
+  }
+
+  @Test
+  void testDuplicateTagIdFailsToDecode() {
+    // A standalone tag with the same ID as a cluster member. Field's constructor rejects this, so
+    // build the message by hand.
+    ProtobufField proto = Field.proto.createMessage();
+    Field.proto.pack(proto, makeField(List.of(CLUSTER)));
+    FieldTag.proto.pack(proto.getMutableTags().next(), new FieldTag(5, Pose3d.ZERO));
+    byte[] data = proto.toByteArray();
+
+    var buffer = ProtobufBuffer.create(Field.proto);
+    assertThrows(IOException.class, () -> buffer.read(data));
   }
 
   @Test

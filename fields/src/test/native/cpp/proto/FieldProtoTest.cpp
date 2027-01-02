@@ -77,6 +77,27 @@ TEST_CASE("FieldProtoTest RoundtripTagsAndClusters", "[fields]") {
   CHECK(unpacked->GetTagClusters().size() == 2);
 }
 
+TEST_CASE("FieldProtoTest DuplicateTagIdFailsToDecode", "[fields]") {
+  // A standalone tag with the same ID as a cluster member. Field's constructor
+  // rejects this, so add the tag to the encoded message: repeated fields can be
+  // appended to.
+  wpi::util::ProtobufMessage<Field> message;
+  wpi::util::SmallVector<uint8_t, 256> buf;
+  REQUIRE(message.Pack(buf, MakeField({}, {CLUSTER})));
+
+  wpi::util::ProtobufMessage<FieldTag> tagMessage;
+  wpi::util::SmallVector<uint8_t, 128> tagBuf;
+  REQUIRE(tagMessage.Pack(tagBuf, FieldTag{5, wpi::math::Pose3d{}}));
+  REQUIRE(tagBuf.size() < 128);  // so its length fits in one byte
+  buf.push_back(7 << 3 | 2);     // ProtobufField.tags, length-delimited
+  buf.push_back(tagBuf.size());
+  buf.append(tagBuf.begin(), tagBuf.end());
+
+  std::optional<Field> unpacked;
+  REQUIRE_NOTHROW(unpacked = message.Unpack(buf));
+  CHECK_FALSE(unpacked.has_value());
+}
+
 TEST_CASE("FieldProtoTest Roundtrip", "[fields]") {
   wpi::util::ProtobufMessage<decltype(EXPECTED_DATA)> message;
   wpi::util::SmallVector<uint8_t, 256> buf;

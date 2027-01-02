@@ -5,7 +5,9 @@
 package org.wpilib.fields.proto;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.IOException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.wpilib.fields.FieldCluster;
@@ -13,6 +15,7 @@ import org.wpilib.fields.FieldTag;
 import org.wpilib.fields.proto.detail.ProtobufFieldCluster;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Rotation3d;
+import org.wpilib.util.protobuf.ProtobufBuffer;
 
 class FieldClusterProtoTest {
   private static final FieldCluster DATA =
@@ -30,5 +33,15 @@ class FieldClusterProtoTest {
     FieldCluster data = FieldCluster.proto.unpack(proto);
     assertEquals(DATA.getPose(), data.getPose());
     assertEquals(DATA.getTags(), data.getTags());
+  }
+
+  @Test
+  void testEmptyClusterFailsToDecode() {
+    ProtobufFieldCluster proto = FieldCluster.proto.createMessage();
+    Pose3d.proto.pack(proto.getMutablePose(), DATA.getPose());
+    byte[] data = proto.toByteArray();
+
+    var buffer = ProtobufBuffer.create(FieldCluster.proto);
+    assertThrows(IOException.class, () -> buffer.read(data));
   }
 }
