@@ -30,7 +30,7 @@ class SteamControllerTest {
     assertEquals(2, controller.getPort());
     assertEquals(2, controller.getHID().getPort());
     assertEquals(0x3F, controller.getHID().getAxesAvailable());
-    assertEquals(0x3FFFFFFL, controller.getHID().getButtonsAvailable());
+    assertEquals(0x3FFFFFL, controller.getHID().getButtonsAvailable());
     assertEquals(0, controller.getHID().getPOVsAvailable());
   }
 

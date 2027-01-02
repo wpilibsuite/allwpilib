@@ -173,30 +173,6 @@ Trigger CommandSteamController::RightTouchpad(
                 loop);
 }
 
-Trigger CommandSteamController::LeftStickTouch(
-    wpi::EventLoop* loop) const {
-  return Button(wpi::SteamController::Button::LEFT_STICK_TOUCH,
-                loop);
-}
-
-Trigger CommandSteamController::RightStickTouch(
-    wpi::EventLoop* loop) const {
-  return Button(wpi::SteamController::Button::RIGHT_STICK_TOUCH,
-                loop);
-}
-
-Trigger CommandSteamController::LeftGripTouch(
-    wpi::EventLoop* loop) const {
-  return Button(wpi::SteamController::Button::LEFT_GRIP_TOUCH,
-                loop);
-}
-
-Trigger CommandSteamController::RightGripTouch(
-    wpi::EventLoop* loop) const {
-  return Button(wpi::SteamController::Button::RIGHT_GRIP_TOUCH,
-                loop);
-}
-
 Trigger CommandSteamController::LeftTrigger(
     double threshold, wpi::EventLoop* loop) const {
   return AxisGreaterThan(

@@ -467,70 +467,6 @@ BooleanEvent SteamController::RightTouchpad(EventLoop* loop) const {
   return ButtonEvent(Button::RIGHT_TOUCHPAD, loop);
 }
 
-bool SteamController::GetLeftStickTouchButton() const {
-  return GetButton(Button::LEFT_STICK_TOUCH);
-}
-
-bool SteamController::GetLeftStickTouchButtonPressed() {
-  return GetButtonPressed(Button::LEFT_STICK_TOUCH);
-}
-
-bool SteamController::GetLeftStickTouchButtonReleased() {
-  return GetButtonReleased(Button::LEFT_STICK_TOUCH);
-}
-
-BooleanEvent SteamController::LeftStickTouch(EventLoop* loop) const {
-  return ButtonEvent(Button::LEFT_STICK_TOUCH, loop);
-}
-
-bool SteamController::GetRightStickTouchButton() const {
-  return GetButton(Button::RIGHT_STICK_TOUCH);
-}
-
-bool SteamController::GetRightStickTouchButtonPressed() {
-  return GetButtonPressed(Button::RIGHT_STICK_TOUCH);
-}
-
-bool SteamController::GetRightStickTouchButtonReleased() {
-  return GetButtonReleased(Button::RIGHT_STICK_TOUCH);
-}
-
-BooleanEvent SteamController::RightStickTouch(EventLoop* loop) const {
-  return ButtonEvent(Button::RIGHT_STICK_TOUCH, loop);
-}
-
-bool SteamController::GetLeftGripTouchButton() const {
-  return GetButton(Button::LEFT_GRIP_TOUCH);
-}
-
-bool SteamController::GetLeftGripTouchButtonPressed() {
-  return GetButtonPressed(Button::LEFT_GRIP_TOUCH);
-}
-
-bool SteamController::GetLeftGripTouchButtonReleased() {
-  return GetButtonReleased(Button::LEFT_GRIP_TOUCH);
-}
-
-BooleanEvent SteamController::LeftGripTouch(EventLoop* loop) const {
-  return ButtonEvent(Button::LEFT_GRIP_TOUCH, loop);
-}
-
-bool SteamController::GetRightGripTouchButton() const {
-  return GetButton(Button::RIGHT_GRIP_TOUCH);
-}
-
-bool SteamController::GetRightGripTouchButtonPressed() {
-  return GetButtonPressed(Button::RIGHT_GRIP_TOUCH);
-}
-
-bool SteamController::GetRightGripTouchButtonReleased() {
-  return GetButtonReleased(Button::RIGHT_GRIP_TOUCH);
-}
-
-BooleanEvent SteamController::RightGripTouch(EventLoop* loop) const {
-  return ButtonEvent(Button::RIGHT_GRIP_TOUCH, loop);
-}
-
 bool SteamController::GetButton(Button button) const {
   return m_hid->GetRawButton(static_cast<int>(button));
 }
@@ -602,8 +538,4 @@ void SteamController::LogTo(wpi::telemetry::TelemetryTable& table) const {
   table.Log("LeftPaddle2", GetLeftPaddle2Button());
   table.Log("LeftTouchpad", GetLeftTouchpadButton());
   table.Log("RightTouchpad", GetRightTouchpadButton());
-  table.Log("LeftStickTouch", GetLeftStickTouchButton());
-  table.Log("RightStickTouch", GetRightStickTouchButton());
-  table.Log("LeftGripTouch", GetLeftGripTouchButton());
-  table.Log("RightGripTouch", GetRightGripTouchButton());
 }
