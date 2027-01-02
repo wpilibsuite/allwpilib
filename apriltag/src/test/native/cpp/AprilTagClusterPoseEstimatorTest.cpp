@@ -283,6 +283,77 @@ TEST_CASE("AprilTagClusterPoseEstimatorTest CoplanarTagsNoisyCornersAmbiguous",
             .value() < 1.0);
 }
 
+TEST_CASE("AprilTagClusterPoseEstimatorTest NearlyCoplanarTagsAmbiguous",
+          "[apriltag][cluster]") {
+  // Tags that are slightly out of plane with each other are as ambiguous as
+  // coplanar ones, and the result must not depend on the order of the tags.
+  // SQPnP alone returns only the reflected pose here, over 3 m from the true
+  // one.
+  const std::array<double, 8> corners1{299.378, 249.591, 318.126, 249.701,
+                                       318.094, 230.196, 299.447, 230.148};
+  const std::array<double, 8> corners2{322.224, 250.213, 340.628, 249.780,
+                                       340.660, 229.781, 322.193, 230.373};
+  const auto expected = kObliqueCameraToField.Inverse().Translation();
+
+  AprilTagClusterPoseEstimator estimator{kConfig};
+  for (auto yaw : {0_deg, 0.25_deg, 0.5_deg, 1_deg, 2_deg}) {
+    CAPTURE(yaw.value());
+    std::map<int, wpi::math::Pose3d> tagPoses{
+        {1, wpi::math::Pose3d{0_m, -0.1_m, 0_m, wpi::math::Rotation3d{}}},
+        {2, wpi::math::Pose3d{0_m, 0.1_m, 0_m,
+                              wpi::math::Rotation3d{0_deg, 0_deg, yaw}}}};
+    std::vector<int> ids{1, 2};
+    std::vector<std::array<double, 8>> corners{corners1, corners2};
+    auto estimate = estimator.Estimate(ids, corners, tagPoses);
+
+    CHECK(std::isfinite(estimate.error2));
+    CHECK(estimate.GetAmbiguity() > 0.2);
+    // The noise decides which pose fits better, but one must be the true one
+    CHECK(
+        std::min(
+            expected.Distance(estimate.pose1.Inverse().Translation()).value(),
+            expected.Distance(estimate.pose2.Inverse().Translation()).value()) <
+        1.0);
+
+    std::vector<int> reversedIds{2, 1};
+    std::vector<std::array<double, 8>> reversedCorners{corners2, corners1};
+    auto reversed = estimator.Estimate(reversedIds, reversedCorners, tagPoses);
+    CheckNear(estimate.pose1, reversed.pose1, 1e-3, 1e-3);
+    CheckNear(estimate.pose2, reversed.pose2, 1e-3, 1e-3);
+    CHECK(std::abs(estimate.GetAmbiguity() - reversed.GetAmbiguity()) < 1e-3);
+  }
+}
+
+TEST_CASE("AprilTagClusterPoseEstimatorTest NoncoplanarTagsNotAmbiguous",
+          "[apriltag][cluster]") {
+  // Tags on two faces of a corner only fit one pose well
+  std::map<int, wpi::math::Pose3d> tagPoses{
+      {1, wpi::math::Pose3d{0_m, -0.1_m, 0_m,
+                            wpi::math::Rotation3d{0_deg, 0_deg, -45_deg}}},
+      {2, wpi::math::Pose3d{0_m, 0.1_m, 0_m,
+                            wpi::math::Rotation3d{0_deg, 0_deg, 45_deg}}}};
+  std::vector<int> ids{1, 2};
+  std::vector<std::array<double, 8>> corners{
+      ProjectCorners(tagPoses[1], kConfig, kObliqueCameraToField),
+      ProjectCorners(tagPoses[2], kConfig, kObliqueCameraToField)};
+  const std::array<double, 8> noise{0.2, -0.1, -0.2,  0.15,
+                                    0.1, 0.2,  -0.15, -0.1};
+  for (size_t i = 0; i < noise.size(); ++i) {
+    corners[0][i] += noise[i];
+    corners[1][i] -= noise[(i + 3) % noise.size()];
+  }
+
+  AprilTagClusterPoseEstimator estimator{kConfig};
+  auto estimate = estimator.Estimate(ids, corners, tagPoses);
+
+  CHECK(kObliqueCameraToField.Inverse()
+            .Translation()
+            .Distance(estimate.pose1.Inverse().Translation())
+            .value() < 0.5);
+  // Infinite error2 gives an ambiguity of 0
+  CHECK(estimate.GetAmbiguity() < 0.2);
+}
+
 TEST_CASE("AprilTagClusterPoseEstimatorTest CoplanarTagsHeadOn",
           "[apriltag][cluster]") {
   // Looking exactly straight at the tags' plane is a degenerate case for IPPE

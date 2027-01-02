@@ -29,10 +29,10 @@ public class AprilTagClusterPoseEstimator extends AprilTagPoseEstimator {
    * Estimates the pose of the tag poses' coordinate frame relative to the camera. This returns one
    * or two possible poses, along with the reprojection error of each.
    *
-   * <p>Detections whose IDs are not in tagPoses are ignored. When the remaining tags all lie in one
-   * plane (including when there is only one), they are solved with IPPE, which returns both poses a
-   * planar target can appear in, so the estimate's ambiguity is meaningful. Otherwise, they are
-   * solved with SQPnP, which returns a single pose.
+   * <p>Detections whose IDs are not in tagPoses are ignored. When the remaining tags lie in or near
+   * one plane (including when there is only one), two different poses can fit their corners about
+   * equally well. Both are returned, so check the estimate's ambiguity before relying on the first.
+   * The second pose is omitted if only one was found.
    *
    * @param detections Tag detections
    * @param tagPoses Map of tag IDs to tag poses
@@ -54,10 +54,10 @@ public class AprilTagClusterPoseEstimator extends AprilTagPoseEstimator {
    * Estimates the pose of the tag poses' coordinate frame relative to the camera. This returns one
    * or two possible poses, along with the reprojection error of each.
    *
-   * <p>Tags whose IDs are not in tagPoses are ignored. When the remaining tags all lie in one plane
-   * (including when there is only one), they are solved with IPPE, which returns both poses a
-   * planar target can appear in, so the estimate's ambiguity is meaningful. Otherwise, they are
-   * solved with SQPnP, which returns a single pose.
+   * <p>Tags whose IDs are not in tagPoses are ignored. When the remaining tags lie in or near one
+   * plane (including when there is only one), two different poses can fit their corners about
+   * equally well. Both are returned, so check the estimate's ambiguity before relying on the first.
+   * The second pose is omitted if only one was found.
    *
    * @param ids Tag IDs
    * @param corners Corner point arrays for each tag (X and Y for each corner in order)

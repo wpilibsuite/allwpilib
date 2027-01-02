@@ -151,6 +151,29 @@ class AprilTagClusterPoseEstimatorTest {
   }
 
   @Test
+  void nearlyCoplanarTagsAmbiguousInEitherOrder() {
+    // Tags that are slightly out of plane with each other are as ambiguous as coplanar ones, and
+    // the result must not depend on the order of the tags.
+    var tagPoses =
+        Map.of(
+            1, new Pose3d(0, -0.1, 0, Rotation3d.ZERO),
+            2, new Pose3d(0, 0.1, 0, new Rotation3d(0, 0, Math.toRadians(0.25))));
+    double[] corners1 = {299.378, 249.591, 318.126, 249.701, 318.094, 230.196, 299.447, 230.148};
+    double[] corners2 = {322.224, 250.213, 340.628, 249.780, 340.660, 229.781, 322.193, 230.373};
+
+    var estimator = new AprilTagClusterPoseEstimator(kConfig);
+    var estimate =
+        estimator.estimate(new int[] {1, 2}, new double[][] {corners1, corners2}, tagPoses);
+    var reversed =
+        estimator.estimate(new int[] {2, 1}, new double[][] {corners2, corners1}, tagPoses);
+
+    assertTrue(estimate.getAmbiguity() > 0.2);
+    assertEquals(estimate.getAmbiguity(), reversed.getAmbiguity(), 1e-3);
+    assertNear(estimate.pose1, reversed.pose1, 1e-3, 1e-3);
+    assertNear(estimate.pose2, reversed.pose2, 1e-3, 1e-3);
+  }
+
+  @Test
   void nonFiniteSolveReturnsFailedEstimate() {
     // NaN image corners can't be solved, which must be reported as a failed estimate.
     var tagPoses = Map.of(1, new Pose3d(0, 0, 0, new Rotation3d(0, Math.PI / 2, 0)));
