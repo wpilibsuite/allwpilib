@@ -4,7 +4,9 @@
 
 package org.wpilib.driverstation;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Field;
@@ -62,6 +64,32 @@ class DriverStationDataLogTest {
     } finally {
       m_senderField.set(null, m_previousSender);
     }
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {60, 61, 62, 63})
+  void logsButtonsBeyondGapsInTheAvailabilityMask(int button) {
+    DriverStationSim.setJoystickButtonsAvailable(0, 1L | (1L << button));
+    DriverStationSim.setJoystickButton(0, button, true);
+    DriverStationSim.notifyNewData();
+    DriverStation.startDataLog(m_log, true);
+    m_log.flush();
+
+    var expected = new boolean[button + 1];
+    expected[button] = true;
+    int entry = -1;
+    for (var record : new DataLogReader(ByteBuffer.wrap(m_data.toByteArray()))) {
+      if (record.isStart()) {
+        var start = record.getStartData();
+        if ("DS:joystick0/buttons".equals(start.name)) {
+          entry = start.entry;
+        }
+      } else if (record.getEntry() == entry) {
+        assertArrayEquals(expected, record.getBooleanArray());
+        return;
+      }
+    }
+    fail("Missing joystick button data");
   }
 
   @ParameterizedTest

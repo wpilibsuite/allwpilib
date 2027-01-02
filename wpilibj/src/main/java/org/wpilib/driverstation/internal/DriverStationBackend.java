@@ -29,19 +29,8 @@ public final class DriverStationBackend {
   private static final float[] m_touchpadFingersCache = new float[8];
 
   static int availableToCount(long available) {
-    // Top bit has to be set
-    if (available < 0) {
-      return 64;
-    }
-
-    int count = 0;
-
-    // Top bit not set, we will eventually get a 0 bit
-    while ((available & 0x1) != 0) {
-      count++;
-      available >>= 1;
-    }
-    return count;
+    // Preserve gaps so each input stays at its original index in the log.
+    return Long.SIZE - Long.numberOfLeadingZeros(available);
   }
 
   private static final class HALJoystickTouchpadFinger {
