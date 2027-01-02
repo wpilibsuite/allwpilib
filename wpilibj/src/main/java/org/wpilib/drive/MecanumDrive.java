@@ -49,14 +49,14 @@ import org.wpilib.util.UsageReporting;
  */
 public class MecanumDrive extends RobotDriveBase implements TelemetryLoggable {
   private final DoubleConsumer m_frontLeftMotor;
-  private final DoubleConsumer m_rearLeftMotor;
   private final DoubleConsumer m_frontRightMotor;
+  private final DoubleConsumer m_rearLeftMotor;
   private final DoubleConsumer m_rearRightMotor;
 
   // Used for telemetry
   private double m_frontLeftOutput;
-  private double m_rearLeftOutput;
   private double m_frontRightOutput;
+  private double m_rearLeftOutput;
   private double m_rearRightOutput;
 
   private boolean m_reported;
@@ -104,19 +104,19 @@ public class MecanumDrive extends RobotDriveBase implements TelemetryLoggable {
    * <p>If a motor needs to be inverted, do so before passing it in.
    *
    * @param frontLeftMotor Front-left motor.
-   * @param rearLeftMotor Rear-left motor.
    * @param frontRightMotor Front-right motor.
+   * @param rearLeftMotor Rear-left motor.
    * @param rearRightMotor Rear-right motor.
    */
   public MecanumDrive(
       MotorController frontLeftMotor,
-      MotorController rearLeftMotor,
       MotorController frontRightMotor,
+      MotorController rearLeftMotor,
       MotorController rearRightMotor) {
     this(
         (double output) -> frontLeftMotor.setThrottle(output),
-        (double output) -> rearLeftMotor.setThrottle(output),
         (double output) -> frontRightMotor.setThrottle(output),
+        (double output) -> rearLeftMotor.setThrottle(output),
         (double output) -> rearRightMotor.setThrottle(output));
   }
 
@@ -126,25 +126,25 @@ public class MecanumDrive extends RobotDriveBase implements TelemetryLoggable {
    * <p>If a motor needs to be inverted, do so before passing it in.
    *
    * @param frontLeftMotor Front-left motor setter.
-   * @param rearLeftMotor Rear-left motor setter.
    * @param frontRightMotor Front-right motor setter.
+   * @param rearLeftMotor Rear-left motor setter.
    * @param rearRightMotor Rear-right motor setter.
    */
   @SuppressWarnings("this-escape")
   public MecanumDrive(
       DoubleConsumer frontLeftMotor,
-      DoubleConsumer rearLeftMotor,
       DoubleConsumer frontRightMotor,
+      DoubleConsumer rearLeftMotor,
       DoubleConsumer rearRightMotor) {
     super(false);
     requireNonNullParam(frontLeftMotor, "frontLeftMotor", "MecanumDrive");
-    requireNonNullParam(rearLeftMotor, "rearLeftMotor", "MecanumDrive");
     requireNonNullParam(frontRightMotor, "frontRightMotor", "MecanumDrive");
+    requireNonNullParam(rearLeftMotor, "rearLeftMotor", "MecanumDrive");
     requireNonNullParam(rearRightMotor, "rearRightMotor", "MecanumDrive");
 
     m_frontLeftMotor = frontLeftMotor;
-    m_rearLeftMotor = rearLeftMotor;
     m_frontRightMotor = frontRightMotor;
+    m_rearLeftMotor = rearLeftMotor;
     m_rearRightMotor = rearRightMotor;
 
     setSafetyEnabled(true);
@@ -191,8 +191,8 @@ public class MecanumDrive extends RobotDriveBase implements TelemetryLoggable {
     var velocities = driveCartesianIK(xVelocity, yVelocity, zRotation, gyroAngle);
 
     m_frontLeftOutput = velocities.frontLeft * m_maxOutput;
-    m_rearLeftOutput = velocities.rearLeft * m_maxOutput;
     m_frontRightOutput = velocities.frontRight * m_maxOutput;
+    m_rearLeftOutput = velocities.rearLeft * m_maxOutput;
     m_rearRightOutput = velocities.rearRight * m_maxOutput;
 
     m_frontLeftMotor.accept(m_frontLeftOutput);

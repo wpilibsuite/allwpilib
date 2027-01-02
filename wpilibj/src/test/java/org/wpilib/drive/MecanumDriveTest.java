@@ -114,7 +114,7 @@ class MecanumDriveTest {
     var fr = new MockPWMMotorController();
     var rr = new MockPWMMotorController();
     var drive =
-        new MecanumDrive(fl::setThrottle, rl::setThrottle, fr::setThrottle, rr::setThrottle);
+        new MecanumDrive(fl::setThrottle, fr::setThrottle, rl::setThrottle, rr::setThrottle);
     drive.setDeadband(0.0);
 
     // Forward
@@ -160,7 +160,7 @@ class MecanumDriveTest {
     var fr = new MockPWMMotorController();
     var rr = new MockPWMMotorController();
     var drive =
-        new MecanumDrive(fl::setThrottle, rl::setThrottle, fr::setThrottle, rr::setThrottle);
+        new MecanumDrive(fl::setThrottle, fr::setThrottle, rl::setThrottle, rr::setThrottle);
     drive.setDeadband(0.0);
 
     // Forward in global frame; right in robot frame
@@ -206,7 +206,7 @@ class MecanumDriveTest {
     var fr = new MockPWMMotorController();
     var rr = new MockPWMMotorController();
     var drive =
-        new MecanumDrive(fl::setThrottle, rl::setThrottle, fr::setThrottle, rr::setThrottle);
+        new MecanumDrive(fl::setThrottle, fr::setThrottle, rl::setThrottle, rr::setThrottle);
     drive.setDeadband(0.0);
 
     // Forward

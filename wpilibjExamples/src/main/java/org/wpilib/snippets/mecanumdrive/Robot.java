@@ -47,8 +47,8 @@ public class Robot extends TimedRobot {
     robotDrive =
         new MecanumDrive(
             frontLeft::setThrottle,
-            rearLeft::setThrottle,
             frontRight::setThrottle,
+            rearLeft::setThrottle,
             rearRight::setThrottle);
   }
 
