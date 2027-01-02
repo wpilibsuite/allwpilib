@@ -36,6 +36,31 @@ class FieldClusterProtoTest {
   }
 
   @Test
+  void testMissingPoseFailsToDecode() throws IOException {
+    ProtobufFieldCluster proto = FieldCluster.proto.createMessage();
+    FieldCluster.proto.pack(proto, DATA);
+    byte[] valid = proto.toByteArray();
+    byte[] data = proto.clearPose().toByteArray();
+
+    var buffer = ProtobufBuffer.create(FieldCluster.proto);
+    assertThrows(IOException.class, () -> buffer.read(data));
+    // A reused buffer must not fall back to the previous message's pose
+    buffer.read(valid);
+    assertThrows(IOException.class, () -> buffer.read(data));
+  }
+
+  @Test
+  void testMemberMissingPoseFailsToDecode() {
+    ProtobufFieldCluster proto = FieldCluster.proto.createMessage();
+    FieldCluster.proto.pack(proto, DATA);
+    proto.getMutableTags().get(1).clearPose();
+    byte[] data = proto.toByteArray();
+
+    var buffer = ProtobufBuffer.create(FieldCluster.proto);
+    assertThrows(IOException.class, () -> buffer.read(data));
+  }
+
+  @Test
   void testEmptyClusterFailsToDecode() {
     ProtobufFieldCluster proto = FieldCluster.proto.createMessage();
     Pose3d.proto.pack(proto.getMutablePose(), DATA.getPose());

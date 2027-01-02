@@ -29,6 +29,9 @@ public class FieldClusterProto implements Protobuf<FieldCluster, ProtobufFieldCl
 
   @Override
   public FieldCluster unpack(ProtobufFieldCluster msg) {
+    if (!msg.hasPose()) {
+      throw new IllegalArgumentException("cluster is missing its pose");
+    }
     return new FieldCluster(
         Pose3d.proto.unpack(msg.getPose()), Protobuf.unpackList(msg.getTags(), FieldTag.proto));
   }

@@ -92,6 +92,17 @@ class FieldProtoTest {
   }
 
   @Test
+  void testClusterMissingPoseFailsToDecode() {
+    ProtobufField proto = Field.proto.createMessage();
+    Field.proto.pack(proto, makeField(List.of(CLUSTER)));
+    proto.getMutableClusters().get(0).clearPose();
+    byte[] data = proto.toByteArray();
+
+    var buffer = ProtobufBuffer.create(Field.proto);
+    assertThrows(IOException.class, () -> buffer.read(data));
+  }
+
+  @Test
   void testRoundtrip() {
     ProtobufField proto = Field.proto.createMessage();
     Field.proto.pack(proto, DATA);
