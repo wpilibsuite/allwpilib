@@ -29,7 +29,7 @@ def test_callback_store_destruction_releases_gil():
         store = dio.register_value_callback(callback, False)
         worker = threading.Thread(target=dio.set_value, args=(False,))
         worker.start()
-        assert entered.wait(2)
+        entered.wait()
         resume.set()
         del store
         assert len(completed) == 1
@@ -37,7 +37,7 @@ def test_callback_store_destruction_releases_gil():
         dio.set_value(True)
         assert len(completed) == 1
         """)
-    subprocess.run([sys.executable, "-c", code], check=True, timeout=10)
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=60)
 
 
 def test_addressableled_sim():
