@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -45,6 +46,13 @@ namespace {
 
 constexpr int MAX_SDL_JOYSTICKS = 16;
 constexpr int KEYBOARD_JOYSTICK_BASE_INDEX = MAX_SDL_JOYSTICKS;
+
+// The Driver Station reserves the top four gamepad buttons for CapSense.
+constexpr int CAPSENSE_BUTTON_OFFSET = 60;
+constexpr std::array CAPSENSE_NAMES{"Left Stick", "Right Stick", "Left Grip",
+                                    "Right Grip"};
+static_assert(SDL_GAMEPAD_BUTTON_COUNT <= CAPSENSE_BUTTON_OFFSET);
+static_assert(CAPSENSE_BUTTON_OFFSET + CAPSENSE_NAMES.size() == 64);
 
 struct HALJoystickData {
   HALJoystickData() {
@@ -110,9 +118,8 @@ class SdlSystemJoystick : public SystemJoystick {
   std::string m_guid;
   std::array<float, SDL_GAMEPAD_AXIS_COUNT> m_gamepadAxes{};
   std::array<int16_t, SDL_GAMEPAD_AXIS_COUNT> m_gamepadRawAxes{};
-  std::array<unsigned char, SDL_GAMEPAD_BUTTON_COUNT> m_gamepadButtons{};
+  HAL_JoystickButtons m_gamepadButtons{};
   uint16_t m_gamepadAxesAvailable = 0;
-  uint64_t m_gamepadButtonsAvailable = 0;
   SDL_GamepadType m_gamepadType = SDL_GAMEPAD_TYPE_UNKNOWN;
 };
 
@@ -210,20 +217,20 @@ class JoystickModel {
   explicit JoystickModel(int index);
   ~JoystickModel() {
     HALSIM_CancelDriverStationNewDataCallback(m_callback);
-    for (int i = 0; i < buttonCount; ++i) {
-      delete buttons[i];
+    for (auto* button : buttons) {
+      delete button;
     }
   }
   JoystickModel(const JoystickModel&) = delete;
   JoystickModel& operator=(const JoystickModel&) = delete;
 
   int axisCount;
-  int buttonCount;
+  uint64_t buttonsAvailable;
   int povCount;
   std::unique_ptr<wpi::glass::DoubleSource> axes[HAL_MAX_JOYSTICK_AXES];
   // use pointer instead of unique_ptr to allow it to be passed directly
   // to DrawLEDSources()
-  wpi::glass::BooleanSource* buttons[64];
+  wpi::glass::BooleanSource* buttons[64]{};
   std::unique_ptr<wpi::glass::IntegerSource> povs[HAL_MAX_JOYSTICK_POVS];
 
  private:
@@ -405,14 +412,12 @@ JoystickModel::JoystickModel(int index) : m_index{index} {
 
   HAL_JoystickButtons halButtons;
   HALSIM_GetJoystickButtons(index, &halButtons);
-  buttonCount =
-      static_cast<uint8_t>(64 - std::countl_zero(halButtons.available));
-  for (int i = 0; i < buttonCount; ++i) {
-    buttons[i] = new wpi::glass::BooleanSource(
-        std::format("Joystick[{}] Button[{}]", index, i));
-  }
-  for (int i = buttonCount; i < 64; ++i) {
-    buttons[i] = nullptr;
+  buttonsAvailable = halButtons.available;
+  for (int i = 0; i < 64; ++i) {
+    if (buttonsAvailable & (1ull << i)) {
+      buttons[i] = new wpi::glass::BooleanSource(
+          std::format("Joystick[{}] Button[{}]", index, i));
+    }
   }
 
   HAL_JoystickPOVs halPOVs;
@@ -533,9 +538,8 @@ void SdlSystemJoystick::Close(bool clearMappings) {
   m_guid.clear();
   m_gamepadAxes.fill(0);
   m_gamepadRawAxes.fill(0);
-  m_gamepadButtons.fill(0);
+  m_gamepadButtons = {};
   m_gamepadAxesAvailable = 0;
-  m_gamepadButtonsAvailable = 0;
   m_gamepadType = SDL_GAMEPAD_TYPE_UNKNOWN;
 }
 
@@ -597,7 +601,7 @@ void SdlSystemJoystick::Update() {
 
   m_isGamepad = m_gamepad != nullptr;
   m_gamepadAxesAvailable = 0;
-  m_gamepadButtonsAvailable = 0;
+  m_gamepadButtons = {};
   if (m_isGamepad) {
     m_gamepadType = SDL_GetGamepadType(m_gamepad);
     for (int i = 0; i < SDL_GAMEPAD_AXIS_COUNT; ++i) {
@@ -612,10 +616,27 @@ void SdlSystemJoystick::Update() {
     for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT; ++i) {
       auto button = static_cast<SDL_GamepadButton>(i);
       if (SDL_GamepadHasButton(m_gamepad, button)) {
-        m_gamepadButtonsAvailable |= 1ull << i;
+        m_gamepadButtons.available |= 1ull << i;
+        if (SDL_GetGamepadButton(m_gamepad, button)) {
+          m_gamepadButtons.buttons |= 1ull << i;
+        }
       }
-      m_gamepadButtons[i] = SDL_GetGamepadButton(m_gamepad, button) ? 1 : 0;
     }
+
+    // CMake builds may use an older system SDL.
+#if SDL_VERSION_ATLEAST(3, 5, 2)
+    static_assert(SDL_GAMEPAD_CAPSENSE_COUNT == CAPSENSE_NAMES.size());
+    for (int i = 0; i < SDL_GAMEPAD_CAPSENSE_COUNT; ++i) {
+      auto sensor = static_cast<SDL_GamepadCapSenseType>(i);
+      if (SDL_GamepadHasCapSense(m_gamepad, sensor)) {
+        auto bit = 1ull << (CAPSENSE_BUTTON_OFFSET + i);
+        m_gamepadButtons.available |= bit;
+        if (SDL_GetGamepadCapSense(m_gamepad, sensor)) {
+          m_gamepadButtons.buttons |= bit;
+        }
+      }
+    }
+#endif
   }
 
   m_anyButtonPressed = false;
@@ -657,21 +678,16 @@ void SdlSystemJoystick::GetData(HALJoystickData* data) const {
   // Use SDL's standardized gamepad mapping when this is a gamepad.
   const float* sysAxes = m_axes.data();
   const int16_t* sysRawAxes = m_rawAxes.data();
-  const unsigned char* sysButtons = m_buttons.data();
   int axesCount = m_axisCount;
-  int buttonCount = m_buttonCount;
   int povsCount = m_hatCount;
   uint16_t axesAvailable = 0;
-  uint64_t buttonsAvailable = 0;
   if (m_isGamepad) {
     sysAxes = m_gamepadAxes.data();
     sysRawAxes = m_gamepadRawAxes.data();
-    sysButtons = m_gamepadButtons.data();
+    data->buttons = m_gamepadButtons;
     axesCount = SDL_GAMEPAD_AXIS_COUNT;
-    buttonCount = SDL_GAMEPAD_BUTTON_COUNT;
     povsCount = 0;
     axesAvailable = m_gamepadAxesAvailable;
-    buttonsAvailable = m_gamepadButtonsAvailable;
   }
 
   // copy into HAL structures
@@ -681,24 +697,22 @@ void SdlSystemJoystick::GetData(HALJoystickData* data) const {
   std::strncpy(data->desc.name, m_name, sizeof(data->desc.name) - 1);
   data->desc.name[sizeof(data->desc.name) - 1] = '\0';
   axesCount = (std::min)(axesCount, HAL_MAX_JOYSTICK_AXES);
-  buttonCount = (std::min)(buttonCount, 64);
   povsCount = (std::min)(povsCount, HAL_MAX_JOYSTICK_POVS);
 
   if (!m_isGamepad) {
     axesAvailable = (1 << axesCount) - 1;
+    int buttonCount = (std::min)(m_buttonCount, 64);
     if (buttonCount < 64) {
-      buttonsAvailable = (1ULL << buttonCount) - 1;
+      data->buttons.available = (1ULL << buttonCount) - 1;
     } else {
-      buttonsAvailable = (std::numeric_limits<uint64_t>::max)();
+      data->buttons.available = (std::numeric_limits<uint64_t>::max)();
+    }
+    for (int j = 0; j < buttonCount; ++j) {
+      data->buttons.buttons |= (m_buttons[j] ? 1ull : 0ull) << j;
     }
   }
-  data->buttons.available = buttonsAvailable;
   data->axes.available = axesAvailable;
   data->povs.available = (1 << povsCount) - 1;
-
-  for (int j = 0; j < buttonCount; ++j) {
-    data->buttons.buttons |= (sysButtons[j] ? 1ull : 0ull) << j;
-  }
 
   for (int j = 0; j < axesCount; ++j) {
     data->axes.axes[j] = sysAxes[j];
@@ -1253,13 +1267,12 @@ static void DriverStationExecute() {
     if (axesAvailable != 0 || buttonsAvailable != 0 || povsAvailable != 0) {
       uint8_t axesCount =
           static_cast<uint8_t>(16 - std::countl_zero(axesAvailable));
-      uint8_t buttonCount =
-          static_cast<uint8_t>(64 - std::countl_zero(buttonsAvailable));
       uint8_t povCount =
           static_cast<uint8_t>(8 - std::countl_zero(povsAvailable));
 
       if (!source || source->axisCount != axesCount ||
-          source->buttonCount != buttonCount || source->povCount != povCount) {
+          source->buttonsAvailable != buttonsAvailable ||
+          source->povCount != povCount) {
         source.reset();
         source = std::make_unique<JoystickModel>(i);
       }
@@ -1701,18 +1714,48 @@ static void DisplayJoysticks() {
         }
       }
 
-      uint8_t buttonCount = static_cast<uint8_t>(
-          64 - std::countl_zero(joy.data.buttons.available));
+      auto available = joy.data.buttons.available;
+      uint64_t contacts = 0;
+      if (joy.data.desc.isGamepad) {
+        contacts = available >> CAPSENSE_BUTTON_OFFSET;
+        available &= (1ull << CAPSENSE_BUTTON_OFFSET) - 1;
+      }
+      int buttonCount = std::bit_width(available);
 
       // show buttons as multiple lines of LED indicators, 8 per line
       static const ImU32 color = IM_COL32(255, 255, 102, 255);
-      wpi::util::SmallVector<int, 64> buttons;
-      buttons.resize(buttonCount);
+      wpi::util::SmallVector<int, 64> buttons(buttonCount, 0);
       for (int j = 0; j < buttonCount; ++j) {
-        buttons[j] = joy.IsButtonPressed(j) ? 1 : -1;
+        if (available & (1ull << j)) {
+          buttons[j] = joy.IsButtonPressed(j) ? 1 : -1;
+        }
       }
       DrawLEDSources(buttons.data(), source ? source->buttons : nullptr,
                      buttons.size(), 8, &color);
+
+      if (contacts) {
+        ImGui::TextUnformatted("CapSense");
+        for (size_t j = 0; j < CAPSENSE_NAMES.size(); ++j) {
+          if (!(contacts & (1ull << j))) {
+            continue;
+          }
+          int button = CAPSENSE_BUTTON_OFFSET + static_cast<int>(j);
+          char label[32];
+          wpi::util::format_to_n_c_str(label, sizeof(label), "{} [{}]",
+                                       CAPSENSE_NAMES[j], button);
+          bool touched = joy.IsButtonPressed(button);
+          if (touched) {
+            ImGui::PushStyleColor(ImGuiCol_Text, color);
+          }
+          ImGui::Selectable(label, touched);
+          if (touched) {
+            ImGui::PopStyleColor();
+          }
+          if (source && source->buttons[button]) {
+            source->buttons[button]->EmitDrag();
+          }
+        }
+      }
       ImGui::PopID();
     } else {
       ImGui::Text("Unassigned");
