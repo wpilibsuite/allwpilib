@@ -4,10 +4,16 @@
 
 package org.wpilib.util;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,6 +52,28 @@ public class WPIUtilJNITest {
   @Test
   public void testNow() {
     assertDoesNotThrow(WPIUtilJNI::now);
+  }
+
+  @Test
+  public void testDestroyedEventStaysInvalidAfterWait() throws Exception {
+    int event = WPIUtilJNI.makeEvent(false, false);
+    var started = new CountDownLatch(1);
+    var waiter =
+        new FutureTask<>(
+            () -> {
+              started.countDown();
+              return WPIUtilJNI.waitForObjectsTimeout(new int[] {event}, 2.0);
+            });
+    try {
+      new Thread(waiter).start();
+      started.await();
+      assertThrows(TimeoutException.class, () -> waiter.get(10, TimeUnit.MILLISECONDS));
+    } finally {
+      WPIUtilJNI.destroyEvent(event);
+    }
+
+    assertArrayEquals(new int[] {event | Integer.MIN_VALUE}, waiter.get());
+    assertThrows(InterruptedException.class, () -> WPIUtilJNI.waitForObjectTimeout(event, 0));
   }
 
   @Test
