@@ -4,12 +4,15 @@
 
 #include "wpi/datalog/FileLogger.hpp"
 
-#include <atomic>
 #include <chrono>
 #include <format>
+#include <future>
+#include <optional>
+#include <semaphore>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -17,6 +20,8 @@
 #ifdef __linux__
 #include <fcntl.h>
 #include <unistd.h>
+
+#include "wpi/util/detail/WaitSignal.hpp"
 #endif
 
 TEST_CASE("FileLoggerTest BufferSingleLine", "[datalog][file-logger]") {
@@ -74,26 +79,39 @@ TEST_CASE("FileLoggerTest MissingFileDoesNotDeadlock",
   // Constructing a FileLogger for a nonexistent path used to spawn a reader
   // thread that blocked forever in read() (no watch was ever added, so no
   // event could wake it), and the destructor's join() then deadlocked.
-  // Regression test: the destructor must return promptly.
   auto path = std::format("/tmp/wpi_filelogger_missing_{}", getpid());
   unlink(path.c_str());
 
-  std::atomic<bool> done{false};
-  std::thread t{[&] {
-    {
-      wpi::log::FileLogger logger{path, [](std::string_view) {}};
-      // Let the reader thread block in read() before destruction; otherwise
-      // the destructor's close() races ahead and the old deadlock never fires.
-      std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    }
-    done = true;
+  std::packaged_task<void()> run{[path] {
+    std::binary_semaphore ready{0};
+    std::optional<wpi::log::FileLogger> logger;
+    // If a reader starts, let it enter its first wait before destruction.
+    // Otherwise ObserveWait releases the semaphore when construction returns.
+    (void)wpi::util::detail::ObserveWait(
+        ready, [&] { logger.emplace(path, [](std::string_view) {}); });
+    ready.acquire();
   }};
-  t.detach();
-
-  for (int i = 0; i < 100 && !done; ++i) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  auto done = run.get_future();
+  std::thread worker{std::move(run)};
+  if (done.wait_for(std::chrono::seconds{30}) != std::future_status::ready) {
+    // All state belongs to the worker, even if the destructor never returns.
+    worker.detach();
+    FAIL("FileLogger did not shut down for a missing file");
   }
-  CHECK(done);
+  worker.join();
+  done.get();
+}
+
+static void CheckDelivery(const std::string& path, std::binary_semaphore& ready,
+                          std::binary_semaphore& gotData) {
+  // The reader has finished its initial seek, so a single append suffices.
+  REQUIRE(ready.try_acquire_for(std::chrono::seconds{30}));
+  int fd = open(path.c_str(), O_WRONLY | O_APPEND);
+  REQUIRE(fd != -1);
+  auto written = write(fd, "hello\n", 6);
+  close(fd);
+  REQUIRE(written == 6);
+  REQUIRE(gotData.try_acquire_for(std::chrono::seconds{30}));
 }
 
 TEST_CASE("FileLoggerTest ExistingFileDeliversData", "[datalog][file-logger]") {
@@ -103,21 +121,13 @@ TEST_CASE("FileLoggerTest ExistingFileDeliversData", "[datalog][file-logger]") {
   REQUIRE(fd != -1);
   close(fd);
 
-  std::atomic<bool> gotData{false};
+  std::binary_semaphore ready{0}, gotData{0};
   {
-    wpi::log::FileLogger logger{
-        path, [&gotData](std::string_view) { gotData = true; }};
-
-    // Append repeatedly so the reader thread notices regardless of when its
-    // initial lseek() runs.
-    for (int i = 0; i < 40 && !gotData; ++i) {
-      int wfd = open(path.c_str(), O_WRONLY | O_APPEND);
-      REQUIRE(wfd != -1);
-      REQUIRE(write(wfd, "hello\n", 6) != -1);
-      close(wfd);
-      std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    }
-    CHECK(gotData);
+    std::optional<wpi::log::FileLogger> logger;
+    (void)wpi::util::detail::ObserveWait(ready, [&] {
+      logger.emplace(path, [&gotData](std::string_view) { gotData.release(); });
+    });
+    CheckDelivery(path, ready, gotData);
   }
   unlink(path.c_str());
 }
@@ -130,20 +140,12 @@ TEST_CASE("FileLoggerTest MoveAssignedLoggerReceivesUpdatesAndStops",
   REQUIRE(fd != -1);
   close(fd);
 
-  std::atomic<bool> gotData{false};
+  std::binary_semaphore ready{0}, gotData{0};
   wpi::log::FileLogger logger;
-  logger = {path, [&gotData](std::string_view) { gotData = true; }};
-
-  // Append repeatedly so the reader thread notices regardless of when its
-  // initial lseek() runs.
-  for (int i = 0; i < 40 && !gotData; ++i) {
-    int wfd = open(path.c_str(), O_WRONLY | O_APPEND);
-    REQUIRE(wfd != -1);
-    REQUIRE(write(wfd, "hello\n", 6) != -1);
-    close(wfd);
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
-  }
-  CHECK(gotData);
+  (void)wpi::util::detail::ObserveWait(ready, [&] {
+    logger = {path, [&gotData](std::string_view) { gotData.release(); }};
+  });
+  CheckDelivery(path, ready, gotData);
 
   logger = {};
   unlink(path.c_str());
