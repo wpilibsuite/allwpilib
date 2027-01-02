@@ -21,11 +21,14 @@
 #include "wpi/hal/ErrorHandling.hpp"
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/Types.h"
+#include "wpi/hal/can/CANStatus.hpp"
+#include "wpi/hal/can/CTREPCMFrames.hpp"
 #include "wpi/hal/handles/HandlesInternal.hpp"
 #include "wpi/hal/handles/IndexedHandleResource.hpp"
 #include "wpi/util/mutex.hpp"
 
 using namespace wpi::hal;
+using namespace wpi::hal::can::ctrepcm;
 
 static constexpr HAL_CANManufacturer manufacturer =
     HAL_CANManufacturer::HAL_CAN_MAN_CTRE;
@@ -33,15 +36,6 @@ static constexpr HAL_CANManufacturer manufacturer =
 static constexpr HAL_CANDeviceType deviceType =
     HAL_CANDeviceType::HAL_CAN_DEV_PNEUMATICS;
 
-static constexpr int32_t Status1 = 0x50;
-static constexpr int32_t StatusSolFaults = 0x51;
-static constexpr int32_t StatusDebug = 0x52;
-
-static constexpr int32_t Control1 = 0x70;
-static constexpr int32_t Control2 = 0x71;
-static constexpr int32_t Control3 = 0x72;
-
-static constexpr int32_t TimeoutMs = 100;
 static constexpr int32_t SendPeriod = 20;
 
 union PcmStatus {
@@ -225,6 +219,12 @@ HAL_CTREPCMHandle HAL_InitializeCTREPCM(int32_t busId, int32_t module,
                                         const char* allocationLocation,
                                         int32_t* status) {
   wpi::hal::init::CheckInit();
+
+  if (module < 0 || module >= NUM_CTREPCM_MODULES) {
+    *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE, "CTRE PCM", 0,
+                                       NUM_CTREPCM_MODULES - 1, module);
+    return HAL_INVALID_HANDLE;
+  }
 
   auto resource = pcmHandles->Allocate(module, "CTRE PCM");
 
@@ -455,6 +455,15 @@ void HAL_SetCTREPCMOneShotDuration(HAL_CTREPCMHandle handle, int32_t index,
   std::memcpy(message.data, pcm->oneShot.sol10MsPerUnit, 8);
   HAL_WriteCANPacketRepeating(pcm->canHandle, Control3, &message, SendPeriod,
                               status);
+}
+
+HAL_Bool HAL_IsCTREPCMConnected(HAL_CTREPCMHandle handle, int32_t* status) {
+  auto pcm = pcmHandles->Get(handle);
+  if (!pcm) {
+    *status = HAL_HANDLE_ERROR;
+    return false;
+  }
+  return can::HasFreshStatus(pcm->canHandle, StatusFrames, status);
 }
 
 }  // extern "C"

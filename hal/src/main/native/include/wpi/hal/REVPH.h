@@ -138,7 +138,7 @@ extern "C" {
  * Initializes a PH.
  *
  * @param[in] busId              the bus id
- * @param[in] module             the CAN ID to initialize
+ * @param[in] module             the CAN ID to initialize (0 .. 62)
  * @param[in] allocationLocation the location where the allocation is occurring
  *                               (can be null)
  * @param[out] status            Error status variable. 0 on success.
@@ -156,6 +156,15 @@ HAL_REVPHHandle HAL_InitializeREVPH(int32_t busId, int32_t module,
 void HAL_FreeREVPH(HAL_REVPHHandle handle);
 
 /**
+ * Checks for a recent CAN status frame from the REV PH.
+ *
+ * @param[in] handle the module handle
+ * @param[out] status Error status variable. 0 for a valid handle.
+ * @return True if any periodic status frame is fresh.
+ */
+HAL_Bool HAL_IsREVPHConnected(HAL_REVPHHandle handle, int32_t* status);
+
+/**
  * Checks if a solenoid channel number is valid.
  *
  * @param[in] channel the channel to check
@@ -166,7 +175,7 @@ HAL_Bool HAL_CheckREVPHSolenoidChannel(int32_t channel);
 /**
  * Checks if a PH module (CAN ID) is valid.
  *
- * @param[in] module the module to check
+ * @param[in] module the module to check (0 .. 62)
  * @return true if the module is valid, otherwise false
  */
 HAL_Bool HAL_CheckREVPHModuleNumber(int32_t module);

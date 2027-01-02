@@ -65,9 +65,10 @@ public final class NetworkTableListener implements AutoCloseable {
   }
 
   /**
-   * Create a listener for topic changes on a subscriber. This does NOT keep the subscriber active.
+   * Create a listener for topic changes on a multi-subscriber. This does NOT keep the subscriber
+   * active.
    *
-   * @param subscriber Subscriber
+   * @param subscriber MultiSubscriber
    * @param eventKinds set of event kinds to listen to
    * @param listener Listener function
    * @return Listener
@@ -167,9 +168,12 @@ public final class NetworkTableListener implements AutoCloseable {
   }
 
   /**
-   * Wait for the topic listener queue to be empty. This is primarily useful for deterministic
-   * testing. This blocks until either the topic listener queue is empty (e.g. there are no more
-   * events that need to be passed along to callbacks or poll queues) or the timeout expires.
+   * Wait for the instance's listener callback queue to drain or the timeout to expire. This is
+   * primarily useful for deterministic testing.
+   *
+   * <p>All callback listeners on the instance share one queue. Only one thread may wait on that
+   * queue at a time, even when using different listeners. To wait for events independently, give
+   * each thread its own {@link NetworkTableListenerPoller} and wait on its handle.
    *
    * @param timeout timeout, in seconds. Set to 0 for non-blocking behavior, or a negative value to
    *     block indefinitely

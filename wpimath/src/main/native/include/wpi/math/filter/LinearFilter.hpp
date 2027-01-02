@@ -36,7 +36,7 @@ int IncrementAndGetLinearFilterInstances();
  *
  * Filters are of the form:<br>
  *  y[n] = (b0 x[n] + b1 x[n-1] + … + bP x[n-P]) -
- *         (a0 y[n-1] + a2 y[n-2] + … + aQ y[n-Q])
+ *         (a0 y[n-1] + a1 y[n-2] + … + aQ y[n-Q])
  *
  * Where:<br>
  *  y[n] is the output at time "n"<br>
@@ -285,6 +285,7 @@ class LinearFilter {
   constexpr void Reset() {
     std::fill(m_inputs.begin(), m_inputs.end(), T{0.0});
     std::fill(m_outputs.begin(), m_outputs.end(), T{0.0});
+    m_lastOutput = T{0.0};
   }
 
   /**
@@ -340,7 +341,8 @@ class LinearFilter {
   constexpr void Reset(std::span<const T> inputBuffer,
                        std::span<const T> outputBuffer) {
     // Clear buffers
-    Reset();
+    std::fill(m_inputs.begin(), m_inputs.end(), T{0.0});
+    std::fill(m_outputs.begin(), m_outputs.end(), T{0.0});
 
     if (inputBuffer.size() != m_inputGains.size() ||
         outputBuffer.size() != m_outputGains.size()) {
@@ -354,6 +356,9 @@ class LinearFilter {
     for (size_t i = 0; i < outputBuffer.size(); ++i) {
       m_outputs.push_front(outputBuffer[i]);
     }
+
+    // The last element of outputBuffer is the most recent output
+    m_lastOutput = outputBuffer.empty() ? T{0.0} : outputBuffer.back();
   }
 
   /**

@@ -4,21 +4,22 @@
 
 package org.wpilib.driverstation;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.wpilib.datalog.DataLogReader;
+import org.wpilib.datalog.DataLogRecord;
 import org.wpilib.datalog.DataLogWriter;
 import org.wpilib.driverstation.internal.DriverStationBackend;
 import org.wpilib.hardware.hal.HAL;
@@ -65,6 +66,91 @@ class DriverStationDataLogTest {
   }
 
   @ParameterizedTest
+  @ValueSource(ints = {60, 61, 62, 63})
+  void logsButtonsBeyondGapsInTheAvailabilityMask(int button) {
+    DriverStationSim.setJoystickButtonsAvailable(0, 1L | (1L << button));
+    DriverStationSim.setJoystickButton(0, 1, true);
+    DriverStationSim.setJoystickButton(0, button, true);
+    DriverStationSim.notifyNewData();
+    DriverStation.startDataLog(m_log, true);
+
+    var expected = new boolean[button + 1];
+    expected[button] = true;
+    assertArrayEquals(expected, records("DS:joystick0/buttons").getFirst().getBooleanArray());
+  }
+
+  @Test
+  void clearsUnavailableInputsInJoystickLog() {
+    DriverStationSim.setJoystickButtonsAvailable(0, 0x7);
+    DriverStationSim.setJoystickAxesAvailable(0, 0x7);
+    DriverStationSim.setJoystickPOVsAvailable(0, 0x7);
+    DriverStationSim.setJoystickButton(0, 1, true);
+    DriverStationSim.setJoystickButton(0, 2, true);
+    DriverStationSim.setJoystickAxis(0, 1, 0.75);
+    DriverStationSim.setJoystickAxis(0, 2, -0.5);
+    DriverStationSim.setJoystickPOV(0, 1, POVDirection.RIGHT);
+    DriverStationSim.setJoystickPOV(0, 2, POVDirection.DOWN);
+    DriverStationSim.notifyNewData();
+    DriverStation.startDataLog(m_log, true);
+
+    DriverStationSim.setJoystickButtonsAvailable(0, 0x5);
+    DriverStationSim.setJoystickAxesAvailable(0, 0x5);
+    DriverStationSim.setJoystickPOVsAvailable(0, 0x5);
+    DriverStationSim.notifyNewData();
+
+    // Changes to unavailable inputs should not produce more records.
+    DriverStationSim.setJoystickButton(0, 1, false);
+    DriverStationSim.setJoystickAxis(0, 1, 0.25);
+    DriverStationSim.setJoystickPOV(0, 1, POVDirection.UP);
+    DriverStationSim.notifyNewData();
+
+    var buttons = records("DS:joystick0/buttons");
+    var axes = records("DS:joystick0/axes");
+    var povs = records("DS:joystick0/povs");
+    assertEquals(2, buttons.size());
+    assertEquals(2, axes.size());
+    assertEquals(2, povs.size());
+    assertArrayEquals(new boolean[] {false, true, true}, buttons.getFirst().getBooleanArray());
+    assertArrayEquals(new float[] {0, 0.75f, -0.5f}, axes.getFirst().getFloatArray());
+    assertArrayEquals(
+        new long[] {0, POVDirection.RIGHT.value, POVDirection.DOWN.value},
+        povs.getFirst().getIntegerArray());
+    assertArrayEquals(new boolean[] {false, false, true}, buttons.getLast().getBooleanArray());
+    assertArrayEquals(new float[] {0, 0, -0.5f}, axes.getLast().getFloatArray());
+    assertArrayEquals(new long[] {0, 0, POVDirection.DOWN.value}, povs.getLast().getIntegerArray());
+  }
+
+  @Test
+  void ignoresUnsupportedAxisBits() {
+    DriverStation.startDataLog(m_log, true);
+    DriverStationSim.setJoystickAxesAvailable(0, 0x1001);
+    DriverStationSim.setJoystickAxis(0, 0, 0.5);
+    DriverStationSim.notifyNewData();
+
+    var hid = DriverStation.getGenericHID(0);
+    assertEquals(1, hid.getAxesAvailable());
+    assertEquals(1, hid.getAxesMaximumIndex());
+    assertArrayEquals(new float[] {0.5f}, records("DS:joystick0/axes").getLast().getFloatArray());
+  }
+
+  private List<DataLogRecord> records(String name) {
+    m_log.flush();
+    List<DataLogRecord> result = new ArrayList<>();
+    int entry = -1;
+    for (var record : new DataLogReader(ByteBuffer.wrap(m_data.toByteArray()))) {
+      if (record.isStart()) {
+        var start = record.getStartData();
+        if (name.equals(start.name)) {
+          entry = start.entry;
+        }
+      } else if (record.getEntry() == entry) {
+        result.add(record);
+      }
+    }
+    return result;
+  }
+
+  @ParameterizedTest
   @ValueSource(booleans = {true, false})
   void logsSelectedOpModeBeforeUserProgramStarts(boolean selectBeforeLogging) {
     long id = RobotState.addOpMode(RobotMode.AUTONOMOUS, "Selected auto");
@@ -84,20 +170,7 @@ class DriverStationDataLogTest {
     assertEquals(id, RobotState.getOpModeId());
     assertEquals("Selected auto", RobotState.getOpMode());
 
-    m_log.flush();
-    Map<Integer, String> entries = new HashMap<>();
-    List<String> opModes = new ArrayList<>();
-    new DataLogReader(ByteBuffer.wrap(m_data.toByteArray()))
-        .forEach(
-            record -> {
-              if (record.isStart()) {
-                var start = record.getStartData();
-                entries.put(start.entry, start.name);
-              } else if ("DS:opMode".equals(entries.get(record.getEntry()))) {
-                opModes.add(record.getString());
-              }
-            });
-    assertEquals("Selected auto", opModes.getLast());
+    assertEquals("Selected auto", records("DS:opMode").getLast().getString());
   }
 
   private static void selectOpMode(long id) {

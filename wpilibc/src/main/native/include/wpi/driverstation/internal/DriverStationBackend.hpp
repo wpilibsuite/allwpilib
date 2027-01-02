@@ -29,6 +29,9 @@ class Color;
 namespace wpi::internal {
 
 using wpi::hal::RobotMode;
+
+constexpr uint16_t JOYSTICK_AXES_MASK = (1u << HAL_MAX_JOYSTICK_AXES) - 1;
+
 constexpr int availableToCount(uint64_t available) {
   return 64 - std::countl_zero(available);
 }

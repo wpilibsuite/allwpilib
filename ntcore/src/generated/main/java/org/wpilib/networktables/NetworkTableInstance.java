@@ -16,8 +16,8 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import org.wpilib.datalog.DataLog;
@@ -774,21 +774,37 @@ public final class NetworkTableInstance implements AutoCloseable {
    * Callback Creation Functions
    */
 
-  private static class ListenerStorage implements AutoCloseable {
-    private final ReentrantLock m_lock = new ReentrantLock();
+  static final class ListenerStorage implements AutoCloseable {
+    private static final CountDownLatch DRAINED = new CountDownLatch(0);
+
+    // Package-private so tests can reproduce contention during a queue read.
+    final ReentrantLock m_lock = new ReentrantLock();
+    private final Object m_pollLock = new Object();
     private final Map<Integer, Consumer<NetworkTableEvent>> m_listeners = new HashMap<>();
-
-    @SuppressWarnings("PMD.SingularField")
-    private Thread m_thread;
-
-    private int m_poller;
-    private boolean m_waitQueue;
-    private final Event m_waitQueueEvent = new Event();
-    private final Condition m_waitQueueCond = m_lock.newCondition();
     private final NetworkTableInstance m_inst;
+    private final Event m_waitQueueEvent = new Event();
+    private int m_poller;
+    private boolean m_closed;
+    private CountDownLatch m_pendingDrain;
 
     ListenerStorage(NetworkTableInstance inst) {
       m_inst = inst;
+    }
+
+    // Called under m_lock. The instance handle is still valid during part of close().
+    private boolean ensurePoller() {
+      if (m_closed) {
+        return false;
+      }
+      if (m_poller == 0) {
+        m_poller = NetworkTablesJNI.createListenerPoller(m_inst.getHandle());
+        if (m_poller == 0) {
+          return false;
+        }
+        int[] handles = {m_poller, m_waitQueueEvent.getHandle()};
+        Thread.ofPlatform().daemon().name("NTListener").start(() -> runListener(handles));
+      }
+      return true;
     }
 
     int add(
@@ -797,9 +813,8 @@ public final class NetworkTableInstance implements AutoCloseable {
         Consumer<NetworkTableEvent> listener) {
       m_lock.lock();
       try {
-        if (m_poller == 0) {
-          m_poller = NetworkTablesJNI.createListenerPoller(m_inst.getHandle());
-          startThread();
+        if (!ensurePoller()) {
+          return 0;
         }
         int h = NetworkTablesJNI.addListener(m_poller, prefixes, eventKinds);
         m_listeners.put(h, listener);
@@ -815,9 +830,8 @@ public final class NetworkTableInstance implements AutoCloseable {
         Consumer<NetworkTableEvent> listener) {
       m_lock.lock();
       try {
-        if (m_poller == 0) {
-          m_poller = NetworkTablesJNI.createListenerPoller(m_inst.getHandle());
-          startThread();
+        if (!ensurePoller()) {
+          return 0;
         }
         int h = NetworkTablesJNI.addListener(m_poller, handle, eventKinds);
         m_listeners.put(h, listener);
@@ -830,9 +844,8 @@ public final class NetworkTableInstance implements AutoCloseable {
     int addLogger(int minLevel, int maxLevel, Consumer<NetworkTableEvent> listener) {
       m_lock.lock();
       try {
-        if (m_poller == 0) {
-          m_poller = NetworkTablesJNI.createListenerPoller(m_inst.getHandle());
-          startThread();
+        if (!ensurePoller()) {
+          return 0;
         }
         int h = NetworkTablesJNI.addLogger(m_poller, minLevel, maxLevel);
         m_listeners.put(h, listener);
@@ -849,128 +862,172 @@ public final class NetworkTableInstance implements AutoCloseable {
       } finally {
         m_lock.unlock();
       }
-      NetworkTablesJNI.removeListener(listener);
     }
 
     @Override
     public void close() {
-      if (m_poller != 0) {
-        NetworkTablesJNI.destroyListenerPoller(m_poller);
-      }
-      m_poller = 0;
-    }
-
-    @SuppressWarnings("PMD.AvoidCatchingGenericException")
-    private void startThread() {
-      m_thread =
-          new Thread(
-              () -> {
-                boolean wasInterrupted = false;
-                int[] handles = new int[] { m_poller, m_waitQueueEvent.getHandle() };
-                while (!Thread.interrupted()) {
-                  try {
-                    WPIUtilJNI.waitForObjects(handles);
-                  } catch (InterruptedException ex) {
-                    m_lock.lock();
-                    try {
-                      if (m_waitQueue) {
-                        m_waitQueue = false;
-                        m_waitQueueCond.signalAll();
-                      }
-                    } finally {
-                      m_lock.unlock();
-                    }
-                    Thread.currentThread().interrupt();
-                    // don't try to destroy poller, as its handle is likely no longer valid
-                    wasInterrupted = true;
-                    break;
-                  }
-                  for (NetworkTableEvent event :
-                      NetworkTablesJNI.readListenerQueue(m_inst, m_poller)) {
-                    Consumer<NetworkTableEvent> listener;
-                    m_lock.lock();
-                    try {
-                      listener = m_listeners.get(event.listener);
-                    } finally {
-                      m_lock.unlock();
-                    }
-                    if (listener != null) {
-                      try {
-                        listener.accept(event);
-                      } catch (Throwable throwable) {
-                        System.err.println(
-                            "Unhandled exception during listener callback: "
-                            + throwable.toString());
-                        throwable.printStackTrace();
-                      }
-                    }
-                  }
-                  m_lock.lock();
-                  try {
-                    if (m_waitQueue) {
-                      m_waitQueue = false;
-                      m_waitQueueCond.signalAll();
-                    }
-                  } finally {
-                    m_lock.unlock();
-                  }
-                }
-                m_lock.lock();
-                try {
-                  if (!wasInterrupted) {
-                    NetworkTablesJNI.destroyListenerPoller(m_poller);
-                  }
-                  m_poller = 0;
-                } finally {
-                  m_lock.unlock();
-                }
-              },
-              "NTListener");
-      m_thread.setDaemon(true);
-      m_thread.start();
-    }
-
-    boolean waitForQueue(double timeout) {
       m_lock.lock();
       try {
+        m_closed = true;
         if (m_poller != 0) {
-          m_waitQueue = true;
+          // Wake the native wait before releasing its handle for reuse.
           m_waitQueueEvent.set();
-          while (m_waitQueue) {
-            try {
-              if (timeout < 0) {
-                m_waitQueueCond.await();
-              } else {
-                return m_waitQueueCond.await((long) (timeout * 1e9), TimeUnit.NANOSECONDS);
-              }
-            } catch (InterruptedException ex) {
-              Thread.currentThread().interrupt();
-              return true;
-            }
+          synchronized (m_pollLock) {
+            stopPolling(true);
           }
         }
+        m_waitQueueEvent.close();
       } finally {
         m_lock.unlock();
       }
-      return true;
+    }
+
+    // Called under m_lock. Only the worker can finish drains, as close() may race a callback.
+    private void stopPolling(boolean destroyPoller) {
+      if (destroyPoller && m_poller != 0) {
+        NetworkTablesJNI.destroyListenerPoller(m_poller);
+      }
+      m_poller = 0;
+      m_listeners.clear();
+    }
+
+    private void runListener(int[] handles) {
+      boolean destroyPoller = true;
+      CountDownLatch activeDrain = null;
+      try {
+        while (!Thread.interrupted()) {
+          synchronized (m_pollLock) {
+            if (m_poller == 0) {
+              return;
+            }
+            WPIUtilJNI.waitForObjects(handles);
+          }
+
+          NetworkTableEvent[] events;
+          m_lock.lock();
+          try {
+            if (m_poller == 0) {
+              return;
+            }
+            // Only requests made before this read can be completed by this batch.
+            activeDrain = m_pendingDrain;
+            m_pendingDrain = null;
+            events = NetworkTablesJNI.readListenerQueue(m_inst, m_poller);
+          } finally {
+            m_lock.unlock();
+          }
+
+          for (NetworkTableEvent event : events) {
+            dispatch(event);
+          }
+          if (activeDrain != null) {
+            activeDrain.countDown();
+            activeDrain = null;
+          }
+        }
+      } catch (InterruptedException ex) {
+        // An interrupted native wait may mean its handle is no longer valid.
+        destroyPoller = false;
+        Thread.currentThread().interrupt();
+      } finally {
+        m_lock.lock();
+        try {
+          stopPolling(destroyPoller);
+          if (activeDrain != null) {
+            activeDrain.countDown();
+          }
+          if (m_pendingDrain != null) {
+            m_pendingDrain.countDown();
+            m_pendingDrain = null;
+          }
+        } finally {
+          m_lock.unlock();
+        }
+      }
+    }
+
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private void dispatch(NetworkTableEvent event) {
+      Consumer<NetworkTableEvent> listener;
+      m_lock.lock();
+      try {
+        listener = m_listeners.get(event.listener);
+      } finally {
+        m_lock.unlock();
+      }
+      if (listener != null) {
+        try {
+          listener.accept(event);
+        } catch (Throwable throwable) {
+          System.err.println(
+              "Unhandled exception during listener callback: " + throwable.toString());
+          throwable.printStackTrace();
+        }
+      }
+    }
+
+    // Returns null only when the lock acquisition times out.
+    CountDownLatch requestDrain(long timeoutNanos) throws InterruptedException {
+      if (timeoutNanos < 0) {
+        m_lock.lockInterruptibly();
+      } else if (!m_lock.tryLock(timeoutNanos, TimeUnit.NANOSECONDS)) {
+        return null;
+      }
+      try {
+        if (m_poller == 0) {
+          return DRAINED;
+        }
+        if (m_pendingDrain == null) {
+          m_pendingDrain = new CountDownLatch(1);
+          m_waitQueueEvent.set();
+        }
+        return m_pendingDrain;
+      } finally {
+        m_lock.unlock();
+      }
+    }
+
+    boolean waitForQueue(double timeout) {
+      try {
+        if (timeout < 0) {
+          requestDrain(-1).await();
+          return true;
+        }
+        // Lock acquisition and callback completion share the same timeout.
+        long timeoutNanos = (long) (timeout * 1e9);
+        long start = System.nanoTime();
+        var drain = requestDrain(timeoutNanos);
+        return drain != null
+            && drain.await(timeoutNanos - (System.nanoTime() - start), TimeUnit.NANOSECONDS);
+      } catch (InterruptedException ex) {
+        Thread.currentThread().interrupt();
+        return true;
+      }
     }
   }
 
   private final ListenerStorage m_listeners = new ListenerStorage(this);
 
   /**
-   * Remove a connection listener.
+   * Remove a listener. Has no effect on the native listener if this instance is closed.
    *
    * @param listener Listener handle to remove
    */
-  public void removeListener(int listener) {
+  public synchronized void removeListener(int listener) {
     m_listeners.remove(listener);
+    // Serialize with close() because another instance can reuse the same native handle.
+    if (m_handle != 0) {
+      NetworkTablesJNI.removeListener(listener);
+    }
   }
 
   /**
-   * Wait for the listener queue to be empty. This is primarily useful for deterministic
-   * testing. This blocks until either the listener queue is empty (e.g. there are no
-   * more events that need to be passed along to callbacks or poll queues) or the timeout expires.
+   * Wait for the instance's listener callback queue to drain or the timeout to expire. This is
+   * primarily useful for deterministic testing.
+   *
+   * <p>All callback listeners on the instance share one queue. Only one thread may wait on that
+   * queue at a time, even when using different listeners. To wait for events independently, give
+   * each thread its own {@link NetworkTableListenerPoller} and wait on its handle.
    *
    * @param timeout timeout, in seconds. Set to 0 for non-blocking behavior, or a negative value to
    *     block indefinitely
@@ -1158,57 +1215,18 @@ public final class NetworkTableInstance implements AutoCloseable {
     NetworkTablesJNI.stopLocal(m_handle);
   }
 
-  /**
-   * Starts a server using the networktables.json as the persistent file, using the default
-   * listening address and port.
-   */
+  /** Starts a NetworkTables server with the default settings. */
   public void startServer() {
-    startServer("networktables.json");
+    startServer(new ServerOptions());
   }
 
   /**
-   * Starts a server using the specified persistent filename, using the default listening address
-   * and port.
+   * Starts a NetworkTables server with the specified options.
    *
-   * @param persistFilename the name of the persist file to use
+   * @param options server startup options
    */
-  public void startServer(String persistFilename) {
-    startServer(persistFilename, "", "");
-  }
-
-  /**
-   * Starts a server using the specified filename and listening address, using the default port.
-   *
-   * @param persistFilename the name of the persist file to use
-   * @param listenAddress the address to listen on, or empty to listen on any address
-   */
-  public void startServer(String persistFilename, String listenAddress) {
-    startServer(persistFilename, listenAddress, "");
-  }
-
-  /**
-   * Starts a server using the specified filename, listening address, and mdns service,
-   * using the default port.
-   *
-   * @param persistFilename the name of the persist file to use
-   * @param listenAddress the address to listen on, or empty to listen on any address
-   * @param mdnsService the mDNS service name to advertise, or empty to not advertise
-   */
-  public void startServer(String persistFilename, String listenAddress, String mdnsService) {
-    startServer(persistFilename, listenAddress, mdnsService, DEFAULT_PORT);
-  }
-
-  /**
-   * Starts a server using the specified filename, listening address, mdns service and port.
-   *
-   * @param persistFilename the name of the persist file to use
-   * @param listenAddress the address to listen on, or empty to listen on any address
-   * @param mdnsService the mDNS service name to advertise, or empty to not advertise
-   * @param port port to communicate over
-   */
-  public void startServer(String persistFilename, String listenAddress, String mdnsService,
-      int port) {
-    NetworkTablesJNI.startServer(m_handle, persistFilename, listenAddress, mdnsService, port);
+  public void startServer(ServerOptions options) {
+    NetworkTablesJNI.startServer(m_handle, options);
   }
 
   /** Stops the server if it is running. */
@@ -1223,7 +1241,17 @@ public final class NetworkTableInstance implements AutoCloseable {
    * @param identity network identity to advertise (cannot be empty string)
    */
   public void startClient(String identity) {
-    NetworkTablesJNI.startClient(m_handle, identity);
+    startClient(identity, new ClientOptions());
+  }
+
+  /**
+   * Starts a client with the specified options.
+   *
+   * @param identity network identity to advertise (must not be empty)
+   * @param options client startup options
+   */
+  public void startClient(String identity, ClientOptions options) {
+    NetworkTablesJNI.startClient(m_handle, identity, options);
   }
 
   /** Stops the client if it is running. */

@@ -8,7 +8,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # and Avahi. Request only the remaining tools/libraries and skip upgrades
 # of any already-installed packages in this list.
 RUN apt-get update && apt-get install -y --no-install-recommends --no-upgrade \
-      python3-yaml ninja-build pkg-config dbus libsdl3-dev libssh-dev \
+      python3-yaml ninja-build pkg-config dbus libsdl3-dev libssh2-1-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Bazelisk independently of the source so checkout changes can reuse

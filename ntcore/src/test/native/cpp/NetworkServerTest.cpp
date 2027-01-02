@@ -96,7 +96,9 @@ TEST_CASE_METHOD(NetworkServerPersistentTest,
   auto inst = wpi::nt::NetworkTableInstance::Create();
   wpi::nt::IntegerSubscriber sub =
       inst.GetIntegerTopic("/test/persistent_value").Subscribe(0);
-  inst.StartServer(m_persistFile, "127.0.0.1", "", RESTORE_BACKUP_PORT);
+  inst.StartServer({.persistFilename = m_persistFile,
+                    .listenAddress = "127.0.0.1",
+                    .port = RESTORE_BACKUP_PORT});
 
   // Wait for the persistent topic to appear.
   UNSCOPED_INFO("LoadPersistent did not restore from the .bck backup file");
@@ -124,7 +126,9 @@ TEST_CASE_METHOD(NetworkServerPersistentTest,
   auto inst = wpi::nt::NetworkTableInstance::Create();
   wpi::nt::IntegerSubscriber sub =
       inst.GetIntegerTopic("/test/persistent_value").Subscribe(0);
-  inst.StartServer(m_persistFile, "127.0.0.1", "", NORMAL_LOAD_PORT);
+  inst.StartServer({.persistFilename = m_persistFile,
+                    .listenAddress = "127.0.0.1",
+                    .port = NORMAL_LOAD_PORT});
 
   UNSCOPED_INFO("LoadPersistent did not load the persistent file");
   CHECK(WaitForTopic(inst, "/test/persistent_value"));
@@ -160,7 +164,9 @@ TEST_CASE_METHOD(
   auto inst = wpi::nt::NetworkTableInstance::Create();
   wpi::nt::IntegerSubscriber sub =
       inst.GetIntegerTopic("/test/persistent_value").Subscribe(0);
-  inst.StartServer(m_persistFile, "127.0.0.1", "", ORIGINAL_OVER_BACKUP_PORT);
+  inst.StartServer({.persistFilename = m_persistFile,
+                    .listenAddress = "127.0.0.1",
+                    .port = ORIGINAL_OVER_BACKUP_PORT});
 
   UNSCOPED_INFO("LoadPersistent did not load any persistent file");
   CHECK(WaitForTopic(inst, "/test/persistent_value"));
@@ -181,7 +187,9 @@ TEST_CASE_METHOD(NetworkServerPersistentTest,
   REQUIRE_FALSE(std::filesystem::exists(m_persistFile + ".bck"));
 
   auto inst = wpi::nt::NetworkTableInstance::Create();
-  inst.StartServer(m_persistFile, "127.0.0.1", "", NO_FILE_PORT);
+  inst.StartServer({.persistFilename = m_persistFile,
+                    .listenAddress = "127.0.0.1",
+                    .port = NO_FILE_PORT});
 
   // Give the server time to initialize.
   std::this_thread::sleep_for(std::chrono::milliseconds{500});

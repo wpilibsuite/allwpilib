@@ -9,9 +9,9 @@ import org.wpilib.examples.romireference.subsystems.Drivetrain;
 
 public class AutonomousTime extends SequentialCommandGroup {
   /**
-   * Creates a new Autonomous Drive based on time. This will drive out for a period of time, turn
-   * around for time (equivalent to time to turn around) and drive forward again. This should mimic
-   * driving out, turning around and driving back.
+   * Creates a new Autonomous Drive based on time. This will drive out for a period of time, turn in
+   * place for a period of time, then drive forward again, approximating drive-out, turn-around, and
+   * return.
    *
    * @param drivetrain The drive subsystem on which this command will run
    */

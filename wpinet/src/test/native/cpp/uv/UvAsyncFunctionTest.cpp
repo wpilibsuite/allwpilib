@@ -7,11 +7,14 @@
 // clang-format on
 
 #include <atomic>
+#include <chrono>
+#include <future>
 #include <memory>
 #include <thread>
 #include <utility>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "wpi/net/uv/Loop.hpp"
 #include "wpi/net/uv/Prepare.hpp"
@@ -74,6 +77,60 @@ TEST_CASE("UvAsyncFunctionTest Basic", "[uv][async-function]") {
   }
   REQUIRE(call0_check);
   REQUIRE(call1_check);
+}
+
+TEST_CASE("UvAsyncFunctionTest QueueDuringCallback", "[uv][async-function]") {
+  const bool closeDuringCallback = GENERATE(false, true);
+  CAPTURE(closeDuringCallback);
+  auto loop = Loop::Create();
+  auto async = AsyncFunction<int(int)>::Create(loop);
+  std::promise<void> started;
+  std::promise<void> queued;
+  auto queuedFuture = queued.get_future();
+  bool queuedDuringCallback = false;
+  async->wakeup = [&](wpi::util::promise<int> out, int value) {
+    if (value == 1) {
+      started.set_value();
+      queuedDuringCallback = queuedFuture.wait_for(std::chrono::seconds{2}) ==
+                             std::future_status::ready;
+    }
+    if (closeDuringCallback || value == 2) {
+      async->Close();
+    }
+    out.set_value(value);
+  };
+
+  auto first = async->Call(1);
+  wpi::util::future<int> second;
+  std::thread producer{[&] {
+    started.get_future().wait();
+    second = async->Call(2);
+    queued.set_value();
+  }};
+  loop->Run();
+  producer.join();
+
+  CHECK(queuedDuringCallback);
+  REQUIRE(first.is_ready());
+  CHECK(first.get() == 1);
+  REQUIRE(second.is_ready());
+  CHECK(second.get() == (closeDuringCallback ? 0 : 2));
+}
+
+TEST_CASE("UvAsyncFunctionTest CloseThroughHandle", "[uv][async-function]") {
+  auto loop = Loop::Create();
+  auto async = AsyncFunction<void()>::Create(loop);
+  bool called = false;
+  async->wakeup = [&](wpi::util::promise<void>) { called = true; };
+  async->closed.connect([&] { CHECK(async->Call().is_ready()); });
+
+  auto pending = async->Call();
+  loop->Walk([](Handle& handle) { handle.Close(); });
+  CHECK(pending.is_ready());
+  CHECK(async->Call().is_ready());
+  loop->Run();
+
+  CHECK_FALSE(called);
 }
 
 TEST_CASE("UvAsyncFunctionTest QueuedClose", "[uv][async-function]") {

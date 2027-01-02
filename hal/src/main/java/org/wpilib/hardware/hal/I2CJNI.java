@@ -29,7 +29,7 @@ public class I2CJNI extends JNIWrapper {
    * transaction.
    *
    * @param port The I2C port.
-   * @param address The address of the register on the device to be read/written.
+   * @param address The 7-bit I2C device address.
    * @param dataToSend Buffer of data to send as part of the transaction.
    * @param sendSize Number of bytes to send as part of the transaction.
    * @param dataReceived Buffer to read data into.
@@ -52,7 +52,7 @@ public class I2CJNI extends JNIWrapper {
    * transaction.
    *
    * @param port The I2C port.
-   * @param address The address of the register on the device to be read/written.
+   * @param address The 7-bit I2C device address.
    * @param dataToSend Buffer of data to send as part of the transaction.
    * @param sendSize Number of bytes to send as part of the transaction.
    * @param dataReceived Buffer to read data into.
@@ -71,11 +71,11 @@ public class I2CJNI extends JNIWrapper {
   /**
    * Executes a write transaction with the device.
    *
-   * <p>Writes a single byte to a register on a device and wait until the transaction is complete.
+   * <p>Writes {@code sendSize} bytes to a device and waits until the transaction is complete.
    *
    * @param port The I2C port.
-   * @param address The address of the register on the device to be written.
-   * @param dataToSend The byte to write to the register on the device.
+   * @param address The 7-bit I2C device address.
+   * @param dataToSend The bytes to write to the device.
    * @param sendSize Number of bytes to send.
    * @return &gt;= 0 on success or -1 on transfer abort.
    * @see "HAL_WriteI2C"
@@ -85,11 +85,11 @@ public class I2CJNI extends JNIWrapper {
   /**
    * Executes a write transaction with the device.
    *
-   * <p>Writes a single byte to a register on a device and wait until the transaction is complete.
+   * <p>Writes {@code sendSize} bytes to a device and waits until the transaction is complete.
    *
    * @param port The I2C port.
-   * @param address The address of the register on the device to be written.
-   * @param dataToSend The byte to write to the register on the device.
+   * @param address The 7-bit I2C device address.
+   * @param dataToSend The bytes to write to the device.
    * @param sendSize Number of bytes to send.
    * @return &gt;= 0 on success or -1 on transfer abort.
    * @see "HAL_WriteI2C"
@@ -103,7 +103,7 @@ public class I2CJNI extends JNIWrapper {
    * internally allowing you to read consecutive registers on a device in a single transaction.
    *
    * @param port The I2C port.
-   * @param address The register to read first in the transaction.
+   * @param address The 7-bit I2C device address.
    * @param dataReceived A ByteBuffer to store the data read from the device.
    * @param receiveSize The number of bytes to read in the transaction.
    * @return &gt;= 0 on success or -1 on transfer abort.
@@ -119,7 +119,7 @@ public class I2CJNI extends JNIWrapper {
    * internally allowing you to read consecutive registers on a device in a single transaction.
    *
    * @param port The I2C port.
-   * @param address The register to read first in the transaction.
+   * @param address The 7-bit I2C device address.
    * @param dataReceived A byte array to store the data read from the device.
    * @param receiveSize The number of bytes to read in the transaction.
    * @return &gt;= 0 on success or -1 on transfer abort.

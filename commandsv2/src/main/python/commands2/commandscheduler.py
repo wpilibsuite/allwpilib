@@ -227,7 +227,7 @@ class CommandScheduler(TelemetryLoggable, ComplexTunable):
         * Currently-scheduled commands are executed.
         * End conditions are checked on currently-scheduled commands, and commands that are finished
           have their end methods called and are removed.
-        * Any subsystems not being used as requirements have their default methods started.
+        * Any subsystems not being used as requirements have their default commands started.
         """
         if self._disabled:
             return

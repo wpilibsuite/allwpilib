@@ -84,15 +84,7 @@ public class SteamController implements HIDDevice, TelemetryLoggable {
     /** Left Touchpad button. */
     LEFT_TOUCHPAD(20, "LeftTouchpadButton"),
     /** Right Touchpad button. */
-    RIGHT_TOUCHPAD(21, "RightTouchpadButton"),
-    /** Left Stick Touch button. */
-    LEFT_STICK_TOUCH(22, "LeftStickTouchButton"),
-    /** Right Stick Touch button. */
-    RIGHT_STICK_TOUCH(23, "RightStickTouchButton"),
-    /** Left Grip Touch button. */
-    LEFT_GRIP_TOUCH(24, "LeftGripTouchButton"),
-    /** Right Grip Touch button. */
-    RIGHT_GRIP_TOUCH(25, "RightGripTouchButton");
+    RIGHT_TOUCHPAD(21, "RightTouchpadButton");
 
     /** Button value. */
     public final int value;
@@ -1221,158 +1213,6 @@ public class SteamController implements HIDDevice, TelemetryLoggable {
   }
 
   /**
-   * Read the value of the Left Stick Touch button on the controller.
-   *
-   * @return The state of the button.
-   */
-  public boolean getLeftStickTouchButton() {
-    return getButton(Button.LEFT_STICK_TOUCH);
-  }
-
-  /**
-   * Whether the Left Stick Touch button was pressed since the last check.
-   *
-   * @return Whether the button was pressed since the last check.
-   */
-  public boolean getLeftStickTouchButtonPressed() {
-    return getButtonPressed(Button.LEFT_STICK_TOUCH);
-  }
-
-  /**
-   * Whether the Left Stick Touch button was released since the last check.
-   *
-   * @return Whether the button was released since the last check.
-   */
-  public boolean getLeftStickTouchButtonReleased() {
-    return getButtonReleased(Button.LEFT_STICK_TOUCH);
-  }
-
-  /**
-   * Constructs an event instance around the Left Stick Touch button's digital signal.
-   *
-   * @param loop the event loop instance to attach the event to.
-   * @return an event instance representing the Left Stick Touch button's digital signal
-   *     attached to the given loop.
-   */
-  public BooleanEvent leftStickTouch(EventLoop loop) {
-    return button(Button.LEFT_STICK_TOUCH, loop);
-  }
-
-  /**
-   * Read the value of the Right Stick Touch button on the controller.
-   *
-   * @return The state of the button.
-   */
-  public boolean getRightStickTouchButton() {
-    return getButton(Button.RIGHT_STICK_TOUCH);
-  }
-
-  /**
-   * Whether the Right Stick Touch button was pressed since the last check.
-   *
-   * @return Whether the button was pressed since the last check.
-   */
-  public boolean getRightStickTouchButtonPressed() {
-    return getButtonPressed(Button.RIGHT_STICK_TOUCH);
-  }
-
-  /**
-   * Whether the Right Stick Touch button was released since the last check.
-   *
-   * @return Whether the button was released since the last check.
-   */
-  public boolean getRightStickTouchButtonReleased() {
-    return getButtonReleased(Button.RIGHT_STICK_TOUCH);
-  }
-
-  /**
-   * Constructs an event instance around the Right Stick Touch button's digital signal.
-   *
-   * @param loop the event loop instance to attach the event to.
-   * @return an event instance representing the Right Stick Touch button's digital signal
-   *     attached to the given loop.
-   */
-  public BooleanEvent rightStickTouch(EventLoop loop) {
-    return button(Button.RIGHT_STICK_TOUCH, loop);
-  }
-
-  /**
-   * Read the value of the Left Grip Touch button on the controller.
-   *
-   * @return The state of the button.
-   */
-  public boolean getLeftGripTouchButton() {
-    return getButton(Button.LEFT_GRIP_TOUCH);
-  }
-
-  /**
-   * Whether the Left Grip Touch button was pressed since the last check.
-   *
-   * @return Whether the button was pressed since the last check.
-   */
-  public boolean getLeftGripTouchButtonPressed() {
-    return getButtonPressed(Button.LEFT_GRIP_TOUCH);
-  }
-
-  /**
-   * Whether the Left Grip Touch button was released since the last check.
-   *
-   * @return Whether the button was released since the last check.
-   */
-  public boolean getLeftGripTouchButtonReleased() {
-    return getButtonReleased(Button.LEFT_GRIP_TOUCH);
-  }
-
-  /**
-   * Constructs an event instance around the Left Grip Touch button's digital signal.
-   *
-   * @param loop the event loop instance to attach the event to.
-   * @return an event instance representing the Left Grip Touch button's digital signal
-   *     attached to the given loop.
-   */
-  public BooleanEvent leftGripTouch(EventLoop loop) {
-    return button(Button.LEFT_GRIP_TOUCH, loop);
-  }
-
-  /**
-   * Read the value of the Right Grip Touch button on the controller.
-   *
-   * @return The state of the button.
-   */
-  public boolean getRightGripTouchButton() {
-    return getButton(Button.RIGHT_GRIP_TOUCH);
-  }
-
-  /**
-   * Whether the Right Grip Touch button was pressed since the last check.
-   *
-   * @return Whether the button was pressed since the last check.
-   */
-  public boolean getRightGripTouchButtonPressed() {
-    return getButtonPressed(Button.RIGHT_GRIP_TOUCH);
-  }
-
-  /**
-   * Whether the Right Grip Touch button was released since the last check.
-   *
-   * @return Whether the button was released since the last check.
-   */
-  public boolean getRightGripTouchButtonReleased() {
-    return getButtonReleased(Button.RIGHT_GRIP_TOUCH);
-  }
-
-  /**
-   * Constructs an event instance around the Right Grip Touch button's digital signal.
-   *
-   * @param loop the event loop instance to attach the event to.
-   * @return an event instance representing the Right Grip Touch button's digital signal
-   *     attached to the given loop.
-   */
-  public BooleanEvent rightGripTouch(EventLoop loop) {
-    return button(Button.RIGHT_GRIP_TOUCH, loop);
-  }
-
-  /**
    * Get the button value.
    *
    * @param button The button to read
@@ -1493,9 +1333,5 @@ public class SteamController implements HIDDevice, TelemetryLoggable {
     table.log("LeftPaddle2", getLeftPaddle2Button());
     table.log("LeftTouchpad", getLeftTouchpadButton());
     table.log("RightTouchpad", getRightTouchpadButton());
-    table.log("LeftStickTouch", getLeftStickTouchButton());
-    table.log("RightStickTouch", getRightStickTouchButton());
-    table.log("LeftGripTouch", getLeftGripTouchButton());
-    table.log("RightGripTouch", getRightGripTouchButton());
   }
 }

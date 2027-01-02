@@ -66,6 +66,16 @@ int32_t HAL_GetPowerDistributionModuleNumber(HAL_PowerDistributionHandle handle,
 void HAL_CleanPowerDistribution(HAL_PowerDistributionHandle handle);
 
 /**
+ * Checks for a recent CAN status frame from the PDP or PDH.
+ *
+ * @param[in] handle the module handle
+ * @param[out] status Error status variable. 0 for a valid handle.
+ * @return True if any periodic status frame is fresh.
+ */
+HAL_Bool HAL_IsPowerDistributionConnected(HAL_PowerDistributionHandle handle,
+                                          int32_t* status);
+
+/**
  * Checks if a PowerDistribution channel is valid.
  *
  * @param handle  the module handle

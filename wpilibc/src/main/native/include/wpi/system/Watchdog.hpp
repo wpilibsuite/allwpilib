@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <string_view>
 #include <utility>
 
@@ -23,8 +24,9 @@ void ShutdownWatchdogs();
 /**
  * A class that's a wrapper around a watchdog timer.
  *
- * When the timer expires, a message is printed to the console and an optional
- * user-provided callback is invoked.
+ * When the timer expires, the user-provided callback runs before the timeout
+ * warning is reported to the Driver Station. Callback exceptions are reported
+ * separately and do not prevent other watchdogs from running.
  *
  * The watchdog is initialized disabled, so the user needs to call Enable()
  * before use.
@@ -99,7 +101,7 @@ class Watchdog {
   void AddEpoch(std::string_view epochName);
 
   /**
-   * Prints list of epochs added so far and their times.
+   * Queues the current epochs for background reporting to the Driver Station.
    */
   void PrintEpochs();
 
@@ -142,7 +144,7 @@ class Watchdog {
   std::chrono::nanoseconds m_startTime{0};
   wpi::units::second_t m_timeout;
   std::chrono::nanoseconds m_expirationTime{0};
-  std::function<void()> m_callback;
+  std::shared_ptr<std::function<void()>> m_callback;
   std::chrono::nanoseconds m_lastTimeoutPrintTime{0};
 
   Tracer m_tracer;

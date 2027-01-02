@@ -21,11 +21,14 @@
 #include "wpi/hal/ErrorHandling.hpp"
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/Types.h"
+#include "wpi/hal/can/CANStatus.hpp"
+#include "wpi/hal/can/REVPHFrames.hpp"
 #include "wpi/hal/handles/HandlesInternal.hpp"
 #include "wpi/hal/handles/IndexedHandleResource.hpp"
 #include "wpi/util/mutex.hpp"
 
 using namespace wpi::hal;
+using namespace wpi::hal::can::revph;
 
 static constexpr HAL_CANManufacturer manufacturer =
     HAL_CANManufacturer::HAL_CAN_MAN_REV;
@@ -44,10 +47,8 @@ static constexpr uint32_t APIFromExtId(uint32_t extId) {
   return (extId >> 6) & 0x3FF;
 }
 
-static constexpr uint32_t PH_STATUS_0_FRAME_API =
-    APIFromExtId(PH_STATUS_0_FRAME_ID);
-static constexpr uint32_t PH_STATUS_1_FRAME_API =
-    APIFromExtId(PH_STATUS_1_FRAME_ID);
+static_assert(PH_STATUS_0_FRAME_API == APIFromExtId(PH_STATUS_0_FRAME_ID));
+static_assert(PH_STATUS_1_FRAME_API == APIFromExtId(PH_STATUS_1_FRAME_ID));
 
 static constexpr uint32_t PH_SET_ALL_FRAME_API =
     APIFromExtId(PH_SET_ALL_FRAME_ID);
@@ -63,9 +64,6 @@ static constexpr uint32_t PH_CLEAR_FAULTS_FRAME_API =
 static constexpr uint32_t PH_VERSION_FRAME_API =
     APIFromExtId(PH_VERSION_FRAME_ID);
 
-static constexpr int32_t PH_FRAME_STATUS0TIMEOUT = 50;
-static constexpr int32_t PH_FRAME_STATUS1TIMEOUT = 50;
-
 namespace {
 
 struct REV_PHObj {
@@ -79,7 +77,7 @@ struct REV_PHObj {
 
 }  // namespace
 
-static IndexedHandleResource<HAL_REVPHHandle, REV_PHObj, 63,
+static IndexedHandleResource<HAL_REVPHHandle, REV_PHObj, NUM_REVPH_MODULES,
                              HAL_HandleEnum::REV_PH>* REVPHHandles;
 
 namespace wpi::hal::init {
@@ -95,8 +93,8 @@ static PH_status_0_t HAL_ReadREVPHStatus0(HAL_CANHandle hcan, int32_t* status) {
   HAL_CANReceiveMessage message;
   PH_status_0_t result = {};
 
-  HAL_ReadCANPacketTimeout(hcan, PH_STATUS_0_FRAME_API, &message,
-                           PH_FRAME_STATUS0TIMEOUT * 2, status);
+  HAL_ReadCANPacketTimeout(hcan, PH_STATUS_0_FRAME_API, &message, TimeoutMs,
+                           status);
 
   if (*status != 0) {
     return result;
@@ -111,8 +109,8 @@ static PH_status_1_t HAL_ReadREVPHStatus1(HAL_CANHandle hcan, int32_t* status) {
   HAL_CANReceiveMessage message;
   PH_status_1_t result = {};
 
-  HAL_ReadCANPacketTimeout(hcan, PH_STATUS_1_FRAME_API, &message,
-                           PH_FRAME_STATUS1TIMEOUT * 2, status);
+  HAL_ReadCANPacketTimeout(hcan, PH_STATUS_1_FRAME_API, &message, TimeoutMs,
+                           status);
 
   if (*status != 0) {
     return result;
@@ -205,13 +203,12 @@ HAL_REVPHHandle HAL_InitializeREVPH(int32_t busId, int32_t module,
   wpi::hal::init::CheckInit();
   if (!HAL_CheckREVPHModuleNumber(module)) {
     *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE,
-                                       "Invalid Index for REV PH", 1,
-                                       NUM_REVPH_MODULES, module);
+                                       "Invalid Index for REV PH", 0,
+                                       NUM_REVPH_MODULES - 1, module);
     return HAL_INVALID_HANDLE;
   }
 
-  // Module starts at 1
-  auto resource = REVPHHandles->Allocate(module - 1, "REV PH", 1);
+  auto resource = REVPHHandles->Allocate(module, "REV PH");
   if (!resource) {
     *status = resource.error();
     return HAL_INVALID_HANDLE;  // failed to allocate. Pass error back.
@@ -251,7 +248,7 @@ void HAL_FreeREVPH(HAL_REVPHHandle handle) {
 }
 
 HAL_Bool HAL_CheckREVPHModuleNumber(int32_t module) {
-  return module >= 1 && module <= NUM_REVPH_MODULES;
+  return module >= 0 && module < NUM_REVPH_MODULES;
 }
 
 HAL_Bool HAL_CheckREVPHSolenoidChannel(int32_t channel) {
@@ -791,4 +788,13 @@ int32_t HAL_GetREVPHSolenoidDisabledList(HAL_REVPHHandle handle,
   solenoidFaults |= status0.channel_14_fault << 14;
   solenoidFaults |= status0.channel_15_fault << 15;
   return solenoidFaults;
+}
+
+HAL_Bool HAL_IsREVPHConnected(HAL_REVPHHandle handle, int32_t* status) {
+  auto hph = REVPHHandles->Get(handle);
+  if (!hph) {
+    *status = HAL_HANDLE_ERROR;
+    return false;
+  }
+  return can::HasFreshStatus(hph->hcan, StatusFrames, status);
 }

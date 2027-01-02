@@ -9,8 +9,11 @@
 #include "HALInitializer.hpp"
 #include "PortsInternal.hpp"
 #include "mockdata/REVPHDataInternal.hpp"
+#include "wpi/hal/CANAPI.h"
 #include "wpi/hal/ErrorHandling.hpp"
 #include "wpi/hal/Errors.h"
+#include "wpi/hal/can/CANStatus.hpp"
+#include "wpi/hal/can/REVPHFrames.hpp"
 #include "wpi/hal/handles/IndexedHandleResource.hpp"
 #include "wpi/util/SmallVector.hpp"
 
@@ -21,6 +24,7 @@ struct PCM {
   int32_t module;
   wpi::util::mutex lock;
   std::string previousAllocation;
+  HAL_CANHandle canHandle;
 };
 }  // namespace
 
@@ -43,13 +47,12 @@ HAL_REVPHHandle HAL_InitializeREVPH(int32_t busId, int32_t module,
 
   if (!HAL_CheckREVPHModuleNumber(module)) {
     *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE,
-                                       "Invalid Index for REV PH", 1,
-                                       NUM_REVPH_MODULES, module);
+                                       "Invalid Index for REV PH", 0,
+                                       NUM_REVPH_MODULES - 1, module);
     return HAL_INVALID_HANDLE;
   }
 
-  // Module starts at 1
-  auto resource = pcmHandles->Allocate(module - 1, "REV PH", 1);
+  auto resource = pcmHandles->Allocate(module, "REV PH");
 
   if (!resource) {
     *status = resource.error();
@@ -57,6 +60,12 @@ HAL_REVPHHandle HAL_InitializeREVPH(int32_t busId, int32_t module,
   }
 
   auto [handle, pcm] = *resource;
+  pcm->canHandle = HAL_InitializeCAN(busId, HAL_CAN_MAN_REV, module,
+                                     HAL_CAN_DEV_PNEUMATICS, status);
+  if (*status != 0) {
+    pcmHandles->Free(handle);
+    return HAL_INVALID_HANDLE;
+  }
   pcm->previousAllocation = allocationLocation ? allocationLocation : "";
   pcm->module = module;
 
@@ -76,10 +85,11 @@ void HAL_FreeREVPH(HAL_REVPHHandle handle) {
   }
   SimREVPHData[pcm->module].initialized = false;
   pcmHandles->Free(handle);
+  HAL_CleanCAN(pcm->canHandle);
 }
 
 HAL_Bool HAL_CheckREVPHModuleNumber(int32_t module) {
-  return module >= 1 && module <= NUM_REVPH_MODULES;
+  return module >= 0 && module < NUM_REVPH_MODULES;
 }
 
 HAL_Bool HAL_CheckREVPHSolenoidChannel(int32_t channel) {
@@ -266,3 +276,12 @@ int32_t HAL_GetREVPHSolenoidDisabledList(HAL_REVPHHandle handle,
 }
 
 void HAL_ClearREVPHStickyFaults(HAL_REVPHHandle handle, int32_t* status) {}
+
+HAL_Bool HAL_IsREVPHConnected(HAL_REVPHHandle handle, int32_t* status) {
+  auto pcm = pcmHandles->Get(handle);
+  if (!pcm) {
+    *status = HAL_HANDLE_ERROR;
+    return false;
+  }
+  return can::HasFreshStatus(pcm->canHandle, can::revph::StatusFrames, status);
+}

@@ -89,7 +89,7 @@ class WPILIB_DLLEXPORT Models {
    * @param kA The acceleration gain, in V/(rad/s²).
    * @throws std::domain_error if kV < 0 or kA <= 0.
    * @see <a
-   * href="https://github.com/wpilibsuite/allwpilib/tree/main/sysid">https://github.com/wpilibsuite/allwpilib/tree/main/sysid</a>
+   * href="https://github.com/wpilibsuite/allwpilib/tree/main/tools/sysid">https://github.com/wpilibsuite/allwpilib/tree/main/tools/sysid</a>
    */
   static constexpr LinearSystem<1, 1, 1> AngularVelocityFromSysId(
       decltype(1_V / 1_rad_per_s) kV, decltype(1_V / 1_rad_per_s_sq) kA) {
@@ -168,7 +168,7 @@ class WPILIB_DLLEXPORT Models {
    *
    * @throws std::domain_error if kV < 0 or kA <= 0.
    * @see <a
-   * href="https://github.com/wpilibsuite/allwpilib/tree/main/sysid">https://github.com/wpilibsuite/allwpilib/tree/main/sysid</a>
+   * href="https://github.com/wpilibsuite/allwpilib/tree/main/tools/sysid">https://github.com/wpilibsuite/allwpilib/tree/main/tools/sysid</a>
    */
   static constexpr LinearSystem<2, 1, 2> LinearPositionFromSysId(
       decltype(1_V / 1_mps) kV, decltype(1_V / 1_mps_sq) kA) {
@@ -239,7 +239,7 @@ class WPILIB_DLLEXPORT Models {
    *
    * @throws std::domain_error if kV < 0 or kA <= 0.
    * @see <a
-   * href="https://github.com/wpilibsuite/allwpilib/tree/main/sysid">https://github.com/wpilibsuite/allwpilib/tree/main/sysid</a>
+   * href="https://github.com/wpilibsuite/allwpilib/tree/main/tools/sysid">https://github.com/wpilibsuite/allwpilib/tree/main/tools/sysid</a>
    */
   static constexpr LinearSystem<2, 1, 2> AngularPositionFromSysId(
       decltype(1_V / 1_rad_per_s) kV, decltype(1_V / 1_rad_per_s_sq) kA) {
@@ -317,8 +317,9 @@ class WPILIB_DLLEXPORT Models {
 
   /**
    * Creates a differential drive state-space model from SysId constants kᵥ and
-   * kₐ in both linear {(V/(m/s), (V/(m/s²))} and angular {(V/(rad/s),
-   * (V/(rad/s²))} cases.
+   * kₐ in both linear {(V/(m/s), (V/(m/s²))} and angular {(V/(m/s),
+   * (V/(m/s²))} cases, where the angular gains are expressed in terms of wheel
+   * velocity.
    *
    * The states are [left velocity, right velocity], the inputs are [left
    * voltage, right voltage], and the outputs are [left velocity, right
@@ -335,7 +336,7 @@ class WPILIB_DLLEXPORT Models {
    * @throws domain_error if kvLinear <= 0, kaLinear <= 0, kvAngular <= 0,
    *         or kaAngular <= 0.
    * @see <a
-   * href="https://github.com/wpilibsuite/allwpilib/tree/main/sysid">https://github.com/wpilibsuite/allwpilib/tree/main/sysid</a>
+   * href="https://github.com/wpilibsuite/allwpilib/tree/main/tools/sysid">https://github.com/wpilibsuite/allwpilib/tree/main/tools/sysid</a>
    */
   static constexpr LinearSystem<2, 2, 2> DifferentialDriveFromSysId(
       decltype(1_V / 1_mps) kvLinear, decltype(1_V / 1_mps_sq) kaLinear,
@@ -390,7 +391,7 @@ class WPILIB_DLLEXPORT Models {
    * @throws domain_error if kvLinear <= 0, kaLinear <= 0, kvAngular <= 0,
    *         kaAngular <= 0, or trackwidth <= 0.
    * @see <a
-   * href="https://github.com/wpilibsuite/allwpilib/tree/main/sysid">https://github.com/wpilibsuite/allwpilib/tree/main/sysid</a>
+   * href="https://github.com/wpilibsuite/allwpilib/tree/main/tools/sysid">https://github.com/wpilibsuite/allwpilib/tree/main/tools/sysid</a>
    */
   static constexpr LinearSystem<2, 2, 2> DifferentialDriveFromSysId(
       decltype(1_V / 1_mps) kvLinear, decltype(1_V / 1_mps_sq) kaLinear,

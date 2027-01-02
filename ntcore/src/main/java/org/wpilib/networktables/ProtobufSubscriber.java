@@ -42,7 +42,7 @@ public interface ProtobufSubscriber<T> extends Subscriber, Supplier<T> {
    * Get the last published value, replacing the contents in place of an existing object. If no
    * value has been published or the value cannot be unpacked, does not replace the contents and
    * returns false. This function will not work (will throw UnsupportedOperationException) unless T
-   * is mutable (and the implementation of Struct implements unpackInto).
+   * is mutable (and the Protobuf implementation supports in-place unpack).
    *
    * <p>Note: due to Java language limitations, it's not possible to validate at compile time that
    * the out parameter is mutable.

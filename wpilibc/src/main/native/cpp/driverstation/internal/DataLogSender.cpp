@@ -23,7 +23,7 @@ using namespace wpi::internal;
 class JoystickLogSender {
  public:
   void Init(wpi::log::DataLog& log, unsigned int stick, int64_t timestamp);
-  void Send(int64_t timestamp);
+  void Send(int64_t timestamp, bool initial = false);
 
  private:
   void AppendButtons(HAL_JoystickButtons buttons, int64_t timestamp);
@@ -134,21 +134,15 @@ void JoystickLogSender::Init(wpi::log::DataLog& log, unsigned int stick,
   m_logPOVs = wpi::log::IntegerArrayLogEntry{
       log, std::format("DS:joystick{}/povs", stick), timestamp};
 
-  HAL_GetJoystickButtons(m_stick, &m_prevButtons);
-  HAL_GetJoystickAxes(m_stick, &m_prevAxes);
-  HAL_GetJoystickPOVs(m_stick, &m_prevPOVs);
-  AppendButtons(m_prevButtons, timestamp);
-  int axesCount = availableToCount(m_prevAxes.available);
-  m_logAxes.Append(
-      std::span<const float>{m_prevAxes.axes, static_cast<size_t>(axesCount)},
-      timestamp);
-  AppendPOVs(m_prevPOVs, timestamp);
+  Send(timestamp, true);
 }
 
-void JoystickLogSender::Send(int64_t timestamp) {
+void JoystickLogSender::Send(int64_t timestamp, bool initial) {
+  // The log has no availability masks, so gaps must hold neutral values.
   HAL_JoystickButtons buttons;
   HAL_GetJoystickButtons(m_stick, &buttons);
-  if (buttons.available != m_prevButtons.available ||
+  buttons.buttons &= buttons.available;
+  if (initial || buttons.available != m_prevButtons.available ||
       buttons.buttons != m_prevButtons.buttons) {
     AppendButtons(buttons, timestamp);
   }
@@ -156,8 +150,14 @@ void JoystickLogSender::Send(int64_t timestamp) {
 
   HAL_JoystickAxes axes;
   HAL_GetJoystickAxes(m_stick, &axes);
+  axes.available &= JOYSTICK_AXES_MASK;
   int axesCount = availableToCount(axes.available);
-  if (axes.available != m_prevAxes.available ||
+  for (int i = 0; i < axesCount; ++i) {
+    if ((axes.available & (1u << i)) == 0) {
+      axes.axes[i] = 0;
+    }
+  }
+  if (initial || axes.available != m_prevAxes.available ||
       std::memcmp(axes.axes, m_prevAxes.axes,
                   sizeof(axes.axes[0]) * axesCount) != 0) {
     m_logAxes.Append(
@@ -169,7 +169,12 @@ void JoystickLogSender::Send(int64_t timestamp) {
   HAL_JoystickPOVs povs;
   HAL_GetJoystickPOVs(m_stick, &povs);
   int povsCount = availableToCount(povs.available);
-  if (povs.available != m_prevPOVs.available ||
+  for (int i = 0; i < povsCount; ++i) {
+    if ((povs.available & (1u << i)) == 0) {
+      povs.povs[i] = HAL_JOYSTICK_POV_CENTERED;
+    }
+  }
+  if (initial || povs.available != m_prevPOVs.available ||
       std::memcmp(povs.povs, m_prevPOVs.povs,
                   sizeof(povs.povs[0]) * povsCount) != 0) {
     AppendPOVs(povs, timestamp);

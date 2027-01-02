@@ -75,7 +75,7 @@ constexpr dimensionless::scalar_t cos(const AngleUnit angle) noexcept {
  * @details The input value can be in any unit of angle, including radians or
  *          degrees.
  * @tparam AngleUnit  any `unit_t` type of `category::angle_unit`.
- * @param[in] angle angle to compute the since of
+ * @param[in] angle angle to compute the sine of
  * @returns Returns the sine of <i>angle</i>
  */
 #if !defined(DISABLE_PREDEFINED_UNITS) || defined(ENABLE_PREDEFINED_ANGLE_UNITS)
@@ -150,10 +150,10 @@ constexpr angle::radian_t asin(const ScalarUnit x) noexcept {
  * @details Returns the principal value of the arc tangent of x, expressed in
  *          radians. Notice that because of the sign ambiguity, the function
  *          cannot determine with certainty in which quadrant the angle falls
- *          only by its tangent value. See atan2 for an alternative that takes a
- *          fractional argument instead.
- * @tparam AngleUnit  any `unit_t` type of `category::angle_unit`.
- * @param[in] x Value whose arc tangent is computed, in the interval [-1,+1].
+ *          only by its tangent value. See atan2 for an alternative that takes
+ *          two arguments instead.
+ * @tparam ScalarUnit  any dimensionless `unit_t` type.
+ * @param[in] x Value whose arc tangent is computed.
  * @returns Principal arc tangent of x, in the interval [-pi/2,+pi/2] radians.
  */
 #if !defined(DISABLE_PREDEFINED_UNITS) || defined(ENABLE_PREDEFINED_ANGLE_UNITS)

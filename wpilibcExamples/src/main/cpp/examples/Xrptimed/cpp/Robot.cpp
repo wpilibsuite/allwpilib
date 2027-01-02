@@ -38,7 +38,7 @@ void Robot::AutonomousPeriodic() {
   }
 }
 
-// This function is called each time telop is enabled
+// This function is called each time teleop is enabled
 void Robot::TeleopStart() {}
 
 // This function is called periodically during teleoperated mode

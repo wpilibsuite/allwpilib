@@ -89,8 +89,8 @@ TEST_CASE("MecanumDriveTest Cartesian", "[wpilibc][drive]") {
   wpi::MockPWMMotorController fr;
   wpi::MockPWMMotorController rr;
   wpi::MecanumDrive drive{[&](double output) { fl.SetThrottle(output); },
-                          [&](double output) { rl.SetThrottle(output); },
                           [&](double output) { fr.SetThrottle(output); },
+                          [&](double output) { rl.SetThrottle(output); },
                           [&](double output) { rr.SetThrottle(output); }};
   drive.SetDeadband(0.0);
   drive.SetSafetyEnabled(false);
@@ -137,8 +137,8 @@ TEST_CASE("MecanumDriveTest CartesianGyro90CCW", "[wpilibc][drive]") {
   wpi::MockPWMMotorController fr;
   wpi::MockPWMMotorController rr;
   wpi::MecanumDrive drive{[&](double output) { fl.SetThrottle(output); },
-                          [&](double output) { rl.SetThrottle(output); },
                           [&](double output) { fr.SetThrottle(output); },
+                          [&](double output) { rl.SetThrottle(output); },
                           [&](double output) { rr.SetThrottle(output); }};
   drive.SetDeadband(0.0);
   drive.SetSafetyEnabled(false);
@@ -185,8 +185,8 @@ TEST_CASE("MecanumDriveTest Polar", "[wpilibc][drive]") {
   wpi::MockPWMMotorController fr;
   wpi::MockPWMMotorController rr;
   wpi::MecanumDrive drive{[&](double output) { fl.SetThrottle(output); },
-                          [&](double output) { rl.SetThrottle(output); },
                           [&](double output) { fr.SetThrottle(output); },
+                          [&](double output) { rl.SetThrottle(output); },
                           [&](double output) { rr.SetThrottle(output); }};
   drive.SetDeadband(0.0);
   drive.SetSafetyEnabled(false);

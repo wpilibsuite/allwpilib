@@ -22,11 +22,11 @@ extern "C" {
  * Initializes a PCM.
  *
  * @param[in] busId              the CAN bus ID
- * @param[in] module             the CAN ID to initialize
+ * @param[in] module             the CAN ID to initialize (0 .. 62)
  * @param[in] allocationLocation the location where the allocation is occurring
  *                               (can be null)
  * @param[out] status            Error status variable. 0 on success.
- * @return the created PH handle
+ * @return the created PCM handle
  */
 HAL_CTREPCMHandle HAL_InitializeCTREPCM(int32_t busId, int32_t module,
                                         const char* allocationLocation,
@@ -38,6 +38,15 @@ HAL_CTREPCMHandle HAL_InitializeCTREPCM(int32_t busId, int32_t module,
  * @param[in] handle the PCMhandle
  */
 void HAL_FreeCTREPCM(HAL_CTREPCMHandle handle);
+
+/**
+ * Checks for a recent CAN status frame from the CTRE PCM.
+ *
+ * @param[in] handle the module handle
+ * @param[out] status Error status variable. 0 for a valid handle.
+ * @return True if any periodic status frame is fresh.
+ */
+HAL_Bool HAL_IsCTREPCMConnected(HAL_CTREPCMHandle handle, int32_t* status);
 
 /**
  * Checks if a solenoid channel number is valid.

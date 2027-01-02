@@ -107,9 +107,9 @@ class DifferentialSample : public HolonomicSample {
                            sample.acceleration, kinematics} {}
 
   /**
-   * Constructs a DifferentialSample from a SplineSample.
+   * Constructs a DifferentialSample from a DrivetrainSplineSample.
    *
-   * @param sample The SplineSample to copy.
+   * @param sample The DrivetrainSplineSample to copy.
    * @param kinematics The kinematics of the drivetrain.
    */
   constexpr DifferentialSample(const DrivetrainSplineSample& sample,

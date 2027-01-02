@@ -16,10 +16,13 @@
 #include "wpi/hal/CANAPITypes.h"
 #include "wpi/hal/ErrorHandling.hpp"
 #include "wpi/hal/Errors.h"
+#include "wpi/hal/can/CANStatus.hpp"
+#include "wpi/hal/can/REVPDHFrames.hpp"
 #include "wpi/hal/handles/HandlesInternal.hpp"
 #include "wpi/hal/handles/IndexedHandleResource.hpp"
 
 using namespace wpi::hal;
+using namespace wpi::hal::can::revpdh;
 
 static constexpr HAL_CANManufacturer manufacturer =
     HAL_CANManufacturer::HAL_CAN_MAN_REV;
@@ -49,28 +52,17 @@ static constexpr uint32_t APIFromExtId(uint32_t extId) {
 static constexpr uint32_t PDH_SET_SWITCH_CHANNEL_FRAME_API =
     APIFromExtId(PDH_SET_SWITCH_CHANNEL_FRAME_ID);
 
-static constexpr uint32_t PDH_STATUS_0_FRAME_API =
-    APIFromExtId(PDH_STATUS_0_FRAME_ID);
-static constexpr uint32_t PDH_STATUS_1_FRAME_API =
-    APIFromExtId(PDH_STATUS_1_FRAME_ID);
-static constexpr uint32_t PDH_STATUS_2_FRAME_API =
-    APIFromExtId(PDH_STATUS_2_FRAME_ID);
-static constexpr uint32_t PDH_STATUS_3_FRAME_API =
-    APIFromExtId(PDH_STATUS_3_FRAME_ID);
-static constexpr uint32_t PDH_STATUS_4_FRAME_API =
-    APIFromExtId(PDH_STATUS_4_FRAME_ID);
+static_assert(PDH_STATUS_0_FRAME_API == APIFromExtId(PDH_STATUS_0_FRAME_ID));
+static_assert(PDH_STATUS_1_FRAME_API == APIFromExtId(PDH_STATUS_1_FRAME_ID));
+static_assert(PDH_STATUS_2_FRAME_API == APIFromExtId(PDH_STATUS_2_FRAME_ID));
+static_assert(PDH_STATUS_3_FRAME_API == APIFromExtId(PDH_STATUS_3_FRAME_ID));
+static_assert(PDH_STATUS_4_FRAME_API == APIFromExtId(PDH_STATUS_4_FRAME_ID));
 
 static constexpr uint32_t PDH_CLEAR_FAULTS_FRAME_API =
     APIFromExtId(PDH_CLEAR_FAULTS_FRAME_ID);
 
 static constexpr uint32_t PDH_VERSION_FRAME_API =
     APIFromExtId(PDH_VERSION_FRAME_ID);
-
-static constexpr int32_t PDH_FRAME_STATUS0TIMEOUT = 20;
-static constexpr int32_t PDH_FRAME_STATUS1TIMEOUT = 20;
-static constexpr int32_t PDH_FRAME_STATUS2TIMEOUT = 20;
-static constexpr int32_t PDH_FRAME_STATUS3TIMEOUT = 20;
-static constexpr int32_t PDH_FRAME_STATUS4TIMEOUT = 20;
 
 static IndexedHandleResource<HAL_REVPDHHandle, REV_PDHObj, NUM_REVPDH_MODULES,
                              HAL_HandleEnum::REV_PDH>* REVPDHHandles;
@@ -91,8 +83,8 @@ static PDH_status_0_t HAL_ReadREVPDHStatus0(HAL_CANHandle hcan,
   HAL_CANReceiveMessage message;
   PDH_status_0_t result = {};
 
-  HAL_ReadCANPacketTimeout(hcan, PDH_STATUS_0_FRAME_API, &message,
-                           PDH_FRAME_STATUS0TIMEOUT * 2, status);
+  HAL_ReadCANPacketTimeout(hcan, PDH_STATUS_0_FRAME_API, &message, TimeoutMs,
+                           status);
 
   if (*status != 0) {
     return result;
@@ -108,8 +100,8 @@ static PDH_status_1_t HAL_ReadREVPDHStatus1(HAL_CANHandle hcan,
   HAL_CANReceiveMessage message;
   PDH_status_1_t result = {};
 
-  HAL_ReadCANPacketTimeout(hcan, PDH_STATUS_1_FRAME_API, &message,
-                           PDH_FRAME_STATUS1TIMEOUT * 2, status);
+  HAL_ReadCANPacketTimeout(hcan, PDH_STATUS_1_FRAME_API, &message, TimeoutMs,
+                           status);
 
   if (*status != 0) {
     return result;
@@ -125,8 +117,8 @@ static PDH_status_2_t HAL_ReadREVPDHStatus2(HAL_CANHandle hcan,
   HAL_CANReceiveMessage message;
   PDH_status_2_t result = {};
 
-  HAL_ReadCANPacketTimeout(hcan, PDH_STATUS_2_FRAME_API, &message,
-                           PDH_FRAME_STATUS2TIMEOUT * 2, status);
+  HAL_ReadCANPacketTimeout(hcan, PDH_STATUS_2_FRAME_API, &message, TimeoutMs,
+                           status);
 
   if (*status != 0) {
     return result;
@@ -142,8 +134,8 @@ static PDH_status_3_t HAL_ReadREVPDHStatus3(HAL_CANHandle hcan,
   HAL_CANReceiveMessage message;
   PDH_status_3_t result = {};
 
-  HAL_ReadCANPacketTimeout(hcan, PDH_STATUS_3_FRAME_API, &message,
-                           PDH_FRAME_STATUS3TIMEOUT * 2, status);
+  HAL_ReadCANPacketTimeout(hcan, PDH_STATUS_3_FRAME_API, &message, TimeoutMs,
+                           status);
 
   if (*status != 0) {
     return result;
@@ -159,8 +151,8 @@ static PDH_status_4_t HAL_ReadREVPDHStatus4(HAL_CANHandle hcan,
   HAL_CANReceiveMessage message;
   PDH_status_4_t result = {};
 
-  HAL_ReadCANPacketTimeout(hcan, PDH_STATUS_4_FRAME_API, &message,
-                           PDH_FRAME_STATUS4TIMEOUT * 2, status);
+  HAL_ReadCANPacketTimeout(hcan, PDH_STATUS_4_FRAME_API, &message, TimeoutMs,
+                           status);
 
   if (*status != 0) {
     return result;
@@ -192,13 +184,12 @@ HAL_REVPDHHandle HAL_InitializeREVPDH(int32_t busId, int32_t module,
   wpi::hal::init::CheckInit();
   if (!HAL_CheckREVPDHModuleNumber(module)) {
     *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE,
-                                       "Invalid Index for REV PDH", 1,
-                                       NUM_REVPDH_MODULES, module);
+                                       "Invalid Index for REV PDH", 0,
+                                       NUM_REVPDH_MODULES - 1, module);
     return HAL_INVALID_HANDLE;
   }
 
-  // Module starts at 1
-  auto resource = REVPDHHandles->Allocate(module - 1, "REV PDH", 1);
+  auto resource = REVPDHHandles->Allocate(module, "REV PDH");
   if (!resource) {
     *status = resource.error();
     return HAL_INVALID_HANDLE;  // failed to allocate. Pass error back.
@@ -237,7 +228,7 @@ int32_t HAL_GetREVPDHModuleNumber(HAL_REVPDHHandle handle, int32_t* status) {
 }
 
 HAL_Bool HAL_CheckREVPDHModuleNumber(int32_t module) {
-  return ((module >= 1) && (module <= NUM_REVPDH_MODULES)) ? 1 : 0;
+  return module >= 0 && module < NUM_REVPDH_MODULES;
 }
 
 HAL_Bool HAL_CheckREVPDHChannelNumber(int32_t channel) {
@@ -899,6 +890,15 @@ void HAL_StopREVPDHStream(HAL_REVPDHHandle handle, int32_t* status) {
   HAL_CAN_CloseStreamSession(hpdh->streamSessionHandles[3]);
 
   hpdh->streamHandleAllocated = false;
+}
+
+HAL_Bool HAL_IsREVPDHConnected(HAL_REVPDHHandle handle, int32_t* status) {
+  auto hpdh = REVPDHHandles->Get(handle);
+  if (!hpdh) {
+    *status = HAL_HANDLE_ERROR;
+    return false;
+  }
+  return can::HasFreshStatus(hpdh->hcan, StatusFrames, status);
 }
 
 }  // extern "C"

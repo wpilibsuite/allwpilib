@@ -3,8 +3,12 @@
 // the WPILib BSD license file in the root directory of this project.
 
 #include <atomic>
+#include <chrono>
+#include <future>
 #include <memory>
+#include <semaphore>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "InstanceImpl.hpp"
@@ -19,6 +23,7 @@
 #include "wpi/nt/DoubleTopic.hpp"
 #include "wpi/nt/IntegerTopic.hpp"
 #include "wpi/nt/NetworkTableInstance.hpp"
+#include "wpi/nt/NetworkTableListener.hpp"
 #include "wpi/nt/ntcore_cpp.hpp"
 
 class TableListenerTest {
@@ -103,6 +108,141 @@ TEST_CASE_METHOD(TableListenerTest, "TableListenerTest AddListener",
   REQUIRE(listenerCalls.size() == 1u);
   CHECK(listenerCalls[0].table == table.get());
   CHECK(listenerCalls[0].key == "foovalue");
+}
+
+TEST_CASE_METHOD(TableListenerTest, "TableListenerTest MutableCallbackState",
+                 "[ntcore][table-listener]") {
+  // Keep captured data alive if a timeout unwinds before fixture teardown.
+  auto counts = std::make_shared<std::vector<int>>();
+  auto listener = m_inst.AddListener(
+      {{"/"}}, NT_EVENT_PUBLISH,
+      [count = 0, counts](const auto&) mutable { counts->push_back(++count); });
+  PublishTopics();
+  REQUIRE(m_inst.WaitForListenerQueue(2.0));
+  m_inst.RemoveListener(listener);
+  CHECK(*counts == std::vector<int>{1, 2, 3});
+}
+
+TEST_CASE_METHOD(TableListenerTest, "TableListenerTest RetryAfterDrainTimeout",
+                 "[ntcore][table-listener]") {
+  using namespace std::chrono_literals;
+  struct CallbackState {
+    std::binary_semaphore entered{0};
+    std::binary_semaphore resume{0};
+    std::atomic_bool timedOut{false};
+  };
+  auto state = std::make_shared<CallbackState>();
+  auto entry = m_inst.GetEntry("/retry");
+  m_inst.AddListener(entry, NT_EVENT_VALUE_LOCAL, [state](const auto&) {
+    state->entered.release();
+    if (!state->resume.try_acquire_for(5s)) {
+      state->timedOut = true;
+    }
+  });
+  auto advance = [&] {
+    state->resume.release();
+    REQUIRE(state->entered.try_acquire_for(2s));
+  };
+
+  REQUIRE(entry.SetDouble(1));
+  REQUIRE(state->entered.try_acquire_for(2s));
+  CHECK_FALSE(m_inst.WaitForListenerQueue(0));
+
+  // The worker picks up the timed-out request with callback 2.
+  REQUIRE(entry.SetDouble(2));
+  advance();
+  REQUIRE(entry.SetDouble(3));
+
+  SECTION("Retry after the old batch completes") {
+    advance();
+    REQUIRE(entry.SetDouble(4));
+    CHECK_FALSE(m_inst.WaitForListenerQueue(0.01));
+    advance();
+    state->resume.release();
+    CHECK(m_inst.WaitForListenerQueue(2.0));
+  }
+
+  SECTION("Retry while the old batch is still running") {
+    std::binary_semaphore started{0};
+    auto retry = std::async(std::launch::async, [&] {
+      started.release();
+      return m_inst.WaitForListenerQueue(2.0);
+    });
+    REQUIRE(started.try_acquire_for(2s));
+    CHECK(retry.wait_for(10ms) == std::future_status::timeout);
+    advance();
+    // Finishing callback 2 must not release the retry while 3 is blocked.
+    CHECK(retry.wait_for(50ms) == std::future_status::timeout);
+    state->resume.release();
+    CHECK(retry.get());
+  }
+  CHECK_FALSE(state->timedOut);
+}
+
+TEST_CASE_METHOD(TableListenerTest, "TableListenerTest RemoveDuringCallback",
+                 "[ntcore][table-listener]") {
+  struct CallbackState {
+    std::binary_semaphore started{0};
+    std::binary_semaphore resume{0};
+    int calls = 0;
+    bool resumed = false;
+  };
+  auto callbackState = std::make_shared<CallbackState>();
+  auto state = std::make_shared<int>(0);
+  std::weak_ptr<int> lifetime = state;
+  auto listener = m_inst.AddListener(
+      {{"/"}}, NT_EVENT_PUBLISH,
+      [callbackState, state = std::move(state)](const auto&) {
+        if (++callbackState->calls == 1) {
+          callbackState->started.release();
+          callbackState->resumed =
+              callbackState->resume.try_acquire_for(std::chrono::seconds{2});
+        }
+      });
+
+  PublishTopics();
+  bool running =
+      callbackState->started.try_acquire_for(std::chrono::seconds{2});
+  auto owners = lifetime.use_count();
+  m_inst.RemoveListener(listener);
+  bool aliveDuringCallback = !lifetime.expired();
+  callbackState->resume.release();
+
+  REQUIRE(running);
+  REQUIRE(m_inst.WaitForListenerQueue(2.0));
+  CHECK(callbackState->resumed);
+  CHECK(owners == 1);
+  CHECK(aliveDuringCallback);
+  CHECK(lifetime.expired());
+  CHECK(callbackState->calls == 1);
+}
+
+TEST_CASE_METHOD(TableListenerTest,
+                 "TableListenerTest CallbackCleanupAllowsReentry",
+                 "[ntcore][table-listener]") {
+  // Destroying the captured NetworkTableListener removes a second listener.
+  using wpi::nt::NetworkTableListener;
+  auto calls = std::make_shared<int>(0);
+  auto other = std::make_shared<NetworkTableListener>(
+      NetworkTableListener::CreateListener(m_inst, {{"/baz/"}},
+                                           NT_EVENT_PUBLISH,
+                                           [calls](const auto&) { ++*calls; }));
+  auto listener =
+      m_inst.AddListener({{"/foo/"}}, NT_EVENT_PUBLISH,
+                         [other = std::move(other)](const auto& event) {
+                           wpi::nt::RemoveListener(event.listener);
+                         });
+
+  SECTION("Direct removal") {
+    m_inst.RemoveListener(listener);
+  }
+  SECTION("Self removal") {
+    m_foovalue = m_inst.GetDoubleTopic("/foo/foovalue").Publish();
+  }
+
+  m_bazvalue = m_inst.GetDoubleTopic("/baz/bazvalue").Publish();
+  REQUIRE(m_inst.WaitForListenerQueue(2.0));
+  CHECK(*calls == 0);
 }
 
 TEST_CASE_METHOD(TableListenerTest, "TableListenerTest AddSubTableListener",

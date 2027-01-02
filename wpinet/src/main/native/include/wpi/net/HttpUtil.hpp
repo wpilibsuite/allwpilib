@@ -47,7 +47,7 @@ inline ada::result<ada::url_aggregator> ParseUrl(std::string_view urlStr) {
 // Unescape a %xx-encoded URI.
 // @param str %xx-encoded string
 // @param error Set to true if an error occurred
-// @return Escaped string
+// @return Unescaped string
 std::string UnescapeURI(std::string_view str, bool* error);
 
 // Escape a string with %xx-encoding.
@@ -67,7 +67,7 @@ std::string_view EscapeHTML(std::string_view str,
 // @param is Input stream
 // @param contentType If not null, Content-Type contents are saved here.
 // @param contentLength If not null, Content-Length contents are saved here.
-// @return False if error occurred in input stream
+// @return False on a stream error or an empty or repeated Content-Length.
 bool ParseHttpHeaders(wpi::util::raw_istream& is,
                       wpi::util::SmallVectorImpl<char>* contentType,
                       wpi::util::SmallVectorImpl<char>* contentLength);
@@ -104,7 +104,7 @@ class HttpPath {
   HttpPath() = default;
 
   /**
-   * Constructs a HTTP path from an escaped path string.  Makes a copy of the
+   * Constructs an HTTP path from an escaped path string.  Makes a copy of the
    * path, so it's safe to be a temporary.
    */
   explicit HttpPath(std::string_view path);

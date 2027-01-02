@@ -446,10 +446,13 @@ class NetworkTableInstance final {
   }
 
   /**
-   * Wait for the listener queue to be empty. This is primarily
-   * useful for deterministic testing. This blocks until either the
-   * listener queue is empty (e.g. there are no more events that need to be
-   * passed along to callbacks or poll queues) or the timeout expires.
+   * Wait for the instance's listener callback queue to drain or the timeout
+   * to expire. This is primarily useful for deterministic testing.
+   *
+   * All callback listeners on the instance share one queue. Only one thread
+   * may wait on that queue at a time, even when using different listeners.
+   * To wait for events independently, give each thread its own
+   * NetworkTableListenerPoller and wait on its handle.
    *
    * @param timeout timeout, in seconds. Set to 0 for non-blocking behavior, or
    *                a negative value to block indefinitely
@@ -604,24 +607,12 @@ class NetworkTableInstance final {
   void StopLocal() { ::wpi::nt::StopLocal(m_handle); }
 
   /**
-   * Starts a server using the specified filename, listening address, and port.
+   * Starts a NetworkTables server.
    *
-   * @param persist_filename  the name of the persist file to use (UTF-8 string,
-   *                          null terminated)
-   * @param listen_address    the address to listen on, or an empty string to
-   *                          listen on any address. (UTF-8 string, null
-   *                          terminated)
-   * @param mdns_service      the mDNS service name to announce, or an empty
-   *                          string to not announce via mDNS (UTF-8 string,
-   *                          null terminated)
-   * @param port              port to communicate over
+   * @param options Server startup options.
    */
-  void StartServer(std::string_view persist_filename = "networktables.json",
-                   std::string_view listen_address = "",
-                   std::string_view mdns_service = "",
-                   unsigned int port = DEFAULT_PORT) {
-    ::wpi::nt::StartServer(m_handle, persist_filename, listen_address,
-                           mdns_service, port);
+  void StartServer(const ServerOptions& options = {}) {
+    ::wpi::nt::StartServer(m_handle, options);
   }
 
   /**
@@ -634,9 +625,11 @@ class NetworkTableInstance final {
    * SetServerMdns to set the server name and port.
    *
    * @param identity  network identity to advertise (cannot be empty string)
+   * @param options Client startup options.
    */
-  void StartClient(std::string_view identity) {
-    ::wpi::nt::StartClient(m_handle, identity);
+  void StartClient(std::string_view identity,
+                   const ClientOptions& options = {}) {
+    ::wpi::nt::StartClient(m_handle, identity, options);
   }
 
   /**

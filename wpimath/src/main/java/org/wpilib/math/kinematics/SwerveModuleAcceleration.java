@@ -15,7 +15,7 @@ import org.wpilib.units.measure.LinearAcceleration;
 import org.wpilib.util.protobuf.ProtobufSerializable;
 import org.wpilib.util.struct.StructSerializable;
 
-/** Represents the accelerations of one swerve module. */
+/** Represents the acceleration of one swerve module. */
 public class SwerveModuleAcceleration
     implements Interpolatable<SwerveModuleAcceleration>,
         Comparable<SwerveModuleAcceleration>,
@@ -24,23 +24,23 @@ public class SwerveModuleAcceleration
   /** Acceleration of the wheel of the module in meters per second squared. */
   public double acceleration;
 
-  /** Angle of the acceleration vector. */
-  public Rotation2d angle = new Rotation2d();
+  /** Angle of the module. */
+  public Rotation2d angle = Rotation2d.ZERO;
 
-  /** SwerveModuleAccelerations protobuf for serialization. */
+  /** SwerveModuleAcceleration protobuf for serialization. */
   public static final SwerveModuleAccelerationProto proto = new SwerveModuleAccelerationProto();
 
-  /** SwerveModuleAccelerations struct for serialization. */
+  /** SwerveModuleAcceleration struct for serialization. */
   public static final SwerveModuleAccelerationStruct struct = new SwerveModuleAccelerationStruct();
 
-  /** Constructs a SwerveModuleAccelerations with zeros for acceleration and angle. */
+  /** Constructs a SwerveModuleAcceleration with zeros for acceleration and angle. */
   public SwerveModuleAcceleration() {}
 
   /**
-   * Constructs a SwerveModuleAccelerations.
+   * Constructs a SwerveModuleAcceleration.
    *
    * @param acceleration The acceleration of the wheel of the module in meters per second squared.
-   * @param angle The angle of the acceleration vector.
+   * @param angle The angle of the module.
    */
   public SwerveModuleAcceleration(double acceleration, Rotation2d angle) {
     this.acceleration = acceleration;
@@ -48,17 +48,18 @@ public class SwerveModuleAcceleration
   }
 
   /**
-   * Constructs a SwerveModuleAccelerations.
+   * Constructs a SwerveModuleAcceleration.
    *
    * @param acceleration The acceleration of the wheel of the module.
-   * @param angle The angle of the acceleration vector.
+   * @param angle The angle of the module.
    */
   public SwerveModuleAcceleration(LinearAcceleration acceleration, Rotation2d angle) {
     this(acceleration.in(MetersPerSecondPerSecond), angle);
   }
 
   /**
-   * Returns the linear interpolation of this SwerveModuleAccelerations and another.
+   * Returns the linear interpolation of this SwerveModuleAcceleration and another. The angle is
+   * interpolated using the shortest path between the two angles.
    *
    * @param endValue The end value for the interpolation.
    * @param t How far between the two values to interpolate. This is clamped to [0, 1].
@@ -101,6 +102,6 @@ public class SwerveModuleAcceleration
   @Override
   public String toString() {
     return String.format(
-        "SwerveModuleAccelerations(Acceleration: %.2f m/s², Angle: %s)", acceleration, angle);
+        "SwerveModuleAcceleration(Acceleration: %.2f m/s², Angle: %s)", acceleration, angle);
   }
 }

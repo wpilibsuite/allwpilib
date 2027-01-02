@@ -5,15 +5,19 @@
 #pragma once
 
 #include <cmath>
+#include <format>
 #include <limits>
+#include <stdexcept>
 #include <string>
 
 #include <Eigen/Core>
 
 #include "wpi/math/controller/DifferentialDriveWheelVoltages.hpp"
+#include "wpi/math/fmt/Eigen.hpp"
 #include "wpi/math/geometry/Pose2d.hpp"
 #include "wpi/math/system/LinearSystem.hpp"
 #include "wpi/math/trajectory/DifferentialSample.hpp"
+#include "wpi/math/util/MathShared.hpp"
 #include "wpi/math/util/StateSpaceUtil.hpp"
 #include "wpi/units/length.hpp"
 #include "wpi/units/time.hpp"
@@ -27,9 +31,9 @@ namespace wpi::math {
 /**
  * The linear time-varying differential drive controller has a similar form to
  * the LQR, but the model used to compute the controller gain is the nonlinear
- * differential drive model linearized around the drivetrain's current state. We
- * precompute gains for important places in our state-space, then interpolate
- * between them with a lookup table to save computational resources.
+ * differential drive model linearized around the drivetrain's current state.
+ * The LQR is solved online at the current linearization point on each
+ * Calculate() call.
  *
  * This controller has a flat hierarchy with pose and wheel velocity references
  * and voltage outputs. This is different from a unicycle controller's nested
@@ -53,6 +57,8 @@ class WPILIB_DLLEXPORT LTVDifferentialDriveController {
    * @param Qelems     The maximum desired error tolerance for each state.
    * @param Relems     The maximum desired control effort for each input.
    * @param dt         Discretization timestep.
+   * @throws std::invalid_argument If a tolerance is zero, or a control effort
+   *     tolerance is infinite.
    */
   LTVDifferentialDriveController(const wpi::math::LinearSystem<2, 2, 2>& plant,
                                  wpi::units::meter_t trackwidth,
@@ -65,6 +71,21 @@ class WPILIB_DLLEXPORT LTVDifferentialDriveController {
         m_Q{wpi::math::CostMatrix(Qelems)},
         m_R{wpi::math::CostMatrix(Relems)},
         m_dt{dt} {
+    if (!m_Q.allFinite()) {
+      std::string msg = std::format("Q must be finite.\n\nQ =\n{}\n", m_Q);
+
+      wpi::math::MathSharedStore::ReportError(msg);
+      throw std::invalid_argument(msg);
+    }
+
+    if (!m_R.allFinite() || (m_R.diagonal().array() == 0.0).any()) {
+      std::string msg = std::format(
+          "R must be finite and positive definite.\n\nR =\n{}\n", m_R);
+
+      wpi::math::MathSharedStore::ReportError(msg);
+      throw std::invalid_argument(msg);
+    }
+
     ++instances;
     wpi::util::ReportUsage("LTVDifferentialDriveController",
                            std::to_string(instances));
@@ -115,8 +136,8 @@ class WPILIB_DLLEXPORT LTVDifferentialDriveController {
   /**
    * Returns the left and right output voltages of the LTV controller.
    *
-   * The reference pose, linear velocity, and angular velocity should come from
-   * a drivetrain trajectory.
+   * The reference pose and left and right wheel velocities should come from a
+   * drivetrain trajectory.
    *
    * @param currentPose      The current pose.
    * @param leftVelocity     The current left velocity.
@@ -134,13 +155,13 @@ class WPILIB_DLLEXPORT LTVDifferentialDriveController {
   /**
    * Returns the left and right output voltages of the LTV controller.
    *
-   * The reference pose, linear velocity, and angular velocity should come from
-   * a drivetrain trajectory.
+   * The reference pose and left and right wheel velocities should come from a
+   * drivetrain trajectory.
    *
    * @param currentPose  The current pose.
    * @param leftVelocity The left velocity.
    * @param rightVelocity The right velocity.
-   * @param desiredState The desired pose, linear velocity, and angular velocity
+   * @param desiredState The desired pose and left and right wheel velocities
    *                     from a trajectory.
    */
   DifferentialDriveWheelVoltages Calculate(

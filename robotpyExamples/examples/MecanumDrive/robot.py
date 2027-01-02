@@ -41,7 +41,7 @@ class MyRobot(wpilib.TimedRobot):
         rear_right.set_inverted(True)
 
         self.robot_drive = wpilib.MecanumDrive(
-            front_left, rear_left, front_right, rear_right
+            front_left, front_right, rear_left, rear_right
         )
 
     @override

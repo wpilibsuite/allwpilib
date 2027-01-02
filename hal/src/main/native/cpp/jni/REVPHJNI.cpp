@@ -56,6 +56,21 @@ Java_org_wpilib_hardware_hal_REVPHJNI_free
 
 /*
  * Class:     org_wpilib_hardware_hal_REVPHJNI
+ * Method:    isConnected
+ * Signature: (I)Z
+ */
+JNIEXPORT jboolean JNICALL
+Java_org_wpilib_hardware_hal_REVPHJNI_isConnected
+  (JNIEnv* env, jclass, jint handle)
+{
+  int32_t status = 0;
+  auto result = HAL_IsREVPHConnected(handle, &status);
+  CheckStatus(env, status, false);
+  return result;
+}
+
+/*
+ * Class:     org_wpilib_hardware_hal_REVPHJNI
  * Method:    checkSolenoidChannel
  * Signature: (I)Z
  */

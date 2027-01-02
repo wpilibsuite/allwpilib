@@ -21,6 +21,7 @@ struct MulticastServiceResolver::Impl {
   std::shared_ptr<AvahiThread> thread = AvahiThread::Get();
   AvahiClient* client;
   AvahiServiceBrowser* browser;
+  bool startFailed = false;
   std::string serviceType;
   MulticastServiceResolver* resolver;
 
@@ -46,6 +47,11 @@ bool MulticastServiceResolver::HasImplementation() const {
 
 bool MulticastServiceResolver::SetCopyCallback(
     std::function<bool(const ServiceData&)> callback) {
+  if (!pImpl->table.IsValid()) {
+    std::scoped_lock lock{mutex};
+    copyCallback = std::move(callback);
+    return true;
+  }
   std::scoped_lock lock{*pImpl->thread};
   if (pImpl->client) {
     return false;
@@ -56,6 +62,11 @@ bool MulticastServiceResolver::SetCopyCallback(
 
 bool MulticastServiceResolver::SetMoveCallback(
     std::function<void(ServiceData&&)> callback) {
+  if (!pImpl->table.IsValid()) {
+    std::scoped_lock lock{mutex};
+    moveCallback = std::move(callback);
+    return true;
+  }
   std::scoped_lock lock{*pImpl->thread};
   if (pImpl->client) {
     return false;
@@ -104,7 +115,7 @@ static void ResolveCallback(AvahiServiceResolver* r, AvahiIfIndex interface,
       } while (true);
 
       data.ipv4Address = ntohl(address->data.ipv4.address);
-      data.port = ntohs(port);
+      data.port = port;  // Avahi supplies the port in host byte order.
       data.serviceName = name;
       data.hostName = std::move(outputHostName);
 
@@ -141,21 +152,36 @@ static void ClientCallback(AvahiClient* client, AvahiClientState state,
         client, AVAHI_IF_UNSPEC, AVAHI_PROTO_UNSPEC, impl->serviceType.c_str(),
         "local", AvahiLookupFlags::AVAHI_LOOKUP_USE_MULTICAST, BrowseCallback,
         userdata);
+    impl->startFailed = !impl->browser;
+  } else if (state == AVAHI_CLIENT_FAILURE) {
+    impl->startFailed = true;
   }
 }
 
-void MulticastServiceResolver::Start() {
-  if (!pImpl->table.IsValid()) {
-    return;
+bool MulticastServiceResolver::TryStart() {
+  if (pImpl->serviceType.empty() || !pImpl->table.IsValid()) {
+    return false;
   }
   std::scoped_lock lock{*pImpl->thread};
   if (pImpl->client) {
-    return;
+    return !pImpl->startFailed;
   }
 
+  // client_new invokes ClientCallback synchronously. A connecting client
+  // hasn't tried to create a browser yet and can still succeed later.
+  pImpl->startFailed = false;
   pImpl->client =
       pImpl->table.client_new(pImpl->thread->GetPoll(), AVAHI_CLIENT_NO_FAIL,
                               ClientCallback, pImpl.get(), nullptr);
+  if (!pImpl->client) {
+    return false;
+  }
+  if (pImpl->startFailed) {
+    pImpl->table.client_free(pImpl->client);
+    pImpl->client = nullptr;
+    return false;
+  }
+  return true;
 }
 
 void MulticastServiceResolver::Stop() {

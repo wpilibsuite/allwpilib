@@ -13,7 +13,7 @@ import org.wpilib.util.container.DoubleCircularBuffer;
  * This class implements a linear, digital filter. All types of FIR and IIR filters are supported.
  * Static factory methods are provided to create commonly used types of filters.
  *
- * <p>Filters are of the form: y[n] = (b0 x[n] + b1 x[n-1] + ... + bP x[n-P]) - (a0 y[n-1] + a2
+ * <p>Filters are of the form: y[n] = (b0 x[n] + b1 x[n-1] + ... + bP x[n-P]) - (a0 y[n-1] + a1
  * y[n-2] + ... + aQ y[n-Q])
  *
  * <p>Where: y[n] is the output at time "n" x[n] is the input at time "n" y[n-1] is the output from
@@ -249,6 +249,7 @@ public class LinearFilter {
   public void reset() {
     m_inputs.clear();
     m_outputs.clear();
+    m_lastOutput = 0.0;
   }
 
   /**
@@ -274,7 +275,8 @@ public class LinearFilter {
    */
   public void reset(double[] inputBuffer, double[] outputBuffer) {
     // Clear buffers
-    reset();
+    m_inputs.clear();
+    m_outputs.clear();
 
     if (inputBuffer.length != m_inputGains.length || outputBuffer.length != m_outputGains.length) {
       throw new IllegalArgumentException("Incorrect length of inputBuffer or outputBuffer");
@@ -286,6 +288,9 @@ public class LinearFilter {
     for (double output : outputBuffer) {
       m_outputs.addFirst(output);
     }
+
+    // The last element of outputBuffer is the most recent output
+    m_lastOutput = outputBuffer.length == 0 ? 0.0 : outputBuffer[outputBuffer.length - 1];
   }
 
   /**

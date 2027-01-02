@@ -34,6 +34,8 @@ class PneumaticHub : public PneumaticsBase {
 
   ~PneumaticHub() override = default;
 
+  bool IsConnected() const override;
+
   bool GetCompressor() const override;
 
   /**
@@ -204,7 +206,7 @@ class PneumaticHub : public PneumaticsBase {
     /**
      * Gets whether there is a fault at the specified channel.
      * @param channel Channel to check for faults.
-     * @return True if a a fault exists at the channel, otherwise false.
+     * @return True if a fault exists at the channel, otherwise false.
      * @throws A ChannelIndexOutOfRange error if the provided channel is outside
      * of the range supported by the hardware.
      */

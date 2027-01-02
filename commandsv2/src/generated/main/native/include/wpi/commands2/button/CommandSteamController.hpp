@@ -359,58 +359,6 @@ class CommandSteamController {
           CommandScheduler::GetInstance().GetDefaultButtonLoop()) const;
 
   /**
-   * Constructs a Trigger instance around the Left Stick Touch button's
-   * digital signal.
-   *
-   * @param loop the event loop instance to attach the event to. Defaults to the
-   * CommandScheduler's default loop.
-   * @return a Trigger instance representing the Left Stick Touch button's
-   * digital signal attached to the given loop.
-   */
-  Trigger LeftStickTouch(
-      wpi::EventLoop* loop =
-          CommandScheduler::GetInstance().GetDefaultButtonLoop()) const;
-
-  /**
-   * Constructs a Trigger instance around the Right Stick Touch button's
-   * digital signal.
-   *
-   * @param loop the event loop instance to attach the event to. Defaults to the
-   * CommandScheduler's default loop.
-   * @return a Trigger instance representing the Right Stick Touch button's
-   * digital signal attached to the given loop.
-   */
-  Trigger RightStickTouch(
-      wpi::EventLoop* loop =
-          CommandScheduler::GetInstance().GetDefaultButtonLoop()) const;
-
-  /**
-   * Constructs a Trigger instance around the Left Grip Touch button's
-   * digital signal.
-   *
-   * @param loop the event loop instance to attach the event to. Defaults to the
-   * CommandScheduler's default loop.
-   * @return a Trigger instance representing the Left Grip Touch button's
-   * digital signal attached to the given loop.
-   */
-  Trigger LeftGripTouch(
-      wpi::EventLoop* loop =
-          CommandScheduler::GetInstance().GetDefaultButtonLoop()) const;
-
-  /**
-   * Constructs a Trigger instance around the Right Grip Touch button's
-   * digital signal.
-   *
-   * @param loop the event loop instance to attach the event to. Defaults to the
-   * CommandScheduler's default loop.
-   * @return a Trigger instance representing the Right Grip Touch button's
-   * digital signal attached to the given loop.
-   */
-  Trigger RightGripTouch(
-      wpi::EventLoop* loop =
-          CommandScheduler::GetInstance().GetDefaultButtonLoop()) const;
-
-  /**
    * Constructs a Trigger instance around the axis value of the
    * Left Trigger. The returned Trigger will be true when the axis value
    * is greater than threshold.
@@ -470,7 +418,7 @@ class CommandSteamController {
    * CommandScheduler::GetDefaultButtonLoop() the default command scheduler
    * button loop}.
    * @param axis The axis to read
-   * @param threshold The value below which this trigger should return true.
+   * @param threshold The value above which this trigger should return true.
    * @param loop  the event loop instance to attach the event to. Defaults to
    * {@link CommandScheduler::GetDefaultButtonLoop() the default command
    * scheduler button loop}.

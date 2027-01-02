@@ -19,6 +19,7 @@
 #include "wpi/nt/NetworkTableValue.hpp"
 #include "wpi/nt/ntcore_c.h"
 #include "wpi/nt/ntcore_cpp_types.hpp"
+#include "wpi/util/SymbolExports.hpp"
 
 namespace wpi::util {
 class json;
@@ -307,17 +308,38 @@ class Event {
   }
 };
 
-/** NetworkTables publish/subscribe options. */
-struct PubSubOptions {
+/** Options for starting a NetworkTables client, version 1. */
+struct ClientOptions1 {};
+
+/** Current NetworkTables client options. */
+using ClientOptions = WPI_VERSIONED_TYPE(ClientOptions,
+                                         NT_CLIENT_OPTIONS_VERSION);
+
+/** Options for starting a NetworkTables server, version 1. */
+struct ServerOptions1 {
+  /** File used to store persistent topics. */
+  std::string persistFilename = "networktables.json";
+
+  /** Address to listen on, or empty to listen on all addresses. */
+  std::string listenAddress = "";
+
+  /** mDNS service name to advertise, or empty to disable advertising. */
+  std::string mdnsService = "";
+
+  /** Server port. Set to zero to disable listening. */
+  unsigned int port = NT_DEFAULT_PORT;
+};
+
+/** Current NetworkTables server options. */
+using ServerOptions = WPI_VERSIONED_TYPE(ServerOptions,
+                                         NT_SERVER_OPTIONS_VERSION);
+
+/** NetworkTables publish/subscribe options, version 1. */
+struct PubSubOptions1 {
   /**
    * Default value of periodic.
    */
   static constexpr double DEFAULT_PERIODIC = 0.1;
-
-  /**
-   * Structure size. Must be set to sizeof(PubSubOptions).
-   */
-  unsigned int structSize = sizeof(PubSubOptions);
 
   /**
    * Polling storage size for a subscription. Specifies the maximum number of
@@ -396,6 +418,10 @@ struct PubSubOptions {
   bool disableSignal = false;
 };
 
+/** Current NetworkTables publish/subscribe options. */
+using PubSubOptions = WPI_VERSIONED_TYPE(PubSubOptions,
+                                         NT_PUBSUB_OPTIONS_VERSION);
+
 /**
  * Default publish/subscribe options.
  */
@@ -424,7 +450,11 @@ NT_Inst CreateInstance();
 /**
  * Reset the internals of an instance. Every handle previously associated
  * with this instance will no longer be valid, except for the instance
- * handle. This should not be called from a listener callback.
+ * handle. Concurrent resets of the same instance run one at a time.
+ * Calls to StartLocal(), StartServer(), and StartClient() during reset are
+ * ignored. This should not be called from a listener callback.
+ *
+ * @param inst Instance handle.
  */
 void ResetInstance(NT_Inst inst);
 
@@ -938,9 +968,11 @@ using ListenerCallback = std::function<void(const Event&)>;
 /**
  * Creates a listener poller.
  *
- * A poller provides a single queue of poll events.  Events linked to this
- * poller (using AddPolledListener()) will be stored in the queue and
- * must be collected by calling ReadListenerQueue().
+ * Each poller has its own event queue. Only one thread may wait on a poller's
+ * handle at a time. For independent waits, create a separate poller for each
+ * thread and register listeners on each poller.
+ *
+ * Use ReadListenerQueue() to retrieve and remove all queued events.
  * The returned handle must be destroyed with DestroyListenerPoller().
  *
  * @param inst      instance handle
@@ -972,12 +1004,15 @@ std::vector<Event> ReadListenerQueue(NT_ListenerPoller poller);
 void RemoveListener(NT_Listener listener);
 
 /**
- * Wait for the listener queue to be empty. This is primarily useful
- * for deterministic testing. This blocks until either the listener
- * queue is empty (e.g. there are no more events that need to be passed along to
- * callbacks or poll queues) or the timeout expires.
+ * Wait for the instance's listener callback queue to drain or the timeout
+ * to expire. This is primarily useful for deterministic testing.
  *
- * @param handle  handle
+ * All callback listeners on the instance share one queue. Only one thread
+ * may wait on that queue at a time, even when using different handles.
+ * To wait for events independently, create a poller for each thread with
+ * CreateListenerPoller() and pass its handle to wpi::util::WaitForObject().
+ *
+ * @param handle  Handle identifying the instance
  * @param timeout timeout, in seconds. Set to 0 for non-blocking behavior, or a
  *                negative value to block indefinitely
  * @return False if timed out, otherwise true.
@@ -1087,22 +1122,12 @@ void StartLocal(NT_Inst inst);
 void StopLocal(NT_Inst inst);
 
 /**
- * Starts a server using the specified filename, listening address, and port.
+ * Starts a NetworkTables server.
  *
- * @param inst              instance handle
- * @param persist_filename  the name of the persist file to use (UTF-8 string,
- *                          null terminated)
- * @param listen_address    the address to listen on, or an empty string to
- *                          listen on any address. (UTF-8 string, null
- *                          terminated)
- * @param mdns_service      the mDNS service name to advertise, or an empty
- *                          string to not advertise via mDNS. (UTF-8 string,
- *                          null terminated)
- * @param port              port to communicate over
+ * @param inst Instance handle.
+ * @param options Server startup options.
  */
-void StartServer(NT_Inst inst, std::string_view persist_filename,
-                 std::string_view listen_address, std::string_view mdns_service,
-                 unsigned int port);
+void StartServer(NT_Inst inst, const ServerOptions& options = {});
 
 /**
  * Stops the server if it is running.
@@ -1117,8 +1142,10 @@ void StopServer(NT_Inst inst);
  *
  * @param inst      instance handle
  * @param identity  network identity to advertise (cannot be empty string)
+ * @param options Client startup options.
  */
-void StartClient(NT_Inst inst, std::string_view identity);
+void StartClient(NT_Inst inst, std::string_view identity,
+                 const ClientOptions& options = {});
 
 /**
  * Stops the client if it is running.

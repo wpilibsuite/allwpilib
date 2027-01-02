@@ -6,7 +6,9 @@ cc_import(
     name = "libssh",
     linkopts = select({
         "@platforms//os:windows": [
-            "-DEFAULTLIB:Iphlpapi.lib",
+            "-DEFAULTLIB:ws2_32.lib",
+            "-DEFAULTLIB:crypt32.lib",
+            "-DEFAULTLIB:bcrypt.lib",
         ],
         "//conditions:default": [],
     }),

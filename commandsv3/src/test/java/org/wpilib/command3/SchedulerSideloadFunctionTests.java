@@ -74,7 +74,8 @@ class SchedulerSideloadFunctionTests extends CommandTestBase {
                   // Because this sideloads inside a command, and the command immediately exits,
                   // the sideload will be removed from the scheduler immediately after being added.
                   // And because sideloads are run _before_ commands are, it would only have been
-                  // able to run in the next scheduler run (ie, if the parent command had yielded).
+                  // able to run in the next scheduler run (i.e., if the parent command had
+                  // yielded).
                   m_scheduler.sideload(
                       sideloadCoroutine -> {
                         sideloadRan.set(true);

@@ -92,6 +92,13 @@ PneumaticsControlModule::PneumaticsControlModule(CANPort busId,
                                                  int module)
     : m_handle{handle}, m_busId{busId}, m_module{module} {}
 
+bool PneumaticsControlModule::IsConnected() const {
+  int32_t status = 0;
+  auto result = HAL_IsCTREPCMConnected(m_handle, &status);
+  WPILIB_ReportError(status, "Module {}", m_module);
+  return result;
+}
+
 bool PneumaticsControlModule::GetCompressor() const {
   int32_t status = 0;
   auto result = HAL_GetCTREPCMCompressor(m_handle, &status);

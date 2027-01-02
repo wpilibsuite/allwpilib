@@ -18,6 +18,14 @@ using BackendPrintFunction = std::function<int32_t(
     const struct WPI_String* location, const struct WPI_String* callStack,
     bool* forcePrintMsg)>;
 
+/**
+ * Initializes shared error reporting state without sending a message.
+ *
+ * Call before constructing a background reporter's owner so the owner is
+ * destroyed before the reporting state at process exit.
+ */
+void InitializeErrorReporting();
+
 int32_t DefaultSendErrorImpl(bool isError, int32_t errorCode,
                              const struct WPI_String* details,
                              const struct WPI_String* location,

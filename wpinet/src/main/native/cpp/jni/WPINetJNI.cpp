@@ -14,6 +14,7 @@
 #include "../MulticastHandleManager.hpp"
 #include "org_wpilib_net_WPINetJNI.h"
 #include "wpi/net/MulticastServiceAnnouncer.hpp"
+#include "wpi/net/MulticastServiceResolver.h"
 #include "wpi/net/MulticastServiceResolver.hpp"
 #include "wpi/net/PortForwarder.hpp"
 #include "wpi/net/UsbDeviceDetector.hpp"
@@ -412,17 +413,14 @@ Java_org_wpilib_net_WPINetJNI_freeMulticastServiceResolver
 
 /*
  * Class:     org_wpilib_net_WPINetJNI
- * Method:    startMulticastServiceResolver
- * Signature: (I)V
+ * Method:    tryStartMulticastServiceResolver
+ * Signature: (I)Z
  */
-JNIEXPORT void JNICALL
-Java_org_wpilib_net_WPINetJNI_startMulticastServiceResolver
+JNIEXPORT jboolean JNICALL
+Java_org_wpilib_net_WPINetJNI_tryStartMulticastServiceResolver
   (JNIEnv* env, jclass, jint handle)
 {
-  auto& manager = wpi::net::GetMulticastManager();
-  std::scoped_lock lock{manager.mutex};
-  auto& resolver = manager.resolvers[handle];
-  resolver->Start();
+  return WPI_TryStartMulticastServiceResolver(handle) != 0;
 }
 
 /*

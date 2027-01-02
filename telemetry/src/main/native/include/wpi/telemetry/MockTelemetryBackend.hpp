@@ -27,7 +27,7 @@ namespace wpi::telemetry {
  */
 class MockTelemetryBackend : public TelemetryBackend {
  public:
-  /** Value for KeepDuplicate() action. */
+  /** Value for KeepDuplicates() action. */
   struct KeepDuplicatesValue {
     bool value = true;
   };

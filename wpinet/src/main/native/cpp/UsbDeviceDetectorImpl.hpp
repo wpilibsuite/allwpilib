@@ -20,7 +20,7 @@ struct UsbDeviceDetector::Impl {
 
 namespace detail {
 
-std::optional<int> GetSystemCoreUsbPort(std::string_view sysname);
+std::optional<int> GetSystemcoreUsbPort(std::string_view sysname);
 
 }  // namespace detail
 }  // namespace wpi::net

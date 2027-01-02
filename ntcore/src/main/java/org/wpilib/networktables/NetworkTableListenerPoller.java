@@ -7,8 +7,12 @@ package org.wpilib.networktables;
 import java.util.EnumSet;
 
 /**
- * Event listener poller. This queues events matching the specified mask. Code using the listener
- * must periodically call readQueue() to read the events.
+ * Queues events for the listeners registered with this poller. Call {@link #readQueue()} to
+ * retrieve and remove all queued events.
+ *
+ * <p>Only one thread may wait on a poller's {@link #getHandle() handle} at a time. To wait for
+ * events independently, create a separate poller for each thread, register listeners on it, and
+ * pass its handle to {@link org.wpilib.util.WPIUtilJNI#waitForObject(int)}.
  */
 public final class NetworkTableListenerPoller implements AutoCloseable {
   /**
@@ -57,9 +61,10 @@ public final class NetworkTableListenerPoller implements AutoCloseable {
   }
 
   /**
-   * Start listening to topic changes on a subscriber. This does NOT keep the subscriber active.
+   * Start listening to topic changes on a multi-subscriber. This does NOT keep the subscriber
+   * active.
    *
-   * @param subscriber Subscriber
+   * @param subscriber MultiSubscriber
    * @param eventKinds set of event kinds to listen to
    * @return Listener handle
    */
@@ -79,9 +84,7 @@ public final class NetworkTableListenerPoller implements AutoCloseable {
   }
 
   /**
-   * Add a connection listener. The callback function is called asynchronously on a separate thread,
-   * so it's important to use synchronization or atomics when accessing any shared state from the
-   * callback function.
+   * Add a connection listener. Events are queued and retrieved via {@link #readQueue()}.
    *
    * @param immediateNotify notify listener of all existing connections
    * @return Listener handle
@@ -95,9 +98,7 @@ public final class NetworkTableListenerPoller implements AutoCloseable {
   }
 
   /**
-   * Add a time synchronization listener. The callback function is called asynchronously on a
-   * separate thread, so it's important to use synchronization or atomics when accessing any shared
-   * state from the callback function.
+   * Add a time synchronization listener. Events are queued and retrieved via {@link #readQueue()}.
    *
    * @param immediateNotify notify listener of current time synchronization value
    * @return Listener handle
@@ -111,10 +112,10 @@ public final class NetworkTableListenerPoller implements AutoCloseable {
   }
 
   /**
-   * Add logger callback function. By default, log messages are sent to stderr; this function sends
-   * log messages with the specified levels to the provided callback function instead. The callback
-   * function will only be called for log messages with level greater than or equal to minLevel and
-   * less than or equal to maxLevel; messages outside this range will be silently ignored.
+   * Add a logger. By default, log messages are sent to stderr; this function queues log messages
+   * with the specified levels for {@link #readQueue()} instead. Only log messages with level
+   * greater than or equal to minLevel and less than or equal to maxLevel are queued; messages
+   * outside this range will be silently ignored.
    *
    * @param minLevel minimum log level
    * @param maxLevel maximum log level
@@ -129,14 +130,16 @@ public final class NetworkTableListenerPoller implements AutoCloseable {
    *
    * @param listener Listener handle
    */
-  public void removeListener(int listener) {
-    NetworkTablesJNI.removeListener(listener);
+  public synchronized void removeListener(int listener) {
+    if (m_handle != 0) {
+      m_inst.removeListener(listener);
+    }
   }
 
   /**
-   * Read topic notifications.
+   * Read queued listener events.
    *
-   * @return Topic notifications since the previous call to readQueue()
+   * @return Listener events since the previous call to readQueue()
    */
   public NetworkTableEvent[] readQueue() {
     return NetworkTablesJNI.readListenerQueue(m_inst, m_handle);
@@ -144,10 +147,13 @@ public final class NetworkTableListenerPoller implements AutoCloseable {
 
   @Override
   public synchronized void close() {
-    if (m_handle != 0) {
-      NetworkTablesJNI.destroyListenerPoller(m_handle);
+    // The poller handle can also be reused after the owning instance closes.
+    synchronized (m_inst) {
+      if (m_handle != 0 && m_inst.isValid()) {
+        NetworkTablesJNI.destroyListenerPoller(m_handle);
+      }
+      m_handle = 0;
     }
-    m_handle = 0;
   }
 
   /**

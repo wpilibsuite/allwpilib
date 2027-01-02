@@ -48,8 +48,8 @@ class Robot : public wpi::TimedRobot {
   wpi::PWMSparkMax rearRight{REAR_RIGHT_MOTOR_PORT};
   wpi::MecanumDrive robotDrive{
       [&](double output) { frontLeft.SetThrottle(output); },
-      [&](double output) { rearLeft.SetThrottle(output); },
       [&](double output) { frontRight.SetThrottle(output); },
+      [&](double output) { rearLeft.SetThrottle(output); },
       [&](double output) { rearRight.SetThrottle(output); }};
 
   wpi::OnboardIMU imu{IMU_MOUNT_ORIENTATION};

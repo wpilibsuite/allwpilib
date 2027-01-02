@@ -17,7 +17,8 @@ namespace wpi::util {
  */
 class ProtobufMessageDatabase {
  public:
-  ProtobufMessageDatabase() {}
+  /** Constructs an empty protobuf message database. */
+  ProtobufMessageDatabase();
   ~ProtobufMessageDatabase();
   ProtobufMessageDatabase(const ProtobufMessageDatabase&) = delete;
   ProtobufMessageDatabase& operator=(const ProtobufMessageDatabase&) = delete;
@@ -37,9 +38,18 @@ class ProtobufMessageDatabase {
    * the data.
    *
    * @param data FileDescriptorProto serialized data
-   * @return False if data could not be parsed
+   * @return False if the descriptor could not be parsed or registered
    */
   bool Add(std::span<const uint8_t> data);
+
+  /**
+   * Registers a parsed file descriptor. If imports are missing, the same
+   * descriptor can be retried after registering its dependencies.
+   *
+   * @param descriptor File descriptor, valid for the duration of this call
+   * @return True if the descriptor was registered
+   */
+  bool AddFile(const google_protobuf_FileDescriptorProto* descriptor);
 
   /**
    * Finds a message definition in the database by name.
@@ -67,7 +77,7 @@ class ProtobufMessageDatabase {
   upb_Arena* GetArena() { return m_arena; };
 
  private:
-  upb_DefPool* m_protoPool = upb_DefPool_New();
+  upb_DefPool* m_protoPool;
   upb_Arena* m_arena = upb_Arena_New();
 };
 }  // namespace wpi::util

@@ -186,12 +186,12 @@ class CommandGamepad {
                                                 .GetDefaultButtonLoop()) const;
 
   /**
-   * Constructs a Trigger instance around the right bumper button's
+   * Constructs a Trigger instance around the left bumper button's
    * digital signal.
    *
    * @param loop the event loop instance to attach the event to. Defaults to the
    * CommandScheduler's default loop.
-   * @return a Trigger instance representing the right bumper button's
+   * @return a Trigger instance representing the left bumper button's
    * digital signal attached to the given loop.
    */
   Trigger LeftBumper(wpi::EventLoop* loop = CommandScheduler::GetInstance()
@@ -450,7 +450,7 @@ class CommandGamepad {
    * CommandScheduler::GetDefaultButtonLoop() the default command scheduler
    * button loop}.
    * @param axis The axis to read
-   * @param threshold The value below which this trigger should return true.
+   * @param threshold The value above which this trigger should return true.
    * @param loop  the event loop instance to attach the event to. Defaults to
    * {@link CommandScheduler::GetDefaultButtonLoop() the default command
    * scheduler button loop}.

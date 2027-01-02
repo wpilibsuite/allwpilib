@@ -160,7 +160,7 @@ public class Topic {
    *
    * @param name property name
    * @param value property value (JSON string)
-   * @throws IllegalArgumentException if properties is not parseable as JSON
+   * @throws IllegalArgumentException if value is not parseable as JSON
    */
   public void setProperty(String name, String value) {
     NetworkTablesJNI.setTopicProperty(m_handle, name, value);

@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "StartupOptions.hpp"
 #include "Value_internal.hpp"
 #include "wpi/nt/ntcore_cpp.hpp"
 #include "wpi/util/MemAlloc.hpp"
@@ -120,7 +121,8 @@ static void DisposeEvent(NT_Event* event) {
 
 static PubSubOptions ConvertToCpp(const NT_PubSubOptions* in) {
   PubSubOptions out;
-  if (!in) {
+  if (!in || in->structVersion == 0 ||
+      in->structVersion > NT_PUBSUB_OPTIONS_VERSION) {
     return out;
   }
   out.pollStorage = in->pollStorage;
@@ -134,14 +136,15 @@ static PubSubOptions ConvertToCpp(const NT_PubSubOptions* in) {
   out.disableLocal = in->disableLocal;
   out.excludeSelf = in->excludeSelf;
   out.hidden = in->hidden;
-  if (in->structSize >=
-      offsetof(NT_PubSubOptions, disableSignal) + sizeof(in->disableSignal)) {
-    out.disableSignal = in->disableSignal;
-  }
+  out.disableSignal = in->disableSignal;
   return out;
 }
 
 extern "C" {
+
+unsigned int NT_GetStructVersion(void) {
+  return NT_STRUCT_VERSION;
+}
 
 /*
  * Instance Functions
@@ -544,20 +547,18 @@ void NT_StopLocal(NT_Inst inst) {
   wpi::nt::StopLocal(inst);
 }
 
-void NT_StartServer(NT_Inst inst, const struct WPI_String* persist_filename,
-                    const struct WPI_String* listen_address,
-                    const struct WPI_String* mdns_service, unsigned int port) {
-  wpi::nt::StartServer(inst, wpi::util::to_string_view(persist_filename),
-                       wpi::util::to_string_view(listen_address),
-                       wpi::util::to_string_view(mdns_service), port);
+void NT_StartServer(NT_Inst inst, const struct NT_ServerOptions* options) {
+  wpi::nt::StartServer(inst, detail::ReadServerOptions(options));
 }
 
 void NT_StopServer(NT_Inst inst) {
   wpi::nt::StopServer(inst);
 }
 
-void NT_StartClient(NT_Inst inst, const struct WPI_String* identity) {
-  wpi::nt::StartClient(inst, wpi::util::to_string_view(identity));
+void NT_StartClient(NT_Inst inst, const struct WPI_String* identity,
+                    const struct NT_ClientOptions*) {
+  // Version 1 has no client settings to copy.
+  wpi::nt::StartClient(inst, wpi::util::to_string_view(identity), {});
 }
 
 void NT_StopClient(NT_Inst inst) {

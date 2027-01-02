@@ -7,13 +7,18 @@ package org.wpilib.framework;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -400,6 +405,115 @@ class TimedRobotTest {
 
     assertEquals(0, AlertDataJNI.getAlerts().length);
     AlertDataJNI.resetData();
+  }
+
+  @Test
+  @ResourceLock("timing")
+  void inFlightWarningsCannotRecreateAlertsAfterClose() {
+    TelemetryRegistry.reset();
+    TunableRegistry.reset();
+    AlertDataJNI.resetData();
+
+    // Simulate dispatch pausing after each registry has selected its handler.
+    BiConsumer<String, String> telemetryWarning;
+    Consumer<String> tunableWarning;
+    try (var robot = new MockRobot()) {
+      telemetryWarning = TelemetryRegistry.getReportWarning();
+      tunableWarning = TunableRegistry.getReportWarning();
+    }
+
+    try {
+      telemetryWarning.accept("/bad", "late telemetry warning");
+      tunableWarning.accept("late tunable warning");
+      assertEquals(0, AlertDataJNI.getAlerts().length);
+    } finally {
+      AlertDataJNI.resetData();
+      TelemetryRegistry.reset();
+      TunableRegistry.reset();
+    }
+  }
+
+  @Test
+  @ResourceLock("timing")
+  void closePreservesReplacementWarningHandlers() {
+    BiConsumer<String, String> telemetryWarning = (path, msg) -> {};
+    Consumer<String> tunableWarning = msg -> {};
+    try {
+      try (var robot = new MockRobot()) {
+        TelemetryRegistry.setReportWarning(telemetryWarning);
+        TunableRegistry.setReportWarning(tunableWarning);
+      }
+
+      assertSame(telemetryWarning, TelemetryRegistry.getReportWarning());
+      assertSame(tunableWarning, TunableRegistry.getReportWarning());
+    } finally {
+      TelemetryRegistry.setReportWarning(null);
+      TunableRegistry.setReportWarning(null);
+      TelemetryRegistry.reset();
+      TunableRegistry.reset();
+    }
+  }
+
+  @Test
+  @ResourceLock("timing")
+  void warningHandlerRemovalPreservesConcurrentTelemetryReplacement() throws InterruptedException {
+    BiConsumer<String, String> original = (path, msg) -> {};
+    BiConsumer<String, String> replacement = (path, msg) -> {};
+    assertWarningHandlerReplacementPreserved(
+        TelemetryRegistry.class,
+        TelemetryRegistry::getReportWarning,
+        TelemetryRegistry::setReportWarning,
+        original,
+        replacement);
+  }
+
+  @Test
+  @ResourceLock("timing")
+  void warningHandlerRemovalPreservesConcurrentTunableReplacement() throws InterruptedException {
+    Consumer<String> original = msg -> {};
+    Consumer<String> replacement = msg -> {};
+    assertWarningHandlerReplacementPreserved(
+        TunableRegistry.class,
+        TunableRegistry::getReportWarning,
+        TunableRegistry::setReportWarning,
+        original,
+        replacement);
+  }
+
+  private static <T> void assertWarningHandlerReplacementPreserved(
+      Class<?> registry, Supplier<T> getHandler, Consumer<T> setHandler, T original, T replacement)
+      throws InterruptedException {
+    Thread replacementThread = new Thread(() -> setHandler.accept(replacement));
+    try {
+      setHandler.accept(original);
+      RobotBase.clearWarningHandler(
+          registry,
+          () -> {
+            final T selected = getHandler.get();
+            // Attempt replacement after reading the handler and before clearing it.
+            replacementThread.start();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (replacementThread.isAlive()
+                && replacementThread.getState() != Thread.State.BLOCKED
+                && System.nanoTime() < deadline) {
+              Thread.onSpinWait();
+            }
+            assertTrue(
+                !replacementThread.isAlive()
+                    || replacementThread.getState() == Thread.State.BLOCKED,
+                "Replacement thread did not reach the registry");
+            return selected;
+          },
+          setHandler,
+          original);
+
+      replacementThread.join(5000);
+      assertFalse(replacementThread.isAlive());
+      assertSame(replacement, getHandler.get());
+    } finally {
+      replacementThread.join(5000);
+      setHandler.accept(null);
+    }
   }
 
   @Test

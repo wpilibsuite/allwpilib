@@ -26,8 +26,8 @@ import org.wpilib.util.UsageReporting;
 /**
  * The linear time-varying differential drive controller has a similar form to the LQR, but the
  * model used to compute the controller gain is the nonlinear differential drive model linearized
- * around the drivetrain's current state. We precompute gains for important places in our
- * state-space, then interpolate between them with a lookup table to save computational resources.
+ * around the drivetrain's current state. The LQR is solved online at the current linearization
+ * point on each calculate() call.
  *
  * <p>This controller has a flat hierarchy with pose and wheel velocity references and voltage
  * outputs. This is different from a unicycle controller's nested hierarchy where the top-level
@@ -67,6 +67,8 @@ public class LTVDifferentialDriveController {
    * @param qelems The maximum desired error tolerance for each state.
    * @param relems The maximum desired control effort for each input.
    * @param dt Discretization timestep in seconds.
+   * @throws IllegalArgumentException if a tolerance is zero, or a control effort tolerance is
+   *     infinite.
    */
   public LTVDifferentialDriveController(
       LinearSystem<N2, N2, N2> plant,
@@ -83,6 +85,13 @@ public class LTVDifferentialDriveController {
     m_Q = StateSpaceUtil.costMatrix(qelems);
     m_R = StateSpaceUtil.costMatrix(relems);
     m_dt = dt;
+
+    if (m_Q.getStorage().hasUncountable()) {
+      throw new IllegalArgumentException("Q must be finite.\n\nQ =\n" + m_Q);
+    }
+    if (m_R.getStorage().hasUncountable() || m_R.get(0, 0) == 0.0 || m_R.get(1, 1) == 0.0) {
+      throw new IllegalArgumentException("R must be finite and positive definite.\n\nR =\n" + m_R);
+    }
 
     instances++;
     UsageReporting.reportUsage("LTVDifferentialDriveController", String.valueOf(instances));
@@ -128,7 +137,7 @@ public class LTVDifferentialDriveController {
   /**
    * Returns the left and right output voltages of the LTV controller.
    *
-   * <p>The reference pose, linear velocity, and angular velocity should come from a drivetrain
+   * <p>The reference pose and left and right wheel velocities should come from a drivetrain
    * trajectory.
    *
    * @param currentPose The current pose.
@@ -221,13 +230,13 @@ public class LTVDifferentialDriveController {
   /**
    * Returns the left and right output voltages of the LTV controller.
    *
-   * <p>The reference pose, linear velocity, and angular velocity should come from a drivetrain
+   * <p>The reference pose and left and right wheel velocities should come from a drivetrain
    * trajectory.
    *
    * @param currentPose The current pose.
    * @param leftVelocity The left velocity in meters per second.
    * @param rightVelocity The right velocity in meters per second.
-   * @param desiredState The desired pose, linear velocity, and angular velocity from a trajectory.
+   * @param desiredState The desired pose and left and right wheel velocities from a trajectory.
    * @return The left and right output voltages of the LTV controller.
    */
   public DifferentialDriveWheelVoltages calculate(

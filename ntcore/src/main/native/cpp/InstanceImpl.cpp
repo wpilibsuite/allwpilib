@@ -88,7 +88,7 @@ void InstanceImpl::Destroy(int inst) {
 
 void InstanceImpl::StartLocal() {
   std::scoped_lock lock{m_mutex};
-  if (networkMode != NT_NET_MODE_NONE) {
+  if (m_resetting || networkMode != NT_NET_MODE_NONE) {
     return;
   }
   networkMode = NT_NET_MODE_LOCAL;
@@ -102,17 +102,14 @@ void InstanceImpl::StopLocal() {
   networkMode = NT_NET_MODE_NONE;
 }
 
-void InstanceImpl::StartServer(std::string_view persistFilename,
-                               std::string_view listenAddress,
-                               std::string_view mdnsService,
-                               unsigned int port) {
+void InstanceImpl::StartServer(const ServerOptions& options) {
   std::scoped_lock lock{m_mutex};
-  if (networkMode != NT_NET_MODE_NONE) {
+  if (m_resetting || networkMode != NT_NET_MODE_NONE) {
     return;
   }
   m_networkServer = std::make_shared<NetworkServer>(
-      persistFilename, listenAddress, mdnsService, port, localStorage,
-      connectionList, logger, [this](bool announcingmDNS) {
+      options, localStorage, connectionList, logger,
+      [this](bool announcingmDNS) {
         std::scoped_lock lock{m_mutex};
         networkMode &= ~NT_NET_MODE_STARTING;
         if (announcingmDNS) {
@@ -142,7 +139,7 @@ void InstanceImpl::StopServer() {
 
 void InstanceImpl::StartClient(std::string_view identity) {
   std::scoped_lock lock{m_mutex};
-  if (networkMode != NT_NET_MODE_NONE) {
+  if (m_resetting || networkMode != NT_NET_MODE_NONE) {
     return;
   }
   m_networkClient = std::make_shared<NetworkClient>(
@@ -237,14 +234,25 @@ void InstanceImpl::AddTimeSyncListener(NT_Listener listener,
 }
 
 void InstanceImpl::Reset() {
+  // Serialize resets without holding m_mutex while callbacks finish.
+  std::scoped_lock resetLock{m_resetMutex};
+  {
+    std::scoped_lock lock{m_mutex};
+    // StopClient and StopServer publish NONE before shutdown completes.
+    // Keep starts disabled until the instance is ready to be reused.
+    m_resetting = true;
+  }
+
   // Listeners sometimes call NetworkTables APIs, so reset listenerStorage
   // first. Note that if a listener callback is running, this will wait until
   // that callback completes.
   listenerStorage.Reset();
 
+  // Network shutdown can wait for callbacks that acquire m_mutex.
+  StopClient();
+  StopServer();
+
   std::scoped_lock lock{m_mutex};
-  m_networkServer.reset();
-  m_networkClient.reset();
   m_servers.clear();
   m_serverResolver.reset();
   networkMode = NT_NET_MODE_NONE;
@@ -253,4 +261,5 @@ void InstanceImpl::Reset() {
 
   // connectionList should have been cleared by destroying networkClient/server
   localStorage.Reset();
+  m_resetting = false;
 }

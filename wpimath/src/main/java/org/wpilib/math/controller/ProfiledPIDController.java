@@ -128,7 +128,7 @@ public class ProfiledPIDController implements TelemetryLoggable, ComplexTunable 
    * of {@link Double#POSITIVE_INFINITY} disables IZone functionality.
    *
    * @param iZone Maximum magnitude of error to allow integral control.
-   * @throws IllegalArgumentException if iZone &lt;= 0
+   * @throws IllegalArgumentException if iZone &lt; 0
    */
   public void setIZone(double iZone) {
     m_controller.setIZone(iZone);
@@ -292,7 +292,7 @@ public class ProfiledPIDController implements TelemetryLoggable, ComplexTunable 
   /**
    * Enables continuous input.
    *
-   * <p>Rather then using the max and min input range as constraints, it considers them to be the
+   * <p>Rather than using the max and min input range as constraints, it considers them to be the
    * same point and automatically calculates the shortest route to the setpoint.
    *
    * @param minimumInput The minimum value expected from the input.

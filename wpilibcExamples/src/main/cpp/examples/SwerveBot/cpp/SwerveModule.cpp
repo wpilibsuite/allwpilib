@@ -25,7 +25,7 @@ SwerveModule::SwerveModule(const int driveMotorChannel,
                                    ENCODER_RESOLUTION);
 
   // Set the distance (in this case, angle) per pulse for the turning encoder.
-  // This is the the angle through an entire rotation (2 * std::numbers::pi)
+  // This is the angle through an entire rotation (2 * std::numbers::pi)
   // divided by the encoder resolution.
   turningEncoder.SetDistancePerPulse(2 * std::numbers::pi / ENCODER_RESOLUTION);
 

@@ -18,7 +18,7 @@ import org.wpilib.util.UsageReporting;
  * Distribution Panel (PDP) or REV Power Distribution Hub (PDH) over CAN.
  */
 public class PowerDistribution implements TelemetryLoggable, AutoCloseable {
-  private final int m_handle;
+  private volatile int m_handle;
   private final int m_module;
 
   /** Default module number. */
@@ -78,7 +78,24 @@ public class PowerDistribution implements TelemetryLoggable, AutoCloseable {
   }
 
   @Override
-  public void close() {}
+  public synchronized void close() {
+    if (m_handle != 0) {
+      int handle = m_handle;
+      m_handle = 0;
+      PowerDistributionJNI.free(handle);
+    }
+  }
+
+  /**
+   * Checks for a recent periodic status frame from this module. The timeout is 100 ms for a PDP and
+   * 40 ms for a PDH. This sends no CAN requests. In simulation, status frames come from CAN receive
+   * callbacks.
+   *
+   * @return True if a status frame is fresh.
+   */
+  public boolean isConnected() {
+    return PowerDistributionJNI.isConnected(m_handle);
+  }
 
   /**
    * Gets the number of channels for this power distribution object.

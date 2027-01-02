@@ -11,13 +11,6 @@ classes:
       angle:
     methods:
       operator==:
-      operator+:
-      operator-:
-        overloads:
-          const SwerveModuleAcceleration& [const]:
-          '[const]':
-      operator*:
-      operator/:
 
 inline_code: |
   cls_SwerveModuleAcceleration

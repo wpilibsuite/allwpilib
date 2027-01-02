@@ -42,9 +42,8 @@ public class LTVUnicycleController {
 
   /**
    * Constructs a linear time-varying unicycle controller with default maximum desired error
-   * tolerances of (x = 0.0625 m, y = 0.125 m, heading = 2 rad), default maximum desired control
-   * effort of (linear velocity = 1 m/s, angular velocity = 2 rad/s), and default maximum Velocity
-   * of 9 m/s.
+   * tolerances of (x = 0.0625 m, y = 0.125 m, heading = 2 rad) and default maximum desired control
+   * effort of (linear velocity = 1 m/s, angular velocity = 2 rad/s).
    *
    * @param dt Discretization timestep in seconds.
    */
@@ -59,12 +58,12 @@ public class LTVUnicycleController {
    * href="https://docs.wpilib.org/en/stable/docs/software/advanced-controls/state-space/state-space-intro.html#lqr-tuning">https://docs.wpilib.org/en/stable/docs/software/advanced-controls/state-space/state-space-intro.html#lqr-tuning</a>
    * for how to select the tolerances.
    *
-   * <p>The default maximum Velocity is 9 m/s.
-   *
    * @param qelems The maximum desired error tolerance for each state (x, y, heading).
    * @param relems The maximum desired control effort for each input (linear velocity, angular
    *     velocity).
    * @param dt Discretization timestep in seconds.
+   * @throws IllegalArgumentException if a tolerance is zero, or a control effort tolerance is
+   *     infinite.
    */
   public LTVUnicycleController(Vector<N3> qelems, Vector<N2> relems, double dt) {
     requireNonNullParam(qelems, "qelems", "LTVUnicycleController");
@@ -72,6 +71,13 @@ public class LTVUnicycleController {
     m_Q = StateSpaceUtil.costMatrix(qelems);
     m_R = StateSpaceUtil.costMatrix(relems);
     m_dt = dt;
+
+    if (m_Q.getStorage().hasUncountable()) {
+      throw new IllegalArgumentException("Q must be finite.\n\nQ =\n" + m_Q);
+    }
+    if (m_R.getStorage().hasUncountable() || m_R.get(0, 0) == 0.0 || m_R.get(1, 1) == 0.0) {
+      throw new IllegalArgumentException("R must be finite and positive definite.\n\nR =\n" + m_R);
+    }
 
     instances++;
     UsageReporting.reportUsage("LTVUnicycleController", String.valueOf(instances));

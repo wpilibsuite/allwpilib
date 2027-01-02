@@ -27,7 +27,7 @@ public class SequentialGroupBuilder {
   private BooleanSupplier m_endCondition;
 
   /**
-   * Creates new SequentialGroupBuilder. The builder will have no commands and have no preapplied
+   * Creates a new SequentialGroupBuilder. The builder will have no commands and have no preapplied
    * configuration options. Use {@link #andThen(Command)} to add commands to the sequence.
    */
   public SequentialGroupBuilder() {}
@@ -64,8 +64,8 @@ public class SequentialGroupBuilder {
   }
 
   /**
-   * Adds an end condition to the command group. If this condition is met before all required
-   * commands have completed, the group will exit early. If multiple end conditions are added (e.g.
+   * Adds an end condition to the command group. If this condition is met before all commands in the
+   * sequence have completed, the group will exit early. If multiple end conditions are added (e.g.
    * {@code .until(() -> conditionA()).until(() -> conditionB())}), then the last end condition
    * added will be used and any previously configured condition will be overridden.
    *

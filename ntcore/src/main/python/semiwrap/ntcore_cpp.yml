@@ -191,14 +191,39 @@ classes:
         return py::str("<Event listener={} flags={} data={}>")
           .format(self.listener, self.flags, self.data);
       })
-  wpi::nt::PubSubOptions:
+  wpi::nt::ClientOptions1:
+    rename: ClientOptions
+    auto_repr: false
+  wpi::nt::ServerOptions1:
+    rename: ServerOptions
+    force_no_default_constructor: true
+    attributes:
+      persistFilename:
+      listenAddress:
+      mdnsService:
+      port:
+    inline_code: |
+      .def(py::init([](std::string persistFilename, std::string listenAddress,
+                       std::string mdnsService, unsigned int port) {
+        return wpi::nt::ServerOptions{
+          .persistFilename = std::move(persistFilename),
+          .listenAddress = std::move(listenAddress),
+          .mdnsService = std::move(mdnsService),
+          .port = port
+        };
+      }),
+        py::kw_only(),
+        py::arg("persist_filename") = wpi::nt::ServerOptions{}.persistFilename,
+        py::arg("listen_address") = "",
+        py::arg("mdns_service") = "",
+        py::arg("port") = NT_DEFAULT_PORT)
+  wpi::nt::PubSubOptions1:
+    rename: PubSubOptions
     # Used as a default argument; field reprs are not valid stub expressions.
     auto_repr: false
     force_no_default_constructor: true
     attributes:
       DEFAULT_PERIODIC:
-      structSize:
-        ignore: true
       pollStorage:
       periodic:
       excludePublisher:

@@ -19,25 +19,19 @@
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/PowerDistribution.h"
 #include "wpi/hal/Types.h"
+#include "wpi/hal/can/CANStatus.hpp"
+#include "wpi/hal/can/CTREPDPFrames.hpp"
 #include "wpi/hal/handles/HandlesInternal.hpp"
 #include "wpi/hal/handles/IndexedHandleResource.hpp"
 
 using namespace wpi::hal;
+using namespace wpi::hal::can::ctrepdp;
 
 static constexpr HAL_CANManufacturer manufacturer =
     HAL_CANManufacturer::HAL_CAN_MAN_CTRE;
 
 static constexpr HAL_CANDeviceType deviceType =
     HAL_CANDeviceType::HAL_CAN_DEV_POWER_DISTRIBUTION;
-
-static constexpr int32_t Status1 = 0x50;
-static constexpr int32_t Status2 = 0x51;
-static constexpr int32_t Status3 = 0x52;
-static constexpr int32_t StatusEnergy = 0x5D;
-
-static constexpr int32_t Control1 = 0x70;
-
-static constexpr int32_t TimeoutMs = 100;
 
 /* encoder/decoders */
 union PdpStatus1 {
@@ -780,6 +774,15 @@ void HAL_StopPDPStream(HAL_PDPHandle handle, int32_t* status) {
   HAL_CAN_CloseStreamSession(pdp->streamSessionHandles[2]);
 
   pdp->streamHandleAllocated = false;
+}
+
+HAL_Bool HAL_IsPDPConnected(HAL_PDPHandle handle, int32_t* status) {
+  auto pdp = pdpHandles->Get(handle);
+  if (!pdp) {
+    *status = HAL_HANDLE_ERROR;
+    return false;
+  }
+  return can::HasFreshStatus(pdp->canHandle, StatusFrames, status);
 }
 
 }  // extern "C"

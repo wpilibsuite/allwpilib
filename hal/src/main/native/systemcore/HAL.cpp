@@ -329,8 +329,6 @@ HAL_Bool HAL_Initialize(void) {
   return true;
 }
 
-void HAL_Shutdown(void) {}
-
 void HAL_SimPeriodicBefore(void) {}
 
 void HAL_SimPeriodicAfter(void) {}

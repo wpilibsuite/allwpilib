@@ -22,7 +22,7 @@ cmake_minimum_required(VERSION 3.21)
 get_filename_component(AOS_SDK_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 
 # Maps a CMake system name and processor to wpilib's platform directory. Two
-# platforms run Linux on arm64: the SystemCore, which is only ever
+# platforms run Linux on arm64: the Systemcore, which is only ever
 # cross-compiled for, and a generic Debian trixie machine. CROSS says which one
 # an arm64 Linux processor means.
 function(_aos_platform_dir system processor cross out)

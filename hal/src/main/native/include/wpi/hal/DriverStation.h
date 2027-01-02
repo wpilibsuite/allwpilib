@@ -174,7 +174,7 @@ int32_t HAL_GetJoystickDescriptor(int32_t joystickNum,
                                   HAL_JoystickDescriptor* desc);
 
 /**
- * Gets whether a specific joystick is considered to be an Gamepad.
+ * Gets whether a specific joystick is considered to be a gamepad.
  *
  * @param joystickNum the joystick number
  * @return true if gamepad, false otherwise
@@ -250,7 +250,8 @@ int32_t HAL_SetJoystickLeds(int32_t joystickNum, int32_t leds);
  * down, both when connected to the real field and when the DS is in match
  * mode.
  *
- * <p>When the DS is in teleop or autonomous mode, this number returns -1.0.
+ * <p>When the DS is not running a match (for example, practice mode without an
+ * FMS), this number returns -1.0.
  *
  * <p>Simulation matches DS behavior without an FMS connected.
  *
@@ -298,7 +299,7 @@ void HAL_RemoveNewDataEventHandle(WPI_EventHandle handle);
 /**
  * Sets the program starting flag in the DS.
  *
- * This is what changes the DS to showing robot code ready.
+ * This is what changes the DS to show robot code ready.
  */
 void HAL_ObserveUserProgramStarting(void);
 

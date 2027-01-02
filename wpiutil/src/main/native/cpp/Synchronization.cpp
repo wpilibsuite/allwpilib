@@ -9,10 +9,17 @@
 #include <cstring>
 #include <mutex>
 
+#ifdef _WIN32
+#include <windows.h>
+#pragma comment(lib, "ntdll.lib")
+extern "C" NTSYSAPI BOOLEAN NTAPI RtlDllShutdownInProgress(void);
+#endif
+
 #include "wpi/util/DenseMap.hpp"
 #include "wpi/util/SmallVector.hpp"
 #include "wpi/util/UidVector.hpp"
 #include "wpi/util/condition_variable.hpp"
+#include "wpi/util/function_ref.hpp"
 #include "wpi/util/mutex.hpp"
 
 using namespace wpi::util;
@@ -35,11 +42,23 @@ struct State {
   int signaled{0};
   bool autoReset{false};
   wpi::util::SmallVector<wpi::util::condition_variable*, 2> waiters;
+
+  bool HasWaiter(wpi::util::condition_variable* cv) const {
+    return std::ranges::find(waiters, cv) != waiters.end();
+  }
 };
 
 struct HandleManager {
   ~HandleManager() {
     gActive.fetch_add(INT_MIN / 2);
+
+#ifdef _WIN32
+    // DLL cleanup during ExitProcess runs after the other threads have been
+    // terminated. They may have held mutexes or left guards active.
+    if (RtlDllShutdownInProgress()) {
+      return;
+    }
+#endif
 
     // wake up all waiters
     {
@@ -51,12 +70,8 @@ struct HandleManager {
       }
     }
 
-    // wait for other threads to finish
-    //
-    // We don't use this logic on Windows, because Windows automatically kills
-    // all threads on process exit, so this actually can result in deadlocks
-    // because the other threads never decrement the count.
-#ifndef _WIN32
+    // Static libraries are cleaned up before ExitProcess, while waiting
+    // threads can still access states. Drain their guards before freeing it.
     for (;;) {
       int nowActive = gActive.load();
       if (nowActive == INT_MIN / 2) {
@@ -65,7 +80,6 @@ struct HandleManager {
       // wait for active count to change
       gActive.wait(nowActive);
     }
-#endif
   }
   wpi::util::mutex mutex;
   wpi::util::UidVector<int, 8> eventIds;
@@ -238,9 +252,15 @@ std::span<WPI_Handle> wpi::util::WaitForObjects(
   return WaitForObjects(handles, signaled, -1, nullptr);
 }
 
-std::span<WPI_Handle> wpi::util::WaitForObjects(
+namespace wpi::util::impl {
+
+// A null wait polls once. Otherwise wait must release the manager lock while
+// blocked and reacquire it before returning.
+std::span<WPI_Handle> WaitForObjects(
     std::span<const WPI_Handle> handles, std::span<WPI_Handle> signaled,
-    double timeout, bool* timedOut) {
+    bool* timedOut,
+    function_ref<std::cv_status(condition_variable&, std::unique_lock<mutex>&)>
+        wait) {
   ManagerGuard guard;
   if (!guard) {
     if (timedOut) {
@@ -258,9 +278,11 @@ std::span<WPI_Handle> wpi::util::WaitForObjects(
   for (;;) {
     for (auto handle : handles) {
       auto it = manager.states.find(handle);
-      if (it == manager.states.end()) {
+      // A handle reused after destruction no longer has our registration.
+      if (it == manager.states.end() ||
+          (addedWaiters && !it->second.HasWaiter(&cv))) {
         if (count < signaled.size()) {
-          // treat a non-existent handle as signaled, but set the error bit
+          // Treat an invalid handle as signaled, but set the error bit.
           signaled[count++] = handle | 0x80000000ul;
         }
       } else {
@@ -283,7 +305,7 @@ std::span<WPI_Handle> wpi::util::WaitForObjects(
       break;
     }
 
-    if (timeout == 0) {
+    if (!wait) {
       timedOutVal = true;
       break;
     }
@@ -291,8 +313,10 @@ std::span<WPI_Handle> wpi::util::WaitForObjects(
     if (!addedWaiters) {
       addedWaiters = true;
       for (auto handle : handles) {
-        auto& state = manager.states[handle];
-        state.waiters.emplace_back(&cv);
+        auto it = manager.states.find(handle);
+        if (it != manager.states.end()) {
+          it->second.waiters.emplace_back(&cv);
+        }
       }
     }
 
@@ -303,15 +327,7 @@ std::span<WPI_Handle> wpi::util::WaitForObjects(
       break;
     }
 
-    if (timeout < 0) {
-      cv.wait(lock);
-    } else {
-      auto timeoutTime = std::chrono::steady_clock::now() +
-                         std::chrono::duration<double>(timeout);
-      if (cv.wait_until(lock, timeoutTime) == std::cv_status::timeout) {
-        timedOutVal = true;
-      }
-    }
+    timedOutVal = wait(cv, lock) == std::cv_status::timeout;
 
     if (gActive.load(std::memory_order_acquire) < 0) {
       // shutting down
@@ -323,10 +339,14 @@ std::span<WPI_Handle> wpi::util::WaitForObjects(
 
   if (addedWaiters) {
     for (auto handle : handles) {
-      auto& state = manager.states[handle];
-      auto it = std::find(state.waiters.begin(), state.waiters.end(), &cv);
-      if (it != state.waiters.end()) {
-        state.waiters.erase(it);
+      auto it = manager.states.find(handle);
+      if (it == manager.states.end()) {
+        continue;
+      }
+      auto& waiters = it->second.waiters;
+      auto waiter = std::ranges::find(waiters, &cv);
+      if (waiter != waiters.end()) {
+        waiters.erase(waiter);
       }
     }
   }
@@ -336,6 +356,26 @@ std::span<WPI_Handle> wpi::util::WaitForObjects(
   }
 
   return signaled.subspan(0, count);
+}
+
+}  // namespace wpi::util::impl
+
+std::span<WPI_Handle> wpi::util::WaitForObjects(
+    std::span<const WPI_Handle> handles, std::span<WPI_Handle> signaled,
+    double timeout, bool* timedOut) {
+  if (timeout == 0) {
+    return impl::WaitForObjects(handles, signaled, timedOut, nullptr);
+  }
+  return impl::WaitForObjects(
+      handles, signaled, timedOut, [timeout](auto& cv, auto& lock) {
+        if (timeout < 0) {
+          cv.wait(lock);
+          return std::cv_status::no_timeout;
+        }
+        auto timeoutTime = std::chrono::steady_clock::now() +
+                           std::chrono::duration<double>(timeout);
+        return cv.wait_until(lock, timeoutTime);
+      });
 }
 
 void wpi::util::CreateSignalObject(WPI_Handle handle, bool manualReset,

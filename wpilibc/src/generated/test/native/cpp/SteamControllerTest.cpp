@@ -21,7 +21,7 @@ TEST_CASE("SteamControllerTest wrapped HID",
   REQUIRE(controller.GetPort() == 2);
   REQUIRE(controller.GetHID().GetPort() == 2);
   REQUIRE(controller.GetHID().GetAxesAvailable() == 0x3F);
-  REQUIRE(controller.GetHID().GetButtonsAvailable() == 0x3FFFFFFULL);
+  REQUIRE(controller.GetHID().GetButtonsAvailable() == 0x3FFFFFULL);
   REQUIRE(controller.GetHID().GetPOVsAvailable() == 0);
 }
 
@@ -47,10 +47,6 @@ BUTTON_TEST(SteamController, RightPaddle2Button)
 BUTTON_TEST(SteamController, LeftPaddle2Button)
 BUTTON_TEST(SteamController, LeftTouchpadButton)
 BUTTON_TEST(SteamController, RightTouchpadButton)
-BUTTON_TEST(SteamController, LeftStickTouchButton)
-BUTTON_TEST(SteamController, RightStickTouchButton)
-BUTTON_TEST(SteamController, LeftGripTouchButton)
-BUTTON_TEST(SteamController, RightGripTouchButton)
 
 DEADBAND_AXIS_TEST(SteamController, LeftX, 0.1)
 DEADBAND_AXIS_TEST(SteamController, LeftY, 0.1)

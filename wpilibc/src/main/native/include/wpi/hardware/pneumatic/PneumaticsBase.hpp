@@ -28,6 +28,16 @@ class PneumaticsBase {
   virtual ~PneumaticsBase() = default;
 
   /**
+   * Checks for a recent periodic status frame from this module.
+   * The timeout is 100 ms.
+   * This sends no CAN requests. In simulation, status frames come from
+   * CAN receive callbacks.
+   *
+   * @return True if a status frame is fresh.
+   */
+  virtual bool IsConnected() const = 0;
+
+  /**
    * Returns whether the compressor is active or not.
    *
    * @return True if the compressor is on - otherwise false.

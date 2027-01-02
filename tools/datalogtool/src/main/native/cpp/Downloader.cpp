@@ -4,24 +4,18 @@
 
 #include "Downloader.hpp"
 
-#ifdef _WIN32
-#include <fcntl.h>
-#include <io.h>
-#else
-#include <sys/fcntl.h>
-#endif
-
 #include <algorithm>
 #include <filesystem>
 #include <format>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <imgui.h>
 #include <imgui_stdlib.h>
-#include <libssh/sftp.h>
 
+#include "DownloadFile.hpp"
 #include "Sftp.hpp"
 #include "wpi/glass/Storage.hpp"
 #include "wpi/gui/portable-file-dialogs.h"
@@ -189,9 +183,9 @@ size_t Downloader::DisplayFiles() {
 
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
-      ImGui::TextUnformatted(file.name.c_str());
+      ImGui::TextUnformatted(file.entry.name.c_str());
       ImGui::TableNextColumn();
-      auto sizeText = std::format("{}", file.size);
+      auto sizeText = std::format("{}", file.entry.attrs.filesize);
       ImGui::TextUnformatted(sizeText.c_str());
       ImGui::TableNextColumn();
       if (m_state == STATE_DOWNLOAD || m_state == STATE_DOWNLOAD_DONE) {
@@ -205,7 +199,7 @@ size_t Downloader::DisplayFiles() {
           ImGui::TextUnformatted(file.status.c_str());
         }
       } else {
-        auto checkboxLabel = std::format("##{}", file.name);
+        auto checkboxLabel = std::format("##{}", file.entry.name);
         ImGui::Checkbox(checkboxLabel.c_str(), &file.selected);
       }
     }
@@ -276,45 +270,53 @@ void Downloader::Display() {
 void Downloader::ThreadMain() {
   std::unique_ptr<sftp::Session> session;
 
-  static constexpr size_t BUF_SIZE = 32 * 1024;
-  std::unique_ptr<uint8_t[]> copyBuf = std::make_unique<uint8_t[]>(BUF_SIZE);
-
   std::unique_lock lock{m_mutex};
+  auto disconnect = [&] {
+    lock.unlock();
+    session.reset();
+    lock.lock();
+    if (m_state != STATE_EXIT) {
+      m_state = STATE_DISCONNECTED;
+    }
+  };
+
   while (m_state != STATE_EXIT) {
-    State prev = m_state;
-    m_cv.wait(lock, [&] { return m_state != prev; });
+    m_cv.wait(lock, [&] {
+      return m_state == STATE_CONNECTING || m_state == STATE_DISCONNECTING ||
+             m_state == STATE_GET_FILES || m_state == STATE_DOWNLOAD ||
+             m_state == STATE_DELETE || m_state == STATE_EXIT;
+    });
     m_error.clear();
     try {
       switch (m_state) {
-        case STATE_CONNECTING:
-          if (auto team =
-                  wpi::util::parse_integer<unsigned int>(m_serverTeam, 10)) {
-            // team number
-            session = std::make_unique<sftp::Session>(
-                std::format("10.{}.{}.2", *team / 100, *team % 100), 22,
-                m_username, m_password);
-          } else {
-            session = std::make_unique<sftp::Session>(m_serverTeam, 22,
-                                                      m_username, m_password);
-          }
+        case STATE_CONNECTING: {
+          auto host = m_serverTeam;
+          auto username = m_username;
+          auto password = m_password;
           lock.unlock();
           try {
-            session->Connect();
+            session =
+                std::make_unique<sftp::Session>(host, 22, username, password);
           } catch (...) {
             lock.lock();
             throw;
           }
           lock.lock();
-          // FALLTHROUGH
+          if (m_state != STATE_CONNECTING) {
+            break;
+          }
+          [[fallthrough]];
+        }
         case STATE_GET_FILES: {
           std::string dir = m_remoteDir;
-          std::vector<sftp::Attributes> fileList;
+          std::vector<sftp::DirectoryEntry> fileList;
           lock.unlock();
           try {
             fileList = session->ReadDir(dir);
           } catch (sftp::Exception& ex) {
             lock.lock();
-            if (ex.err == SSH_FX_OK || ex.err == SSH_FX_CONNECTION_LOST) {
+            if (ex.fatal || m_state == STATE_EXIT ||
+                m_state == STATE_DISCONNECTING) {
               throw;
             }
             m_error = ex.what();
@@ -327,18 +329,20 @@ void Downloader::ThreadMain() {
               fileList.begin(), fileList.end(),
               [](const auto& l, const auto& r) { return l.name < r.name; });
           lock.lock();
+          if (m_state == STATE_EXIT || m_state == STATE_DISCONNECTING) {
+            break;
+          }
 
           m_dirList.clear();
           m_fileList.clear();
-          for (auto&& attr : fileList) {
-            if (attr.type == SSH_FILEXFER_TYPE_DIRECTORY) {
-              if (attr.name != ".") {
-                m_dirList.emplace_back(attr.name);
+          for (auto&& entry : fileList) {
+            if (entry.IsDirectory()) {
+              if (entry.name != ".") {
+                m_dirList.emplace_back(entry.name);
               }
-            } else if (attr.type == SSH_FILEXFER_TYPE_REGULAR &&
-                       (attr.flags & SSH_FILEXFER_ATTR_SIZE) != 0 &&
-                       attr.name.ends_with(".wpilog")) {
-              m_fileList.emplace_back(attr.name, attr.size);
+            } else if (entry.IsRegularFileWithSize() &&
+                       entry.name.ends_with(".wpilog")) {
+              m_fileList.emplace_back(std::move(entry));
             }
           }
 
@@ -346,8 +350,7 @@ void Downloader::ThreadMain() {
           break;
         }
         case STATE_DISCONNECTING:
-          session.reset();
-          m_state = STATE_DISCONNECTED;
+          disconnect();
           break;
         case STATE_DOWNLOAD: {
           for (auto&& file : m_fileList) {
@@ -359,83 +362,32 @@ void Downloader::ThreadMain() {
               continue;
             }
 
-            auto remoteFilename =
-                std::format("{}{}{}", m_remoteDir,
-                            m_remoteDir.ends_with('/') ? "" : "/", file.name);
-            auto localFilename = fs::path{m_localDir} / file.name;
-            uint64_t fileSize = file.size;
-
+            auto remoteFilename = std::format(
+                "{}{}{}", m_remoteDir, m_remoteDir.ends_with('/') ? "" : "/",
+                file.entry.name);
+            auto localFilename = fs::path{m_localDir} / file.entry.name;
+            bool deleteAfter = m_deleteAfter;
             lock.unlock();
-
-            // open local file
-            std::error_code ec;
-            fs::file_t of = fs::OpenFileForWrite(localFilename, ec,
-                                                 fs::CD_CreateNew, fs::OF_None);
-            if (ec) {
-              // failed to open
-              lock.lock();
-              file.status = ec.message();
-              continue;
-            }
-            int ofd = fs::FileToFd(of, ec, fs::OF_None);
-            if (ofd == -1 || ec) {
-              // failed to convert to fd
-              lock.lock();
-              file.status = ec.message();
-              continue;
-            }
-
             try {
-              // open remote file
-              sftp::File f = session->Open(remoteFilename, O_RDONLY, 0);
-
-              // copy in chunks
-              uint64_t total = 0;
-              while (total < fileSize) {
-                uint64_t toCopy = (std::min)(fileSize - total,
-                                             static_cast<uint64_t>(BUF_SIZE));
-                auto copied = f.Read(copyBuf.get(), toCopy);
-                if (write(ofd, copyBuf.get(), copied) !=
-                    static_cast<int64_t>(copied)) {
-                  // error writing
-                  close(ofd);
-                  fs::remove(localFilename, ec);
-                  lock.lock();
-                  file.status = "error writing local file";
-                  goto err;
-                }
-                total += copied;
-                lock.lock();
-                file.complete = static_cast<float>(total) / fileSize;
-                lock.unlock();
-              }
-
-              // close local file
-              close(ofd);
-              ofd = -1;
-
-              // delete remote file (if enabled)
-              if (m_deleteAfter) {
-                f = sftp::File{};
-                session->Unlink(remoteFilename);
-              }
+              sftp::DownloadFile(*session, file.entry, remoteFilename,
+                                 localFilename, deleteAfter,
+                                 [&](float progress) {
+                                   std::scoped_lock progressLock{m_mutex};
+                                   if (m_state != STATE_DOWNLOAD) {
+                                     return false;
+                                   }
+                                   file.complete = progress;
+                                   return true;
+                                 });
             } catch (sftp::Exception& ex) {
-              if (ofd != -1) {
-                // close local file and delete it (due to failure)
-                close(ofd);
-                fs::remove(localFilename, ec);
-              }
               lock.lock();
               file.status = ex.what();
-              if (ex.err == SSH_FX_OK || ex.err == SSH_FX_CONNECTION_LOST) {
+              if (ex.fatal) {
                 throw;
               }
               continue;
             }
             lock.lock();
-          err:
-            {
-            }
           }
           if (m_state == STATE_DOWNLOAD) {
             m_state = STATE_DOWNLOAD_DONE;
@@ -452,9 +404,9 @@ void Downloader::ThreadMain() {
               continue;
             }
 
-            auto remoteFilename =
-                std::format("{}{}{}", m_remoteDir,
-                            m_remoteDir.ends_with('/') ? "" : "/", file.name);
+            auto remoteFilename = std::format(
+                "{}{}{}", m_remoteDir, m_remoteDir.ends_with('/') ? "" : "/",
+                file.entry.name);
 
             lock.unlock();
             try {
@@ -462,7 +414,7 @@ void Downloader::ThreadMain() {
             } catch (sftp::Exception& ex) {
               lock.lock();
               file.status = ex.what();
-              if (ex.err == SSH_FX_OK || ex.err == SSH_FX_CONNECTION_LOST) {
+              if (ex.fatal) {
                 throw;
               }
               continue;
@@ -480,8 +432,7 @@ void Downloader::ThreadMain() {
       }
     } catch (sftp::Exception& ex) {
       m_error = ex.what();
-      session.reset();
-      m_state = STATE_DISCONNECTED;
+      disconnect();
     }
   }
 }

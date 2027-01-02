@@ -85,7 +85,7 @@ class Drivetrain {
    * camera's pose.
    * @param cameraToObjectEntry The networktables entry publishing and querying
    * example computer vision measurements.
-   * @param drivetrainSimulation A DifferentialDrivetrainSim modeling the
+   * @param drivetrainSimulator A DifferentialDrivetrainSim modeling the
    * robot's drivetrain.
    */
   void PublishCameraToObject(

@@ -309,7 +309,7 @@ class CommandSwitchN64Controller {
    * CommandScheduler::GetDefaultButtonLoop() the default command scheduler
    * button loop}.
    * @param axis The axis to read
-   * @param threshold The value below which this trigger should return true.
+   * @param threshold The value above which this trigger should return true.
    * @param loop  the event loop instance to attach the event to. Defaults to
    * {@link CommandScheduler::GetDefaultButtonLoop() the default command
    * scheduler button loop}.

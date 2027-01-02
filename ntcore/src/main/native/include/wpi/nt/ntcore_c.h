@@ -129,6 +129,22 @@ enum NT_EventFlags {
  * Structures
  */
 
+/**
+ * Shared layout version for NetworkTables C API structures. Increment this
+ * when any layout changes, including WPI_String, timestamped values, and
+ * meta-topic structures. NT_ClientOptions, NT_ServerOptions, and
+ * NT_PubSubOptions carry their own versions.
+ */
+#define NT_STRUCT_VERSION 1
+
+/**
+ * Gets the shared structure version of the loaded ntcore library. Bindings
+ * can compare this with the version they support before exchanging data.
+ *
+ * @return The library's NT_STRUCT_VERSION.
+ */
+unsigned int NT_GetStructVersion(void);
+
 /** NetworkTables Entry Value.  Note this is a typed union. */
 struct NT_Value {
   enum NT_Type type;
@@ -290,12 +306,62 @@ struct NT_Event {
   } data;
 };
 
-/** NetworkTables publish/subscribe options. */
+/** Current version of the NetworkTables client options. */
+#define NT_CLIENT_OPTIONS_VERSION 1
+
+/**
+ * Options for starting a NetworkTables client. Initialize with
+ * NT_CLIENT_OPTIONS_INIT. Fields added in later versions use their defaults.
+ * Passing an unsupported version uses the defaults for all options.
+ */
+struct NT_ClientOptions {
+  /** Layout version. Leave at NT_CLIENT_OPTIONS_VERSION. */
+  unsigned int structVersion;
+};
+
+/** Default initializer for NT_ClientOptions. */
+#define NT_CLIENT_OPTIONS_INIT {NT_CLIENT_OPTIONS_VERSION}
+
+/** Current version of the NetworkTables server options. */
+#define NT_SERVER_OPTIONS_VERSION 1
+
+/**
+ * Options for starting a NetworkTables server. Initialize with
+ * NT_SERVER_OPTIONS_INIT. Fields added in later versions use their defaults.
+ * Passing an unsupported version uses the defaults for all options.
+ */
+struct NT_ServerOptions {
+  /** Layout version. Leave at NT_SERVER_OPTIONS_VERSION. */
+  unsigned int structVersion;
+
+  /** File used to store persistent topics, or NULL for networktables.json. */
+  const struct WPI_String* persistFilename;
+
+  /** Address to listen on, or NULL or empty for all addresses. */
+  const struct WPI_String* listenAddress;
+
+  /** mDNS service name, or NULL or empty to disable advertising. */
+  const struct WPI_String* mdnsService;
+
+  /** Server port. Set to zero to disable listening. */
+  unsigned int port;
+};
+
+/** Default initializer for NT_ServerOptions. */
+#define NT_SERVER_OPTIONS_INIT \
+  {NT_SERVER_OPTIONS_VERSION, NULL, NULL, NULL, NT_DEFAULT_PORT}
+
+/** Current version of the NetworkTables publish/subscribe options. */
+#define NT_PUBSUB_OPTIONS_VERSION 1
+
+/**
+ * NetworkTables publish/subscribe options. Initialize with
+ * NT_PUBSUB_OPTIONS_INIT. Fields added in later versions use their defaults.
+ * Passing an unsupported version uses the defaults for all options.
+ */
 struct NT_PubSubOptions {
-  /**
-   * Structure size. Must be set to sizeof(NT_PubSubOptions).
-   */
-  unsigned int structSize;
+  /** Layout version. Leave at NT_PUBSUB_OPTIONS_VERSION. */
+  unsigned int structVersion;
 
   /**
    * Polling storage size for a subscription. Specifies the maximum number of
@@ -373,6 +439,10 @@ struct NT_PubSubOptions {
    */
   NT_Bool disableSignal;
 };
+
+/** Default initializer for NT_PubSubOptions. */
+#define NT_PUBSUB_OPTIONS_INIT \
+  {NT_PUBSUB_OPTIONS_VERSION, 0, 0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 
 /**
  * @defgroup ntcore_instance_cfunc Instance Functions
@@ -954,9 +1024,11 @@ typedef void (*NT_ListenerCallback)(void* data, const struct NT_Event* event);
 /**
  * Creates a listener poller.
  *
- * A poller provides a single queue of poll events.  Events linked to this
- * poller (using NT_AddPolledXListener()) will be stored in the queue and
- * must be collected by calling NT_ReadListenerQueue().
+ * Each poller has its own event queue. Only one thread may wait on a poller's
+ * handle at a time. For independent waits, create a separate poller for each
+ * thread and register listeners on each poller.
+ *
+ * Use NT_ReadListenerQueue() to retrieve and remove all queued events.
  * The returned handle must be destroyed with NT_DestroyListenerPoller().
  *
  * @param inst      instance handle
@@ -990,12 +1062,15 @@ struct NT_Event* NT_ReadListenerQueue(NT_ListenerPoller poller, size_t* len);
 void NT_RemoveListener(NT_Listener listener);
 
 /**
- * Wait for the listener queue to be empty. This is primarily useful
- * for deterministic testing. This blocks until either the listener
- * queue is empty (e.g. there are no more events that need to be passed along to
- * callbacks or poll queues) or the timeout expires.
+ * Wait for the instance's listener callback queue to drain or the timeout
+ * to expire. This is primarily useful for deterministic testing.
  *
- * @param handle  handle
+ * All callback listeners on the instance share one queue. Only one thread
+ * may wait on that queue at a time, even when using different handles.
+ * To wait for events independently, create a poller for each thread with
+ * NT_CreateListenerPoller() and pass its handle to WPI_WaitForObject().
+ *
+ * @param handle  Handle identifying the instance
  * @param timeout timeout, in seconds. Set to 0 for non-blocking behavior, or a
  *                negative value to block indefinitely
  * @return False if timed out, otherwise true.
@@ -1145,22 +1220,12 @@ void NT_StartLocal(NT_Inst inst);
 void NT_StopLocal(NT_Inst inst);
 
 /**
- * Starts a server using the specified filename, listening address, and port.
+ * Starts a NetworkTables server.
  *
- * @param inst              instance handle
- * @param persist_filename  the name of the persist file to use (UTF-8 string,
- *                          null terminated)
- * @param listen_address    the address to listen on, or an empty string to
- *                          listen on any address. (UTF-8 string, null
- *                          terminated)
- * @param mdns_service      the mDNS service name to advertise, or an empty
- *                          string to not advertise via mDNS. (UTF-8 string,
- *                          null terminated)
- * @param port              port to communicate over
+ * @param inst Instance handle.
+ * @param options Server startup options, or NULL for defaults.
  */
-void NT_StartServer(NT_Inst inst, const struct WPI_String* persist_filename,
-                    const struct WPI_String* listen_address,
-                    const struct WPI_String* mdns_service, unsigned int port);
+void NT_StartServer(NT_Inst inst, const struct NT_ServerOptions* options);
 
 /**
  * Stops the server if it is running.
@@ -1170,13 +1235,15 @@ void NT_StartServer(NT_Inst inst, const struct WPI_String* persist_filename,
 void NT_StopServer(NT_Inst inst);
 
 /**
- * Starts a client.  Use NT_SetServer, NT_SetServerTeam, NT_SetServerFixed, or
- * NT_SetServerMdns to set the server name and port.
+ * Starts a NetworkTables client. Use NT_SetServer, NT_SetServerTeam,
+ * NT_SetServerFixed, or NT_SetServerMdns to configure the server.
  *
- * @param inst      instance handle
- * @param identity  network identity to advertise (cannot be empty string)
+ * @param inst Instance handle.
+ * @param identity Network identity to advertise (must not be empty).
+ * @param options Client startup options, or NULL for defaults.
  */
-void NT_StartClient(NT_Inst inst, const struct WPI_String* identity);
+void NT_StartClient(NT_Inst inst, const struct WPI_String* identity,
+                    const struct NT_ClientOptions* options);
 
 /**
  * Stops the client if it is running.

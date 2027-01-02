@@ -84,6 +84,14 @@ void HAL_CleanPowerDistribution(HAL_PowerDistributionHandle handle) {
   }
 }
 
+HAL_Bool HAL_IsPowerDistributionConnected(HAL_PowerDistributionHandle handle,
+                                          int32_t* status) {
+  if (IsCtre(handle)) {
+    return HAL_IsPDPConnected(handle, status);
+  }
+  return HAL_IsREVPDHConnected(handle, status);
+}
+
 int32_t HAL_GetPowerDistributionModuleNumber(HAL_PowerDistributionHandle handle,
                                              int32_t* status) {
   if (IsCtre(handle)) {

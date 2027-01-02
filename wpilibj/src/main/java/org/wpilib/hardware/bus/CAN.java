@@ -13,12 +13,12 @@ import org.wpilib.util.UsageReporting;
 /**
  * High level class for interfacing with CAN devices conforming to the standard CAN spec.
  *
- * <p>No packets that can be sent gets blocked by the Systemcore, so all methods work identically in
+ * <p>No packets that can be sent get blocked by the Systemcore, so all methods work identically in
  * all robot modes.
  *
- * <p>All methods are thread safe, however the CANData object passed into the read methods and the
- * byte[] passed into the write methods need to not be modified for the duration of their respective
- * calls.
+ * <p>All methods are thread safe, however the {@link CANReceiveMessage} object passed into the read
+ * methods and the byte[] passed into the write methods need to not be modified for the duration of
+ * their respective calls.
  */
 public class CAN implements Closeable {
   /** Team manufacturer. */
@@ -185,8 +185,8 @@ public class CAN implements Closeable {
    * requested timeout. Then it will return false.
    *
    * @param apiId The API ID to read.
-   * @param timeoutMs The timeout time for the packet
    * @param data Storage for the received data.
+   * @param timeoutMs The timeout time for the packet
    * @return True if the data is valid, otherwise false.
    */
   public boolean readPacketTimeout(int apiId, CANReceiveMessage data, int timeoutMs) {
