@@ -1292,7 +1292,8 @@ static void DriverStationExecute() {
   double curTime = GetSdlTime();
 
   AddDriverStationGamepadMappings();
-  // wpigui's SDL_PollEvent loop updates joysticks and gamepads by default.
+  // SDL_PollEvent normally updates joysticks and gamepads. Check the hint
+  // each frame because callers can disable automatic updates at runtime.
   if (!SDL_GetHintBoolean(SDL_HINT_AUTO_UPDATE_JOYSTICKS, true)) {
     SDL_UpdateJoysticks();
   }
