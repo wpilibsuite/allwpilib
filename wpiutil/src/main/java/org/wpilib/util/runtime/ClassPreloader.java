@@ -12,14 +12,28 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Paths;
+import java.util.Arrays;
 
 /**
- * Loads classes by name. Can be used at any time, but is most commonly used to preload classes at
- * the start of the program to avoid unpredictable delays due to lazy classloading later in program
- * execution.
+ * Loads and initializes classes by name. Can be used at any time, but is most commonly used to
+ * preload classes at the start of the program to avoid unpredictable delays due to lazy
+ * classloading later in program execution.
  */
 public final class ClassPreloader {
   private ClassPreloader() {}
+
+  private static boolean preloadClass(String name, boolean reportMissing) {
+    try {
+      Class.forName(name);
+      return true;
+    } catch (ClassNotFoundException | NoClassDefFoundError e) {
+      // A deployed JAR can contain classes that require an optional dependency.
+      if (reportMissing) {
+        System.out.println("Could not preload " + name + ": " + e);
+      }
+      return false;
+    }
+  }
 
   /**
    * Loads classes from an iterable.
@@ -29,12 +43,9 @@ public final class ClassPreloader {
    */
   public static int preload(Iterable<String> classNames) {
     int count = 0;
-    for (String i : classNames) {
-      try {
-        Class.forName(i);
+    for (String name : classNames) {
+      if (preloadClass(name, true)) {
         count++;
-      } catch (ClassNotFoundException e) {
-        System.out.println("Could not preload " + i);
       }
     }
     return count;
@@ -47,16 +58,7 @@ public final class ClassPreloader {
    * @return Number of classes loaded.
    */
   public static int preload(String... classNames) {
-    int count = 0;
-    for (String i : classNames) {
-      try {
-        Class.forName(i);
-        count++;
-      } catch (ClassNotFoundException e) {
-        System.out.println("Could not preload " + i);
-      }
-    }
-    return count;
+    return preload(Arrays.asList(classNames));
   }
 
   /**
@@ -67,19 +69,17 @@ public final class ClassPreloader {
    * @return Number of classes loaded.
    */
   public static int preload(BufferedReader reader) {
+    return preload(reader, true);
+  }
+
+  private static int preload(BufferedReader reader, boolean reportMissing) {
     int count = 0;
     try {
-      String line = reader.readLine();
-      while (line != null) {
-        if (!line.isEmpty() && !line.startsWith(";")) {
-          try {
-            Class.forName(line);
-            count++;
-          } catch (ClassNotFoundException e) {
-            System.out.println("Could not preload " + line);
-          }
+      String line;
+      while ((line = reader.readLine()) != null) {
+        if (!line.isEmpty() && !line.startsWith(";") && preloadClass(line, reportMissing)) {
+          count++;
         }
-        line = reader.readLine();
       }
     } catch (IOException e) {
       System.out.println("Error when reading preload file: " + e);
@@ -106,9 +106,21 @@ public final class ClassPreloader {
    * @return Number of classes loaded.
    */
   public static int preloadFile(String filename) {
+    return preloadFile(filename, true);
+  }
+
+  /**
+   * Loads and initializes classes from a UTF-8 file, one class name per line. Blank lines and lines
+   * starting with a semicolon are ignored. File I/O errors are always reported.
+   *
+   * @param filename path to the preload list
+   * @param reportMissing whether to print a message for each missing class or dependency
+   * @return number of classes successfully loaded
+   */
+  public static int preloadFile(String filename, boolean reportMissing) {
     try (BufferedReader reader =
         Files.newBufferedReader(Paths.get(filename), StandardCharsets.UTF_8)) {
-      return preload(reader);
+      return preload(reader, reportMissing);
     } catch (NoSuchFileException e) {
       System.out.println("Could not open preload file " + filename + ": " + e);
     } catch (IOException e) {

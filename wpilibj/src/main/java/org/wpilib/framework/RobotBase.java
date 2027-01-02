@@ -6,6 +6,7 @@ package org.wpilib.framework;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiConsumer;
@@ -41,6 +42,7 @@ import org.wpilib.units.Unit;
 import org.wpilib.util.Alert;
 import org.wpilib.util.UsageReporting;
 import org.wpilib.util.WPIUtilJNI;
+import org.wpilib.util.runtime.ClassPreloader;
 
 /**
  * Implement a Robot Program framework. The RobotBase class is intended to be subclassed to create a
@@ -521,6 +523,23 @@ public abstract class RobotBase implements AutoCloseable {
     return "Unknown";
   }
 
+  // GradleRIO supplies this property only for deployments with class preloading enabled.
+  static void preloadClasses() {
+    String filename = System.getProperty("wpilib.preloadFile");
+    if (filename != null && !filename.isBlank()) {
+      System.out.println("********** Preloading classes **********");
+      long start = System.nanoTime();
+      int count = ClassPreloader.preloadFile(filename, false);
+      long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+      System.out.println(
+          "********** Finished preloading classes ("
+              + count
+              + " loaded in "
+              + elapsedMs
+              + " ms) **********");
+    }
+  }
+
   /** Run the robot main loop. */
   @SuppressWarnings("PMD.AvoidCatchingGenericException")
   private static <T extends RobotBase> void runRobot(Supplier<T> robotConstructor) {
@@ -528,6 +547,8 @@ public abstract class RobotBase implements AutoCloseable {
 
     T robot;
     try {
+      // Static initializers can call HAL. Run them on the robot thread after HAL initialization.
+      preloadClasses();
       robot = robotConstructor.get();
     } catch (Throwable throwable) {
       Throwable cause = throwable.getCause();
@@ -604,6 +625,9 @@ public abstract class RobotBase implements AutoCloseable {
 
   /**
    * Starting point for the applications.
+   *
+   * <p>With GradleRIO's {@code wpi.java.preloadClasses} enabled, deployed classes are initialized
+   * after HAL starts and before the robot is constructed.
    *
    * @param <T> Robot subclass.
    * @param robotConstructor Robot constructor.
