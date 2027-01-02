@@ -1291,10 +1291,12 @@ static void DriverStationExecute() {
 
   double curTime = GetSdlTime();
 
-  // update system joysticks
   AddDriverStationGamepadMappings();
-  SDL_UpdateJoysticks();
-  SDL_UpdateGamepads();
+  // SDL_PollEvent normally updates joysticks and gamepads. Check the hint
+  // each frame because callers can disable automatic updates at runtime.
+  if (!SDL_GetHintBoolean(SDL_HINT_AUTO_UPDATE_JOYSTICKS, true)) {
+    SDL_UpdateJoysticks();
+  }
   int joystickCount = 0;
   SDL_JoystickID* joystickIds = SDL_GetJoysticks(&joystickCount);
 
