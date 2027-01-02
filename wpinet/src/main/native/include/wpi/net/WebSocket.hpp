@@ -166,7 +166,7 @@ class WebSocket : public std::enable_shared_from_this<WebSocket> {
   uv::Stream& GetStream() const { return m_stream; }
 
   /**
-   * Get the selected sub-protocol.  Only valid in or after the open() event.
+   * Get the selected sub-protocol.  Only valid in or after the open signal.
    */
   std::string_view GetProtocol() const { return m_protocol; }
 

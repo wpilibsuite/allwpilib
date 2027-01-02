@@ -258,7 +258,7 @@ public final class Coroutine {
    * ID of 0, because the commands will not have actually been scheduled and received an ID.
    *
    * @param commands The commands to check
-   * @return A failure-type ForkResult if the commands can't all be scheduled, or null on success.
+   * @return a ForkResult indicating which commands are schedulable
    */
   private ForkResult checkAllForkable(Collection<? extends Command> commands) {
     // Check for user error; there's no reason to fork conflicting commands simultaneously
@@ -434,7 +434,7 @@ public final class Coroutine {
   /**
    * Awaits completion of a command. If the command is not currently scheduled or running, it will
    * be scheduled automatically. This is a blocking operation and will not return until the command
-   * completes or has been interrupted by another command scheduled by the same parent.
+   * completes or is canceled/interrupted.
    *
    * <p>If the child command is unable to be scheduled per the contract of {@link
    * Scheduler#isSchedulable(Command)}, then it will not be scheduled and the method call will

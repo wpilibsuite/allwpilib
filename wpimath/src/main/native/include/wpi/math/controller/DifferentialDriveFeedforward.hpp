@@ -62,9 +62,9 @@ class WPILIB_DLLEXPORT DifferentialDriveFeedforward {
    * @param kaLinear The linear acceleration gain in volts per (meters per
    * second squared).
    * @param kvAngular The angular velocity gain in volts per (meters per
-   * second).
+   * second of wheel velocity).
    * @param kaAngular The angular acceleration gain in volts per (meters per
-   * second squared).
+   * second squared of wheel acceleration).
    */
   constexpr DifferentialDriveFeedforward(decltype(1_V / 1_mps) kvLinear,
                                          decltype(1_V / 1_mps_sq) kaLinear,

@@ -16,9 +16,8 @@ class AutonomousTime
  public:
   /**
    * Creates a new Autonomous Drive based on time. This will drive out for a
-   * period of time, turn around for time (equivalent to time to turn around)
-   * and drive forward again. This should mimic driving out, turning around and
-   * driving back.
+   * period of time, turn around, drive back, and turn again to face the
+   * original direction.
    *
    * @param drive The drive subsystem on which this command will run
    */

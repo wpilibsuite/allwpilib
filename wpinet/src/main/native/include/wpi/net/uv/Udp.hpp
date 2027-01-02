@@ -133,8 +133,8 @@ class Udp final : public HandleImpl<Udp, uv_udp_t> {
    * Associate the handle to an IPv4 address and port, so every message sent
    * by this handle is automatically sent to that destination.
    *
-   * @param ip The address to which to bind.
-   * @param port The port to which to bind.
+   * @param ip The address to which to connect.
+   * @param port The port to which to connect.
    */
   void Connect(std::string_view ip, unsigned int port);
 
@@ -142,8 +142,8 @@ class Udp final : public HandleImpl<Udp, uv_udp_t> {
    * Associate the handle to an IPv6 address and port, so every message sent
    * by this handle is automatically sent to that destination.
    *
-   * @param ip The address to which to bind.
-   * @param port The port to which to bind.
+   * @param ip The address to which to connect.
+   * @param port The port to which to connect.
    */
   void Connect6(std::string_view ip, unsigned int port);
 

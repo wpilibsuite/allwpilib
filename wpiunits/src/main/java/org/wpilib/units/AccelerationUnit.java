@@ -11,10 +11,9 @@ import org.wpilib.units.measure.Acceleration;
  *
  * <p><strong>NOTE:</strong> This type is not compatible with unit-specific accelerations like
  * {@link org.wpilib.units.measure.LinearAcceleration}. Authors of APIs that need to interact with
- * all types should consider using a generic {@code Measure<? extends PerUnit<? extends
- * PerUnit<[dimension>], TimeUnit>, TimeUnit>}. Bounded wildcards are necessary in order to
- * interoperate with <i>any</i> subclass of the {@link org.wpilib.units.measure.Per} measurement
- * type.
+ * all types should consider using a generic {@code Measure<? extends PerUnit<? extends PerUnit<?,
+ * TimeUnit>, TimeUnit>>}. Bounded wildcards are necessary in order to interoperate with <i>any</i>
+ * subclass of the {@link org.wpilib.units.measure.Per} measurement type.
  *
  * @param <D> the unit of the accelerating quantity
  */
@@ -80,10 +79,10 @@ public final class AccelerationUnit<D extends Unit> extends PerUnit<VelocityUnit
   }
 
   /**
-   * Converts a measurement value in terms of another time unit to this unit.
+   * Converts a measurement value in terms of another acceleration unit to this unit.
    *
-   * @param magnitude the magnitude of the measurement in terms of the other time unit
-   * @param otherUnit the other time unit
+   * @param magnitude the magnitude of the measurement in terms of the other acceleration unit
+   * @param otherUnit the other acceleration unit
    * @return the value of the measurement in terms of this unit
    */
   public double convertFrom(double magnitude, AccelerationUnit<D> otherUnit) {

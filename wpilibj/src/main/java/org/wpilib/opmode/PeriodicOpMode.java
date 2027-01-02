@@ -74,13 +74,13 @@ public abstract class PeriodicOpMode implements OpMode {
   /**
    * Add a callback to run at a specific period with a starting time offset.
    *
-   * <p>This is scheduled on TimedRobot's Notifier, so TimedRobot and the callback run
+   * <p>This is scheduled on OpModeRobot's Notifier, so OpModeRobot and the callback run
    * synchronously. Interactions between them are thread-safe.
    *
    * @param callback The callback to run.
    * @param period The period at which to run the callback in seconds.
    * @param offset The offset from the common starting time in seconds. This is useful for
-   *     scheduling a callback in a different timeslot relative to TimedRobot.
+   *     scheduling a callback in a different timeslot relative to OpModeRobot.
    */
   public final void addPeriodic(Runnable callback, double period, double offset) {
     m_callbacks.add(new PeriodicPriorityQueue.Callback(callback, m_startTimeNs, period, offset));

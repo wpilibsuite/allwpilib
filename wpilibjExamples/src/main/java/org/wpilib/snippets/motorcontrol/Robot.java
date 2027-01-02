@@ -39,7 +39,7 @@ public class Robot extends TimedRobot {
     motor = new PWMSparkMax(MOTOR_PORT);
     joystick = new Joystick(JOYSTICK_PORT);
     encoder = new QuadratureEncoder(ENCODER_PORT_A, ENCODER_PORT_B);
-    // Use SetDistancePerPulse to set the multiplier for GetDistance
+    // Use setDistancePerPulse to set the multiplier for getDistance
     // This is set up assuming a 6 inch wheel with a 360 CPR encoder.
     encoder.setDistancePerPulse((Math.PI * 6) / 360.0);
 

@@ -47,7 +47,7 @@ inline ada::result<ada::url_aggregator> ParseUrl(std::string_view urlStr) {
 // Unescape a %xx-encoded URI.
 // @param str %xx-encoded string
 // @param error Set to true if an error occurred
-// @return Escaped string
+// @return Unescaped string
 std::string UnescapeURI(std::string_view str, bool* error);
 
 // Escape a string with %xx-encoding.

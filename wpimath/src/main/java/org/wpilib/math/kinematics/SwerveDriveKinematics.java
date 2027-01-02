@@ -210,9 +210,9 @@ public class SwerveDriveKinematics
   }
 
   /**
-   * Performs forward kinematics to return the resulting chassis state from the given module states.
-   * This method is often used for odometry -- determining the robot's position on the field using
-   * data from the real-world velocity and angle of each module on the robot.
+   * Performs forward kinematics to return the resulting chassis state from the given module
+   * position deltas. This method is often used for odometry -- determining the robot's position on
+   * the field using data from the real-world position delta and angle of each module on the robot.
    *
    * @param moduleDeltas The latest change in position of the modules (as a SwerveModulePosition
    *     type) as measured from respective encoders and gyros. The order of the swerve module states

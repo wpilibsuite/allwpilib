@@ -65,9 +65,10 @@ public final class NetworkTableListener implements AutoCloseable {
   }
 
   /**
-   * Create a listener for topic changes on a subscriber. This does NOT keep the subscriber active.
+   * Create a listener for topic changes on a multi-subscriber. This does NOT keep the subscriber
+   * active.
    *
-   * @param subscriber Subscriber
+   * @param subscriber MultiSubscriber
    * @param eventKinds set of event kinds to listen to
    * @param listener Listener function
    * @return Listener

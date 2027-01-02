@@ -1181,7 +1181,7 @@ class Gamepad : public HIDDevice, public wpi::telemetry::TelemetryLoggable {
   /**
    * Get the bitmask of axes for the gamepad.
    *
-   * @return the number of axis for the current gamepad
+   * @return the bitmask of available axes for the current gamepad
    */
   int GetAxesAvailable() const;
 

@@ -32,11 +32,11 @@ class AnalogAccelerometer : public wpi::telemetry::TelemetryLoggable {
   explicit AnalogAccelerometer(int channel);
 
   /**
-   * Create a new instance of Accelerometer from an existing AnalogInput.
+   * Create a new instance of AnalogAccelerometer from an existing AnalogInput.
    *
-   * Make a new instance of accelerometer given an AnalogInput. This is
-   * particularly useful if the port is going to be read as an analog channel as
-   * well as through the Accelerometer class.
+   * Make a new instance of AnalogAccelerometer given an AnalogInput. This is
+   * particularly useful if the port is going to be read as an analog input as
+   * well as through the AnalogAccelerometer class.
    *
    * @param channel The existing AnalogInput object for the analog input the
    *                accelerometer is connected to
@@ -44,11 +44,11 @@ class AnalogAccelerometer : public wpi::telemetry::TelemetryLoggable {
   explicit AnalogAccelerometer(AnalogInput* channel);
 
   /**
-   * Create a new instance of Accelerometer from an existing AnalogInput.
+   * Create a new instance of AnalogAccelerometer from an existing AnalogInput.
    *
-   * Make a new instance of accelerometer given an AnalogInput. This is
-   * particularly useful if the port is going to be read as an analog channel as
-   * well as through the Accelerometer class.
+   * Make a new instance of AnalogAccelerometer given an AnalogInput. This is
+   * particularly useful if the port is going to be read as an analog input as
+   * well as through the AnalogAccelerometer class.
    *
    * @param channel The existing AnalogInput object for the analog input the
    *                accelerometer is connected to
