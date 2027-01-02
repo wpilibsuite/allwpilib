@@ -64,8 +64,8 @@ public class SequentialGroupBuilder {
   }
 
   /**
-   * Adds an end condition to the command group. If this condition is met before all required
-   * commands have completed, the group will exit early. If multiple end conditions are added (e.g.
+   * Adds an end condition to the command group. If this condition is met before all commands in the
+   * sequence have completed, the group will exit early. If multiple end conditions are added (e.g.
    * {@code .until(() -> conditionA()).until(() -> conditionB())}), then the last end condition
    * added will be used and any previously configured condition will be overridden.
    *

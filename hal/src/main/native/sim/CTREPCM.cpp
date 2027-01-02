@@ -10,6 +10,7 @@
 #include "PortsInternal.hpp"
 #include "mockdata/CTREPCMDataInternal.hpp"
 #include "wpi/hal/CANAPI.h"
+#include "wpi/hal/ErrorHandling.hpp"
 #include "wpi/hal/Errors.h"
 #include "wpi/hal/can/CANStatus.hpp"
 #include "wpi/hal/can/CTREPCMFrames.hpp"
@@ -43,6 +44,12 @@ HAL_CTREPCMHandle HAL_InitializeCTREPCM(int32_t busId, int32_t module,
                                         const char* allocationLocation,
                                         int32_t* status) {
   wpi::hal::init::CheckInit();
+
+  if (module < 0 || module >= NUM_CTREPCM_MODULES) {
+    *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE, "CTRE PCM", 0,
+                                       NUM_CTREPCM_MODULES - 1, module);
+    return HAL_INVALID_HANDLE;
+  }
 
   auto resource = pcmHandles->Allocate(module, "CTRE PCM");
 

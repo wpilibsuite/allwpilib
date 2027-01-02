@@ -283,15 +283,6 @@ wpilib_cc_shared_library(
     deps = [":wpimathjni"],
 )
 
-py_binary(
-    name = "ExponentialProfileModel",
-    srcs = ["docs/ExponentialProfile/ExponentialProfileModel.py"],
-    target_compatible_with = select({
-        "@wpilib_toolchains//constraints/is_systemcore:systemcore": ["@platforms//:incompatible"],
-        "//conditions:default": [],
-    }),
-)
-
 package_default_jni_project(
     name = "wpimath",
     maven_artifact_name = "wpimath-cpp",

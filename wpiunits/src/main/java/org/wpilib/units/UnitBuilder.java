@@ -11,10 +11,9 @@ import java.util.Objects;
 /**
  * Builder used for easily deriving new units from existing ones. When deriving a new unit, the base
  * unit class <strong>must</strong> redeclare the constructor {@link Unit#Unit(Unit, UnaryFunction,
- * UnaryFunction, String, String) (U, UnaryFunction, UnaryFunction, String, String)}. The unit
- * builder class will invoke this constructor automatically and build the new unit. Alternatively,
- * new units can be derived by passing an explicit constructor function to {@link
- * #make(UnitConstructorFunction)}.
+ * UnaryFunction, String, String)}. The unit builder class will invoke this constructor
+ * automatically and build the new unit. Alternatively, new units can be derived by passing an
+ * explicit constructor function to {@link #make(UnitConstructorFunction)}.
  *
  * @param <U> the type of the unit
  */
@@ -98,7 +97,7 @@ public final class UnitBuilder<U extends Unit> {
    * 2).toOutputRange(3, 4)}, which will return the unit builder for continued chaining.
    *
    * @param minBase the minimum input value (does not have to be absolute)
-   * @param maxBase the maximum output value (does not have to be absolute)
+   * @param maxBase the maximum input value (does not have to be absolute)
    * @return a builder object used to define the output range
    */
   public MappingBuilder mappingInputRange(double minBase, double maxBase) {

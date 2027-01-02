@@ -138,7 +138,8 @@ TEST_CASE("A short PDH status frame cannot replace cached telemetry",
   CHECK_FALSE(HAL_IsPowerDistributionConnected(handle, &status));
 }
 
-TEST_CASE("Power distribution rejects unrelated CAN handles", "[hal][can]") {
+TEST_CASE("Power distribution connection checks reject unrelated CAN handles",
+          "[hal][can]") {
   HAL_Initialize();
   int32_t status = 0;
   auto owner = HAL_InitializePowerDistribution(1, 1, HAL_POWER_DISTRIBUTION_REV,

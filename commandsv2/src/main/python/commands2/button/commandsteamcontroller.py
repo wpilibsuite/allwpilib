@@ -321,54 +321,6 @@ class CommandSteamController:
         """
         return self.button(SteamController.Button.RIGHT_TOUCHPAD, loop)
 
-    def left_stick_touch(self, loop: EventLoop | None = None) -> Trigger:
-        """
-        Constructs a Trigger instance around the Left Stick Touch button's digital signal.
-
-        :param loop: the event loop instance to attach the Trigger to, defaults
-                     to :func:`commands2.CommandScheduler.get_default_button_loop`
-
-        :returns: a Trigger instance representing the Left Stick Touch button's digital signal
-                  attached to the given loop.
-        """
-        return self.button(SteamController.Button.LEFT_STICK_TOUCH, loop)
-
-    def right_stick_touch(self, loop: EventLoop | None = None) -> Trigger:
-        """
-        Constructs a Trigger instance around the Right Stick Touch button's digital signal.
-
-        :param loop: the event loop instance to attach the Trigger to, defaults
-                     to :func:`commands2.CommandScheduler.get_default_button_loop`
-
-        :returns: a Trigger instance representing the Right Stick Touch button's digital signal
-                  attached to the given loop.
-        """
-        return self.button(SteamController.Button.RIGHT_STICK_TOUCH, loop)
-
-    def left_grip_touch(self, loop: EventLoop | None = None) -> Trigger:
-        """
-        Constructs a Trigger instance around the Left Grip Touch button's digital signal.
-
-        :param loop: the event loop instance to attach the Trigger to, defaults
-                     to :func:`commands2.CommandScheduler.get_default_button_loop`
-
-        :returns: a Trigger instance representing the Left Grip Touch button's digital signal
-                  attached to the given loop.
-        """
-        return self.button(SteamController.Button.LEFT_GRIP_TOUCH, loop)
-
-    def right_grip_touch(self, loop: EventLoop | None = None) -> Trigger:
-        """
-        Constructs a Trigger instance around the Right Grip Touch button's digital signal.
-
-        :param loop: the event loop instance to attach the Trigger to, defaults
-                     to :func:`commands2.CommandScheduler.get_default_button_loop`
-
-        :returns: a Trigger instance representing the Right Grip Touch button's digital signal
-                  attached to the given loop.
-        """
-        return self.button(SteamController.Button.RIGHT_GRIP_TOUCH, loop)
-
     def left_trigger(
         self,
         threshold: float = 0.5,

@@ -190,7 +190,7 @@ public class GamepadSim extends GenericHIDSim {
   }
 
   /**
-   * Change the value of the right bumper button on the controller.
+   * Change the value of the left bumper button on the controller.
    *
    * @param value the new value
    */

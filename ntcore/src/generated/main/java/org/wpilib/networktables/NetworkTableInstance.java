@@ -849,7 +849,6 @@ public final class NetworkTableInstance implements AutoCloseable {
       } finally {
         m_lock.unlock();
       }
-      NetworkTablesJNI.removeListener(listener);
     }
 
     @Override
@@ -959,12 +958,16 @@ public final class NetworkTableInstance implements AutoCloseable {
   private final ListenerStorage m_listeners = new ListenerStorage(this);
 
   /**
-   * Remove a connection listener.
+   * Remove a listener. Has no effect on the native listener if this instance is closed.
    *
    * @param listener Listener handle to remove
    */
-  public void removeListener(int listener) {
+  public synchronized void removeListener(int listener) {
     m_listeners.remove(listener);
+    // Serialize with close() because another instance can reuse the same native handle.
+    if (m_handle != 0) {
+      NetworkTablesJNI.removeListener(listener);
+    }
   }
 
   /**

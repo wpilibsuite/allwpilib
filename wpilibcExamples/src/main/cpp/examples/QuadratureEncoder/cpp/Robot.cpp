@@ -21,7 +21,7 @@
  *
  * Depending on the precision of an encoder, it will have fewer or greater ticks
  * per revolution; the number of ticks per revolution will affect the conversion
- * between ticks and distance, as specified by DistancePerPulse.
+ * between ticks and distance, as specified by SetDistancePerPulse.
  *
  * One of the most common uses of encoders is in the drivetrain, so that the
  * distance that the robot drives can be precisely controlled during the

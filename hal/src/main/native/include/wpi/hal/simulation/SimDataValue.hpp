@@ -181,24 +181,42 @@ class SimDataValue final : public impl::SimDataValueBase<T, MakeValue> {
  * @param DATA the backing data array
  * @param LOWERNAME the lowercase name of the backing data variable
  */
-#define HAL_SIMDATAVALUE_DEFINE_CAPI(TYPE, NS, CAPINAME, DATA, LOWERNAME) \
-  int32_t NS##_Register##CAPINAME##Callback(                              \
-      int32_t index, HAL_NotifyCallback callback, void* param,            \
-      HAL_Bool initialNotify) {                                           \
-    return DATA[index].LOWERNAME.RegisterCallback(callback, param,        \
-                                                  initialNotify);         \
-  }                                                                       \
-                                                                          \
-  void NS##_Cancel##CAPINAME##Callback(int32_t index, int32_t uid) {      \
-    DATA[index].LOWERNAME.CancelCallback(uid);                            \
-  }                                                                       \
-                                                                          \
-  TYPE NS##_Get##CAPINAME(int32_t index) {                                \
-    return DATA[index].LOWERNAME;                                         \
-  }                                                                       \
-                                                                          \
-  void NS##_Set##CAPINAME(int32_t index, TYPE LOWERNAME) {                \
-    DATA[index].LOWERNAME = LOWERNAME;                                    \
+#define HAL_SIMDATAVALUE_DEFINE_CAPI(TYPE, NS, CAPINAME, DATA, LOWERNAME)   \
+  HAL_SIMDATAVALUE_DEFINE_CAPI_CHECKED(TYPE, NS, CAPINAME, DATA, LOWERNAME, \
+                                       true)
+
+// VALID is evaluated with the caller's index before accessing DATA.
+#define HAL_SIMDATAVALUE_DEFINE_CAPI_CHECKED(TYPE, NS, CAPINAME, DATA, \
+                                             LOWERNAME, VALID)         \
+  int32_t NS##_Register##CAPINAME##Callback(                           \
+      int32_t index, HAL_NotifyCallback callback, void* param,         \
+      HAL_Bool initialNotify) {                                        \
+    if (!(VALID)) {                                                    \
+      return 0;                                                        \
+    }                                                                  \
+    return DATA[index].LOWERNAME.RegisterCallback(callback, param,     \
+                                                  initialNotify);      \
+  }                                                                    \
+                                                                       \
+  void NS##_Cancel##CAPINAME##Callback(int32_t index, int32_t uid) {   \
+    if (!(VALID)) {                                                    \
+      return;                                                          \
+    }                                                                  \
+    DATA[index].LOWERNAME.CancelCallback(uid);                         \
+  }                                                                    \
+                                                                       \
+  TYPE NS##_Get##CAPINAME(int32_t index) {                             \
+    if (!(VALID)) {                                                    \
+      return {};                                                       \
+    }                                                                  \
+    return DATA[index].LOWERNAME;                                      \
+  }                                                                    \
+                                                                       \
+  void NS##_Set##CAPINAME(int32_t index, TYPE LOWERNAME) {             \
+    if (!(VALID)) {                                                    \
+      return;                                                          \
+    }                                                                  \
+    DATA[index].LOWERNAME = LOWERNAME;                                 \
   }
 
 /**
@@ -218,26 +236,44 @@ class SimDataValue final : public impl::SimDataValueBase<T, MakeValue> {
  * @param DATA the backing data array
  * @param LOWERNAME the lowercase name of the backing data variable array
  */
-#define HAL_SIMDATAVALUE_DEFINE_CAPI_CHANNEL(TYPE, NS, CAPINAME, DATA,      \
-                                             LOWERNAME)                     \
-  int32_t NS##_Register##CAPINAME##Callback(                                \
-      int32_t index, int32_t channel, HAL_NotifyCallback callback,          \
-      void* param, HAL_Bool initialNotify) {                                \
-    return DATA[index].LOWERNAME[channel].RegisterCallback(callback, param, \
-                                                           initialNotify);  \
-  }                                                                         \
-                                                                            \
-  void NS##_Cancel##CAPINAME##Callback(int32_t index, int32_t channel,      \
-                                       int32_t uid) {                       \
-    DATA[index].LOWERNAME[channel].CancelCallback(uid);                     \
-  }                                                                         \
-                                                                            \
-  TYPE NS##_Get##CAPINAME(int32_t index, int32_t channel) {                 \
-    return DATA[index].LOWERNAME[channel];                                  \
-  }                                                                         \
-                                                                            \
-  void NS##_Set##CAPINAME(int32_t index, int32_t channel, TYPE LOWERNAME) { \
-    DATA[index].LOWERNAME[channel] = LOWERNAME;                             \
+#define HAL_SIMDATAVALUE_DEFINE_CAPI_CHANNEL(TYPE, NS, CAPINAME, DATA,   \
+                                             LOWERNAME)                  \
+  HAL_SIMDATAVALUE_DEFINE_CAPI_CHANNEL_CHECKED(TYPE, NS, CAPINAME, DATA, \
+                                               LOWERNAME, true)
+
+// VALID is evaluated with the caller's index and channel before accessing DATA.
+#define HAL_SIMDATAVALUE_DEFINE_CAPI_CHANNEL_CHECKED(TYPE, NS, CAPINAME, DATA, \
+                                                     LOWERNAME, VALID)         \
+  int32_t NS##_Register##CAPINAME##Callback(                                   \
+      int32_t index, int32_t channel, HAL_NotifyCallback callback,             \
+      void* param, HAL_Bool initialNotify) {                                   \
+    if (!(VALID)) {                                                            \
+      return 0;                                                                \
+    }                                                                          \
+    return DATA[index].LOWERNAME[channel].RegisterCallback(callback, param,    \
+                                                           initialNotify);     \
+  }                                                                            \
+                                                                               \
+  void NS##_Cancel##CAPINAME##Callback(int32_t index, int32_t channel,         \
+                                       int32_t uid) {                          \
+    if (!(VALID)) {                                                            \
+      return;                                                                  \
+    }                                                                          \
+    DATA[index].LOWERNAME[channel].CancelCallback(uid);                        \
+  }                                                                            \
+                                                                               \
+  TYPE NS##_Get##CAPINAME(int32_t index, int32_t channel) {                    \
+    if (!(VALID)) {                                                            \
+      return {};                                                               \
+    }                                                                          \
+    return DATA[index].LOWERNAME[channel];                                     \
+  }                                                                            \
+                                                                               \
+  void NS##_Set##CAPINAME(int32_t index, int32_t channel, TYPE LOWERNAME) {    \
+    if (!(VALID)) {                                                            \
+      return;                                                                  \
+    }                                                                          \
+    DATA[index].LOWERNAME[channel] = LOWERNAME;                                \
   }
 
 /**

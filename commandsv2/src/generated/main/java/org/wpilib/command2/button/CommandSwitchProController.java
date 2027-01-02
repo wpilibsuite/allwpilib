@@ -551,9 +551,9 @@ public class CommandSwitchProController {
   }
 
   /**
-   * Constructs a Trigger instance that is true when the axis value is less than {@code threshold},
-   * attached to {@link CommandScheduler#getDefaultButtonLoop() the default command scheduler button
-   * loop}.
+   * Constructs a Trigger instance that is true when the axis value is greater than {@code
+   * threshold}, attached to {@link CommandScheduler#getDefaultButtonLoop() the default command
+   * scheduler button loop}.
    *
    * @param axis The axis to read
    * @param threshold The value above which this trigger should return true.
@@ -601,7 +601,8 @@ public class CommandSwitchProController {
    *
    * @param axis The axis to read
    * @param threshold The value above which this trigger should return true.
-   * @return a Trigger instance that is true when the deadbanded axis value is active (non-zero).
+   * @return a Trigger instance that is true when the axis magnitude value is greater than the
+   *     provided threshold.
    */
   public Trigger axisMagnitudeGreaterThan(SwitchProController.Axis axis, double threshold) {
     return m_hid.axisMagnitudeGreaterThan(axis.value, threshold);

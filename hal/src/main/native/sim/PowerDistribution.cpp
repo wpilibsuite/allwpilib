@@ -70,15 +70,34 @@ struct PowerDistributionHandles final : HandleBase {
   // Protected by the corresponding initialized value's lock.
   wpi::util::SmallVector<HAL_CANHandle, 1> owners[NUM_PD_SIM_MODULES];
 
+  can::CANDeviceInfo GetDevice(HAL_PowerDistributionHandle handle,
+                               int32_t* status) const {
+    auto device = can::GetCANDeviceInfo(handle, status);
+    if (*status != 0) {
+      return {};
+    }
+    // Generic CAN handles can have ID 63 or share an ID with an open board.
+    int32_t module = device.deviceId;
+    if (module < 0 || module >= NUM_PD_SIM_MODULES) {
+      *status = HAL_HANDLE_ERROR;
+      return {};
+    }
+    std::scoped_lock lock{
+        SimPowerDistributionData[module].initialized.GetMutex()};
+    const auto& handles = owners[module];
+    if (std::ranges::find(handles, handle) == handles.end()) {
+      *status = HAL_HANDLE_ERROR;
+      return {};
+    }
+    return device;
+  }
+
   void RemoveClosed(int32_t module) {
     auto& initialized = SimPowerDistributionData[module].initialized;
     std::unique_lock lock{initialized.GetMutex()};
     auto& handles = owners[module];
-    auto removed = wpi::util::erase_if(handles, [](HAL_CANHandle handle) {
-      int32_t status = 0;
-      can::GetCANDeviceInfo(handle, &status);
-      return status != 0;
-    });
+    auto removed = wpi::util::erase_if(
+        handles, [](HAL_CANHandle handle) { return !can::IsOpen(handle); });
     if (removed && handles.empty()) {
       auto notify = initialized.SetDeferred(false);
       lock.unlock();
@@ -93,22 +112,6 @@ struct PowerDistributionHandles final : HandleBase {
   }
 };
 PowerDistributionHandles* pdHandles;
-
-can::CANDeviceInfo GetDeviceInfo(HAL_PowerDistributionHandle handle,
-                                 int32_t* status) {
-  *status = 0;
-  auto device = can::GetCANDeviceInfo(handle, status);
-  // A raw CAN handle can share both the manufacturer and ID of a module.
-  if (*status == 0 && device.deviceId < NUM_PD_SIM_MODULES) {
-    auto& initialized = SimPowerDistributionData[device.deviceId].initialized;
-    std::scoped_lock lock{initialized.GetMutex()};
-    if (std::ranges::contains(pdHandles->owners[device.deviceId], handle)) {
-      return device;
-    }
-  }
-  *status = HAL_HANDLE_ERROR;
-  return {};
-}
 }  // namespace
 
 namespace wpi::hal::init {
@@ -164,7 +167,8 @@ HAL_PowerDistributionHandle HAL_InitializePowerDistribution(
 
 HAL_Bool HAL_IsPowerDistributionConnected(HAL_PowerDistributionHandle handle,
                                           int32_t* status) {
-  auto device = GetDeviceInfo(handle, status);
+  *status = 0;
+  auto device = pdHandles->GetDevice(handle, status);
   if (*status != 0) {
     return false;
   }
@@ -174,7 +178,7 @@ HAL_Bool HAL_IsPowerDistributionConnected(HAL_PowerDistributionHandle handle,
 
 int32_t HAL_GetPowerDistributionModuleNumber(HAL_PowerDistributionHandle handle,
                                              int32_t* status) {
-  return GetDeviceInfo(handle, status).deviceId;
+  return pdHandles->GetDevice(handle, status).deviceId;
 }
 
 HAL_Bool HAL_CheckPowerDistributionModule(int32_t module,
@@ -191,13 +195,13 @@ HAL_Bool HAL_CheckPowerDistributionChannel(HAL_PowerDistributionHandle handle,
 
 HAL_PowerDistributionType HAL_GetPowerDistributionType(
     HAL_PowerDistributionHandle handle, int32_t* status) {
-  auto device = GetDeviceInfo(handle, status);
+  auto device = pdHandles->GetDevice(handle, status);
   return GetModuleInfo(device.manufacturer).type;
 }
 
 int32_t HAL_GetPowerDistributionNumChannels(HAL_PowerDistributionHandle handle,
                                             int32_t* status) {
-  auto device = GetDeviceInfo(handle, status);
+  auto device = pdHandles->GetDevice(handle, status);
   return GetModuleInfo(device.manufacturer).channels;
 }
 
@@ -228,7 +232,7 @@ double HAL_GetPowerDistributionVoltage(HAL_PowerDistributionHandle handle,
 }
 double HAL_GetPowerDistributionChannelCurrent(
     HAL_PowerDistributionHandle handle, int32_t channel, int32_t* status) {
-  auto [module, manufacturer] = GetDeviceInfo(handle, status);
+  auto [module, manufacturer] = pdHandles->GetDevice(handle, status);
   if (*status != 0) {
     return 0.0;
   }
@@ -243,7 +247,7 @@ double HAL_GetPowerDistributionChannelCurrent(
 void HAL_GetPowerDistributionAllChannelCurrents(
     HAL_PowerDistributionHandle handle, double* currents,
     int32_t currentsLength, int32_t* status) {
-  auto [module, manufacturer] = GetDeviceInfo(handle, status);
+  auto [module, manufacturer] = pdHandles->GetDevice(handle, status);
   if (*status != 0) {
     return;
   }
@@ -256,7 +260,7 @@ void HAL_GetPowerDistributionAllChannelCurrents(
 }
 double HAL_GetPowerDistributionTotalCurrent(HAL_PowerDistributionHandle handle,
                                             int32_t* status) {
-  auto [module, manufacturer] = GetDeviceInfo(handle, status);
+  auto [module, manufacturer] = pdHandles->GetDevice(handle, status);
   if (*status != 0) {
     return 0.0;
   }

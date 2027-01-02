@@ -568,94 +568,6 @@ public class CommandSteamController {
   }
 
   /**
-   * Constructs a Trigger instance around the Left Stick Touch button's digital signal.
-   *
-   * @return a Trigger instance representing the Left Stick Touch button's digital signal attached
-   *     to the {@link CommandScheduler#getDefaultButtonLoop() default scheduler button loop}.
-   * @see #leftStickTouch(EventLoop)
-   */
-  public Trigger leftStickTouch() {
-    return leftStickTouch(CommandScheduler.getInstance().getDefaultButtonLoop());
-  }
-
-  /**
-   * Constructs a Trigger instance around the Left Stick Touch button's digital signal.
-   *
-   * @param loop the event loop instance to attach the event to.
-   * @return a Trigger instance representing the Left Stick Touch button's digital signal attached
-   *     to the given loop.
-   */
-  public Trigger leftStickTouch(EventLoop loop) {
-    return button(SteamController.Button.LEFT_STICK_TOUCH, loop);
-  }
-
-  /**
-   * Constructs a Trigger instance around the Right Stick Touch button's digital signal.
-   *
-   * @return a Trigger instance representing the Right Stick Touch button's digital signal attached
-   *     to the {@link CommandScheduler#getDefaultButtonLoop() default scheduler button loop}.
-   * @see #rightStickTouch(EventLoop)
-   */
-  public Trigger rightStickTouch() {
-    return rightStickTouch(CommandScheduler.getInstance().getDefaultButtonLoop());
-  }
-
-  /**
-   * Constructs a Trigger instance around the Right Stick Touch button's digital signal.
-   *
-   * @param loop the event loop instance to attach the event to.
-   * @return a Trigger instance representing the Right Stick Touch button's digital signal attached
-   *     to the given loop.
-   */
-  public Trigger rightStickTouch(EventLoop loop) {
-    return button(SteamController.Button.RIGHT_STICK_TOUCH, loop);
-  }
-
-  /**
-   * Constructs a Trigger instance around the Left Grip Touch button's digital signal.
-   *
-   * @return a Trigger instance representing the Left Grip Touch button's digital signal attached
-   *     to the {@link CommandScheduler#getDefaultButtonLoop() default scheduler button loop}.
-   * @see #leftGripTouch(EventLoop)
-   */
-  public Trigger leftGripTouch() {
-    return leftGripTouch(CommandScheduler.getInstance().getDefaultButtonLoop());
-  }
-
-  /**
-   * Constructs a Trigger instance around the Left Grip Touch button's digital signal.
-   *
-   * @param loop the event loop instance to attach the event to.
-   * @return a Trigger instance representing the Left Grip Touch button's digital signal attached
-   *     to the given loop.
-   */
-  public Trigger leftGripTouch(EventLoop loop) {
-    return button(SteamController.Button.LEFT_GRIP_TOUCH, loop);
-  }
-
-  /**
-   * Constructs a Trigger instance around the Right Grip Touch button's digital signal.
-   *
-   * @return a Trigger instance representing the Right Grip Touch button's digital signal attached
-   *     to the {@link CommandScheduler#getDefaultButtonLoop() default scheduler button loop}.
-   * @see #rightGripTouch(EventLoop)
-   */
-  public Trigger rightGripTouch() {
-    return rightGripTouch(CommandScheduler.getInstance().getDefaultButtonLoop());
-  }
-
-  /**
-   * Constructs a Trigger instance around the Right Grip Touch button's digital signal.
-   *
-   * @param loop the event loop instance to attach the event to.
-   * @return a Trigger instance representing the Right Grip Touch button's digital signal attached
-   *     to the given loop.
-   */
-  public Trigger rightGripTouch(EventLoop loop) {
-    return button(SteamController.Button.RIGHT_GRIP_TOUCH, loop);
-  }
-
-  /**
    * Constructs a Trigger instance around the axis value of the Left Trigger. The returned
    * trigger will be true when the axis value is greater than {@code threshold}.
    *
@@ -771,9 +683,9 @@ public class CommandSteamController {
   }
 
   /**
-   * Constructs a Trigger instance that is true when the axis value is less than {@code threshold},
-   * attached to {@link CommandScheduler#getDefaultButtonLoop() the default command scheduler button
-   * loop}.
+   * Constructs a Trigger instance that is true when the axis value is greater than {@code
+   * threshold}, attached to {@link CommandScheduler#getDefaultButtonLoop() the default command
+   * scheduler button loop}.
    *
    * @param axis The axis to read
    * @param threshold The value above which this trigger should return true.
@@ -821,7 +733,8 @@ public class CommandSteamController {
    *
    * @param axis The axis to read
    * @param threshold The value above which this trigger should return true.
-   * @return a Trigger instance that is true when the deadbanded axis value is active (non-zero).
+   * @return a Trigger instance that is true when the axis magnitude value is greater than the
+   *     provided threshold.
    */
   public Trigger axisMagnitudeGreaterThan(SteamController.Axis axis, double threshold) {
     return m_hid.axisMagnitudeGreaterThan(axis.value, threshold);

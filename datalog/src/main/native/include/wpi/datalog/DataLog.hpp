@@ -93,7 +93,7 @@ class DataLog {
   virtual void Resume();
 
   /**
-   * Stops appending start/metadata/schema records to the log.
+   * Stops appending all records to the log.
    */
   virtual void Stop();
 

@@ -128,22 +128,6 @@ classes:
       GetRightTouchpadButtonPressed:
       GetRightTouchpadButtonReleased:
       RightTouchpad:
-      GetLeftStickTouchButton:
-      GetLeftStickTouchButtonPressed:
-      GetLeftStickTouchButtonReleased:
-      LeftStickTouch:
-      GetRightStickTouchButton:
-      GetRightStickTouchButtonPressed:
-      GetRightStickTouchButtonReleased:
-      RightStickTouch:
-      GetLeftGripTouchButton:
-      GetLeftGripTouchButtonPressed:
-      GetLeftGripTouchButtonReleased:
-      LeftGripTouch:
-      GetRightGripTouchButton:
-      GetRightGripTouchButtonPressed:
-      GetRightGripTouchButtonReleased:
-      RightGripTouch:
       GetButton:
       GetButtonPressed:
       GetButtonReleased:

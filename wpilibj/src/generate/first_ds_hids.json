@@ -366,11 +366,7 @@
       "rightPaddle2": 18,
       "leftPaddle2": 19,
       "leftTouchpad": 20,
-      "rightTouchpad": 21,
-      "leftStickTouch": 22,
-      "rightStickTouch": 23,
-      "leftGripTouch": 24,
-      "rightGripTouch": 25
+      "rightTouchpad": 21
     },
     "touchpads": 2,
     "supports": {

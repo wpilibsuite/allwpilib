@@ -26,6 +26,7 @@ dev = [
     "protobuf==7.36.2",
     "pytest-order",
     "semiwrap==0.10.1",
+    "sympy>=1.14.0",
 ]
 
 [tool.black]

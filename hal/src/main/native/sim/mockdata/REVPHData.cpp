@@ -26,17 +26,25 @@ void REVPHData::ResetData() {
   compressorCurrent.Reset(0.0);
 }
 
-extern "C" {
-void HALSIM_ResetREVPHData(int32_t index) {
-  SimREVPHData[index].ResetData();
+static bool IsValidModule(int32_t index) {
+  return index >= 0 && index < NUM_REVPH_MODULES;
 }
 
-#define DEFINE_CAPI(TYPE, CAPINAME, LOWERNAME)                              \
-  HAL_SIMDATAVALUE_DEFINE_CAPI(TYPE, HALSIM, REVPH##CAPINAME, SimREVPHData, \
-                               LOWERNAME)
+extern "C" {
+void HALSIM_ResetREVPHData(int32_t index) {
+  if (IsValidModule(index)) {
+    SimREVPHData[index].ResetData();
+  }
+}
 
-HAL_SIMDATAVALUE_DEFINE_CAPI_CHANNEL(HAL_Bool, HALSIM, REVPHSolenoidOutput,
-                                     SimREVPHData, solenoidOutput)
+#define DEFINE_CAPI(TYPE, CAPINAME, LOWERNAME)                        \
+  HAL_SIMDATAVALUE_DEFINE_CAPI_CHECKED(TYPE, HALSIM, REVPH##CAPINAME, \
+                                       SimREVPHData, LOWERNAME,       \
+                                       IsValidModule(index))
+
+HAL_SIMDATAVALUE_DEFINE_CAPI_CHANNEL_CHECKED(
+    HAL_Bool, HALSIM, REVPHSolenoidOutput, SimREVPHData, solenoidOutput,
+    IsValidModule(index) && channel >= 0 && channel < NUM_REVPH_CHANNELS)
 DEFINE_CAPI(HAL_Bool, Initialized, initialized)
 DEFINE_CAPI(HAL_Bool, CompressorOn, compressorOn)
 DEFINE_CAPI(HAL_REVPHCompressorConfigType, CompressorConfigType,
@@ -45,6 +53,10 @@ DEFINE_CAPI(HAL_Bool, PressureSwitch, pressureSwitch)
 DEFINE_CAPI(double, CompressorCurrent, compressorCurrent)
 
 void HALSIM_GetREVPHAllSolenoids(int32_t index, uint8_t* values) {
+  if (!IsValidModule(index)) {
+    *values = 0;
+    return;
+  }
   auto& data = SimREVPHData[index].solenoidOutput;
   uint8_t ret = 0;
   for (int i = 0; i < NUM_CTRE_SOLENOID_CHANNELS; i++) {
@@ -54,6 +66,9 @@ void HALSIM_GetREVPHAllSolenoids(int32_t index, uint8_t* values) {
 }
 
 void HALSIM_SetREVPHAllSolenoids(int32_t index, uint8_t values) {
+  if (!IsValidModule(index)) {
+    return;
+  }
   auto& data = SimREVPHData[index].solenoidOutput;
   for (int i = 0; i < NUM_CTRE_SOLENOID_CHANNELS; i++) {
     data[i] = (values & 0x1) != 0;
@@ -68,6 +83,9 @@ void HALSIM_RegisterREVPHAllNonSolenoidCallbacks(int32_t index,
                                                  HAL_NotifyCallback callback,
                                                  void* param,
                                                  HAL_Bool initialNotify) {
+  if (!IsValidModule(index)) {
+    return;
+  }
   REGISTER(initialized);
   REGISTER(compressorOn);
   REGISTER(compressorConfigType);
@@ -79,6 +97,7 @@ void HALSIM_RegisterREVPHAllSolenoidCallbacks(int32_t index, int32_t channel,
                                               HAL_NotifyCallback callback,
                                               void* param,
                                               HAL_Bool initialNotify) {
-  REGISTER(solenoidOutput[channel]);
+  HALSIM_RegisterREVPHSolenoidOutputCallback(index, channel, callback, param,
+                                             initialNotify);
 }
 }  // extern "C"

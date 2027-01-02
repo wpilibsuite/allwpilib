@@ -227,34 +227,6 @@ class SteamControllerSim : public GenericHIDSim {
    * @param value the new value
    */
   void SetRightTouchpadButton(bool value);
-
-  /**
-   * Change the value of the Left Stick Touch button on the controller.
-   *
-   * @param value the new value
-   */
-  void SetLeftStickTouchButton(bool value);
-
-  /**
-   * Change the value of the Right Stick Touch button on the controller.
-   *
-   * @param value the new value
-   */
-  void SetRightStickTouchButton(bool value);
-
-  /**
-   * Change the value of the Left Grip Touch button on the controller.
-   *
-   * @param value the new value
-   */
-  void SetLeftGripTouchButton(bool value);
-
-  /**
-   * Change the value of the Right Grip Touch button on the controller.
-   *
-   * @param value the new value
-   */
-  void SetRightGripTouchButton(bool value);
 };
 
 }  // namespace sim

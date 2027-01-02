@@ -220,6 +220,12 @@ HAL_CTREPCMHandle HAL_InitializeCTREPCM(int32_t busId, int32_t module,
                                         int32_t* status) {
   wpi::hal::init::CheckInit();
 
+  if (module < 0 || module >= NUM_CTREPCM_MODULES) {
+    *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE, "CTRE PCM", 0,
+                                       NUM_CTREPCM_MODULES - 1, module);
+    return HAL_INVALID_HANDLE;
+  }
+
   auto resource = pcmHandles->Allocate(module, "CTRE PCM");
 
   if (!resource) {

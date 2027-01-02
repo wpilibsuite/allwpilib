@@ -47,13 +47,12 @@ HAL_REVPHHandle HAL_InitializeREVPH(int32_t busId, int32_t module,
 
   if (!HAL_CheckREVPHModuleNumber(module)) {
     *status = MakeErrorIndexOutOfRange(HAL_RESOURCE_OUT_OF_RANGE,
-                                       "Invalid Index for REV PH", 1,
-                                       NUM_REVPH_MODULES, module);
+                                       "Invalid Index for REV PH", 0,
+                                       NUM_REVPH_MODULES - 1, module);
     return HAL_INVALID_HANDLE;
   }
 
-  // Module starts at 1
-  auto resource = pcmHandles->Allocate(module - 1, "REV PH", 1);
+  auto resource = pcmHandles->Allocate(module, "REV PH");
 
   if (!resource) {
     *status = resource.error();
@@ -90,7 +89,7 @@ void HAL_FreeREVPH(HAL_REVPHHandle handle) {
 }
 
 HAL_Bool HAL_CheckREVPHModuleNumber(int32_t module) {
-  return module >= 1 && module <= NUM_REVPH_MODULES;
+  return module >= 0 && module < NUM_REVPH_MODULES;
 }
 
 HAL_Bool HAL_CheckREVPHSolenoidChannel(int32_t channel) {

@@ -13,8 +13,8 @@ namespace wpi::math {
 /**
  * Returns numerical Jacobian with respect to x for f(x).
  *
- * @tparam Rows Number of rows in result of f(x).
- * @tparam Cols Number of columns in result of f(x).
+ * @tparam Rows Number of rows in the Jacobian (rows in the output of f).
+ * @tparam Cols Number of columns in the Jacobian (rows in x).
  * @param f     Vector-valued function from which to compute Jacobian.
  * @param x     Vector argument.
  */
@@ -68,8 +68,8 @@ Eigen::MatrixXd NumericalJacobian(F&& f, const Eigen::VectorXd& x) {
 /**
  * Returns numerical Jacobian with respect to x for f(x, u, ...).
  *
- * @tparam Rows    Number of rows in result of f(x, u, ...).
- * @tparam States  Number of rows in x.
+ * @tparam Rows    Number of rows in the Jacobian (rows in the output of f).
+ * @tparam States  Number of columns in the Jacobian (rows in x).
  * @tparam Inputs  Number of rows in u.
  * @tparam F       Function object type.
  * @tparam Args... Types of remaining arguments to f(x, u, ...).
@@ -105,9 +105,9 @@ auto NumericalJacobianX(F&& f, const Eigen::VectorXd& x,
 /**
  * Returns numerical Jacobian with respect to u for f(x, u, ...).
  *
- * @tparam Rows    Number of rows in result of f(x, u, ...).
+ * @tparam Rows    Number of rows in the Jacobian (rows in the output of f).
  * @tparam States  Number of rows in x.
- * @tparam Inputs  Number of rows in u.
+ * @tparam Inputs  Number of columns in the Jacobian (rows in u).
  * @tparam F       Function object type.
  * @tparam Args... Types of remaining arguments to f(x, u, ...).
  * @param f        Vector-valued function from which to compute Jacobian.

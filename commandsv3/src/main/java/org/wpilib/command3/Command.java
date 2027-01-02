@@ -208,7 +208,7 @@ public interface Command extends ComplexTunable {
   /**
    * Checks if this command conflicts with another command.
    *
-   * @param other the commands to check against
+   * @param other the command to check against
    * @return true if both commands require at least one of the same mechanism, false if both
    *     commands have completely different requirements
    */
@@ -400,8 +400,11 @@ public interface Command extends ComplexTunable {
   }
 
   /**
-   * Creates a command that simply waits for a given duration. The command will not require any
-   * mechanisms.
+   * Starts creating a command that simply waits for a given duration. The command will not require
+   * any mechanisms.
+   *
+   * <p>More configuration options are needed after calling this function before the command can be
+   * created. See {@link StagedCommandBuilder} for details.
    *
    * @param duration How long to wait
    * @return A command builder
@@ -420,7 +423,7 @@ public interface Command extends ComplexTunable {
    * created. See {@link ParallelGroupBuilder} for details.
    *
    * @param endCondition The end condition to wait for.
-   * @return The waiting command
+   * @return A parallel group builder
    */
   default ParallelGroupBuilder until(BooleanSupplier endCondition) {
     requireNonNullParam(endCondition, "endCondition", "Command.until");

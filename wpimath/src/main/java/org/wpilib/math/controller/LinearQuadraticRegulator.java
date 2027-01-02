@@ -45,7 +45,7 @@ public class LinearQuadraticRegulator<States extends Num, Inputs extends Num, Ou
   private Matrix<Inputs, States> m_K;
 
   /**
-   * Constructs a controller with the given coefficients and plant. Rho is defaulted to 1.
+   * Constructs a controller with the given coefficients and plant.
    *
    * <p>See <a
    * href="https://docs.wpilib.org/en/stable/docs/software/advanced-controls/state-space/state-space-intro.html#lqr-tuning">https://docs.wpilib.org/en/stable/docs/software/advanced-controls/state-space/state-space-intro.html#lqr-tuning</a>

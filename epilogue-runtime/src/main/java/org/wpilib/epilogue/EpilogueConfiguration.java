@@ -41,7 +41,7 @@ public class EpilogueConfiguration {
 
   /**
    * The error handler for loggers to use if they encounter an error while logging. Defaults to
-   * printing an error to the standard output.
+   * printing an error to standard error.
    */
   public ErrorHandler errorHandler = new ErrorPrinter();
 
