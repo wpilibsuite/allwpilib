@@ -7,8 +7,8 @@
 #include <chrono>
 #include <cstdint>
 #include <future>
-#include <latch>
 #include <mutex>
+#include <semaphore>
 #include <span>
 #include <thread>
 
@@ -66,18 +66,29 @@ TEST_CASE("EventTest DestroyWakesAllWaiters", "[wpiutil]") {
   using namespace std::chrono_literals;
 
   auto event = wpi::util::MakeEvent();
-  std::latch started{2};
+  std::counting_semaphore<2> registrations{0};
   auto wait = [&] {
-    started.count_down();
+    WPI_Handle handles[] = {event};
+    WPI_Handle signaled[1];
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    bool registered = false;
     bool timedOut;
-    bool signaled = wpi::util::WaitForObject(event, 2.0, &timedOut);
-    return !signaled && !timedOut;
+    auto result = wpi::util::impl::WaitForObjects(
+        handles, signaled, &timedOut, [&](auto& cv, auto& lock) {
+          // Count each waiter once, even if it wakes spuriously. DestroyEvent
+          // cannot take the manager lock until wait_until releases it.
+          if (!registered) {
+            registered = true;
+            registrations.release();
+          }
+          return cv.wait_until(lock, deadline);
+        });
+    return !timedOut && result.size() == 1 && result[0] == (event | INT32_MIN);
   };
   auto first = std::async(std::launch::async, wait);
   auto second = std::async(std::launch::async, wait);
-  started.wait();
-  CHECK(first.wait_for(10ms) == std::future_status::timeout);
-  CHECK(second.wait_for(0ms) == std::future_status::timeout);
+  CHECK(registrations.try_acquire_for(2s));
+  CHECK(registrations.try_acquire_for(2s));
   wpi::util::DestroyEvent(event);
   CHECK(first.get());
   CHECK(second.get());
